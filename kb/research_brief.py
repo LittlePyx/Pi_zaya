@@ -529,6 +529,12 @@ def _matrix_claim_plan(hits: list[dict[str, Any]], *, limit: int = 8) -> list[di
 
 
 def _matrix_generation_prompt(prompt: str, claim_plan: list[dict[str, Any]]) -> str:
+    prefer_zh = bool(re.search(r"[\u4e00-\u9fff]", str(prompt or "")))
+    allowed_headings = (
+        "核心结论; 方法与实验条件对比; 定量证据; 分歧或适用边界"
+        if prefer_zh
+        else "Executive findings; Methods and experimental comparison; Quantitative evidence; Disagreements or boundary conditions"
+    )
     plan_lines = [
         f"- [{int(item.get('citation') or 0)}] {item.get('source_name') or 'source'} | "
         f"{item.get('field') or 'evidence'} | {item.get('evidence') or ''}"
@@ -537,8 +543,7 @@ def _matrix_generation_prompt(prompt: str, claim_plan: list[dict[str, Any]]) -> 
     return (
         f"{prompt}\n\n"
         "Verified evidence-matrix brief contract:\n"
-        "- Use only these optional section headings: Executive findings; Methods and experimental comparison; "
-        "Quantitative evidence; Disagreements or boundary conditions. Do not add an overall title.\n"
+        f"- Use only these optional section headings: {allowed_headings}. Do not add an overall title.\n"
         f"- Write exactly {len(claim_plan)} bullets: one bullet for each source-balanced claim-plan item below, in "
         "plan order. Do not add facts from snippets outside the plan or use a plan item twice.\n"
         "- Each bullet must be exactly one complete sentence and end with its supporting numeric citation marker. "

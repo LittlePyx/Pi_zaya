@@ -16,7 +16,7 @@ from kb.citation_shelf_concurrency import CitationShelfConflict
 configure_release_environment()
 
 from api.routers import app as app_router
-from api.routers import auth, chat, evidence_matrices, generate, library, maintenance, references, research_briefs, research_gaps, retrieval, settings, user_issues
+from api.routers import auth, chat, evidence_matrices, figures, generate, library, maintenance, references, research_briefs, research_gaps, retrieval, settings, user_issues
 from api.security import auth_settings, auth_token_configured, is_public_api_path, request_is_authenticated
 from kb.config import load_settings
 from kb.research_note_maintenance import (
@@ -245,6 +245,7 @@ app.include_router(auth.router)
 app.include_router(app_router.router)
 app.include_router(chat.router)
 app.include_router(evidence_matrices.router)
+app.include_router(figures.router)
 app.include_router(generate.router)
 app.include_router(library.router)
 app.include_router(maintenance.router)

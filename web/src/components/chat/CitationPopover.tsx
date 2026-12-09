@@ -1,6 +1,7 @@
 ﻿import { useRef } from 'react'
 
 import type { CiteDetail } from './citationState'
+import { CitationFigurePreviewPanel } from './CitationFigurePreviewPanel'
 import { CitationPopoverActions } from './CitationPopoverActions'
 import { SystemAEvidenceCard, SystemBLiteratureCard } from './CitationPopoverCards'
 import { CitationPopoverFlowStrip } from './CitationPopoverFlowStrip'
@@ -118,15 +119,18 @@ export function CitationPopover({
           externalMetadataTitleHint={status.externalMetadataTitleHint}
         />
         {!isSystemB ? (
-          <SystemAEvidenceCard
-            showTakeaway={systemA.showTakeaway}
-            takeawayLabel={systemA.takeawayLabel}
-            takeawayText={systemA.takeawayText}
-            card={systemA.contentCard}
-            showClaim={systemA.showClaim}
-            excerptLabel={S.cite_excerpt}
-            showSupport={systemA.showSupport}
-          />
+          <>
+            <CitationFigurePreviewPanel detail={detail} />
+            <SystemAEvidenceCard
+              showTakeaway={systemA.showTakeaway}
+              takeawayLabel={systemA.takeawayLabel}
+              takeawayText={systemA.takeawayText}
+              card={systemA.contentCard}
+              showClaim={systemA.showClaim}
+              excerptLabel={S.cite_excerpt}
+              showSupport={systemA.showSupport}
+            />
+          </>
         ) : (
           <SystemBLiteratureCard
             {...systemB}

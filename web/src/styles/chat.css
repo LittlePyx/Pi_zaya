@@ -1757,3 +1757,81 @@
     animation: none;
   }
 }
+
+.kb-reasoning-mode-btn.ant-btn {
+  border-radius: 8px;
+  min-width: 96px;
+}
+
+.kb-reasoning-mode-btn.is-deep.ant-btn {
+  border-color: color-mix(in srgb, var(--accent) 46%, var(--border));
+  background: color-mix(in srgb, var(--accent) 10%, var(--panel));
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.kb-cite-figure-panel {
+  margin: 8px 0 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+  background: color-mix(in srgb, var(--accent) 4%, var(--surface-subtle, var(--panel)));
+  display: grid;
+  gap: 8px;
+}
+
+.kb-cite-figure-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.kb-cite-figure-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+
+.kb-cite-figure-thumb-wrap {
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background: #fff;
+  display: flex;
+  justify-content: center;
+  max-height: 210px;
+}
+
+.kb-cite-figure-thumb-wrap .ant-image {
+  max-height: 210px;
+  display: flex;
+  justify-content: center;
+}
+
+.kb-cite-figure-thumb-wrap img {
+  max-height: 208px;
+  width: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.kb-cite-figure-vision-box {
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  display: grid;
+  gap: 4px;
+}
+
+.kb-cite-figure-vision-badge {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+

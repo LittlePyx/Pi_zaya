@@ -46,7 +46,12 @@ _LLM_PREF_KEYS = {
     "web_search_base_url",
     "web_search_model",
 }
-_BOOL_PREF_KEYS = {"auto_backup_enabled", "quality_data_sharing_enabled", "web_search_enabled"}
+_BOOL_PREF_KEYS = {
+    "auto_backup_enabled",
+    "dashscope_rerank_enabled",
+    "quality_data_sharing_enabled",
+    "web_search_enabled",
+}
 _PRIVATE_PREF_KEYS = _API_KEY_PREF_KEYS | {"quality_data_client_id"}
 _PUBLIC_PREF_KEYS = {
     "top_k",
@@ -65,6 +70,7 @@ _PUBLIC_PREF_KEYS = {
     "ui_locale",
     "sidebar_collapsed",
     "auto_backup_enabled",
+    "dashscope_rerank_enabled",
     "quality_data_sharing_enabled",
 }
 _ANSWER_MODE_HINTS = {"", "reading", "compare", "idea", "experiment", "troubleshoot", "writing"}

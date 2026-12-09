@@ -195,10 +195,12 @@ def _deepseek_completion_extra_body(
         if rk == "vision" or (max_tokens is not None and int(max_tokens) <= 600):
             return {"enable_thinking": False}
         if configured == "enabled":
-            return {"enable_thinking": True}
+            return {"enable_thinking": True, "thinking_budget": 1024}
         if configured == "disabled":
             return {"enable_thinking": False}
-        return {"enable_thinking": "flash" not in model_low}
+        if "flash" in model_low:
+            return {"enable_thinking": False}
+        return {"enable_thinking": True, "thinking_budget": 1024}
 
     if rk != "text" or "api.deepseek.com" not in base_url:
         return {}
@@ -292,8 +294,17 @@ class DeepSeekChat:
     # ------------------------------------------------------------------
     # Model selection
     # ------------------------------------------------------------------
+    def _has_vision_route(self) -> bool:
+        return bool(
+            getattr(self._settings, "auto_route", False)
+            or (
+                getattr(self._settings, "vision_api_key", None)
+                and str(getattr(self._settings, "vision_model", "") or "").strip()
+            )
+        )
+
     def _select_model(self, messages: list[dict]) -> tuple[OpenAI, str]:
-        if self._settings.auto_route and _has_multimodal_content(messages):
+        if self._has_vision_route() and _has_multimodal_content(messages) and self._vision_client is not None:
             return self._vision_client, self._settings.vision_model
         if self._text_client is None:
             raise RuntimeError("Text model API key is not configured.")
@@ -330,7 +341,7 @@ class DeepSeekChat:
         last_err: Optional[Exception] = None
         route_kind = (
             "vision"
-            if bool(getattr(self._settings, "auto_route", False)) and _has_multimodal_content(messages)
+            if self._has_vision_route() and _has_multimodal_content(messages)
             else "text"
         )
         extra_body = _deepseek_completion_extra_body(
@@ -796,31 +807,43 @@ class DeepSeekChat:
                     except Exception:
                         pass
 
+    def _is_deep_thinking_enabled(self) -> bool:
+        return (
+            str(getattr(self._settings, "deepseek_thinking_mode", "") or "")
+            .strip()
+            .lower()
+            == "enabled"
+        )
+
     def _primary_stream_timeout_s(self) -> float:
-        configured = str(os.environ.get("KB_LLM_PRIMARY_STREAM_TIMEOUT_S", "25") or "25").strip()
+        default_s = "55" if self._is_deep_thinking_enabled() else "25"
+        configured = str(os.environ.get("KB_LLM_PRIMARY_STREAM_TIMEOUT_S", default_s) or default_s).strip()
         try:
             timeout_s = float(configured)
         except Exception:
-            timeout_s = 25.0
+            timeout_s = float(default_s)
         return max(8.0, min(float(self._settings.timeout_s), timeout_s))
 
     def _first_visible_token_timeout_s(self) -> float:
-        configured = str(os.environ.get("KB_LLM_FIRST_TOKEN_TIMEOUT_S", "12") or "12").strip()
+        default_s = "25" if self._is_deep_thinking_enabled() else "12"
+        configured = str(os.environ.get("KB_LLM_FIRST_TOKEN_TIMEOUT_S", default_s) or default_s).strip()
         try:
             timeout_s = float(configured)
         except Exception:
-            timeout_s = 12.0
+            timeout_s = float(default_s)
         return max(3.0, min(float(self._settings.timeout_s), timeout_s))
 
     def _first_visible_token_total_timeout_s(self) -> float:
+        default_s = "35" if self._is_deep_thinking_enabled() else "18"
+        cap_s = 60.0 if self._is_deep_thinking_enabled() else 35.0
         configured = str(
-            os.environ.get("KB_LLM_FIRST_TOKEN_TOTAL_TIMEOUT_S", "18") or "18"
+            os.environ.get("KB_LLM_FIRST_TOKEN_TOTAL_TIMEOUT_S", default_s) or default_s
         ).strip()
         try:
             timeout_s = float(configured)
         except Exception:
-            timeout_s = 18.0
-        return max(6.0, min(35.0, timeout_s))
+            timeout_s = float(default_s)
+        return max(6.0, min(cap_s, timeout_s))
 
     def _stream_idle_timeout_s(self) -> float:
         configured = str(os.environ.get("KB_LLM_STREAM_IDLE_TIMEOUT_S", "25") or "25").strip()
@@ -831,9 +854,11 @@ class DeepSeekChat:
         return max(8.0, min(float(self._settings.timeout_s), timeout_s))
 
     def _stream_total_timeout_s(self) -> float:
-        configured = str(os.environ.get("KB_LLM_STREAM_TOTAL_TIMEOUT_S", "35") or "35").strip()
+        default_s = "95" if self._is_deep_thinking_enabled() else "35"
+        cap_s = max(60.0, min(120.0, float(self._settings.timeout_s))) if self._is_deep_thinking_enabled() else 60.0
+        configured = str(os.environ.get("KB_LLM_STREAM_TOTAL_TIMEOUT_S", default_s) or default_s).strip()
         try:
             timeout_s = float(configured)
         except Exception:
-            timeout_s = 35.0
-        return max(12.0, min(60.0, timeout_s))
+            timeout_s = float(default_s)
+        return max(12.0, min(cap_s, timeout_s))

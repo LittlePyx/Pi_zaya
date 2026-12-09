@@ -257,6 +257,9 @@ if (-not [string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable("VIT
 }
 [Environment]::SetEnvironmentVariable("VITE_BACKEND_URL", "", "Process")
 [Environment]::SetEnvironmentVariable("VITE_BACKEND_PROXY_TARGET", "http://$BackendHost`:$BackendPort", "Process")
+if ([string]::IsNullOrWhiteSpace([Environment]::GetEnvironmentVariable("VITE_ENABLE_EVIDENCE_MATRIX_WORKSPACE", "Process"))) {
+  [Environment]::SetEnvironmentVariable("VITE_ENABLE_EVIDENCE_MATRIX_WORKSPACE", "1", "Process")
+}
 $frontendProc = Start-Process `
   -FilePath $npmExe `
   -ArgumentList @('run', 'dev', '--', '--host', $FrontendHost, '--port', "$FrontendPort") `

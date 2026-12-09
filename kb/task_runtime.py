@@ -154,6 +154,10 @@ from kb.converter.structured_indices import rebuild_structured_indices_for_markd
 from kb.research_note_maintenance import enqueue_research_note_source_recovery
 from kb.llm import DeepSeekChat, is_permanent_llm_auth_error
 from kb.quarantined_page_disclosure import collect_excluded_page_sources
+from kb.dashscope_reranker import maybe_rerank_hits_with_dashscope
+from kb.library_dual_anchor import enrich_library_hits_with_complementary_passages
+from kb.figure_inspection import maybe_build_visual_figure_prompt_supplement
+from kb.reasoning_router import normalize_reasoning_mode, resolve_answer_reasoning_settings
 from kb.library_figure_runtime import (
     _build_doc_figure_card as _figure_build_doc_figure_card,
     _collect_doc_figure_assets as _figure_collect_doc_figure_assets,
@@ -4587,9 +4591,10 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         db_dir = Path(str(task.get("db_dir") or "")).expanduser()
         top_k = int(task.get("top_k") or 6)
         requested_retrieval_mode = normalize_retrieval_mode(task.get("retrieval_mode"))
+        requested_reasoning_mode = normalize_reasoning_mode(task.get("reasoning_mode"))
         temperature = float(task.get("temperature") or 0.15)
         requested_max_tokens = int(task.get("max_tokens") or 1200)
-        max_tokens = requested_max_tokens
+        max_tokens = max(requested_max_tokens, 2400) if requested_reasoning_mode == "deep" else requested_max_tokens
         deep_read = bool(task.get("deep_read"))
         answer_contract_v1 = _answer_contract_enabled(task)
         answer_depth_auto = bool(task.get("answer_depth_auto", True))
@@ -4615,6 +4620,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
             )
         llm_rerank = bool(task.get("llm_rerank", True))
         settings_obj = task.get("settings_obj")
+        answer_settings_obj = resolve_answer_reasoning_settings(settings_obj, requested_reasoning_mode)
         chat_store = ChatStore(chat_db)
         preferred_sources_raw = task.get("preferred_sources") or []
         paper_guide_bound_source_path = str(task.get("paper_guide_bound_source_path") or "").strip()
@@ -4711,6 +4717,8 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 "selected_research_context_count": int(len(selected_research_context_items)),
                 "external_supplement_mode": str(task.get("external_supplement_mode") or "disabled"),
                 "retrieval_mode": requested_retrieval_mode,
+                "reasoning_mode": requested_reasoning_mode,
+                "answer_model": str(getattr(answer_settings_obj, "text_model", "") or ""),
             },
         )
         if paper_guide_source_scoped:
@@ -5494,6 +5502,14 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 filter_selected_hits=(lambda rows: _filter_hits_for_selected_research_context(rows, selected_research_context_items)[0]) if effective_query_scope == "basket" else None,
                 publish=lambda **patch: _gen_update_task(session_id, task_id, **patch),
             )
+            hits_raw, semantic_rerank_trace = maybe_rerank_hits_with_dashscope(
+                str(prompt or used_query or ""),
+                list(hits_raw or []),
+                settings_obj=settings_obj,
+                explicit_enabled=bool(task.get("dashscope_rerank_enabled", False)),
+            )
+            if semantic_rerank_trace.get("applied"):
+                scores_raw = [float(h.get("score", 0.0) or 0.0) for h in hits_raw]
             _perf_log(
                 "gen.retrieve",
                 elapsed=time.perf_counter() - t_ret0,
@@ -5512,6 +5528,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                     "paper_guide_cross_paper_refs": bool(paper_guide_cross_paper_refs),
                     "basket_filter": dict(basket_filter_trace or {}),
                     "local_retrieval": retrieval_observation.local_trace,
+                    "semantic_rerank": dict(semantic_rerank_trace or {}),
                 },
             )
             _trace_event(
@@ -6235,6 +6252,11 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 heading_hits=list(hits or []),
                 top_n=answer_hit_limit,
             )
+            answer_hits = enrich_library_hits_with_complementary_passages(
+                answer_hits,
+                prompt=str(prompt or retrieval_prompt or ""),
+                query_variants=list(query_variants or []),
+            )
         if selected_research_context_items:
             selected_research_context_evidence_hits = _selected_research_context_evidence_hits(
                 selected_research_context_items,
@@ -6590,6 +6612,20 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 "do not invent bibliographic facts beyond the fields shown, and keep citations/evidence grounded in available sources.\n"
                 f"{selected_research_context_block}"
             ).strip()
+        if not image_attachments and (paper_guide_source_scoped or paper_guide_bound_source_path):
+            try:
+                visual_fig_note = maybe_build_visual_figure_prompt_supplement(
+                    prompt=prompt,
+                    settings=settings_obj,
+                    bound_source_path=paper_guide_bound_source_path,
+                    answer_hits=list(answer_hits or []),
+                    asset_roots=[db_dir, db_dir.parent / "tmp"],
+                )
+            except Exception:
+                visual_fig_note = ""
+            if visual_fig_note:
+                user = f"{user.rstrip()}\n\n{visual_fig_note}".strip()
+                _trace_event("visual_figure_inspection", elapsed_s=0.0, used=True)
         t_history0 = time.perf_counter()
         history = chat_store.get_messages(conv_id)
         _trace_event(
@@ -6649,10 +6685,12 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         )
         if agent_generation_enabled:
             try:
+                if requested_reasoning_mode == "deep":
+                    _gen_update_task(session_id, task_id, stage="reasoning")
                 agent_generation_result = agent_generate_grounded_answer(
                     prompt,
                     agent_generation_hits,
-                    settings=settings_obj,
+                    settings=answer_settings_obj,
                     history=hist,
                     agent_notes=agent_notes_for_trace,
                     temperature=temperature,
@@ -6729,7 +6767,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                     )
                     grounded_completion_override = bool(direct_answer_override)
                 if not direct_answer_override:
-                    ds = DeepSeekChat(settings_obj)
+                    ds = DeepSeekChat(answer_settings_obj)
                     direct_answer_override = _build_paper_guide_direct_answer_override(
                         paper_guide_mode=bool(paper_guide_source_scoped or conversational_exact_source_hint),
                         prompt_family=paper_guide_prompt_family,
@@ -6785,7 +6823,9 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         else:
             try:
                 if ds is None:
-                    ds = DeepSeekChat(settings_obj)
+                    ds = DeepSeekChat(answer_settings_obj)
+                if requested_reasoning_mode == "deep":
+                    _gen_update_task(session_id, task_id, stage="reasoning")
                 _trace_event("llm_request_started", elapsed_s=0.0)
                 for piece in ds.chat_stream(messages=messages, temperature=temperature, max_tokens=max_tokens):
                     if _gen_should_cancel(session_id, task_id):
@@ -6977,7 +7017,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         ):
             try:
                 if ds is None:
-                    ds = DeepSeekChat(settings_obj)
+                    ds = DeepSeekChat(answer_settings_obj)
                 recovery_system = (
                     f"{system}\n\n"
                     "Answer recovery pass (mandatory): the previous draft failed the answer-quality contract. "

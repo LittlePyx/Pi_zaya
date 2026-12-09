@@ -38,10 +38,10 @@ _FIELD_SPECS: dict[str, tuple[str, re.Pattern[str]]] = {
         ),
     ),
     "dataset_or_experiment": (
-        "dataset benchmark experimental setup evaluation protocol training test samples simulation hardware input length prediction length",
+        "dataset benchmark experimental setup apparatus illumination detector DMD camera scene evaluation protocol training test samples simulation hardware input length prediction length",
         re.compile(
-            r"\b(?:datasets?|benchmarks?|experiments?|experimental|evaluation|protocol|training set|test set|simulation|hardware|samples?)\b"
-            r"|(?:数据集|基准|实验|评估|训练集|测试集|仿真|硬件|样本)",
+            r"\b(?:datasets?|benchmarks?|experiments?|experimental|setup|apparatus|evaluation|protocol|training set|test set|simulation|hardware|samples?)\b"
+            r"|(?:数据集|基准|实验|装置|光路|评估|训练集|测试集|仿真|硬件|样本)",
             flags=re.IGNORECASE,
         ),
     ),
@@ -144,11 +144,12 @@ _METHOD_MECHANISM_RE = re.compile(
     re.IGNORECASE,
 )
 _EXPERIMENT_SIGNAL_RE = re.compile(
-    r"\b(?:dataset|benchmark|experimental setup|evaluation protocol|training set|test set|simulation|hardware|videos?|phantoms?|subjects?)\b"
+    r"\b(?:dataset|benchmark|experimental setup|our setup|apparatus|evaluation protocol|training set|test set|simulation|hardware|videos?|phantoms?|subjects?|"
+    r"flood-illuminated|imaged onto|recorded experimentally|photodiode|avalanche photodiode|micromirror|spatial light modulator)\b"
     r"|\b\d[\d, ]*\s+samples?\b"
     r"|\b(?:comparison )?experiments?\s+(?:use|uses|used|were|are|include|includes|compare|compares)\b"
     r"|\bwe\s+(?:conduct|evaluate|test|train)\b"
-    r"|(?:数据集|基准|实验设置|评估协议|训练集|测试集|仿真|硬件|样本|场景|测量)",
+    r"|(?:数据集|基准|实验设置|实验装置|光路|评估协议|训练集|测试集|仿真|硬件|样本|场景|测量)",
     re.IGNORECASE,
 )
 _RESULT_SIGNAL_RE = re.compile(
@@ -232,7 +233,7 @@ _LIMITATION_ABSENCE_RE = re.compile(
     re.IGNORECASE,
 )
 _OWN_LIMITATION_HEADING_RE = re.compile(
-    r"\b(?:limitations?|future(?:\s+work)?|outlook)\b|(?:灞€闄恷鏈潵宸ヤ綔|灞曟湜)",
+    r"\b(?:limitations?|challenges?|bottlenecks?|future(?:\s+work)?|outlook|perspectives?)\b|(?:局限|挑战|瓶颈|未来工作|展望)",
     re.IGNORECASE,
 )
 _AUTHOR_FUTURE_WORK_RE = re.compile(
@@ -486,7 +487,15 @@ def _candidate_score(
     objective_tokens: set[str],
     heading: str,
 ) -> float:
-    if not pattern.search(sentence) and not (field == "metric" and _STRONG_METRIC_RE.search(sentence)):
+    if (
+        not pattern.search(sentence)
+        and not (field == "metric" and _STRONG_METRIC_RE.search(sentence))
+        and not (
+            field == "dataset_or_experiment"
+            and _FIELD_HEADING_RE["dataset_or_experiment"].search(heading)
+            and _EXPERIMENT_SIGNAL_RE.search(sentence)
+        )
+    ):
         return -1.0
     numeric_surface = re.sub(r"\[[0-9,;\-\s]+\]", " ", sentence)
     if field == "metric" and not (_NUMERIC_RE.search(numeric_surface) or _STRONG_METRIC_RE.search(sentence)):

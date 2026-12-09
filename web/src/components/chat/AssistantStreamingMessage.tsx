@@ -58,6 +58,12 @@ export function AssistantStreamingMessage({
     hasAnswerContract
       || (effectiveSourceSummary && Object.keys(effectiveSourceSummary).length > 0),
   )
+  const stageKey = String(stage || '').trim().toLowerCase()
+  const stageLabel = stageKey === 'reasoning'
+    ? (S.chat_activity_reasoning || S.chat_activity_generation)
+    : ['starting', 'retrieve', 'refs'].includes(stageKey)
+      ? (S.chat_activity_retrieving || S.chat_activity_generation)
+      : S.chat_activity_generation
 
   return (
     <div className="kb-message-row is-assistant">
@@ -67,7 +73,7 @@ export function AssistantStreamingMessage({
           <div className="mb-2 flex items-center gap-2">
             <span className="inline-block h-2 w-2 animate-pulse rounded-full bg-[var(--accent)]" />
             <Text type="secondary" className="text-xs">
-              {S.chat_activity_generation}
+              {stageLabel}
             </Text>
           </div>
         ) : null}

@@ -410,7 +410,7 @@ def test_dashscope_thinking_models_disable_thinking_for_flash_and_vision() -> No
     ) == {"enable_thinking": False}
     assert _deepseek_completion_extra_body(
         s, route_kind="text", model="qwen4-max", max_tokens=1400
-    ) == {"enable_thinking": True}
+    ) == {"enable_thinking": True, "thinking_budget": 1024}
 
     discovered_vision = [
         item["id"] for item in filter_discovered_models(["qwen4-max", "deepseek-v4.1-flash"], target="vision")

@@ -22,6 +22,7 @@ from kb.generation_state_runtime import (
 )
 from kb.local_dense_runtime import normalize_retrieval_mode
 from kb.path_safety import resolve_verified_chat_image_upload_path
+from kb.reasoning_router import normalize_reasoning_mode
 from kb.task_runtime import (
     generation_start_failed_message,
     _gen_has_running_for_conversation,
@@ -50,6 +51,7 @@ def _generation_user_meta(
     agent_mode: bool,
     external_supplement_mode: str = "disabled",
     retrieval_mode: str = "bm25",
+    reasoning_mode: str = "fast",
 ) -> dict[str, object]:
     meta: dict[str, object] = {}
     if prompt_context:
@@ -57,6 +59,7 @@ def _generation_user_meta(
     if query_scope:
         meta["query_scope"] = query_scope
     meta["retrieval_mode"] = normalize_retrieval_mode(retrieval_mode)
+    meta["reasoning_mode"] = normalize_reasoning_mode(reasoning_mode)
     if agent_mode:
         meta["agent_mode"] = "research_agent"
         meta["agent_mode_requested"] = True
@@ -340,6 +343,7 @@ class GenerateBody(BaseModel):
     agent_mode: bool = False
     external_supplement_mode: str = Field("disabled", max_length=32)
     retrieval_mode: str = Field("bm25", max_length=32)
+    reasoning_mode: str = Field("fast", max_length=24)
     image_attachments: list[dict[str, Any]] = Field(default_factory=list, max_length=_GENERATE_MAX_IMAGE_ATTACHMENTS)
     preferred_sources: list[str] = Field(default_factory=list, max_length=_GENERATE_MAX_PREFERRED_SOURCES)
     source_lock_path: str = Field("", max_length=_GENERATE_SOURCE_PATH_MAX_CHARS)
@@ -429,12 +433,14 @@ def start_generation(body: GenerateBody):
     agent_mode = bool(body.agent_mode)
     external_supplement_mode = normalize_external_supplement_mode(body.external_supplement_mode)
     retrieval_mode = normalize_retrieval_mode(body.retrieval_mode)
+    reasoning_mode = normalize_reasoning_mode(body.reasoning_mode)
     user_meta = _generation_user_meta(
         prompt_context,
         query_scope,
         agent_mode,
         external_supplement_mode,
         retrieval_mode,
+        reasoning_mode,
     )
     user_msg_id = chat_store.append_message(
         body.conv_id,
@@ -447,7 +453,11 @@ def start_generation(body: GenerateBody):
         body.conv_id,
         "assistant",
         _live_assistant_text(task_id),
-        meta={"trace_id": trace_id, **({"agent_mode": "research_agent"} if agent_mode else {})},
+        meta={
+            "trace_id": trace_id,
+            "reasoning_mode": reasoning_mode,
+            **({"agent_mode": "research_agent"} if agent_mode else {}),
+        },
     )
     preferred_sources = [str(x or "").strip() for x in list(body.preferred_sources or []) if str(x or "").strip()]
     if conv_mode == "paper_guide":
@@ -481,6 +491,7 @@ def start_generation(body: GenerateBody):
         "agent_mode": agent_mode,
         "external_supplement_mode": external_supplement_mode,
         "retrieval_mode": retrieval_mode,
+        "reasoning_mode": reasoning_mode,
         "settings_obj": settings,
         "user_msg_id": user_msg_id,
         "assistant_msg_id": assistant_msg_id,
@@ -489,6 +500,7 @@ def start_generation(body: GenerateBody):
         "answer_depth_auto": bool(prefs.get("answer_depth_auto", True)),
         "answer_mode_hint": str(prefs.get("answer_mode_hint") or "").strip()[:32],
         "answer_output_mode": str(prefs.get("answer_output_mode") or "").strip()[:32],
+        "dashscope_rerank_enabled": bool(prefs.get("dashscope_rerank_enabled", False)),
     }
     started = bool(_gen_start_task(task))
     start_error = ""

@@ -14,8 +14,10 @@ import { useT } from '../../i18n'
 import { ChatScopeControl } from './ChatScopeControl'
 import { ExternalSupplementControl } from './ExternalSupplementControl'
 import { LocalSemanticControl } from './LocalSemanticControl'
+import { ReasoningModeControl } from './ReasoningModeControl'
 import type { LocalSemanticControlStatus } from '../../api/retrieval'
 import type { LocalRetrievalMode } from './useLocalSemanticRetrieval'
+import type { ReasoningMode } from './useReasoningMode'
 
 const { TextArea } = Input
 
@@ -39,6 +41,8 @@ interface Props {
   onQueryScopeChange: (scope: QueryScope) => void
   externalSupplementMode: ExternalSupplementMode
   onExternalSupplementModeChange: (mode: ExternalSupplementMode) => void
+  reasoningMode?: ReasoningMode
+  onReasoningModeChange?: (mode: ReasoningMode) => void
   webSupplementAvailable?: boolean
   onConfigureWebSupplement?: () => void
   localSemanticStatus: LocalSemanticControlStatus | null
@@ -185,6 +189,8 @@ export function ChatInput({
   onQueryScopeChange,
   externalSupplementMode,
   onExternalSupplementModeChange,
+  reasoningMode = 'fast',
+  onReasoningModeChange,
   webSupplementAvailable = false,
   onConfigureWebSupplement,
   localSemanticStatus,
@@ -505,6 +511,13 @@ export function ChatInput({
                   onChange={onExternalSupplementModeChange}
                   onConfigureWeb={onConfigureWebSupplement}
                 />
+                {onReasoningModeChange ? (
+                  <ReasoningModeControl
+                    value={reasoningMode}
+                    disabled={generating}
+                    onChange={onReasoningModeChange}
+                  />
+                ) : null}
               </div>
               <div className="kb-chat-toolbar-right">
                 {generating ? (

@@ -1,0 +1,302 @@
+from __future__ import annotations
+
+from pathlib import Path
+import re
+from typing import Any
+
+from kb.converter.quality_gate import _unreliable_pages_from_report
+from kb.converter.quality_repair import load_conversion_quality_result
+from kb.paper_guide_answer_selection import _merge_same_source_answer_hits
+from kb.source_blocks import load_source_blocks, normalize_match_text
+from kb.tokenize import tokenize
+
+_LIMITS_FACET_RE = re.compile(
+    r"(?i)(?:优缺点|优势.{0,14}(?:缺点|局限|挑战|不足|瓶颈)|(?:缺点|局限性?|核心挑战|主要挑战|瓶颈|权衡)|"
+    r"\bpros?\s+and\s+cons?\b|\badvantages?\s+and\s+(?:disadvantages?|limitations?|drawbacks?)\b|"
+    r"\bstrengths?\s+and\s+(?:weaknesses|limitations?)\b|\blimitations?\b|\bbottlenecks?\b|\btrade[\s-]?offs?\b)"
+)
+_CONCEPT_FACET_RE = re.compile(
+    r"(?i)(?:原理|机制|如何实现|怎么实现|核心方法|架构|\bhow\s+does\b|\bprinciple\b|\bmechanism\b|\barchitecture\b)"
+)
+_QUANT_OR_SETUP_FACET_RE = re.compile(
+    r"(?i)(?:指标|分辨率|景深|帧率|速度|阈值|效率|多少|几倍|提升|型号|探测器|调制器|"
+    r"\bresolution\b|\bdepth\s+of\s+field\b|\bframe\s+rate\b|\bfps\b|\bpsnr\b|\bssim\b|\bthreshold\b|\bsetup\b)"
+)
+_BACKMATTER_SKIP_RE = re.compile(
+    r"(?i)(?:^|\s)(?:references?|bibliography|works\s+cited|acknowledg(?:e)?ments?|funding|"
+    r"author\s+contributions?|competing\s+interests?|data(?:\s+and\s+code)?\s+availability|"
+    r"code\s+availability|disclosures?|conflicts?\s+of\s+interest)(?:\s|$)"
+)
+_LIMIT_CUE_PATTERNS = (
+    r"\blimitations?\b",
+    r"\bchallenges?\b",
+    r"\bdrawbacks?\b",
+    r"\bdisadvantages?\b",
+    r"\bbottlenecks?\b",
+    r"\btrade[\s-]?offs?\b",
+    r"\bacquisition\s+time\b",
+    r"\breconstruction\s+time\b",
+    r"\bcomputational\s+cost\b",
+    r"\bframe\s+rate\b",
+    r"\blimited\s+frame\s+rate\b",
+    r"\blimited\s+their\s+use\b",
+    r"\bsuffers?\s+from\b",
+    r"\bat\s+the\s+cost\s+of\b",
+    r"\breduce\s+both\s+the\s+data\s+acquisition\s+time\b",
+    r"\bindispensable\b",
+    r"\bhowever\b",
+    r"\bremains?\s+(?:a|an|challenging|difficult|limited)\b",
+)
+_QUANT_UNIT_RE = re.compile(
+    r"(?i)\b\d+(?:\.\d+)?\s*(?:nm|μm|um|mm|cm|hz|khz|mhz|fps|s|ms|μs|db|mw|μw|uw|w|%|times|fold)\b|\d+\s*[×x]\s*\d+"
+)
+
+
+def _excluded_pages_for_markdown(src: Path) -> set[int]:
+    report = load_conversion_quality_result(src)
+    pages = set(_unreliable_pages_from_report(report))
+    for item in list(report.get("evidence_unreliable_pages") or []):
+        if str(item or "").isdigit() and int(item) > 0:
+            pages.add(int(item))
+    return pages
+
+
+def _block_overlaps_excluded_pages(blk: dict[str, Any], excluded_pages: set[int]) -> bool:
+    if not excluded_pages:
+        return False
+    p0 = int(blk.get("page_start") or 0)
+    p1 = int(blk.get("page_end") or p0 or 0)
+    if p0 <= 0:
+        return False
+    return any(p in excluded_pages for p in range(p0, max(p0, p1) + 1))
+
+
+def _match_primary_block(hit: dict[str, Any], blocks: list[dict[str, Any]], excluded_pages: set[int]) -> dict[str, Any] | None:
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    target_id = str(meta.get("block_id") or "").strip()
+    if target_id:
+        for blk in blocks:
+            if str(blk.get("block_id") or "").strip() == target_id:
+                if not _block_overlaps_excluded_pages(blk, excluded_pages):
+                    return blk
+    raw_candidates = [str(hit.get("text") or "")]
+    for key in ("ref_show_snippets", "ref_snippets"):
+        vals = meta.get(key)
+        if isinstance(vals, list):
+            raw_candidates.extend(str(v or "") for v in vals if str(v or "").strip())
+    norm_targets = [normalize_match_text(c) for c in raw_candidates if len(normalize_match_text(c)) >= 32]
+    if not norm_targets:
+        return None
+
+    best_blk: dict[str, Any] | None = None
+    best_score = 0.0
+    target_tokens = {t for t in tokenize(norm_targets[0]) if len(t) >= 3}
+    for blk in blocks:
+        if not isinstance(blk, dict):
+            continue
+        p0 = int(blk.get("page_start") or 0)
+        if p0 <= 0 or _block_overlaps_excluded_pages(blk, excluded_pages):
+            continue
+        if str(blk.get("kind") or "").strip().lower() == "heading":
+            continue
+        b_raw = str(blk.get("raw_text") or blk.get("text") or "").strip()
+        if len(b_raw) < 45:
+            continue
+        b_norm = normalize_match_text(b_raw)
+        if not b_norm:
+            continue
+        score = 0.0
+        for nt in norm_targets[:2]:
+            probe = nt[:180]
+            if probe and (probe in b_norm or b_norm[:180] in nt):
+                score = max(score, 100.0)
+                break
+        if score < 100.0 and target_tokens:
+            b_tokens = {t for t in tokenize(b_norm) if len(t) >= 3}
+            overlap = len(target_tokens & b_tokens) / max(1, len(target_tokens))
+            if overlap >= 0.55:
+                score = max(score, 50.0 * overlap)
+        if score > best_score:
+            best_score = score
+            best_blk = blk
+    return best_blk if best_score >= 28.0 else None
+
+
+def _block_to_hit(base_hit: dict[str, Any], block: dict[str, Any], *, score: float) -> dict[str, Any]:
+    base_meta = dict(base_hit.get("meta") or {})
+    body = str(block.get("raw_text") or block.get("text") or "").strip()
+    p0 = int(block.get("page_start") or 0)
+    p1 = int(block.get("page_end") or p0 or 0)
+    meta = {
+        **base_meta,
+        "block_id": str(block.get("block_id") or "").strip(),
+        "anchor_id": str(block.get("anchor_id") or "").strip(),
+        "anchor_kind": str(block.get("kind") or "").strip(),
+        "heading_path": str(block.get("heading_path") or base_meta.get("heading_path") or "").strip(),
+        "page_start": p0,
+        "page_end": p1 if p1 > 0 else p0,
+        "ref_show_snippets": [body] if body else [],
+        "ref_snippets": [body] if body else [],
+    }
+    return {
+        **base_hit,
+        "text": body,
+        "score": float(score),
+        "meta": meta,
+    }
+
+
+def enrich_library_hits_with_complementary_passages(
+    answer_hits: list[dict[str, Any]],
+    *,
+    prompt: str,
+    query_variants: list[str] | None = None,
+    max_docs: int = 3,
+) -> list[dict[str, Any]]:
+    """Bundle a verified complementary section block for compound open-library questions."""
+    hits = [dict(h) for h in list(answer_hits or []) if isinstance(h, dict)]
+    if not hits:
+        return hits
+    q = str(prompt or "").strip()
+    wants_limits = bool(_LIMITS_FACET_RE.search(q))
+    wants_quant_or_setup = bool(_CONCEPT_FACET_RE.search(q) and _QUANT_OR_SETUP_FACET_RE.search(q))
+    if not (wants_limits or wants_quant_or_setup):
+        return hits
+
+    query_surface = " ".join([q, *(str(v or "") for v in (query_variants or [])[:4])])
+    q_tokens = {
+        t.lower()
+        for t in tokenize(query_surface)
+        if len(t) >= 3 and t.lower() not in {"single", "pixel", "imaging", "review", "paper", "method"}
+    }
+
+    out: list[dict[str, Any]] = []
+    for idx, hit in enumerate(hits):
+        if idx >= max_docs:
+            out.append(hit)
+            continue
+        meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+        if meta.get("same_source_evidence_bundle"):
+            out.append(hit)
+            continue
+        if str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}:
+            out.append(hit)
+            continue
+        src_raw = str(meta.get("source_path") or "").strip()
+        src = Path(src_raw) if src_raw else None
+        if src is None or not src.is_file():
+            out.append(hit)
+            continue
+        try:
+            blocks = list(load_source_blocks(src))
+            excluded_pages = _excluded_pages_for_markdown(src)
+        except Exception:
+            out.append(hit)
+            continue
+        if not blocks:
+            out.append(hit)
+            continue
+
+        primary_blk = _match_primary_block(hit, blocks, excluded_pages)
+        if primary_blk is None or not all(primary_blk.get(k) for k in ("block_id", "anchor_id", "page_start")):
+            out.append(hit)
+            continue
+
+        primary_h_norm = normalize_match_text(str(primary_blk.get("heading_path") or ""))
+        primary_raw = str(primary_blk.get("raw_text") or primary_blk.get("text") or "").strip()
+        primary_id = str(primary_blk.get("block_id") or "")
+
+        if wants_limits:
+            primary_limit_cues = sum(bool(re.search(pat, primary_raw, flags=re.I)) for pat in _LIMIT_CUE_PATTERNS)
+            if primary_limit_cues >= 2 and any(
+                k in primary_h_norm for k in ("limitation", "challenge", "conclusion", "discussion")
+            ):
+                out.append(hit)
+                continue
+        elif wants_quant_or_setup:
+            if not any(k in primary_h_norm for k in ("abstract", "introduction")):
+                out.append(hit)
+                continue
+
+        best_comp: dict[str, Any] | None = None
+        best_comp_score = 0.0
+        for blk in blocks:
+            if not isinstance(blk, dict):
+                continue
+            bid = str(blk.get("block_id") or "").strip()
+            if not bid or bid == primary_id or not blk.get("anchor_id"):
+                continue
+            p0 = int(blk.get("page_start") or 0)
+            if p0 <= 0 or _block_overlaps_excluded_pages(blk, excluded_pages):
+                continue
+            kind = str(blk.get("kind") or "").strip().lower()
+            if kind not in {"paragraph", "list_item"}:
+                continue
+            raw_txt = str(blk.get("raw_text") or blk.get("text") or "").strip()
+            if len(raw_txt) < 70 or len(raw_txt) > 1680:
+                continue
+            if re.match(r"^\s*\*?\s*(?:fig(?:ure)?\.?|table)\s*\d", raw_txt, flags=re.I):
+                continue
+            h_path = str(blk.get("heading_path") or "").strip()
+            h_norm = normalize_match_text(h_path)
+            if _BACKMATTER_SKIP_RE.search(h_norm):
+                continue
+            # Avoid indirect bibliography referral one-liners like "can be found in Ref. [54]"
+            if re.search(r"(?i)\bcan\s+be\s+found\s+in\s+ref\.?\s*\[\d+\]", raw_txt) and len(raw_txt) < 360:
+                continue
+
+            sc = 0.0
+            if wants_limits:
+                if any(k in h_norm for k in ("limitation", "challenge", "drawback", "bottleneck", "outlook", "future", "prospect")):
+                    sc += 13.5
+                elif any(k in h_norm for k in ("conclusion", "discussion", "summary")):
+                    sc += 10.5
+                elif "abstract" in h_norm:
+                    sc -= 6.0
+                cue_hits = sum(bool(re.search(pat, raw_txt, flags=re.I)) for pat in _LIMIT_CUE_PATTERNS)
+                sc += min(17.5, 4.0 * cue_hits)
+                if cue_hits == 0 and not any(k in h_norm for k in ("limitation", "challenge", "conclusion")):
+                    continue
+            else:
+                if any(k in h_norm for k in ("result", "experiment", "evaluation", "performance", "setup", "method", "discussion")):
+                    sc += 9.5
+                elif any(k in h_norm for k in ("abstract", "introduction")):
+                    sc -= 8.0
+                unit_hits = len(_QUANT_UNIT_RE.findall(raw_txt))
+                if unit_hits <= 0:
+                    continue
+                sc += min(15.0, 3.2 * unit_hits)
+
+            if h_norm and h_norm != primary_h_norm:
+                sc += 2.5
+            blk_tokens = {t.lower() for t in tokenize(f"{h_path} {raw_txt[:600]}") if len(t) >= 3}
+            sc += min(10.0, 1.4 * len(q_tokens & blk_tokens))
+            if sc > best_comp_score:
+                best_comp_score = sc
+                best_comp = blk
+
+        if best_comp is None or best_comp_score < 13.5:
+            out.append(hit)
+            continue
+
+        base_score = float(hit.get("score") or 1.0)
+        primary_hit = _block_to_hit(hit, primary_blk, score=base_score)
+        comp_hit = _block_to_hit(hit, best_comp, score=max(0.1, base_score * 0.92))
+        bundled = _merge_same_source_answer_hits([primary_hit, comp_hit], max_passages=2, passage_char_limit=1150)
+        if bundled:
+            merged_hit = dict(bundled[0])
+            merged_meta = dict(merged_hit.get("meta") or {})
+            passage_texts = [
+                str(p.get("text") or "").strip()
+                for p in (merged_meta.get("source_passages") or [])
+                if isinstance(p, dict) and str(p.get("text") or "").strip()
+            ][:2]
+            if len(passage_texts) >= 2:
+                merged_meta["ref_show_snippets"] = passage_texts
+                merged_meta["ref_snippets"] = passage_texts
+                merged_hit["meta"] = merged_meta
+            out.append(merged_hit)
+        else:
+            out.append(hit)
+
+    return out

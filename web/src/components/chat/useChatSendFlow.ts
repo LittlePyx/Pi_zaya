@@ -8,6 +8,7 @@ import type { ApiSettingsTarget } from '../layout/settingsEvents'
 import type { ResearchRuntimeContext } from './researchContext'
 import type { SelectedResearchContextPack } from './researchContextPack'
 import type { LocalRetrievalMode } from './useLocalSemanticRetrieval'
+import type { ReasoningMode } from './useReasoningMode'
 
 export function resolveQueryScope(scope: QueryScope, opts: { hasCurrentPaper: boolean; hasBasket: boolean }): QueryScope {
   if (scope === 'current_paper' && !opts.hasCurrentPaper) return 'library'
@@ -47,6 +48,7 @@ export function useChatSendFlow({
   selectedResearchContext,
   externalSupplementMode,
   retrievalMode,
+  reasoningMode = 'fast',
   onOpenApiSettings,
   onSelectedResearchContextConsumed,
 }: {
@@ -56,6 +58,7 @@ export function useChatSendFlow({
   selectedResearchContext?: SelectedResearchContextPack | null
   externalSupplementMode: ExternalSupplementMode
   retrievalMode: LocalRetrievalMode
+  reasoningMode?: ReasoningMode
   onOpenApiSettings: (target: ApiSettingsTarget | '') => void
   onSelectedResearchContextConsumed?: (packId: string) => void
 }) {
@@ -105,6 +108,7 @@ export function useChatSendFlow({
       agentMode: true,
       externalSupplementMode,
       retrievalMode,
+      reasoningMode,
     }).then(() => {
       if (!contextPackForSend) return
       onSelectedResearchContextConsumed?.(contextPackForSend.id)
@@ -170,6 +174,7 @@ export function useChatSendFlow({
     onSelectedResearchContextConsumed,
     pendingImages.length,
     queryScope,
+    reasoningMode,
     retrievalMode,
     refreshReadiness,
     researchContext.activeSource.ready,

@@ -20,6 +20,7 @@ import { restoreShelfItems } from '../components/chat/citeShelfStorage'
 import { useChatPerfSnapshot } from '../components/chat/useChatPerfSnapshot'
 import { useExternalSupplementMode } from '../components/chat/useExternalSupplementMode'
 import { useLocalSemanticRetrieval } from '../components/chat/useLocalSemanticRetrieval'
+import { useReasoningMode } from '../components/chat/useReasoningMode'
 import { resolveQueryScope, useChatSendFlow } from '../components/chat/useChatSendFlow'
 import { useChatTimeline } from '../components/chat/useChatTimeline'
 import { useChatUploadFlow } from '../components/chat/useChatUploadFlow'
@@ -85,6 +86,7 @@ export default function ChatPage() {
     S.first_run_question_limitations,
   ], [S])
   const { mode: externalSupplementMode, setMode: setExternalSupplementMode } = useExternalSupplementMode(activeConvId)
+  const { mode: reasoningMode, setMode: setReasoningMode } = useReasoningMode(activeConvId)
   const localSemanticRetrieval = useLocalSemanticRetrieval()
   const {
     readerOpen,
@@ -558,6 +560,7 @@ export default function ChatPage() {
     selectedResearchContext: currentSelectedResearchContext,
     externalSupplementMode,
     retrievalMode: effectiveRetrievalMode,
+    reasoningMode,
     onOpenApiSettings: openApiSettings,
     onSelectedResearchContextConsumed: clearSelectedResearchContextIfCurrent,
   })
@@ -761,6 +764,8 @@ export default function ChatPage() {
         onLocalSemanticRemove={localSemanticRetrieval.remove}
         externalSupplementMode={externalSupplementMode}
         onExternalSupplementModeChange={setExternalSupplementMode}
+        reasoningMode={reasoningMode}
+        onReasoningModeChange={setReasoningMode}
         webSupplementAvailable={settings.webSearchAvailable}
         onConfigureWebSupplement={() => openApiSettings('web')}
         showLocalEvidenceOnly={settings.loaded && (!settings.hasTextApiKey || researchContext.api.text.blocked)}
