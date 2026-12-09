@@ -8,7 +8,7 @@
     },
     "lexical_report": {
       "path": "docs/claim_entailment_lexical_baseline_v1.json",
-      "sha256": "38528c43ec33929b59986265a144c75d175b1b9d8aeb519efdcd4605bed484f6"
+      "sha256": "8e61dc666b8e92b35d16791483143fc812845d04cae9b7c4bb6fbcc2320797dc"
     },
     "nli_report": {
       "path": "docs/claim_entailment_nli_baseline_v1.json",
@@ -28,65 +28,55 @@
     "production_lexical_overlap": {
       "case_count": 24,
       "metrics": {
-        "binary_support_accuracy": 0.541667,
-        "entailment_recall": 0.5,
-        "non_entailment_specificity": 0.5625,
-        "contradiction_false_support_rate": 0.5,
-        "insufficient_false_support_rate": 0.375
+        "binary_support_accuracy": 0.583333,
+        "entailment_recall": 1.0,
+        "non_entailment_specificity": 0.375,
+        "contradiction_false_support_rate": 0.75,
+        "insufficient_false_support_rate": 0.5
       },
       "false_supported_ids": [
         "mamba-contradicts",
         "sam2-contradicts",
         "sam2-insufficient",
+        "medsam-contradicts-zh",
         "modernbert-contradicts",
         "modernbert-insufficient",
+        "deepseek-contradicts-zh",
+        "deepseek-insufficient-zh",
         "gemma3-contradicts",
         "gemma3-insufficient"
       ],
-      "false_rejected_ids": [
-        "bitnet-entails-zh",
-        "medsam-entails-zh",
-        "deepseek-entails-zh",
-        "timesfm-entails-zh"
-      ]
+      "false_rejected_ids": []
     },
     "naive_lexical_and_nli": {
       "case_count": 24,
       "metrics": {
-        "binary_support_accuracy": 0.791667,
-        "entailment_recall": 0.375,
+        "binary_support_accuracy": 0.958333,
+        "entailment_recall": 0.875,
         "non_entailment_specificity": 1.0,
         "contradiction_false_support_rate": 0.0,
         "insufficient_false_support_rate": 0.0
       },
       "false_supported_ids": [],
       "false_rejected_ids": [
-        "bitnet-entails-zh",
-        "medsam-entails-zh",
-        "deepseek-entails-zh",
-        "gemma3-entails",
-        "timesfm-entails-zh"
+        "gemma3-entails"
       ]
     },
     "lexical_with_nli_contradiction_veto": {
       "case_count": 24,
       "metrics": {
-        "binary_support_accuracy": 0.75,
-        "entailment_recall": 0.5,
-        "non_entailment_specificity": 0.875,
+        "binary_support_accuracy": 0.875,
+        "entailment_recall": 1.0,
+        "non_entailment_specificity": 0.8125,
         "contradiction_false_support_rate": 0.125,
-        "insufficient_false_support_rate": 0.125
+        "insufficient_false_support_rate": 0.25
       },
       "false_supported_ids": [
         "sam2-insufficient",
+        "deepseek-insufficient-zh",
         "gemma3-contradicts"
       ],
-      "false_rejected_ids": [
-        "bitnet-entails-zh",
-        "medsam-entails-zh",
-        "deepseek-entails-zh",
-        "timesfm-entails-zh"
-      ]
+      "false_rejected_ids": []
     },
     "selected_structural_binding_plus_nli": {
       "case_count": 24,

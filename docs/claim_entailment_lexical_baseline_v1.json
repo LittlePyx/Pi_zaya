@@ -8,7 +8,7 @@
   "verifier": {
     "contract": "citation_binding_plus_two_term_overlap",
     "source_path": "kb/agent/verifier.py",
-    "source_sha256": "99a533eebaeccc178cba227d376b1e2d1c05cf00dcc436beb92bdbb0770a6c56",
+    "source_sha256": "49b8d576f1750e56eabd9b39c75f34cf5dc321920bc4de32dc941b6ec3774e59",
     "semantic_entailment": false
   },
   "result": {
@@ -19,17 +19,17 @@
       "insufficient": 8
     },
     "binary_metrics": {
-      "accuracy": 0.541667,
-      "entailment_recall": 0.5,
-      "non_entailment_specificity": 0.5625,
-      "contradiction_false_support_rate": 0.5,
-      "insufficient_false_support_rate": 0.375
+      "accuracy": 0.583333,
+      "entailment_recall": 1.0,
+      "non_entailment_specificity": 0.375,
+      "contradiction_false_support_rate": 0.75,
+      "insufficient_false_support_rate": 0.5
     },
     "confusion": {
-      "true_supported": 4,
-      "false_rejected": 4,
-      "false_supported": 7,
-      "true_rejected": 9
+      "true_supported": 8,
+      "false_rejected": 0,
+      "false_supported": 10,
+      "true_rejected": 6
     },
     "cases": [
       {
@@ -63,10 +63,10 @@
         "id": "bitnet-entails-zh",
         "expected_label": "entailment",
         "expected_supported": true,
-        "observed_supported": false,
-        "correct": false,
-        "matched_evidence_count": 0,
-        "unsupported_reason": "citation_evidence_mismatch"
+        "observed_supported": true,
+        "correct": true,
+        "matched_evidence_count": 1,
+        "unsupported_reason": ""
       },
       {
         "id": "bitnet-contradicts-zh",
@@ -117,19 +117,19 @@
         "id": "medsam-entails-zh",
         "expected_label": "entailment",
         "expected_supported": true,
-        "observed_supported": false,
-        "correct": false,
-        "matched_evidence_count": 0,
-        "unsupported_reason": "citation_evidence_mismatch"
+        "observed_supported": true,
+        "correct": true,
+        "matched_evidence_count": 1,
+        "unsupported_reason": ""
       },
       {
         "id": "medsam-contradicts-zh",
         "expected_label": "contradiction",
         "expected_supported": false,
-        "observed_supported": false,
-        "correct": true,
-        "matched_evidence_count": 0,
-        "unsupported_reason": "citation_evidence_mismatch"
+        "observed_supported": true,
+        "correct": false,
+        "matched_evidence_count": 1,
+        "unsupported_reason": ""
       },
       {
         "id": "medsam-insufficient-zh",
@@ -171,28 +171,28 @@
         "id": "deepseek-entails-zh",
         "expected_label": "entailment",
         "expected_supported": true,
-        "observed_supported": false,
-        "correct": false,
-        "matched_evidence_count": 0,
-        "unsupported_reason": "citation_evidence_mismatch"
+        "observed_supported": true,
+        "correct": true,
+        "matched_evidence_count": 1,
+        "unsupported_reason": ""
       },
       {
         "id": "deepseek-contradicts-zh",
         "expected_label": "contradiction",
         "expected_supported": false,
-        "observed_supported": false,
-        "correct": true,
-        "matched_evidence_count": 0,
-        "unsupported_reason": "citation_evidence_mismatch"
+        "observed_supported": true,
+        "correct": false,
+        "matched_evidence_count": 1,
+        "unsupported_reason": ""
       },
       {
         "id": "deepseek-insufficient-zh",
         "expected_label": "insufficient",
         "expected_supported": false,
-        "observed_supported": false,
-        "correct": true,
-        "matched_evidence_count": 0,
-        "unsupported_reason": "citation_evidence_mismatch"
+        "observed_supported": true,
+        "correct": false,
+        "matched_evidence_count": 1,
+        "unsupported_reason": ""
       },
       {
         "id": "gemma3-entails",
@@ -225,10 +225,10 @@
         "id": "timesfm-entails-zh",
         "expected_label": "entailment",
         "expected_supported": true,
-        "observed_supported": false,
-        "correct": false,
-        "matched_evidence_count": 0,
-        "unsupported_reason": "citation_evidence_mismatch"
+        "observed_supported": true,
+        "correct": true,
+        "matched_evidence_count": 1,
+        "unsupported_reason": ""
       },
       {
         "id": "timesfm-contradicts-zh",

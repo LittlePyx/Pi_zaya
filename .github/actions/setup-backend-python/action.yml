@@ -5,7 +5,7 @@ inputs:
   python-version:
     description: Python version used by backend CI jobs.
     required: false
-    default: "3.10.11"
+    default: "3.10"
   requirements-file:
     description: Backend requirements file used for pip cache and install.
     required: false

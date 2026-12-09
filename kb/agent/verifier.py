@@ -164,6 +164,30 @@ def _normalize_verifier_text(value: object) -> str:
     return s
 
 
+_VERIFIER_STOPWORDS = {
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "that",
+    "this",
+    "are",
+    "was",
+    "were",
+    "can",
+    "not",
+    "via",
+    "paper",
+    "papers",
+    "study",
+    "article",
+    "using",
+    "used",
+    "uses",
+}
+
+
 def _claim_terms(text: str) -> set[str]:
     norm = _normalize_verifier_text(text)
     if not norm:
@@ -171,9 +195,10 @@ def _claim_terms(text: str) -> set[str]:
     terms = {
         token.lower()
         for token in _TOKEN_RE.findall(norm)
-        if token.lower() not in {"the", "and", "for", "with", "from", "that", "this", "are", "was", "were", "can", "not", "via"}
+        if token.lower() not in _VERIFIER_STOPWORDS
     }
     terms.update(evidence_alignment_tokens(norm))
+    terms.difference_update(_VERIFIER_STOPWORDS)
     return terms
 
 
@@ -223,7 +248,6 @@ def _matched_cited_evidence_sources(
                 str(meta.get("citation_plan_evidence_quote") or ""),
                 deep_snippets,
                 str(meta.get("heading_path") or meta.get("top_heading") or ""),
-                str(meta.get("source_name") or meta.get("title") or ""),
             )
             if part
         )

@@ -59,7 +59,9 @@ def _generation_user_meta(
     if query_scope:
         meta["query_scope"] = query_scope
     meta["retrieval_mode"] = normalize_retrieval_mode(retrieval_mode)
-    meta["reasoning_mode"] = normalize_reasoning_mode(reasoning_mode)
+    normalized_reasoning = normalize_reasoning_mode(reasoning_mode)
+    if normalized_reasoning != "fast":
+        meta["reasoning_mode"] = normalized_reasoning
     if agent_mode:
         meta["agent_mode"] = "research_agent"
         meta["agent_mode_requested"] = True

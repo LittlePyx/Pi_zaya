@@ -46,6 +46,6 @@ def test_committed_shadow_report_is_deterministic_and_non_product() -> None:
     naive = expected["strategies"]["naive_lexical_and_nli"]
     assert selected["metrics"]["entailment_recall"] == 0.875
     assert selected["false_supported_ids"] == ["timesfm-contradicts-zh"]
-    assert naive["metrics"]["entailment_recall"] == 0.375
+    assert naive["metrics"]["entailment_recall"] == 0.875
     assert expected["decision"]["production_effect"] is False
     assert expected["decision"]["ordinary_user_status_exposed"] is False

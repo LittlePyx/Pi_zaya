@@ -667,18 +667,27 @@ def _meaningful_numbers(text: str) -> list[str]:
 def _is_epistemic_retrieval_limit(plain: str) -> bool:
     """Recognize complete, nonnumeric limits on what retrieved evidence proves."""
     plain = re.sub(r"^(?:结论|Conclusion|Verdict)[：:]\s*", "", plain, flags=re.I)
-    if re.match(
-        r"^(?:"
-        r"The\s+current\s+retrieval\s+did\s+not\s+find\s+(?:direct\s+)?evidence\b"
-        r"|None\s+of\s+the\s+(?:[a-z0-9-]+\s+)?retrieved\s+(?:documents?|papers?|snippets?|passages?|sources?)\b.{0,40}\b(?:mention|discuss|address|cover|contain)\b"
-        r"|No\s+(?:retrieved\s+)?(?:snippet|document|paper|passage|source)\s+(?:contains?|mentions?|addresses?|discusses?)\b"
-        r"|(?:Therefore,\s+)?based\s+(?:solely\s+)?on\s+the\s+retrieved\b.{0,80}\bcontains?\s+no\s+(?:paper|evidence|study|document)\b"
-        r"|To\s+locate\s+such\s+papers?,\s+consider\s+searching\b"
-        r"|(?:当前|本次|现有)检索(?:到的)?(?:文献|结果|片段|证据|内容)?(?:中)?(?:均)?(?:未发现|未找到|未提及|未包含|没有找到|没有关于)"
-        r"|(?:当前)?文献库(?:中)?(?:检索到的)?(?:文献|片段|论文)?(?:均)?(?:未提及|未包含|未涉及|没有关于)"
-        r")",
-        plain,
-        flags=re.IGNORECASE,
+    if (
+        not _meaningful_numbers(plain)
+        and not re.search(
+            r"(?:证明|表明|说明|断言|但|不过|however\b|but\b|proves?\b|shows?\s+that\b)"
+            r".*?(?:不存在|全文(?:没有|无)|does\s+not\s+exist|do\s+not\s+exist)",
+            plain,
+            flags=re.IGNORECASE,
+        )
+        and re.match(
+            r"^(?:"
+            r"The\s+current\s+retrieval\s+did\s+not\s+find\s+(?:direct\s+)?evidence\b"
+            r"|None\s+of\s+the\s+(?:[a-z0-9-]+\s+)?retrieved\s+(?:documents?|papers?|snippets?|passages?|sources?)\b.{0,40}\b(?:mention|discuss|address|cover|contain)\b"
+            r"|No\s+(?:retrieved\s+)?(?:snippet|document|paper|passage|source)\s+(?:contains?|mentions?|addresses?|discusses?)\b"
+            r"|(?:Therefore,\s+)?based\s+(?:solely\s+)?on\s+the\s+retrieved\b.{0,80}\bcontains?\s+no\s+(?:paper|evidence|study|document)\b"
+            r"|To\s+locate\s+such\s+papers?,\s+consider\s+searching\b"
+            r"|(?:当前|本次|现有)检索(?:到的)?(?:文献|结果|片段|证据|内容)?(?:中)?(?:均)?(?:未发现|未找到|未提及|未包含|没有找到|没有关于)"
+            r"|(?:当前)?文献库(?:中)?(?:检索到的)?(?:文献|片段|论文)?(?:均)?(?:未提及|未包含|未涉及|没有关于)"
+            r")",
+            plain,
+            flags=re.IGNORECASE,
+        )
     ):
         return True
     return bool(

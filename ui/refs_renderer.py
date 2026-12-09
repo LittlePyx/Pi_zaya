@@ -6,6 +6,7 @@ import logging
 import os
 import re
 import subprocess
+import tempfile
 import time
 import difflib
 from functools import lru_cache
@@ -116,6 +117,9 @@ def _is_temp_source_path(source_path: str) -> bool:
         return True
     p = Path(s)
     parts = [str(x).strip().lower() for x in p.parts]
+    sys_tmp = [str(x).strip().lower() for x in Path(tempfile.gettempdir()).parts]
+    if sys_tmp and parts[: len(sys_tmp)] == sys_tmp:
+        parts = parts[len(sys_tmp) :]
     name = p.name.lower()
     stem = p.stem.lower()
     if any(x in {"temp", "__pycache__"} for x in parts):
