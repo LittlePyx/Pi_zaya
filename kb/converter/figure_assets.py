@@ -6,7 +6,7 @@ import os
 import re
 from collections import Counter
 from pathlib import Path
-from typing import Any, Iterable, Mapping
+from typing import Any, Iterable, Mapping, Sequence
 
 try:
     import fitz
@@ -417,14 +417,39 @@ def _expected_pixels(row: Mapping[str, Any], *, target_dpi: int) -> tuple[int, i
     )
 
 
+def _visible_bbox_width_height(
+    row: Mapping[str, Any],
+    *,
+    page_rect: tuple[float, float, float, float] | None = None,
+) -> tuple[float, float]:
+    bbox = _float_list(row.get("bbox"))
+    if len(bbox) < 4:
+        return 0.0, 0.0
+    crop = _float_list(row.get("crop_bbox"))
+    x0, y0, x1, y1 = float(bbox[0]), float(bbox[1]), float(bbox[2]), float(bbox[3])
+    if page_rect is not None:
+        x0 = max(float(page_rect[0]), x0)
+        y0 = max(float(page_rect[1]), y0)
+        x1 = min(float(page_rect[2]), x1)
+        y1 = min(float(page_rect[3]), y1)
+    else:
+        raw_x0 = x0
+        x0 = max(0.0, x0)
+        y0 = max(0.0, y0)
+        if len(crop) >= 4 and raw_x0 < 0.0 and float(crop[0]) <= 1.0 and x1 > float(crop[2]):
+            x1 = min(x1, max(float(crop[2]), 612.0))
+    return max(0.0, x1 - x0), max(0.0, y1 - y0)
+
+
 def _is_suspicious_crop(
     row: Mapping[str, Any],
     *,
     actual: tuple[int, int],
     content_stats: Mapping[str, float],
+    page_rect: tuple[float, float, float, float] | None = None,
 ) -> tuple[bool, str, dict[str, Any]]:
     crop_w, crop_h = _rect_width_height(row.get("crop_bbox") or row.get("bbox"))
-    bbox_w, bbox_h = _rect_width_height(row.get("bbox"))
+    bbox_w, bbox_h = _visible_bbox_width_height(row, page_rect=page_rect)
     actual_w, actual_h = int(actual[0] or 0), int(actual[1] or 0)
     extra: dict[str, Any] = {}
 
@@ -475,10 +500,36 @@ def _is_suspicious_crop(
     return False, "", extra
 
 
+def _above_text_obstacle_y1(
+    text_blocks: Iterable[Sequence[Any]] | None,
+    *,
+    crop: Sequence[float],
+    bbox: Sequence[float],
+) -> float | None:
+    if not text_blocks or len(crop) < 4 or len(bbox) < 4:
+        return None
+    cx0, cx1 = float(crop[0]), float(crop[2])
+    by_limit = float(bbox[1]) + 2.0
+    best: float | None = None
+    for block in text_blocks:
+        if len(block) < 5:
+            continue
+        txt = str(block[4] or "").strip()
+        if not txt:
+            continue
+        bx0, _by0, bx1, by1 = float(block[0]), float(block[1]), float(block[2]), float(block[3])
+        if bx1 <= cx0 or bx0 >= cx1:
+            continue
+        if by1 <= by_limit and (best is None or by1 > best):
+            best = by1
+    return best
+
+
 def _is_top_edge_clipped(
     row: Mapping[str, Any],
     *,
     content_stats: Mapping[str, float],
+    above_obstacle_y1: float | None = None,
 ) -> tuple[bool, str, dict[str, Any]]:
     crop = _float_list(row.get("crop_bbox"))
     bbox = _float_list(row.get("bbox"))
@@ -497,6 +548,13 @@ def _is_top_edge_clipped(
         return False, "", extra
 
     required_top_pad = max(7.5, min(18.0, crop_h * 0.03))
+    if (
+        above_obstacle_y1 is not None
+        and (float(bbox[1]) - float(above_obstacle_y1)) < required_top_pad + 3.0
+        and float(crop[1]) <= float(above_obstacle_y1) + 9.5
+    ):
+        return False, "", extra
+
     edge_dark = float(content_stats.get("top_edge_dark_ratio") or 0.0)
     edge_non_white = float(content_stats.get("top_edge_non_white_ratio") or 0.0)
     band_dark = float(content_stats.get("top_band_dark_ratio") or 0.0)
@@ -558,6 +616,29 @@ def scan_figure_asset_quality(
     rows = _asset_rows_from_markdown(md, rows)
     rows = _fallback_asset_rows(assets_dir, rows) if assets_dir.exists() else rows
 
+    source_pdf = Path(source_pdf_path).expanduser() if source_pdf_path else None
+    pdf_doc = None
+    page_layout_cache: dict[int, tuple[tuple[float, float, float, float] | None, list[Any]]] = {}
+    if fitz is not None and source_pdf and source_pdf.is_file():
+        try:
+            pdf_doc = fitz.open(str(source_pdf))
+        except Exception:
+            pdf_doc = None
+
+    def _page_layout(page_no: int) -> tuple[tuple[float, float, float, float] | None, list[Any]]:
+        if pdf_doc is None or page_no <= 0 or page_no > len(pdf_doc):
+            return None, []
+        if page_no not in page_layout_cache:
+            try:
+                page_obj = pdf_doc[page_no - 1]
+                pr = page_obj.rect
+                rect_tuple = (float(pr.x0), float(pr.y0), float(pr.x1), float(pr.y1))
+                blocks = list(page_obj.get_text("blocks") or [])
+            except Exception:
+                rect_tuple, blocks = None, []
+            page_layout_cache[page_no] = (rect_tuple, blocks)
+        return page_layout_cache[page_no]
+
     hash_groups: dict[str, list[dict[str, Any]]] = {}
     seen_issue_keys: set[tuple[str, str]] = set()
 
@@ -568,117 +649,143 @@ def scan_figure_asset_quality(
         seen_issue_keys.add(key)
         issues.append(issue)
 
-    for row in rows:
-        asset_name = _clean_asset_name(row.get("asset_name") or row.get("asset_name_raw") or row.get("asset_name_alias"))
-        if not asset_name:
-            continue
-        asset_path = assets_dir / asset_name
-        detail: dict[str, Any] = {
-            "asset_name": asset_name,
-            "page": int(row.get("page") or 0),
-            "figure_number": _figure_number(row),
-            "exists": False,
-            "width": 0,
-            "height": 0,
-            "expected_width": 0,
-            "expected_height": 0,
-            "issue_codes": [],
-        }
+    try:
+        for row in rows:
+            asset_name = _clean_asset_name(row.get("asset_name") or row.get("asset_name_raw") or row.get("asset_name_alias"))
+            if not asset_name:
+                continue
+            page_no = int(row.get("page") or 0)
+            asset_path = assets_dir / asset_name
+            detail: dict[str, Any] = {
+                "asset_name": asset_name,
+                "page": page_no,
+                "figure_number": _figure_number(row),
+                "exists": False,
+                "width": 0,
+                "height": 0,
+                "expected_width": 0,
+                "expected_height": 0,
+                "issue_codes": [],
+            }
 
-        try:
-            file_size = asset_path.stat().st_size if asset_path.exists() else 0
-        except Exception:
-            file_size = 0
-        detail["file_size"] = int(file_size)
-        if (not asset_path.exists()) or file_size < 256:
-            add_issue(
-                _issue(
-                    code="missing_asset",
-                    severity="error",
-                    row=row,
-                    message="figure asset is missing or too small to be a valid image",
-                )
-            )
-            detail["issue_codes"].append("missing_asset")
-            asset_details.append(detail)
-            continue
-
-        actual = _image_dimensions(asset_path)
-        detail["exists"] = True
-        detail["width"] = int(actual[0] or 0)
-        detail["height"] = int(actual[1] or 0)
-        if actual[0] <= 0 or actual[1] <= 0:
-            add_issue(
-                _issue(
-                    code="invalid_image",
-                    severity="error",
-                    row=row,
-                    message="figure asset exists but cannot be decoded as an image",
-                    actual=actual,
-                )
-            )
-            detail["issue_codes"].append("invalid_image")
-            asset_details.append(detail)
-            continue
-
-        expected = _expected_pixels(row, target_dpi=dpi)
-        detail["expected_width"] = int(expected[0] or 0)
-        detail["expected_height"] = int(expected[1] or 0)
-        if expected[0] > 0 and expected[1] > 0:
-            dpi_x = float(actual[0]) * 72.0 / max(1.0, _rect_width_height(row.get("crop_bbox") or row.get("bbox"))[0])
-            dpi_y = float(actual[1]) * 72.0 / max(1.0, _rect_width_height(row.get("crop_bbox") or row.get("bbox"))[1])
-            detail["estimated_dpi"] = int(round(min(dpi_x, dpi_y)))
-            if actual[0] < expected[0] * 0.88 or actual[1] < expected[1] * 0.88:
+            try:
+                file_size = asset_path.stat().st_size if asset_path.exists() else 0
+            except Exception:
+                file_size = 0
+            detail["file_size"] = int(file_size)
+            if (not asset_path.exists()) or file_size < 256:
                 add_issue(
                     _issue(
-                        code="low_resolution",
-                        severity="warning",
+                        code="missing_asset",
+                        severity="error",
                         row=row,
-                        message="figure asset was rendered below the configured figure DPI",
-                        actual=actual,
-                        expected=expected,
-                        extra={"estimated_dpi": detail["estimated_dpi"]},
+                        message="figure asset is missing or too small to be a valid image",
                     )
                 )
-                detail["issue_codes"].append("low_resolution")
+                detail["issue_codes"].append("missing_asset")
+                asset_details.append(detail)
+                continue
 
-        content_stats = _image_content_stats(asset_path)
-        suspicious, reason, extra = _is_suspicious_crop(row, actual=actual, content_stats=content_stats)
-        if suspicious:
-            add_issue(
-                _issue(
-                    code="suspicious_crop",
-                    severity="warning",
-                    row=row,
-                    message=reason,
-                    actual=actual,
-                    expected=expected,
-                    extra=extra,
+            actual = _image_dimensions(asset_path)
+            detail["exists"] = True
+            detail["width"] = int(actual[0] or 0)
+            detail["height"] = int(actual[1] or 0)
+            if actual[0] <= 0 or actual[1] <= 0:
+                add_issue(
+                    _issue(
+                        code="invalid_image",
+                        severity="error",
+                        row=row,
+                        message="figure asset exists but cannot be decoded as an image",
+                        actual=actual,
+                    )
                 )
-            )
-            detail["issue_codes"].append("suspicious_crop")
+                detail["issue_codes"].append("invalid_image")
+                asset_details.append(detail)
+                continue
 
-        top_clipped, reason, extra = _is_top_edge_clipped(row, content_stats=content_stats)
-        if top_clipped:
-            add_issue(
-                _issue(
-                    code="top_edge_clipped",
-                    severity="warning",
-                    row=row,
-                    message=reason,
-                    actual=actual,
-                    expected=expected,
-                    extra=extra,
+            expected = _expected_pixels(row, target_dpi=dpi)
+            detail["expected_width"] = int(expected[0] or 0)
+            detail["expected_height"] = int(expected[1] or 0)
+            if expected[0] > 0 and expected[1] > 0:
+                dpi_x = float(actual[0]) * 72.0 / max(1.0, _rect_width_height(row.get("crop_bbox") or row.get("bbox"))[0])
+                dpi_y = float(actual[1]) * 72.0 / max(1.0, _rect_width_height(row.get("crop_bbox") or row.get("bbox"))[1])
+                detail["estimated_dpi"] = int(round(min(dpi_x, dpi_y)))
+                if actual[0] < expected[0] * 0.88 or actual[1] < expected[1] * 0.88:
+                    add_issue(
+                        _issue(
+                            code="low_resolution",
+                            severity="warning",
+                            row=row,
+                            message="figure asset was rendered below the configured figure DPI",
+                            actual=actual,
+                            expected=expected,
+                            extra={"estimated_dpi": detail["estimated_dpi"]},
+                        )
+                    )
+                    detail["issue_codes"].append("low_resolution")
+
+            page_rect, page_blocks = _page_layout(page_no)
+            crop_vals = _float_list(row.get("crop_bbox"))
+            bbox_vals = _float_list(row.get("bbox"))
+            above_obstacle_y1 = _above_text_obstacle_y1(
+                page_blocks,
+                crop=crop_vals,
+                bbox=bbox_vals,
+            )
+
+            content_stats = _image_content_stats(asset_path)
+            suspicious, reason, extra = _is_suspicious_crop(
+                row,
+                actual=actual,
+                content_stats=content_stats,
+                page_rect=page_rect,
+            )
+            if suspicious:
+                add_issue(
+                    _issue(
+                        code="suspicious_crop",
+                        severity="warning",
+                        row=row,
+                        message=reason,
+                        actual=actual,
+                        expected=expected,
+                        extra=extra,
+                    )
                 )
+                detail["issue_codes"].append("suspicious_crop")
+
+            top_clipped, reason, extra = _is_top_edge_clipped(
+                row,
+                content_stats=content_stats,
+                above_obstacle_y1=above_obstacle_y1,
             )
-            detail["issue_codes"].append("top_edge_clipped")
+            if top_clipped:
+                add_issue(
+                    _issue(
+                        code="top_edge_clipped",
+                        severity="warning",
+                        row=row,
+                        message=reason,
+                        actual=actual,
+                        expected=expected,
+                        extra=extra,
+                    )
+                )
+                detail["issue_codes"].append("top_edge_clipped")
 
-        if not _is_alias_asset(asset_name):
-            digest = _sha1_file(asset_path)
-            if digest:
-                hash_groups.setdefault(digest, []).append({"row": row, "actual": actual, "expected": expected})
+            if not _is_alias_asset(asset_name):
+                digest = _sha1_file(asset_path)
+                if digest:
+                    hash_groups.setdefault(digest, []).append({"row": row, "actual": actual, "expected": expected})
 
-        asset_details.append(detail)
+            asset_details.append(detail)
+    finally:
+        if pdf_doc is not None:
+            try:
+                pdf_doc.close()
+            except Exception:
+                pass
 
     for group in hash_groups.values():
         unique_assets = {
@@ -766,3 +873,129 @@ def summarize_figure_asset_quality_reports(reports: Iterable[Mapping[str, Any]])
         "issue_counts": dict(issue_counts),
         "severity_counts": dict(severity_counts),
     }
+
+
+def _update_asset_crop_metadata(
+    assets_dir: Path,
+    *,
+    asset_name: str,
+    page_no: int,
+    new_crop: list[float],
+) -> None:
+    target_key = _clean_asset_name(asset_name).lower()
+    if not target_key or len(new_crop) < 4:
+        return
+    rounded = [round(float(v), 4) for v in new_crop[:4]]
+    for idx_path in [assets_dir / "figure_index.json", assets_dir / f"page_{page_no}_fig_index.json"]:
+        payload = _load_json(idx_path)
+        if not isinstance(payload, dict) or not isinstance(payload.get("figures"), list):
+            continue
+        changed = False
+        for item in payload["figures"]:
+            if not isinstance(item, dict):
+                continue
+            names = {
+                _clean_asset_name(item.get("asset_name")).lower(),
+                _clean_asset_name(item.get("asset_name_raw")).lower(),
+                _clean_asset_name(item.get("asset_name_alias")).lower(),
+            }
+            if target_key in names:
+                item["crop_bbox"] = rounded
+                changed = True
+        if changed:
+            idx_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+    stem = Path(asset_name).stem
+    meta_path = assets_dir / f"{stem}.meta.json"
+    meta_payload = _load_json(meta_path)
+    if isinstance(meta_payload, dict):
+        meta_payload["crop_bbox"] = rounded
+        meta_path.write_text(json.dumps(meta_payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+def refresh_figure_assets_from_pdf(
+    md_path: Path | str,
+    source_pdf_path: Path | str,
+    *,
+    target_dpi: int | None = None,
+) -> dict[str, Any]:
+    """Deterministically re-render low-DPI or expandable top-clipped figure assets from source PDF."""
+    md = Path(md_path).expanduser()
+    pdf = Path(source_pdf_path).expanduser()
+    dpi = resolve_target_figure_asset_dpi(figure_dpi=target_dpi) if target_dpi else resolve_target_figure_asset_dpi()
+    before = scan_figure_asset_quality(md, source_pdf_path=pdf, target_dpi=dpi)
+    if fitz is None or not md.is_file() or not pdf.is_file():
+        return {"ok": False, "refreshed": 0, "before": before, "after": before}
+
+    assets_dir = md.parent / "assets"
+    rows_by_name = {
+        _clean_asset_name(r.get("asset_name") or r.get("asset_name_raw")).lower(): r
+        for r in _load_figure_rows(assets_dir)
+        if _clean_asset_name(r.get("asset_name") or r.get("asset_name_raw"))
+    }
+    flagged_by_asset: dict[str, set[str]] = {}
+    for issue in list(before.get("issues") or []):
+        name = _clean_asset_name(issue.get("asset_name")).lower()
+        code = str(issue.get("code") or "").strip().lower()
+        if name and code in {"low_resolution", "top_edge_clipped", "missing_asset", "invalid_image"}:
+            flagged_by_asset.setdefault(name, set()).add(code)
+
+    if not flagged_by_asset:
+        return {"ok": True, "refreshed": 0, "before": before, "after": before}
+
+    refreshed = 0
+    doc = fitz.open(str(pdf))
+    try:
+        for asset_key, codes in flagged_by_asset.items():
+            row = rows_by_name.get(asset_key)
+            if not isinstance(row, Mapping):
+                continue
+            page_no = int(row.get("page") or 0)
+            if page_no <= 0 or page_no > len(doc):
+                continue
+            crop = _float_list(row.get("crop_bbox") or row.get("bbox"))
+            bbox = _float_list(row.get("bbox") or crop)
+            if len(crop) < 4:
+                continue
+            page_obj = doc[page_no - 1]
+            pr = page_obj.rect
+            x0 = max(float(pr.x0), float(crop[0]))
+            y0 = max(float(pr.y0), float(crop[1]))
+            x1 = min(float(pr.x1), float(crop[2]))
+            y1 = min(float(pr.y1), float(crop[3]))
+            if x1 <= x0 + 1.0 or y1 <= y0 + 1.0:
+                continue
+
+            if "top_edge_clipped" in codes and len(bbox) >= 4:
+                blocks = list(page_obj.get_text("blocks") or [])
+                above_y1 = _above_text_obstacle_y1(blocks, crop=[x0, y0, x1, y1], bbox=bbox)
+                crop_h = max(1.0, y1 - y0)
+                req_pad = max(7.5, min(18.0, crop_h * 0.03))
+                floor_y0 = max(float(pr.y0), (float(above_y1) + 2.5) if above_y1 is not None else float(pr.y0))
+                desired_y0 = max(floor_y0, float(bbox[1]) - (req_pad + 2.5))
+                if desired_y0 < float(bbox[1]) - 1.0:
+                    y0 = desired_y0
+
+            clip_list = [x0, y0, x1, y1]
+            asset_name = _clean_asset_name(row.get("asset_name") or asset_key)
+            out_path = assets_dir / asset_name
+            pix = page_obj.get_pixmap(clip=fitz.Rect(*clip_list), dpi=dpi)
+            pix.save(str(out_path))
+            alias_name = _clean_asset_name(row.get("asset_name_alias"))
+            if alias_name and alias_name.lower() != asset_name.lower():
+                alias_path = assets_dir / alias_name
+                if alias_path.exists():
+                    alias_path.write_bytes(out_path.read_bytes())
+            if any(abs(clip_list[i] - float(crop[i])) > 0.05 for i in range(4)):
+                _update_asset_crop_metadata(
+                    assets_dir,
+                    asset_name=asset_name,
+                    page_no=page_no,
+                    new_crop=clip_list,
+                )
+            refreshed += 1
+    finally:
+        doc.close()
+
+    after = scan_figure_asset_quality(md, source_pdf_path=pdf, target_dpi=dpi)
+    return {"ok": True, "refreshed": refreshed, "before": before, "after": after}

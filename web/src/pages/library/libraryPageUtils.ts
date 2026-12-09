@@ -629,7 +629,7 @@ export function conversionRepairAttemptLabel(
 ) {
   const status = normalizeTextValue(attempt?.status).toLowerCase()
   if (status === 'queued' || status === 'running') return S.lib_quality_gate_queued
-  if (status === 'autofixed' || status === 'fixed') return S.lib_quality_gate_autofixed
+  if (status === 'autofixed' || status === 'fixed' || status === 'autofix') return S.lib_quality_gate_autofixed
   if (status === 'success' || status === 'resolved' || status === 'ready' || status === 'accepted') return S.lib_quality_gate_ready
   if (status === 'rolled_back') return S.lib_quality_gate_rolled_back
   if (status === 'partial') return S.lib_quality_gate_partial
@@ -1072,13 +1072,18 @@ export function hasConversionQualityIssue(item: LibraryFileItem) {
   const planAction = normalizeTextValue(report?.repair_plan?.action || report?.quality_center?.action).toLowerCase()
   const indexState = normalizeTextValue(item.index_state).toLowerCase()
   const remainingCodes = Array.isArray(report?.remaining_issue_codes) ? report?.remaining_issue_codes || [] : []
-  const gateReady = ['ready', 'success', 'resolved', 'autofixed', 'fixed'].includes(latestStatus)
+  const authoritativelyClean = Boolean(quality)
+    && report?.stale !== true
     && !conversionQualityNeedsReview(quality)
     && remainingCodes.length === 0
     && !report?.needs_reconvert
+    && !sourceTextLoss
     && !report?.auto_repair_unsafe
+    && (!planAction || planAction === 'none')
+    && (!centerStatus || centerStatus === 'ready' || centerStatus === 'none')
     && (!indexState || indexState === 'ready')
-  if (gateReady) return false
+    && !['queued', 'running'].includes(latestStatus)
+  if (authoritativelyClean) return false
   return Boolean(quality?.has_review_issue)
     || Boolean(report?.needs_reconvert)
     || sourceTextLoss

@@ -1042,14 +1042,34 @@ def write_conversion_quality_result(
     if retry_pages and str(repair_plan.get("action") or "").strip().lower() == "reconvert":
         repair_plan["retry_pages"] = sorted(set(retry_pages))[:500]
     recommended_action = str(repair_plan.get("action") or "review")
+    now_iso = datetime.now().isoformat(timespec="seconds")
     prev_attempts = prev.get("repair_attempts") if isinstance(prev.get("repair_attempts"), list) else []
     prev_attempts = [item for item in prev_attempts if isinstance(item, dict)][-MAX_CONVERSION_REPAIR_ATTEMPTS:]
     latest_attempt = prev.get("latest_repair_attempt") if isinstance(prev.get("latest_repair_attempt"), dict) else (prev_attempts[-1] if prev_attempts else {})
+    prev_latest_status = str((latest_attempt or {}).get("status") or "").strip().lower()
+    if (
+        not remaining
+        and recommended_action == "none"
+        and not retry_pages
+        and not bool(repair.get("unsafe"))
+        and prev_latest_status in {"blocked", "failed", "error", "partial", "autofix"}
+    ):
+        latest_attempt = {
+            "event": "quality_gate_verified",
+            "status": "ready",
+            "action": "none",
+            "issue_codes": [],
+            "source": "quality_gate",
+            "reason": "Conversion quality verified ready.",
+            "detail": "All previously tracked conversion quality issues are resolved.",
+            "created_at": now_iso,
+        }
+        prev_attempts = [*prev_attempts, latest_attempt][-MAX_CONVERSION_REPAIR_ATTEMPTS:]
     payload = {
         "schema_version": 1,
         "quality_rules_version": CONVERSION_QUALITY_RULES_VERSION,
         "kind": "conversion_quality_result",
-        "generated_at": datetime.now().isoformat(timespec="seconds"),
+        "generated_at": now_iso,
         "md_path": str(path),
         "md_mtime_ns": md_stat["mtime_ns"],
         "md_size": md_stat["size"],

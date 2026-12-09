@@ -172,8 +172,15 @@ export function LibraryFileQualityLine({
   const latestQualityRepairAttempt = qualityReport?.latest_repair_attempt || null
   const latestQualityRepairAttemptStatus = normalizeTextValue(latestQualityRepairAttempt?.status).toLowerCase()
   const latestQualityRepairAttemptLabel = conversionRepairAttemptLabel(latestQualityRepairAttempt, S)
+  const sourceQualityHasActionableIssues = Boolean(
+    sourceQuality?.source_text_loss
+    || sourceQuality?.references_before_body
+    || qualityCenterIssueLabels.length > 0
+    || qualityReport?.needs_reconvert
+  )
   const latestQualityRepairAttemptTone =
     ['success', 'resolved', 'ready', 'accepted', 'autofixed', 'fixed'].includes(latestQualityRepairAttemptStatus)
+    || (latestQualityRepairAttemptStatus === 'autofix' && sourceReadiness.qaReady && !sourceQualityHasActionableIssues)
       ? 'is-success'
       : ['error', 'failed', 'blocked'].includes(latestQualityRepairAttemptStatus)
         ? 'is-error'
@@ -186,12 +193,6 @@ export function LibraryFileQualityLine({
   const referenceMetricLabel = sourceDocumentType === 'supplementary' && referenceCount <= 0
     ? 'refs n/a'
     : `refs ${referenceCount}`
-  const sourceQualityHasActionableIssues = Boolean(
-    sourceQuality?.source_text_loss
-    || sourceQuality?.references_before_body
-    || qualityCenterIssueLabels.length > 0
-    || qualityReport?.needs_reconvert
-  )
   const showSourceQualityBadges = Boolean(qualityCenterBadges.length)
     && (
       !['ready', 'none'].includes(qualityCenterStatus)
@@ -199,10 +200,21 @@ export function LibraryFileQualityLine({
       || !sourceReadiness.qaReady
     )
   const visibleQualityCenterBadges = showSourceQualityBadges ? qualityCenterBadges : []
+  const currentQualityVerifiedClean = sourceReadiness.qaReady
+    && qualityReport?.stale !== true
+    && !sourceQualityHasActionableIssues
+    && qualityIssues.length === 0
+    && targetedRepairPages.length === 0
   const showLatestQualityRepairAttempt = Boolean(latestQualityRepairAttempt)
     && (
-      ['queued', 'running', 'partial', 'blocked', 'failed', 'error'].includes(latestQualityRepairAttemptStatus)
-      || (!sourceReadiness.qaReady && Boolean(latestQualityRepairAttemptStatus))
+      ['queued', 'running'].includes(latestQualityRepairAttemptStatus)
+      || (
+        !currentQualityVerifiedClean
+        && (
+          ['partial', 'blocked', 'failed', 'error'].includes(latestQualityRepairAttemptStatus)
+          || (!sourceReadiness.qaReady && Boolean(latestQualityRepairAttemptStatus))
+        )
+      )
     )
 
   return (

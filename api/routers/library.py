@@ -6,6 +6,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import uuid
@@ -132,7 +133,8 @@ from kb.user_issue_store import record_library_quality_issues
 router = APIRouter(prefix="/api/library", tags=["library"])
 _RENAME_SUGGEST_CACHE: dict[str, dict] = {}
 _CONVERSION_QUALITY_CACHE: dict[str, tuple[int, int, int, int, int, dict]] = {}
-_RESEARCH_QA_EVAL_ROOT = Path("test_results") / "research_qa_eval"
+_DEFAULT_RESEARCH_QA_EVAL_ROOT = Path("test_results") / "research_qa_eval"
+_RESEARCH_QA_EVAL_ROOT = _DEFAULT_RESEARCH_QA_EVAL_ROOT
 _QUALITY_REPAIR_RUN_LOCK = threading.RLock()
 _QUALITY_REPAIR_ADVANCE_IN_FLIGHT: set[str] = set()
 
@@ -2337,20 +2339,28 @@ def _research_qa_repair_actions(
     return actions[:6]
 
 
+def _active_research_qa_eval_root() -> Path:
+    if _RESEARCH_QA_EVAL_ROOT != _DEFAULT_RESEARCH_QA_EVAL_ROOT:
+        return _RESEARCH_QA_EVAL_ROOT
+    if os.environ.get("PYTEST_CURRENT_TEST"):
+        return Path(tempfile.gettempdir()) / f"pi_zaya_pytest_eval_{os.getpid()}"
+    return _RESEARCH_QA_EVAL_ROOT
+
+
 def _research_qa_rerun_history_path() -> Path:
-    return _RESEARCH_QA_EVAL_ROOT / "rerun_history.jsonl"
+    return _active_research_qa_eval_root() / "rerun_history.jsonl"
 
 
 def _quality_action_history_path() -> Path:
-    return _RESEARCH_QA_EVAL_ROOT / "action_history.jsonl"
+    return _active_research_qa_eval_root() / "action_history.jsonl"
 
 
 def _quality_repair_runs_path() -> Path:
-    return _RESEARCH_QA_EVAL_ROOT / "repair_runs.jsonl"
+    return _active_research_qa_eval_root() / "repair_runs.jsonl"
 
 
 def _reader_locate_events_path() -> Path:
-    return _RESEARCH_QA_EVAL_ROOT / "reader_locate_events.jsonl"
+    return _active_research_qa_eval_root() / "reader_locate_events.jsonl"
 
 
 _READER_LOCATE_GOOD_STATUSES = {"exact", "block"}
