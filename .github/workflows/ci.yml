@@ -8,7 +8,7 @@ on:
 jobs:
   frontend:
     name: Frontend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -107,7 +107,7 @@ jobs:
 
   backend:
     name: Backend
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 20
 
     steps:
@@ -124,7 +124,7 @@ jobs:
 
   quality_gates:
     name: Quality gates
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 15
 
     steps:
@@ -262,7 +262,7 @@ jobs:
 
   build_and_test:
     name: CI summary
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     needs:
       - frontend
       - backend

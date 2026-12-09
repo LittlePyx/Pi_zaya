@@ -8,7 +8,7 @@
     },
     "lexical_report": {
       "path": "docs/claim_entailment_lexical_baseline_v1.json",
-      "sha256": "8e61dc666b8e92b35d16791483143fc812845d04cae9b7c4bb6fbcc2320797dc"
+      "sha256": "35be8c07238d7b4b224e4a8229f3846a235dccc5feba658ed2be0d0ebd6b92bf"
     },
     "nli_report": {
       "path": "docs/claim_entailment_nli_baseline_v1.json",

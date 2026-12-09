@@ -8,7 +8,7 @@
   "verifier": {
     "contract": "citation_binding_plus_two_term_overlap",
     "source_path": "kb/agent/verifier.py",
-    "source_sha256": "49b8d576f1750e56eabd9b39c75f34cf5dc321920bc4de32dc941b6ec3774e59",
+    "source_sha256": "d5aea16f18eebcc8a83f06cc5fa1004e9dbb0924e8d8468a0a53d48fd7ed8b00",
     "semantic_entailment": false
   },
   "result": {

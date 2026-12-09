@@ -178,13 +178,6 @@ _VERIFIER_STOPWORDS = {
     "can",
     "not",
     "via",
-    "paper",
-    "papers",
-    "study",
-    "article",
-    "using",
-    "used",
-    "uses",
 }
 
 
