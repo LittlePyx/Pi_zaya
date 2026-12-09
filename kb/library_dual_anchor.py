@@ -146,6 +146,44 @@ def _block_to_hit(base_hit: dict[str, Any], block: dict[str, Any], *, score: flo
     }
 
 
+_PROS_AND_CONS_BOTH_RE = re.compile(
+    r"(?i)(?:优缺点|优势.{0,14}(?:缺点|局限|挑战|不足|瓶颈)|"
+    r"\bpros?\s+and\s+cons?\b|\badvantages?\s+and\s+(?:disadvantages?|limitations?|drawbacks?)\b|"
+    r"\bstrengths?\s+and\s+(?:weaknesses|limitations?)\b)"
+)
+_PROS_CUE_PATTERNS = (
+    r"\badvantages?\b",
+    r"\btwo\s+major\s+advantages?\b",
+    r"\bbenefits?\b",
+    r"\bstrengths?\b",
+    r"\bmerits?\b",
+    r"\bsuperior\b",
+    r"\blow[- ]cost\b",
+)
+_OPEN_MULTI_PAPER_INTENT_RE = re.compile(
+    r"(?i)(?:综述|哪些(?:论文|文献|工作|方法|研究)|其他(?:论文|文献|工作)|对比|比较|相比|区别|异同|关系|主线|搭配|"
+    r"\b(?:versus|vs\.?|compare|compared\s+with|other\s+papers|which\s+papers|reviews?|surveys?|relationship)\b)"
+)
+_ADDITIONAL_UNNAMED_PAPERS_RE = re.compile(
+    r"(?i)(?:还有哪些|其他(?:论文|文献|综述)|other\s+papers|what\s+other)"
+)
+
+
+def _focus_explicitly_named_library_hits(hits: list[dict[str, Any]], prompt: str) -> list[dict[str, Any]]:
+    if len(hits) <= 1:
+        return hits
+    explicit_hits = [
+        h
+        for h in hits
+        if float(((h.get("meta") or {}) if isinstance(h.get("meta"), dict) else {}).get("explicit_doc_match_score") or 0.0) >= 7.5
+    ]
+    if len(explicit_hits) >= 2 and not _ADDITIONAL_UNNAMED_PAPERS_RE.search(prompt):
+        return explicit_hits
+    if len(explicit_hits) == 1 and not _OPEN_MULTI_PAPER_INTENT_RE.search(prompt):
+        return explicit_hits
+    return hits
+
+
 def enrich_library_hits_with_complementary_passages(
     answer_hits: list[dict[str, Any]],
     *,
@@ -158,7 +196,9 @@ def enrich_library_hits_with_complementary_passages(
     if not hits:
         return hits
     q = str(prompt or "").strip()
+    hits = _focus_explicitly_named_library_hits(hits, q)
     wants_limits = bool(_LIMITS_FACET_RE.search(q))
+    wants_both_pros_and_cons = bool(_PROS_AND_CONS_BOTH_RE.search(q))
     wants_quant_or_setup = bool(_CONCEPT_FACET_RE.search(q) and _QUANT_OR_SETUP_FACET_RE.search(q))
     if not (wants_limits or wants_quant_or_setup):
         return hits
@@ -206,13 +246,21 @@ def enrich_library_hits_with_complementary_passages(
         primary_raw = str(primary_blk.get("raw_text") or primary_blk.get("text") or "").strip()
         primary_id = str(primary_blk.get("block_id") or "")
 
+        seek_pros_complement = False
+        replace_neutral_primary_with_pros = False
         if wants_limits:
             primary_limit_cues = sum(bool(re.search(pat, primary_raw, flags=re.I)) for pat in _LIMIT_CUE_PATTERNS)
+            primary_pros_cues = sum(bool(re.search(pat, primary_raw, flags=re.I)) for pat in _PROS_CUE_PATTERNS)
             if primary_limit_cues >= 2 and any(
                 k in primary_h_norm for k in ("limitation", "challenge", "conclusion", "discussion")
             ):
-                out.append(hit)
-                continue
+                if wants_both_pros_and_cons and primary_pros_cues == 0:
+                    seek_pros_complement = True
+                else:
+                    out.append(hit)
+                    continue
+            elif wants_both_pros_and_cons and primary_pros_cues == 0 and primary_limit_cues == 0:
+                replace_neutral_primary_with_pros = True
         elif wants_quant_or_setup:
             if not any(k in primary_h_norm for k in ("abstract", "introduction")):
                 out.append(hit)
@@ -246,7 +294,14 @@ def enrich_library_hits_with_complementary_passages(
                 continue
 
             sc = 0.0
-            if wants_limits:
+            if wants_limits and seek_pros_complement:
+                if any(k in h_norm for k in ("conclusion", "discussion", "summary", "introduction")):
+                    sc += 11.5
+                pros_hits = sum(bool(re.search(pat, raw_txt, flags=re.I)) for pat in _PROS_CUE_PATTERNS)
+                if pros_hits <= 0:
+                    continue
+                sc += min(18.0, 5.0 * pros_hits)
+            elif wants_limits:
                 if any(k in h_norm for k in ("limitation", "challenge", "drawback", "bottleneck", "outlook", "future", "prospect")):
                     sc += 13.5
                 elif any(k in h_norm for k in ("conclusion", "discussion", "summary")):
@@ -279,8 +334,40 @@ def enrich_library_hits_with_complementary_passages(
             out.append(hit)
             continue
 
+        effective_primary_blk = primary_blk
+        if replace_neutral_primary_with_pros:
+            best_pros_blk: dict[str, Any] | None = None
+            best_pros_score = 0.0
+            comp_id = str(best_comp.get("block_id") or "")
+            for blk in blocks:
+                if not isinstance(blk, dict):
+                    continue
+                bid = str(blk.get("block_id") or "").strip()
+                if not bid or bid in {primary_id, comp_id} or not blk.get("anchor_id"):
+                    continue
+                p0 = int(blk.get("page_start") or 0)
+                if p0 <= 0 or _block_overlaps_excluded_pages(blk, excluded_pages):
+                    continue
+                if str(blk.get("kind") or "").strip().lower() not in {"paragraph", "list_item"}:
+                    continue
+                raw_txt = str(blk.get("raw_text") or blk.get("text") or "").strip()
+                if len(raw_txt) < 70 or len(raw_txt) > 1680:
+                    continue
+                h_norm = normalize_match_text(str(blk.get("heading_path") or ""))
+                if _BACKMATTER_SKIP_RE.search(h_norm):
+                    continue
+                pros_hits = sum(bool(re.search(pat, raw_txt, flags=re.I)) for pat in _PROS_CUE_PATTERNS)
+                if pros_hits <= 0:
+                    continue
+                psc = min(18.0, 5.5 * pros_hits) + (10.5 if any(k in h_norm for k in ("conclusion", "discussion", "summary", "introduction")) else 0.0)
+                if psc > best_pros_score:
+                    best_pros_score = psc
+                    best_pros_blk = blk
+            if best_pros_blk is not None and best_pros_score >= 13.5:
+                effective_primary_blk = best_pros_blk
+
         base_score = float(hit.get("score") or 1.0)
-        primary_hit = _block_to_hit(hit, primary_blk, score=base_score)
+        primary_hit = _block_to_hit(hit, effective_primary_blk, score=base_score)
         comp_hit = _block_to_hit(hit, best_comp, score=max(0.1, base_score * 0.92))
         bundled = _merge_same_source_answer_hits([primary_hit, comp_hit], max_passages=2, passage_char_limit=1150)
         if bundled:

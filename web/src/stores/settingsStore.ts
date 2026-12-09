@@ -181,6 +181,7 @@ interface SettingsState {
   webSearchModel: string
   webSearchReason: string
   autoRoute: boolean
+  dashscopeRerankEnabled: boolean
   qualityDataSharingEnabled: boolean
   llmReadiness: LlmReadinessPayload | null
   appReadiness: AppReadinessPayload | null
@@ -237,6 +238,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   webSearchModel: '',
   webSearchReason: 'disabled',
   autoRoute: false,
+  dashscopeRerankEnabled: false,
   qualityDataSharingEnabled: false,
   llmReadiness: null,
   appReadiness: null,
@@ -305,6 +307,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         answerModeHint: String(p.answer_mode_hint || '') === 'writing' ? 'reading' : String(p.answer_mode_hint || ''),
         answerOutputMode: String(p.answer_output_mode || ''),
         refsCardLocale: effectiveRefsCardLocale,
+        dashscopeRerankEnabled: Boolean(p.dashscope_rerank_enabled),
         qualityDataSharingEnabled: Boolean(p.quality_data_sharing_enabled),
         pdfDir: String(p.pdf_dir || libraryPaths?.pdf_dir || ''),
         mdDir: String(p.md_dir || libraryPaths?.md_dir || ''),
@@ -423,6 +426,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
     if (patch.answerModeHint !== undefined) localPatch.answerModeHint = patch.answerModeHint
     if (patch.answerOutputMode !== undefined) localPatch.answerOutputMode = patch.answerOutputMode
     if (patch.refsCardLocale !== undefined) localPatch.refsCardLocale = patch.refsCardLocale
+    if (patch.dashscopeRerankEnabled !== undefined) localPatch.dashscopeRerankEnabled = patch.dashscopeRerankEnabled
     if (patch.qualityDataSharingEnabled !== undefined) localPatch.qualityDataSharingEnabled = patch.qualityDataSharingEnabled
     if (patch.theme !== undefined) {
       localPatch.theme = patch.theme

@@ -5,6 +5,7 @@ import json
 
 import pytest
 
+from tools.retrieval_eval.lighter_runtime_onnx_worker import _raw_sha256
 from tools.retrieval_eval.validate_portable_e5_architecture_startup_protocol import (
     DEFAULT_PROTOCOL,
     validate_protocol,
@@ -26,8 +27,13 @@ def _strict_preflight_artifacts_available() -> bool:
         root / protocol["execution"]["working_db_path"],
         root / protocol["execution"]["existing_index_path"],
     )
-    return all(path.is_file() for path in archives) and all(
-        path.is_dir() for path in runtime_dirs
+    candidate = protocol["architecture_candidate"]
+    query_policy = root / candidate["query_policy_path"]
+    return (
+        all(path.is_file() for path in archives)
+        and all(path.is_dir() for path in runtime_dirs)
+        and query_policy.is_file()
+        and _raw_sha256(query_policy) == candidate["query_policy_sha256"]
     )
 
 

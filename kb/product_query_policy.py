@@ -154,8 +154,78 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
         ("\u6fc0\u5149\u626b\u63cf\u663e\u5fae", "laser scanning microscopy"),
         ("\u5171\u805a\u7126", "confocal"),
         ("\u5c0f\u6ce2", "wavelet"),
+        ("干涉图像扫描", "interferometric image scanning microscopy iISM"),
+        ("图像扫描显微", "image scanning microscopy"),
+        ("活细胞", "live cells"),
+        ("无标记", "label-free"),
+        ("横向分辨率", "lateral resolution"),
+        ("光照功率", "illumination power"),
+        ("光毒性", "phototoxicity"),
+        ("纠缠光子", "entangled photon pairs biphoton"),
+        ("空间纠缠", "spatially entangled"),
+        ("位置和动量", "position momentum"),
+        ("动量", "momentum"),
+        ("腔间耦合效率", "coupling efficiency"),
+        ("耦合效率", "coupling efficiency"),
+        ("电流密度", "current density"),
+        ("图像恢复", "image restoration"),
+        ("图像复原", "image restoration"),
+        ("图像去噪", "image denoising"),
+        ("去噪", "denoising"),
+        ("去模糊", "deblurring"),
+        ("非线性激活函数", "nonlinear activation functions SimpleGate NAFNet"),
+        ("激活函数", "activation functions"),
+        ("乘法门控", "element-wise gating SimpleGate"),
+        ("门控", "gating SimpleGate"),
+        ("简化通道注意力", "Simplified Channel Attention SCA"),
+        ("通道注意力", "channel attention"),
+        ("自注意力", "self-attention"),
+        ("深度展开", "deep unfolding unrolling"),
+        ("原始对偶", "Learned Primal-Dual primal-dual"),
+        ("原始-对偶", "Learned Primal-Dual primal-dual"),
+        ("断层扫描", "tomographic reconstruction tomography"),
+        ("断层重建", "tomographic reconstruction"),
+        ("前向算子", "forward operator"),
+        ("伪影", "artifacts"),
+        ("视觉感知", "visual perception"),
+        ("信息冗余", "informational redundancy"),
+        ("冗余", "redundancy"),
+        ("轮廓", "contours"),
+        ("拐角", "angles curvature corners"),
+        ("曲率", "curvature"),
+        ("心理学", "psychological visual perception"),
+        ("手写数字", "handwritten digits MNIST"),
+        ("直接替代品", "drop-in replacement"),
+        ("替代品", "drop-in replacement"),
+        ("服装", "fashion products Fashion-MNIST"),
+        ("灰度", "grayscale"),
+        ("训练集", "training set"),
+        ("测试集", "test set"),
+        ("数据集", "dataset"),
+        ("古典文学", "classical Japanese literature Kuzushiji"),
+        ("草书", "Kuzushiji"),
+        ("视网膜", "retina"),
+        ("中央凹", "foveated fovea"),
+        ("动态过采样", "dynamic supersampling"),
+        ("动态超采样", "dynamic supersampling"),
+        ("过采样", "supersampling"),
+        ("超采样", "supersampling"),
+        ("自适应", "adaptive"),
+        ("运动目标", "moving object motion"),
+        ("序贯", "sequentially designed sequential adaptive"),
+        ("顺序设计", "sequentially designed"),
+        ("稀疏支撑", "sparse support recovery"),
+        ("支撑集", "signal support recovery"),
+        ("无需重建图像", "image-free without needing to reconstruct the image"),
+        ("无需图像重建", "image-free without image reconstruction"),
+        ("不重建图像", "image-free without image reconstruction"),
+        ("无图像", "image-free"),
+        ("目标分类", "object classification detection"),
+        ("目标检测", "object detection"),
+        ("分类", "classification"),
+        ("太赫兹", "terahertz THz"),
+        ("解调", "demodulated lock-in"),
         ("\u6210\u50cf", "imaging"),
-        ("\u91cd\u5efa", "reconstruction"),
         ("\u91c7\u6837", "sampling"),
         ("\u63a9\u819c", "mask pattern"),
         ("\u7f16\u7801", "coding"),
@@ -181,9 +251,9 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
         ("\u4e3a\u4ec0\u4e48", "motivation"),
         ("\u4f20\u7edf\u65b9\u6848", "conventional approach"),
         ("\u4e0d\u591f\u597d", "limitations"),
-        ("\u4f18\u7f3a\u70b9", "advantages disadvantages"),
+        ("\u4f18\u7f3a\u70b9", "advantages disadvantages limitations"),
         ("\u4f18\u70b9", "advantages"),
-        ("\u7f3a\u70b9", "disadvantages"),
+        ("\u7f3a\u70b9", "disadvantages limitations drawbacks"),
         ("\u9002\u7528\u573a\u666f", "applications"),
         ("\u9002\u7528", "applicable"),
         ("\u4e3b\u6d41", "mainstream"),
@@ -207,7 +277,7 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
         ("\u53c2\u8003\u6587\u732e", "references"),
         ("\u76ee\u5f55", "table of contents"),
         ("\u5927\u7eb2", "outline"),
-        ("\u56fe", "figure"),
+        ("图像", "image"),
         ("\u8868\u683c", "table"),
         ("\u8868\u4e2d", "table"),
         ("\u8868\u5185", "table"),
@@ -220,6 +290,7 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
         ("最低", "lowest"),
         ("最小", "minimum"),
         ("模型", "model"),
+        ("类别", "categories classes"),
         ("并列", "tie"),
         ("代表性应用", "representative applications"),
         ("哪些应用", "applications"),
@@ -228,14 +299,22 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
     ]
     ascii_terms = [
         token
-        for token in re.findall(r"\b[A-Za-z][A-Za-z0-9+._-]{1,}\b", q)
+        for token in re.findall(r"\b(?:[A-Za-z][A-Za-z0-9+._-]{1,}|\d+\s*[x×]\s*\d+|\d+\s*(?:nm|um|μm|mm|cm|khz|mhz|hz|fps|db))\b", q, flags=re.I)
         if token.lower() not in {"the", "a", "an", "of", "for", "and", "or", "paper", "pdf", "md", "en"}
     ]
     ascii_cap = min(18, len(ascii_terms)) if len(ascii_terms) > 8 else 8
     terms.extend(ascii_terms[:ascii_cap])
+    negated_reconstruction = any(neg in q for neg in ("无需重建", "无需图像重建", "不重建", "免重建"))
+    domain_hit_count = 0
     for zh, en_term in domain_mapping:
         if zh in q:
             terms.append(en_term)
+            domain_hit_count += 1
+    if ("重建" in q) and (not negated_reconstruction) and not any(k in q for k in ("重建质量", "重建方法", "重建算法", "断层重建")):
+        terms.append("reconstruction")
+        domain_hit_count += 1
+    if re.search(r"图\s*[0-9一二三四五六七八九十A-Za-z]|图表|配图|插图|示意图", q):
+        terms.append("figure")
     # Suppress generic structural terms ("model", "conclusion") only when specific
     # out-of-corpus biomedical anchors ("off-target", "gene editing") matched, so
     # negative-control queries do not match unrelated ML papers via "model".
@@ -244,6 +323,8 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
         for zh, en_term in generic_mapping:
             if zh in q:
                 terms.append(en_term)
+    cjk_count = len(re.findall(r"[\u4e00-\u9fff]", q))
+    heuristic = ""
     if terms:
         uniq: list[str] = []
         seen = set()
@@ -252,15 +333,17 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
                 continue
             seen.add(t)
             uniq.append(t)
-        term_cap = min(20, ascii_cap + 4) if len(ascii_terms) > 8 else 8
+        term_cap = min(24, max(14, ascii_cap + 8))
         heuristic = " ".join(uniq[:term_cap]).strip()
-        if heuristic:
+        # Return deterministic heuristic immediately when offline/no-key OR when
+        # domain vocabulary already covers the query concepts well.
+        if heuristic and (not getattr(settings, "api_key", None) or domain_hit_count >= 2 or len(ascii_terms) >= 2 or cjk_count < 14):
             cache_set("trans", key, heuristic, max_items=500)
             return heuristic
 
     # No API key: we can't call the translation LLM, but the heuristic fallback above may still help.
     if not getattr(settings, "api_key", None):
-        return None
+        return heuristic or None
 
     try:
         settings_fast = replace(
@@ -290,6 +373,8 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
     except Exception:
         out = ""
     out = " ".join(out.split())
+    if not out and heuristic:
+        out = heuristic
     cache_set("trans", key, out, max_items=500)
     return out or None
 
@@ -730,6 +815,19 @@ def deterministic_query_variants(prompt_text: str) -> list[str]:
         add("Principles and prospects for single-pixel imaging review camera architecture applications")
         add("Hadamard single-pixel imaging versus Fourier single-pixel imaging sampling basis comparison")
         add("Advances and Challenges of Single-Pixel Imaging Based on Deep Learning review taxonomy")
+    if has_any("hadamard") and has_any("fourier"):
+        add(
+            "Hadamard single-pixel imaging versus Fourier single-pixel imaging "
+            "sampling efficiency noise robustness binary DMD"
+        )
+    if has_any("nafnet", "simplegate") or (
+        has_any("非线性激活", "激活函数", "nonlinear activation")
+        and has_any("门控", "图像恢复", "图像复原", "image restoration")
+    ):
+        add(
+            "Simple Baselines for Image Restoration NAFNet SimpleGate "
+            "Simplified Channel Attention without nonlinear activation denoising SIDD PSNR"
+        )
     if has_any("12 years on", "oe-2020") or (
         has_any("optics express")
         and has_any("single-pixel", "single pixel", "\u5355\u50cf\u7d20")

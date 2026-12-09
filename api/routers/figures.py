@@ -2,10 +2,16 @@ from __future__ import annotations
 
 from pathlib import Path
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from api.deps import get_settings, load_prefs
-from kb.figure_inspection import inspect_figure_with_vision, resolve_figure_for_citation
+from kb.figure_inspection import (
+    inspect_figure_with_vision,
+    render_source_pdf_page_png,
+    resolve_figure_for_citation,
+    resolve_source_pdf_page_info,
+)
 from kb.path_safety import reference_source_roots
 
 router = APIRouter(prefix="/api/figures", tags=["figures"])
@@ -16,6 +22,12 @@ def _figure_asset_roots() -> list[Path]:
 
     s = get_settings()
     return reference_source_roots(md_root=_md_dir(), db_dir=s.db_dir)
+
+
+def _figure_pdf_root() -> Path:
+    from api.routers.library import _pdf_dir
+
+    return _pdf_dir()
 
 
 class FigureInspectBody(BaseModel):
@@ -82,3 +94,41 @@ def inspect_figure(body: FigureInspectBody):
         raise HTTPException(404, str(exc)) from exc
     except RuntimeError as exc:
         raise HTTPException(503, str(exc)) from exc
+
+
+@router.get("/page-info")
+def get_source_pdf_page_info(
+    source_path: str = Query(..., max_length=1200),
+    page: int = Query(1, ge=1, le=5000),
+):
+    return resolve_source_pdf_page_info(
+        source_path=source_path,
+        asset_roots=_figure_asset_roots(),
+        pdf_root=_figure_pdf_root(),
+        page=page,
+    )
+
+
+@router.get("/page-render")
+def get_source_pdf_page_render(
+    source_path: str = Query(..., max_length=1200),
+    page: int = Query(1, ge=1, le=5000),
+    dpi: int = Query(160, ge=96, le=280),
+):
+    try:
+        png_bytes = render_source_pdf_page_png(
+            source_path=source_path,
+            asset_roots=_figure_asset_roots(),
+            pdf_root=_figure_pdf_root(),
+            page=page,
+            dpi=dpi,
+        )
+    except ValueError as exc:
+        raise HTTPException(404, str(exc)) from exc
+    except RuntimeError as exc:
+        raise HTTPException(503, str(exc)) from exc
+    return Response(
+        content=png_bytes,
+        media_type="image/png",
+        headers={"Cache-Control": "private, max-age=300"},
+    )

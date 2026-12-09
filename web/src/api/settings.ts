@@ -158,6 +158,7 @@ export interface SettingsPatch {
   webSearchBaseUrl?: string
   webSearchModel?: string
   autoBackupEnabled?: boolean
+  dashscopeRerankEnabled?: boolean
   qualityDataSharingEnabled?: boolean
 }
 
@@ -254,6 +255,7 @@ function toServerPatch(patch: SettingsPatch) {
   if (patch.webSearchBaseUrl !== undefined) out.web_search_base_url = patch.webSearchBaseUrl
   if (patch.webSearchModel !== undefined) out.web_search_model = patch.webSearchModel
   if (patch.autoBackupEnabled !== undefined) out.auto_backup_enabled = patch.autoBackupEnabled
+  if (patch.dashscopeRerankEnabled !== undefined) out.dashscope_rerank_enabled = patch.dashscopeRerankEnabled
   if (patch.qualityDataSharingEnabled !== undefined) out.quality_data_sharing_enabled = patch.qualityDataSharingEnabled
   return out
 }

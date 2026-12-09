@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { message } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
@@ -172,10 +172,10 @@ import {
 } from './messageTraceUtils'
 import type { AnswerSourceNoticeViewModel } from './answerSourceNoticeViewModel'
 import { EvidenceDrawer } from './EvidenceDrawer'
-import { EvidenceMatrixWorkspace } from './EvidenceMatrixWorkspace'
-import { ResearchBriefWorkspace } from './ResearchBriefWorkspace'
-import { ResearchGapWorkspace } from './ResearchGapWorkspace'
-import { ResearchNoteModal } from './ResearchNoteModal'
+const EvidenceMatrixWorkspace = lazy(() => import('./EvidenceMatrixWorkspace').then((m) => ({ default: m.EvidenceMatrixWorkspace })))
+const ResearchBriefWorkspace = lazy(() => import('./ResearchBriefWorkspace').then((m) => ({ default: m.ResearchBriefWorkspace })))
+const ResearchGapWorkspace = lazy(() => import('./ResearchGapWorkspace').then((m) => ({ default: m.ResearchGapWorkspace })))
+const ResearchNoteModal = lazy(() => import('./ResearchNoteModal').then((m) => ({ default: m.ResearchNoteModal })))
 import { researchNoteAnswerEvidenceEligible } from './researchNote'
 import { messageEvidenceActionPolicy } from './messageEvidencePolicy'
 import { ResearchNotesPanel } from './ResearchNotesPanel'
@@ -2652,8 +2652,8 @@ export function MessageList({
         onAddToShelf={addToShelf}
         S={S}
       />
-      <ResearchBriefWorkspace
-        open={EVIDENCE_MATRIX_WORKSPACE_ENABLED && researchBriefOpen}
+      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && researchBriefOpen ? <Suspense fallback={null}><ResearchBriefWorkspace
+        open={researchBriefOpen}
         projectId={String(shelfProjectId || '').trim()}
         activeConvId={activeConvId}
         seedItems={researchBriefSeedItems}
@@ -2661,9 +2661,9 @@ export function MessageList({
         initialBriefId={researchBriefInitialId}
         onClose={() => setResearchBriefOpen(false)}
         onOpenEvidence={onOpenReader ? openResearchBriefEvidence : undefined}
-      />
-      <ResearchGapWorkspace
-        open={EVIDENCE_MATRIX_WORKSPACE_ENABLED && researchGapOpen}
+      /></Suspense> : null}
+      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && researchGapOpen ? <Suspense fallback={null}><ResearchGapWorkspace
+        open={researchGapOpen}
         projectId={String(shelfProjectId || '').trim()}
         onClose={() => setResearchGapOpen(false)}
         onOpenEvidence={onOpenReader ? openResearchBriefEvidence : undefined}
@@ -2681,8 +2681,8 @@ export function MessageList({
           setEvidenceMatrixInitialId(matrixId)
           setEvidenceMatrixOpen(true)
         } : undefined}
-      />
-      {EVIDENCE_MATRIX_WORKSPACE_ENABLED ? (
+      /></Suspense> : null}
+      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && evidenceMatrixOpen ? <Suspense fallback={null}>
         <EvidenceMatrixWorkspace
           open={evidenceMatrixOpen}
           projectId={String(shelfProjectId || '').trim()}
@@ -2705,11 +2705,10 @@ export function MessageList({
             setResearchBriefInitialId(briefId)
             setResearchBriefOpen(true)
           }}
-        />
-      ) : null}
+        /></Suspense> : null}
       {renderedShelfNode}
       {renderedResearchNotesNode}
-      <ResearchNoteModal
+      {researchNoteOpen ? <Suspense fallback={null}><ResearchNoteModal
         open={researchNoteOpen}
         initialMessageId={researchNoteInitialMessageId}
         initialNoteId={researchNoteInitialNoteId}
@@ -2720,7 +2719,7 @@ export function MessageList({
         notes={researchNotes}
         onSaved={upsertResearchNote}
         onClose={() => setResearchNoteOpen(false)}
-      />
+      /></Suspense> : null}
     </>
   )
 }

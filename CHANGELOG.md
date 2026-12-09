@@ -2,21 +2,28 @@
 
 All notable user-facing changes are recorded here. Pi_zaya follows Semantic Versioning for release identifiers.
 
-## [0.1.0-beta.14] - Unreleased
+## [0.1.0-beta.14] - 2026-12-09
+
+### Added
+
+- Add on-demand multimodal figure inspection (`qwen4-max`) and side-by-side **Original PDF Page** preview (`160 / 240 DPI` zoom, keyboard/button page stepping, and extracted Markdown comparison) across citation popovers and structured Reader blocks (figures, tables, equations), plus one-click contextual chat follow-up from the Reader.
+- Add a per-conversation Fast (`deepseek-v4.1-flash`) / Deep (`qwen4-max` / `deepseek-v4-pro`) reasoning mode switch in the chat toolbar and an explicit Settings toggle for DashScope `qwen3.7-text-rerank` cross-terminology semantic reranking with fail-open BM25 fallback.
+- Bundle the separately verified optional `multilingual-e5-small` local semantic component archive for explicit user-consented selected-paper and literature-basket hybrid retrieval while keeping BM25 as the default and full-library mode.
+- Pair complementary same-paper passages (advantages + bottlenecks, principles + quantitative metrics) via dual-anchor library enrichment without altering frozen citation modules.
+
+### Changed
+
+- Split heavy frontend drawers and workspaces (`SettingsDrawer`, `PaperGuideReaderDrawer`, and internal evidence modals) into on-demand lazy chunks and modularize `quality_repair_planning` out of `kb/converter/quality_repair.py`.
 
 ### Fixed
 
-- Pass explicit selected-source paths into local semantic retrieval; rank within the selected paper/basket before taking top K, including BM25 zero-hit cases. Full-library/default retrieval remains BM25.
-- Apply basket excerpt constraints again after fusion and preserve original evidence identities and locators.
+- Eliminate CJK substring query-translation traps (`图像` vs `图`, `无需重建图像`), academic mathematical false-positive code-intent bypasses (`函数`, `random`), frontmatter byline noise, and nested `References` list snippet leakage across cross-disciplinary retrieval and Q&A.
+- Support subtitle-tolerant explicit paper matching and focus answer evidence on explicitly named papers while keeping reference-accurate quarantined-page disclosure.
+- Pass explicit selected-source paths into local semantic retrieval; rank within the selected paper/basket before taking top K, including BM25 zero-hit cases, and reapply basket excerpt constraints after fusion.
+- Sync incremental chunk `evidence_ready` flags during ingestion, normalize NFKC ligatures in wrapped-word conversion checks, recognize post-references `Methods` layouts, and refresh 320 DPI figure crops.
 - Reject aligned explicit action-polarity conflicts during answer evidence repair; preserve existing numeric/unit/source checks. This deterministic guard is not an entailment model.
-- First-use readiness now requires a configuration-bound successful text-model connection check and committed usable chunk files. Completion also requires a successful source locate tied to answer evidence.
-- Persist connection-check outcomes without credentials or model reply text, retaining verification across restart while invalidating it when provider settings change.
+- Require a configuration-bound verified text-model connection check, committed usable chunk files, and answer-linked source location for first-use completion, persisting verification across restart without storing credentials or model replies.
 - Skip malformed CORE ranking responses with no closing table rows before invoking the HTML parser.
-
-### Documentation
-
-- Separate published beta.13, local beta.14 candidate, optional selected-scope semantic retrieval, and internal-only evidence workspaces.
-- Keep historical experiment reports immutable; current retrieval runs record the revised implementation separately.
 
 ## [0.1.0-beta.13] - 2026-08-25
 

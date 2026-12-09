@@ -41,6 +41,9 @@ _INDEX_CACHE_LOCK = threading.Lock()
 _INDEX_CACHE: dict[str, tuple[float, list[dict[str, Any]]]] = {}
 _VISION_CACHE_LOCK = threading.Lock()
 _VISION_CACHE: dict[str, dict[str, Any]] = {}
+_PDF_PAGE_CACHE_LOCK = threading.Lock()
+_PDF_PAGE_CACHE: dict[tuple[str, float, int, int], bytes] = {}
+_PDF_PAGE_CACHE_MAX = 24
 
 
 def extract_explicit_figure_number(text: str) -> int:
@@ -512,3 +515,127 @@ def maybe_build_visual_figure_prompt_supplement(
             f"{analysis}"
         )
     return ""
+
+
+def _resolve_source_pdf_for_source_path(
+    *,
+    source_path: str,
+    asset_roots: list[Path],
+    pdf_root: Path | None = None,
+) -> tuple[Path | None, Path | None]:
+    from kb.converter.quality_center import source_pdf_for_markdown
+
+    md_path = _resolve_markdown_under_roots(source_path, asset_roots)
+    if md_path is None:
+        return None, None
+    pdf_path = source_pdf_for_markdown(md_path, pdf_root=pdf_root)
+    if pdf_path is None or not pdf_path.is_file():
+        return md_path, None
+    return md_path, pdf_path
+
+
+def resolve_source_pdf_page_info(
+    *,
+    source_path: str,
+    asset_roots: list[Path],
+    pdf_root: Path | None = None,
+    page: int = 1,
+) -> dict[str, Any]:
+    md_path, pdf_path = _resolve_source_pdf_for_source_path(
+        source_path=source_path,
+        asset_roots=asset_roots,
+        pdf_root=pdf_root,
+    )
+    if md_path is None or pdf_path is None:
+        return {
+            "available": False,
+            "page": max(1, int(page or 1)),
+            "page_count": 0,
+            "pdf_name": "",
+            "image_url": "",
+        }
+    try:
+        import fitz
+    except Exception:
+        return {
+            "available": False,
+            "page": max(1, int(page or 1)),
+            "page_count": 0,
+            "pdf_name": pdf_path.name,
+            "image_url": "",
+        }
+    try:
+        with fitz.open(pdf_path) as doc:
+            page_count = int(doc.page_count or 0)
+    except Exception:
+        page_count = 0
+    if page_count <= 0:
+        return {
+            "available": False,
+            "page": 1,
+            "page_count": 0,
+            "pdf_name": pdf_path.name,
+            "image_url": "",
+        }
+    clamped_page = max(1, min(page_count, int(page or 1)))
+    roots = unique_resolved_roots(asset_roots)
+    safe_source_id = root_relative_file_id(md_path, roots) or str(source_path or "").strip()
+    image_url = f"/api/figures/page-render?source_path={quote(safe_source_id, safe='')}&page={clamped_page}&dpi=160"
+    return {
+        "available": True,
+        "page": clamped_page,
+        "page_count": page_count,
+        "pdf_name": pdf_path.name,
+        "source_id": safe_source_id,
+        "image_url": image_url,
+    }
+
+
+def render_source_pdf_page_png(
+    *,
+    source_path: str,
+    asset_roots: list[Path],
+    pdf_root: Path | None = None,
+    page: int = 1,
+    dpi: int = 160,
+) -> bytes:
+    _md_path, pdf_path = _resolve_source_pdf_for_source_path(
+        source_path=source_path,
+        asset_roots=asset_roots,
+        pdf_root=pdf_root,
+    )
+    if pdf_path is None:
+        raise ValueError("source PDF not found for this document")
+    try:
+        import fitz
+    except Exception as exc:
+        raise RuntimeError("PyMuPDF (fitz) is unavailable") from exc
+
+    clamped_dpi = max(96, min(280, int(dpi or 160)))
+    try:
+        mtime = float(pdf_path.stat().st_mtime)
+    except Exception:
+        mtime = 0.0
+    resolved_key = str(resolved_path(pdf_path))
+
+    with fitz.open(pdf_path) as doc:
+        page_count = int(doc.page_count or 0)
+        if page_count <= 0:
+            raise ValueError("source PDF has no pages")
+        clamped_page = max(1, min(page_count, int(page or 1)))
+        cache_key = (resolved_key, mtime, clamped_page, clamped_dpi)
+        with _PDF_PAGE_CACHE_LOCK:
+            cached = _PDF_PAGE_CACHE.get(cache_key)
+            if cached is not None:
+                return cached
+        scale = float(clamped_dpi) / 72.0
+        pix = doc[clamped_page - 1].get_pixmap(matrix=fitz.Matrix(scale, scale), alpha=False)
+        png_bytes = bytes(pix.tobytes("png"))
+
+    with _PDF_PAGE_CACHE_LOCK:
+        if len(_PDF_PAGE_CACHE) >= _PDF_PAGE_CACHE_MAX:
+            oldest = next(iter(_PDF_PAGE_CACHE), None)
+            if oldest is not None:
+                _PDF_PAGE_CACHE.pop(oldest, None)
+        _PDF_PAGE_CACHE[cache_key] = png_bytes
+    return png_bytes

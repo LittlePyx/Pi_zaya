@@ -22,7 +22,17 @@ import { useReaderHighlightActions } from './useReaderHighlightActions'
 import { useReaderHighlightMenu } from './useReaderHighlightMenu'
 import { useReaderHighlightUndoShortcut } from './useReaderHighlightUndoShortcut'
 import { useReaderEquationShelfActions } from './useReaderEquationShelfActions'
+import {
+  buildReaderBlockFollowupPrompt,
+  useReaderStructuredBlockActions,
+} from './useReaderStructuredBlockActions'
+import {
+  ReaderBlockInspectorModal,
+  type ReaderInspectableBlock,
+} from './reader/ReaderBlockInspectorModal'
 import { ReaderResearchNoteCaptureModal } from './ReaderResearchNoteCaptureModal'
+import { useSettingsStore } from '../../stores/settingsStore'
+import '../../styles/readerPagePreview.css'
 import {
   buildReaderResearchNoteCapture,
   type ReaderResearchNoteCapture,
@@ -118,9 +128,11 @@ export function PaperGuideReaderDrawer({
   documentOverride,
 }: Props) {
   const S = useT()
+  const uiLocale = useSettingsStore((s) => s.uiLocale)
   const contentRef = useRef<HTMLDivElement>(null)
   const [drawerReady, setDrawerReady] = useState(false)
   const [researchNoteCapture, setResearchNoteCapture] = useState<ReaderResearchNoteCapture | null>(null)
+  const [inspectorTarget, setInspectorTarget] = useState<ReaderInspectableBlock | null>(null)
   const {
     close: closeReaderCitationPopover,
     detail: citationPopoverDetail,
@@ -428,6 +440,63 @@ export function PaperGuideReaderDrawer({
     sourcePath,
   })
 
+  useReaderStructuredBlockActions({
+    contentRef,
+    labels: S,
+    markdown,
+    onAskBlock: onAppendSelection,
+    onOpenInspector: setInspectorTarget,
+    open,
+    readerBlocks,
+    sourceName: title,
+    sourcePath,
+    uiLocale,
+  })
+
+  const activeLocatedPage = useMemo(() => {
+    const matched = (readerBlocks || []).find((blk) => (
+      (activeBlockId && blk.block_id === activeBlockId)
+      || (activeAnchorId && blk.anchor_id === activeAnchorId)
+    ))
+    const p = Number(matched?.page_start || matched?.page_end || 0)
+    return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1
+  }, [activeAnchorId, activeBlockId, readerBlocks])
+
+  const openCurrentPdfPagePreview = useCallback(() => {
+    if (!sourcePath) return
+    const isZh = String(uiLocale || 'zh').toLowerCase().startsWith('zh')
+    const snippet = String(activeHighlightSnippet || activeFocusSnippet || '').trim()
+    setInspectorTarget({
+      mode: 'pdf',
+      sourcePath,
+      sourceName: title,
+      kind: 'page',
+      blockId: activeBlockId || undefined,
+      anchorId: activeAnchorId || undefined,
+      page: activeLocatedPage,
+      headingPath: activeHeadingPath || undefined,
+      snippet: snippet || undefined,
+      followupPrompt: buildReaderBlockFollowupPrompt({
+        kind: 'page',
+        page: activeLocatedPage,
+        headingPath: activeHeadingPath || undefined,
+        sourceName: title,
+        snippet: snippet || activeHeadingPath || title,
+        isZh,
+      }),
+    })
+  }, [
+    activeAnchorId,
+    activeBlockId,
+    activeFocusSnippet,
+    activeHeadingPath,
+    activeHighlightSnippet,
+    activeLocatedPage,
+    sourcePath,
+    title,
+    uiLocale,
+  ])
+
   const readerMarkdownNode = useMemo(() => (
     <MarkdownRenderer
       content={markdown}
@@ -677,6 +746,13 @@ export function PaperGuideReaderDrawer({
       onReturnToEvidence={returnToEvidence}
       returnToEvidenceLabel={S.reader_return_to_evidence || 'Back to evidence'}
       returnToEvidenceTitle={S.reader_return_to_evidence_title || 'Return to the located evidence'}
+      onOpenPdfPage={sourcePath ? openCurrentPdfPagePreview : undefined}
+      openPdfPageLabel={
+        activeLocatedPage > 0
+          ? `${S.reader_open_pdf_page || 'PDF Page'} · p.${activeLocatedPage}`
+          : (S.reader_open_pdf_page || 'PDF Page')
+      }
+      openPdfPageTitle={S.reader_open_pdf_page_title || 'Compare against the original PDF page'}
       loading={loading}
       error={error}
       hasMarkdown={Boolean(markdown)}
@@ -741,6 +817,11 @@ export function PaperGuideReaderDrawer({
         conversationId={conversationId}
         projectId={projectId}
         onClose={() => setResearchNoteCapture(null)}
+      />
+      <ReaderBlockInspectorModal
+        target={inspectorTarget}
+        onClose={() => setInspectorTarget(null)}
+        onSendToChat={onAppendSelection}
       />
     </PaperGuideReaderShell>
   )

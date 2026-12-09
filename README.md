@@ -18,18 +18,14 @@ entry.
 
 ## Downloadable Windows beta
 
-The current published Windows beta is [`v0.1.0-beta.13`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.13).
-
-The local development candidate is `0.1.0-beta.14`, not yet published. Its artifact
-names are `Pi_zaya-v0.1.0-beta.14-windows-x64-setup.exe` and
-`Pi_zaya-v0.1.0-beta.14-windows-x64.zip`; the public download links below remain beta.13.
+The current Windows beta is [`v0.1.0-beta.14`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.14).
 
 ### Choose the right download
 
 | Release file | Who should use it | How to use it |
 |---|---|---|
-| [`Pi_zaya-v0.1.0-beta.13-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.13/Pi_zaya-v0.1.0-beta.13-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
-| [`Pi_zaya-v0.1.0-beta.13-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.13/Pi_zaya-v0.1.0-beta.13-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
+| [`Pi_zaya-v0.1.0-beta.14-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.14/Pi_zaya-v0.1.0-beta.14-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
+| [`Pi_zaya-v0.1.0-beta.14-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.14/Pi_zaya-v0.1.0-beta.14-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
 | `*.sha256` | Anyone verifying a download | This is a text checksum file, not an application. Compare it with `Get-FileHash <download> -Algorithm SHA256`. |
 | `*.manifest.json` | Auditors and advanced users | This is machine-readable build provenance, commit, license, package type, and signing status. It is not an application. |
 | GitHub-generated “Source code” archives | Developers only | These contain repository source and are not ready-to-run Windows packages. Use the installer or portable ZIP unless you intend to build from source. |

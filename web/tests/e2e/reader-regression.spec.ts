@@ -646,3 +646,67 @@ test('split-pane resize keeps a live preview and commits width on release', asyn
   const paneWidth = await pane.evaluate((node) => (node as HTMLDivElement).clientWidth)
   expect(Math.abs(paneWidth - previewWidth)).toBeLessThanOrEqual(2)
 })
+
+test('reader structured blocks expose AI inspection and original PDF page comparison modal', async ({ page }) => {
+  const onePixelPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC',
+    'base64',
+  )
+  await page.route('**/api/figures/page-info**', async (route) => {
+    const url = new URL(route.request().url())
+    const p = Math.max(1, Math.min(4, Number(url.searchParams.get('page') || '1')))
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        available: true,
+        page: p,
+        page_count: 4,
+        pdf_name: 'SCINeRF-2024.pdf',
+        source_id: 'rb://0/SCINeRF-2024.en.md',
+        image_url: `/api/figures/page-render?page=${p}`,
+      }),
+    })
+  })
+  await page.route('**/api/figures/page-render**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: onePixelPng,
+    })
+  })
+  await page.route('**/api/figures/inspect**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        matched: true,
+        figure_num: 1,
+        figure_label: 'Figure 1',
+        page: 2,
+        model: 'qwen4-max',
+        analysis: 'Panel (a) depicts the snapshot compressive camera exposure pipeline.',
+      }),
+    })
+  })
+
+  await openHarness(page, 'strict-quote')
+
+  await expect(page.getByTestId('reader-open-pdf-page')).toBeVisible()
+  const figureShell = page.locator('.kb-md-figure-shell').first()
+  await figureShell.hover()
+  const figureAsk = figureShell.locator('[data-testid="reader-block-ask"][data-kb-reader-block-kind="figure"]')
+  const figurePdf = figureShell.locator('[data-testid="reader-block-pdf"][data-kb-reader-block-kind="figure"]')
+  await expect(figureAsk).toBeVisible()
+  await expect(figurePdf).toBeVisible()
+
+  await figureAsk.click()
+  await expect(page.getByTestId('reader-block-inspector-modal')).toBeVisible()
+  await expect(page.getByTestId('reader-vision-analysis')).toContainText('Panel (a) depicts the snapshot compressive camera')
+
+  await page.getByTestId('reader-inspector-switch-mode').click()
+  await expect(page.getByTestId('reader-pdf-page-image')).toBeVisible()
+  await expect(page.getByTestId('reader-pdf-page-indicator')).toContainText('/ 4')
+  await page.getByTestId('reader-pdf-next-page').click()
+  await expect(page.getByTestId('reader-pdf-page-indicator')).toHaveText('3 / 4')
+})

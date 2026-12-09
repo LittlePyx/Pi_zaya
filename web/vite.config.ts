@@ -21,6 +21,7 @@ export default defineConfig({
           const normalized = id.replace(/\\/g, '/')
           if (!normalized.includes('/node_modules/')) return undefined
           if (/(\/node_modules\/(?:react|react-dom|scheduler)\/)/.test(normalized)) return 'vendor-react'
+          if (normalized.includes('/node_modules/@ant-design/icons-svg')) return 'vendor-antd-icons'
           if (normalized.includes('/node_modules/@ant-design/') || normalized.includes('/node_modules/antd/')) return 'vendor-antd'
           if (normalized.includes('/node_modules/rc-')) return 'vendor-rc'
           if (/(\/node_modules\/(?:react-markdown|remark-|rehype-|unified|mdast-|hast-|micromark|vfile|unist-)\/)/.test(normalized)) return 'vendor-markdown'

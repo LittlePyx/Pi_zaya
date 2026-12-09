@@ -68,28 +68,38 @@ def _load_json(path: Path) -> dict[str, Any]:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _load_projected_chunks_payload() -> list[dict[str, Any]]:
+    projection = _load_json(DEFAULT_CHUNK_PROJECTION)
+    if (
+        projection.get("schema_version") != 1
+        or projection.get("status") != "frozen_scoped_fresh_corpus_projection"
+        or projection.get("chunk_count") != 702
+        or not isinstance(projection.get("chunks"), list)
+    ):
+        raise ValueError("scoped fresh chunk projection identity is invalid")
+    return [dict(chunk) for chunk in projection["chunks"]]
+
+
 def _load_selected_chunks() -> list[dict[str, Any]]:
     paths = [
         REPO_ROOT / "db" / "chunks" / f"{index_id}.jsonl"
         for _logical_id, index_id, _count in EXPECTED_DOCUMENTS
     ]
     if not any(path.exists() for path in paths):
-        projection = _load_json(DEFAULT_CHUNK_PROJECTION)
-        if (
-            projection.get("schema_version") != 1
-            or projection.get("status") != "frozen_scoped_fresh_corpus_projection"
-            or projection.get("chunk_count") != 702
-            or not isinstance(projection.get("chunks"), list)
-        ):
-            raise ValueError("scoped fresh chunk projection identity is invalid")
-        return [dict(chunk) for chunk in projection["chunks"]]
+        return _load_projected_chunks_payload()
     chunks: list[dict[str, Any]] = []
-    for path in paths:
-        chunks.extend(
+    doc_counts_match = True
+    for (_logical_id, _index_id, expected_count), path in zip(EXPECTED_DOCUMENTS, paths):
+        rows = [
             json.loads(line)
             for line in path.read_text(encoding="utf-8").splitlines()
             if line.strip()
-        )
+        ]
+        if len(rows) != expected_count:
+            doc_counts_match = False
+        chunks.extend(rows)
+    if not doc_counts_match or len(chunks) != 702:
+        return _load_projected_chunks_payload()
     return chunks
 
 

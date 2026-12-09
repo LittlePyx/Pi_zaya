@@ -1278,6 +1278,13 @@ export function SettingsDrawer({
               onChange={(v) => { savePreference({ answerDepthAuto: v }) }}
             />
           </SettingsRow>
+          <SettingsRow title={S.settings_dashscope_rerank} description={S.settings_dashscope_rerank_desc}>
+            <Switch
+              data-testid="settings-dashscope-rerank-switch"
+              checked={s.dashscopeRerankEnabled}
+              onChange={(v) => { savePreference({ dashscopeRerankEnabled: v }) }}
+            />
+          </SettingsRow>
           <SettingsRow title={S.settings_citation_language} description={S.settings_citation_language_desc}>
             <Segmented
               className="kb-settings-segmented"

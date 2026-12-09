@@ -102,8 +102,9 @@ def _should_bypass_kb_retrieval(prompt_text: str) -> bool:
         return False
 
     code_like = bool(re.search(
-        r"(\bhello\s*world\b|\brandom\b|\brandom\s+number\b|\bcode\b|\bpython\b|\bjavascript\b|\bjs\b|\bjava\b|\bc\+\+\b|\bcpp\b|\bfunction\b|\bscript\b|\bdebug\b|\bbug\b)|"
-        r"(\u5199.*\u4ee3\u7801|\u751f\u6210.*\u968f\u673a\u6570|\u968f\u673a\u6570|\u51fd\u6570|\u811a\u672c|\u4ee3\u7801|\u8c03\u8bd5|\u62a5\u9519|\u793a\u4f8b\u4ee3\u7801)",
+        r"(\bhello\s*world\b|\brandom\s+number\b|\bpython\b|\bjavascript\b|\btypescript\b|\bjs\b|\bjava\b|\bc\+\+\b|\bcpp\b|\bscript\b|\bdebug\b|\bbug\b|"
+        r"\bwrite\s+(?:a\s+|some\s+)?(?:code|function|program|script)\b)|"
+        r"(\u5199.*(?:\u4ee3\u7801|\u811a\u672c|\u7a0b\u5e8f)|\u751f\u6210.*\u968f\u673a\u6570|\u968f\u673a\u6570|\u811a\u672c|\u4ee3\u7801|\u8c03\u8bd5|\u62a5\u9519|\u793a\u4f8b\u4ee3\u7801)",
         q,
         flags=re.I,
     ))
@@ -111,8 +112,12 @@ def _should_bypass_kb_retrieval(prompt_text: str) -> bool:
         return False
 
     academic_or_domain = bool(re.search(
-        r"(\breference\b|\bcitation\b|\bpaper\b|\bpdf\b|\bdoi\b|\bequation\b|\bderive\b|\bgaussian splatting\b|\b3dgs\b|\bsingle[- ]pixel\b|\bsingle[- ]photon\b|\bcompressive\b|\bspectral\b|\boptics?\b|\bimaging\b|\bdetector\b)|"
-        r"(\u53c2\u8003\u6587\u732e|\u5f15\u7528|\u8bba\u6587|\u6587\u732e|\u516c\u5f0f|\u63a8\u5bfc|\u5355\u50cf\u7d20|\u5355\u5149\u5b50|\u538b\u7f29|\u5149\u8c31|\u5149\u5b66|\u6210\u50cf|\u63a2\u6d4b\u5668|\u9ad8\u65af\u6cfc\u6ea2)",
+        r"(\breference\b|\bcitation\b|\bpaper\b|\bpdf\b|\bdoi\b|\bequation\b|\bderive\b|\bgaussian splatting\b|\b3dgs\b|"
+        r"\bsingle[- ]pixel\b|\bsingle[- ]photon\b|\bcompressive\b|\bspectral\b|\boptics?\b|\bimaging\b|\bdetector\b|"
+        r"\bmodel\b|\bnetwork\b|\bdataset\b|\brestoration\b|\bdenoising\b|\btomography\b|\bmicroscopy\b|\bperception\b|"
+        r"\battention\b|\bactivation\s+function\b|\bloss\s+function\b|\bobjective\s+function\b|\bbasis\s+function\b)|"
+        r"(\u53c2\u8003\u6587\u732e|\u5f15\u7528|\u8bba\u6587|\u6587\u732e|\u516c\u5f0f|\u63a8\u5bfc|\u5355\u50cf\u7d20|\u5355\u5149\u5b50|\u538b\u7f29|\u5149\u8c31|\u5149\u5b66|\u6210\u50cf|\u63a2\u6d4b\u5668|\u9ad8\u65af\u6cfc\u6ea2|"
+        r"\u6fc0\u6d3b\u51fd\u6570|\u635f\u5931\u51fd\u6570|\u76ee\u6807\u51fd\u6570|\u57fa\u51fd\u6570|\u4f20\u9012\u51fd\u6570|\u70b9\u6269\u6563\u51fd\u6570|\u6a21\u578b|\u7f51\u7edc|\u7b97\u6cd5|\u6570\u636e\u96c6|\u56fe\u50cf|\u91cd\u5efa|\u6062\u590d|\u590d\u539f|\u53bb\u566a|\u663e\u5fae|\u65ad\u5c42|\u611f\u77e5)",
         q,
         flags=re.I,
     ))
@@ -299,7 +304,20 @@ def _is_noise_snippet_text(t: str) -> bool:
         # Author/affiliation blocks are typically comma-separated with few sentence terminators.
         if s.count(".") <= 1 and s.count("?") == 0 and s.count("!") == 0:
             return True
-    if re.search(r"university|institute|department|laboratory|school of|college of", low) and len(s) > 80:
+    if re.search(r"university|institute|department|laboratory|schools?\s+of|/schools/|college\s+of", low) and len(s) > 80:
+        return True
+    # Short title + author-byline + URL/email frontmatter block with no substantive prose sentence
+    raw_lines = [ln.strip() for ln in str(t or "").splitlines() if ln.strip()]
+    if (
+        len(s) < 360
+        and raw_lines
+        and raw_lines[0].startswith("#")
+        and not re.search(r"\b(?:we|this|the|in|for|our|is|are|can|with)\b[^.!?]{25,}[.!?]", low)
+        and (
+            bool(re.search(r"https?://|@[A-Za-z0-9.-]+\.[A-Za-z]{2,}|\$\{\}\[\d", s))
+            or len(raw_lines) <= 3
+        )
+    ):
         return True
     return False
 

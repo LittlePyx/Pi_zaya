@@ -1,4 +1,13 @@
-import { api } from './client'
+import { api, authFetch, responseError } from './client'
+
+export interface SourcePdfPageInfo {
+  available: boolean
+  page: number
+  page_count: number
+  pdf_name: string
+  source_id?: string
+  image_url: string
+}
 
 export interface ResolvedCitationFigure {
   matched: boolean
@@ -76,5 +85,31 @@ export const figuresApi = {
     })
     inspectCache.set(key, req)
     return req
+  },
+
+  pageInfo(params: { source_path: string; page?: number }): Promise<SourcePdfPageInfo> {
+    const q = new URLSearchParams()
+    q.set('source_path', params.source_path)
+    q.set('page', String(Math.max(1, Math.floor(params.page || 1))))
+    return api.get<SourcePdfPageInfo>(`/api/figures/page-info?${q.toString()}`).catch(() => ({
+      available: false,
+      page: Math.max(1, Math.floor(params.page || 1)),
+      page_count: 0,
+      pdf_name: '',
+      image_url: '',
+    }))
+  },
+
+  async fetchPageBlobUrl(params: { source_path: string; page: number; dpi?: number; signal?: AbortSignal }): Promise<string> {
+    const q = new URLSearchParams()
+    q.set('source_path', params.source_path)
+    q.set('page', String(Math.max(1, Math.floor(params.page || 1))))
+    q.set('dpi', String(Math.max(96, Math.min(280, Math.floor(params.dpi || 160)))))
+    const resp = await authFetch(`/api/figures/page-render?${q.toString()}`, { signal: params.signal })
+    if (!resp.ok) {
+      throw await responseError(resp)
+    }
+    const blob = await resp.blob()
+    return URL.createObjectURL(blob)
   },
 }

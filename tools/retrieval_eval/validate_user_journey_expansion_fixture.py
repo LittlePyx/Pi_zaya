@@ -112,7 +112,8 @@ def validate_fixture(payload: dict[str, Any]) -> list[str]:
         for case in source.get("cases") or []
     }
     chunks = load_all_chunks(DEFAULT_DB_ROOT)
-    if not chunks:
+    expected_corpus_chunks = int((base.get("corpus") or {}).get("chunk_count") or 0)
+    if not chunks or (expected_corpus_chunks and len(chunks) != expected_corpus_chunks):
         projection = json.loads(DEFAULT_CHUNK_PROJECTION.read_text(encoding="utf-8"))
         chunks = [dict(chunk) for chunk in projection.get("chunks") or []]
     chunk_text = {

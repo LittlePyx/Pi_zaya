@@ -177,7 +177,8 @@ def build_fixture(
         str(row["index_doc_id"]): str(row["doc_id"]) for row in corpus["documents"]
     }
     chunks = load_all_chunks(db_root)
-    if not chunks:
+    expected_corpus_chunks = int(corpus.get("chunk_count") or 0)
+    if not chunks or (expected_corpus_chunks and len(chunks) != expected_corpus_chunks):
         projection = _load_json(chunk_projection_path)
         if (
             projection.get("schema_version") != 1

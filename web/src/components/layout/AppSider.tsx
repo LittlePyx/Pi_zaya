@@ -1,4 +1,4 @@
-import { type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
 import {
   Layout,
   Menu,
@@ -41,9 +41,12 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import type { Conversation, Project } from '../../api/chat'
 import { CHAT_MAIN_WINDOW_NAME, READER_SESSION_NAV_CHANNEL } from '../chat/reader/readerTypes'
 import { useConversationLocaleRefresh } from '../chat/useConversationLocaleRefresh'
-import { SettingsDrawer } from './SettingsDrawer'
 import { FirstRunApiGuide } from './FirstRunApiGuide'
 import { SidebarConversationSearchPanel } from './SidebarConversationSearchPanel'
+
+const SettingsDrawer = lazy(() =>
+  import('./SettingsDrawer').then((module) => ({ default: module.SettingsDrawer })),
+)
 import {
   OPEN_SETTINGS_EVENT,
   apiSettingsTargetFromUnknown,
@@ -427,6 +430,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
   )
 
   const [drawerOpen, setDrawerOpen] = useState(false)
+  const [drawerEverOpened, setDrawerEverOpened] = useState(false)
+  useEffect(() => {
+    if (drawerOpen) setDrawerEverOpened(true)
+  }, [drawerOpen])
   const [projectModalOpen, setProjectModalOpen] = useState(false)
   const [projectModalMode, setProjectModalMode] = useState<'create' | 'rename'>('create')
   const [editingProject, setEditingProject] = useState<Project | null>(null)
@@ -1056,11 +1063,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
           </div>
         </div>
 
-        <SettingsDrawer
-          open={drawerOpen}
-          focusTarget={settingsFocusTarget}
-          onClose={() => setDrawerOpen(false)}
-        />
+        {drawerOpen || drawerEverOpened ? (
+          <Suspense fallback={null}>
+            <SettingsDrawer
+              open={drawerOpen}
+              focusTarget={settingsFocusTarget}
+              onClose={() => setDrawerOpen(false)}
+            />
+          </Suspense>
+        ) : null}
 
         <Modal
           title={projectModalMode === 'create' ? S.new_project : S.rename_project}

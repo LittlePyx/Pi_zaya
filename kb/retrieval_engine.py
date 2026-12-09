@@ -554,11 +554,14 @@ def _source_prompt_match_score(prompt_text: str, source_path: str) -> float:
     p = Path(src)
     source_stem = p.stem
     title_stem = re.sub(r"\.(?:en|zh|cn)$", "", source_stem, flags=re.I)
+    bare_title = re.sub(r"^[A-Za-z]+-\d{4}[-_ ]*", "", title_stem)
+    main_title = re.sub(r"(?:[:\-–—]\s*|\s+)(?:a\s+review|supplement(?:ary)?)\s*$", "", bare_title, flags=re.I).strip()
     candidates = [
         p.name,
         source_stem,
         title_stem,
-        re.sub(r"^[A-Za-z]+-\d{4}[-_ ]*", "", title_stem),
+        bare_title,
+        *([main_title] if main_title and main_title != bare_title and len(main_title) >= 16 else []),
     ]
     score = 0.0
     for cand in candidates:
@@ -600,6 +603,11 @@ def _source_prompt_match_score(prompt_text: str, source_path: str) -> float:
         ("piln", ("part based image loop network",)),
         ("hatnet", ("dual scale transformer", "large scale single pixel imaging")),
         ("ista-net", ("ista net", "interpretable optimization inspired deep network")),
+        ("nafnet", ("simple baselines", "image restoration")),
+        ("kmnist", ("classical japanese literature",)),
+        ("s2ism", ("structured detection", "laser scanning microscopy")),
+        ("iism", ("interferometric image scanning",)),
+        ("qclfm", ("quantum correlation light",)),
         (
             "cassi",
             (
@@ -614,16 +622,72 @@ def _source_prompt_match_score(prompt_text: str, source_path: str) -> float:
         ):
             score = max(score, 7.5)
 
+    generic_hyphenated_terms = {
+        "single-pixel",
+        "single-photon",
+        "single-shot",
+        "real-time",
+        "large-scale",
+        "high-resolution",
+        "three-dimensional",
+        "two-dimensional",
+        "deep-learning",
+        "machine-learning",
+        "light-field",
+        "time-resolved",
+        "non-linear",
+        "physics-informed",
+        "model-based",
+        "data-driven",
+        "label-free",
+        "low-cost",
+        "high-speed",
+        "multi-scale",
+        "dual-scale",
+        "part-based",
+        "image-loop",
+    }
+    generic_overlap_tokens = {
+        "single",
+        "pixel",
+        "photon",
+        "imaging",
+        "image",
+        "deep",
+        "learning",
+        "neural",
+        "network",
+        "networks",
+        "based",
+        "using",
+        "review",
+        "advances",
+        "challenges",
+        "principles",
+        "prospects",
+        "large",
+        "scale",
+        "high",
+        "resolution",
+        "real",
+        "time",
+    }
     prompt_tokens = [t for t in tokenize(prompt_norm) if len(t) >= 3 and t not in _DOC_HINT_STOP_TOKENS]
     src_tokens = [
         t
         for t in tokenize(_norm_text_for_match(" ".join(str(x or "") for x in candidates)))
         if len(t) >= 3 and t not in _DOC_HINT_STOP_TOKENS
     ]
-    for token in re.findall(r"(?<![A-Za-z0-9_-])[A-Za-z][A-Za-z0-9_-]{2,40}(?![A-Za-z0-9_-])", " ".join(candidates)):
+    title_only_text = " ".join(str(x or "") for x in candidates[2:]) or " ".join(str(x or "") for x in candidates)
+    for token in re.findall(r"(?<![A-Za-z0-9_-])[A-Za-z][A-Za-z0-9_-]{2,40}(?![A-Za-z0-9_-])", title_only_text):
         raw_token = str(token or "").strip().strip("-_")
         low_token = raw_token.lower()
-        if low_token in _DOC_HINT_STOP_TOKENS or len(low_token) < 4:
+        if (
+            low_token in _DOC_HINT_STOP_TOKENS
+            or low_token in generic_hyphenated_terms
+            or low_token in generic_overlap_tokens
+            or len(low_token) < 4
+        ):
             continue
         has_identity_signal = (
             raw_token.isupper()
@@ -631,13 +695,14 @@ def _source_prompt_match_score(prompt_text: str, source_path: str) -> float:
             or any(ch.isdigit() for ch in raw_token)
             or ("-" in raw_token)
         )
-        if has_identity_signal and low_token in prompt_norm:
+        if has_identity_signal and re.search(rf"(?<![a-z0-9]){re.escape(low_token)}(?![a-z0-9])", prompt_norm):
             score = max(score, 6.5)
     if prompt_tokens and src_tokens:
         inter = set(prompt_tokens) & set(src_tokens)
-        if len(inter) >= 3:
+        distinctive_inter = inter - generic_overlap_tokens
+        ratio = len(inter) / max(1, len(set(src_tokens)))
+        if (len(inter) >= 3 and len(distinctive_inter) >= 2) or ratio >= 0.55:
             score += 2.0 + min(3.0, 0.6 * len(inter))
-            ratio = len(inter) / max(1, len(set(src_tokens)))
             if ratio >= 0.55:
                 score += 2.0
     return float(score)
@@ -2230,19 +2295,23 @@ def _group_hits_by_doc_for_refs(
             "semantic_score": 0.0,
         }
 
+        final_doc_text = (
+            anchor_primary_text
+            if anchor_primary_text
+            else (
+                show_snips[0]
+                if show_snips
+                else (snippets[0] if snippets else "")
+            )
+        )
+        if not str(final_doc_text or "").strip():
+            continue
+
         docs.append(
             {
                 "score": float(combined),
                 "id": f"doc:{hashlib.sha1(src.encode('utf-8','ignore')).hexdigest()[:12]}",
-                "text": (
-                    anchor_primary_text
-                    if anchor_primary_text
-                    else (
-                        show_snips[0]
-                        if show_snips
-                        else (snippets[0] if snippets else "")
-                    )
-                ),
+                "text": final_doc_text,
                 "meta": meta_out,
             }
         )
@@ -2531,7 +2600,7 @@ def _looks_like_reference_list_snippet(text: str) -> bool:
             and bibliography_surface
         ):
             return True
-    if re.match(r"^\[\d{1,3}\]\s+[A-Z][A-Za-z][^.!?]{8,}", s):
+    if re.match(r"^(?:\[\d{1,3}\]|\d{1,3}\.)\s+[A-Z][A-Za-z][^.!?]{8,}", s):
         low = s.lower()
         if (
             re.search(r"\b(?:19|20)\d{2}\b", s)
@@ -2540,8 +2609,13 @@ def _looks_like_reference_list_snippet(text: str) -> bool:
             or "arxiv" in low
             or "ieee" in low
             or "springer" in low
+            or "opt. express" in low
+            or "nature" in low
+            or "science" in low
         ):
             return True
+    if re.search(r"(?:^|\n)\s*\d{1,3}\.\s+[A-Z]\.\s*[A-Z]", str(text or "")) and len(re.findall(r"\(\s*(?:19|20)\d{2}\s*\)", s)) >= 2:
+        return True
     return False
 
 
@@ -2549,9 +2623,9 @@ def _should_skip_reference_like_snippet(text: str, *, heading_path: str, questio
     if _wants_reference_navigation(question):
         return False
     hp = _normalize_heading_path_for_display(str(heading_path or "").strip())
-    top_h = _top_heading(hp or heading_path)
-    if top_h and _is_reference_heading_like(top_h):
-        return True
+    for seg in [p.strip() for p in (hp or heading_path or "").split("/") if p.strip()]:
+        if _is_reference_heading_like(seg) or re.search(r"\breferences?\s+and\s+notes?\b", seg, flags=re.I):
+            return True
     return _looks_like_reference_list_snippet(text)
 
 

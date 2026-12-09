@@ -1,6 +1,4 @@
-/* eslint-disable react-hooks/set-state-in-effect */
-
-import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, message, Typography } from 'antd'
 import { useLocation, useNavigate } from 'react-router-dom'
 import { useChatStore } from '../stores/chatStore'
@@ -8,14 +6,25 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useOnboardingStore } from '../stores/onboardingStore'
 import { MessageList, type ShelfActivityState } from '../components/chat/MessageList'
 import { ChatInput } from '../components/chat/ChatInput'
-import { PaperGuideReaderDrawer } from '../components/chat/PaperGuideReaderDrawer'
 import { ChatActivityStrip } from '../components/chat/ChatActivityStrip'
 import { ChatConnectionAlert } from '../components/chat/ChatWorkspaceStatus'
 import { ReaderWorkspaceDock } from '../components/chat/ReaderWorkspaceDock'
-import { ProjectActionCenter } from '../components/chat/ProjectActionCenter'
-import { EvidenceMatrixWorkspace } from '../components/chat/EvidenceMatrixWorkspace'
-import { ResearchBriefWorkspace } from '../components/chat/ResearchBriefWorkspace'
-import { ResearchGapWorkspace } from '../components/chat/ResearchGapWorkspace'
+
+const PaperGuideReaderDrawer = lazy(() =>
+  import('../components/chat/PaperGuideReaderDrawer').then((m) => ({ default: m.PaperGuideReaderDrawer })),
+)
+const ProjectActionCenter = lazy(() =>
+  import('../components/chat/ProjectActionCenter').then((m) => ({ default: m.ProjectActionCenter })),
+)
+const EvidenceMatrixWorkspace = lazy(() =>
+  import('../components/chat/EvidenceMatrixWorkspace').then((m) => ({ default: m.EvidenceMatrixWorkspace })),
+)
+const ResearchBriefWorkspace = lazy(() =>
+  import('../components/chat/ResearchBriefWorkspace').then((m) => ({ default: m.ResearchBriefWorkspace })),
+)
+const ResearchGapWorkspace = lazy(() =>
+  import('../components/chat/ResearchGapWorkspace').then((m) => ({ default: m.ResearchGapWorkspace })),
+)
 import { restoreShelfItems } from '../components/chat/citeShelfStorage'
 import { useChatPerfSnapshot } from '../components/chat/useChatPerfSnapshot'
 import { useExternalSupplementMode } from '../components/chat/useExternalSupplementMode'
@@ -1042,77 +1051,93 @@ export default function ChatPage() {
           </div>
         </>
       )}
-      {!desktopReaderVisible ? (
-        <PaperGuideReaderDrawer
-          open={readerOpen}
-          payload={readerPayload}
-          onClose={closeReader}
-          onAppendSelection={appendReaderSelection}
-          onOpenStandalone={() => { void openReaderStandalone(readerPayload) }}
-          conversationId={activeConvId || ''}
-          projectId={shelfProjectId}
-          sessionHighlights={activeReaderSessionHighlights}
-          onAddSessionHighlight={addReaderSessionHighlight}
-          onUpdateSessionHighlight={updateReaderSessionHighlight}
-          onRemoveSessionHighlight={removeReaderSessionHighlight}
-          onLocateResult={handleReaderLocateResult}
-          onAddSelectionToShelf={addReaderSelectionToShelf}
-          onAddCitationToShelf={addReaderCitationToShelf}
-          onOpenCitationShelf={openReaderCitationShelf}
-        />
+      {!desktopReaderVisible && readerOpen ? (
+        <Suspense fallback={null}>
+          <PaperGuideReaderDrawer
+            open={readerOpen}
+            payload={readerPayload}
+            onClose={closeReader}
+            onAppendSelection={appendReaderSelection}
+            onOpenStandalone={() => { void openReaderStandalone(readerPayload) }}
+            conversationId={activeConvId || ''}
+            projectId={shelfProjectId}
+            sessionHighlights={activeReaderSessionHighlights}
+            onAddSessionHighlight={addReaderSessionHighlight}
+            onUpdateSessionHighlight={updateReaderSessionHighlight}
+            onRemoveSessionHighlight={removeReaderSessionHighlight}
+            onLocateResult={handleReaderLocateResult}
+            onAddSelectionToShelf={addReaderSelectionToShelf}
+            onAddCitationToShelf={addReaderCitationToShelf}
+            onOpenCitationShelf={openReaderCitationShelf}
+          />
+        </Suspense>
       ) : null}
-      <ProjectActionCenter
-        open={EVIDENCE_MATRIX_WORKSPACE_ENABLED && Boolean(projectStatusId)}
-        projectId={projectStatusId}
-        projectName={projectStatusName}
-        onClose={closeProjectStatus}
-        onAction={handleProjectStatusAction}
-        hiddenActionTargets={HIDDEN_PROJECT_ACTION_TARGETS}
-      />
-      <ResearchGapWorkspace
-        open={EVIDENCE_MATRIX_WORKSPACE_ENABLED && Boolean(projectGapId)}
-        projectId={projectGapId}
-        onClose={() => setProjectGapId('')}
-        onOpenEvidence={openProjectEvidence}
-        onOpenBrief={(briefId, matrixId) => {
-          const projectId = projectGapId
-          void launchProjectBrief(projectId, matrixId, briefId)
-        }}
-        onOpenMatrix={EVIDENCE_MATRIX_WORKSPACE_ENABLED ? (matrixId) => {
-          const projectId = projectGapId
-          void launchProjectMatrix(projectId, matrixId)
-        } : undefined}
-      />
-      {EVIDENCE_MATRIX_WORKSPACE_ENABLED ? (
-        <EvidenceMatrixWorkspace
-          open={Boolean(projectMatrixLaunch)}
-          projectId={projectMatrixLaunch?.projectId || ''}
-          activeConvId={activeConvId}
-          seedItems={projectMatrixLaunch?.seedItems || []}
-          initialMatrixId={projectMatrixLaunch?.matrixId || ''}
-          initialTab={projectMatrixLaunch?.tab || 'matrix'}
-          onClose={() => setProjectMatrixLaunch(null)}
-          onOpenEvidence={openProjectEvidence}
-          onUseForBrief={(matrix) => {
-            const projectId = projectMatrixLaunch?.projectId || ''
-            void launchProjectBrief(projectId, matrix.id)
-          }}
-          onOpenBrief={(briefId, matrixId) => {
-            const projectId = projectMatrixLaunch?.projectId || ''
-            void launchProjectBrief(projectId, matrixId, briefId)
-          }}
-        />
+      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && Boolean(projectStatusId) ? (
+        <Suspense fallback={null}>
+          <ProjectActionCenter
+            open={Boolean(projectStatusId)}
+            projectId={projectStatusId}
+            projectName={projectStatusName}
+            onClose={closeProjectStatus}
+            onAction={handleProjectStatusAction}
+            hiddenActionTargets={HIDDEN_PROJECT_ACTION_TARGETS}
+          />
+        </Suspense>
       ) : null}
-      <ResearchBriefWorkspace
-        open={EVIDENCE_MATRIX_WORKSPACE_ENABLED && Boolean(projectBriefLaunch)}
-        projectId={projectBriefLaunch?.projectId || ''}
-        activeConvId={activeConvId}
-        seedItems={projectBriefLaunch?.seedItems || []}
-        sourceMatrixId={projectBriefLaunch?.matrixId || ''}
-        initialBriefId={projectBriefLaunch?.briefId || ''}
-        onClose={() => setProjectBriefLaunch(null)}
-        onOpenEvidence={openProjectEvidence}
-      />
+      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && Boolean(projectGapId) ? (
+        <Suspense fallback={null}>
+          <ResearchGapWorkspace
+            open={Boolean(projectGapId)}
+            projectId={projectGapId}
+            onClose={() => setProjectGapId('')}
+            onOpenEvidence={openProjectEvidence}
+            onOpenBrief={(briefId, matrixId) => {
+              const projectId = projectGapId
+              void launchProjectBrief(projectId, matrixId, briefId)
+            }}
+            onOpenMatrix={EVIDENCE_MATRIX_WORKSPACE_ENABLED ? (matrixId) => {
+              const projectId = projectGapId
+              void launchProjectMatrix(projectId, matrixId)
+            } : undefined}
+          />
+        </Suspense>
+      ) : null}
+      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && Boolean(projectMatrixLaunch) ? (
+        <Suspense fallback={null}>
+          <EvidenceMatrixWorkspace
+            open={Boolean(projectMatrixLaunch)}
+            projectId={projectMatrixLaunch?.projectId || ''}
+            activeConvId={activeConvId}
+            seedItems={projectMatrixLaunch?.seedItems || []}
+            initialMatrixId={projectMatrixLaunch?.matrixId || ''}
+            initialTab={projectMatrixLaunch?.tab || 'matrix'}
+            onClose={() => setProjectMatrixLaunch(null)}
+            onOpenEvidence={openProjectEvidence}
+            onUseForBrief={(matrix) => {
+              const projectId = projectMatrixLaunch?.projectId || ''
+              void launchProjectBrief(projectId, matrix.id)
+            }}
+            onOpenBrief={(briefId, matrixId) => {
+              const projectId = projectMatrixLaunch?.projectId || ''
+              void launchProjectBrief(projectId, matrixId, briefId)
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && Boolean(projectBriefLaunch) ? (
+        <Suspense fallback={null}>
+          <ResearchBriefWorkspace
+            open={Boolean(projectBriefLaunch)}
+            projectId={projectBriefLaunch?.projectId || ''}
+            activeConvId={activeConvId}
+            seedItems={projectBriefLaunch?.seedItems || []}
+            sourceMatrixId={projectBriefLaunch?.matrixId || ''}
+            initialBriefId={projectBriefLaunch?.briefId || ''}
+            onClose={() => setProjectBriefLaunch(null)}
+            onOpenEvidence={openProjectEvidence}
+          />
+        </Suspense>
+      ) : null}
     </div>
   )
 }

@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode, RefObject, UIEvent } from 'react'
-import { AimOutlined } from '@ant-design/icons'
+import { AimOutlined, FilePdfOutlined } from '@ant-design/icons'
 import { Empty, Spin } from 'antd'
 import { ReaderOutlinePanel } from './ReaderOutlinePanel'
 import { ReaderHighlightsPanel } from './ReaderHighlightsPanel'
@@ -82,6 +82,9 @@ interface PaperGuideReaderPanelProps {
   onReturnToEvidence: () => void
   returnToEvidenceLabel: string
   returnToEvidenceTitle: string
+  onOpenPdfPage?: () => void
+  openPdfPageLabel?: string
+  openPdfPageTitle?: string
   loading: boolean
   error: string
   hasMarkdown: boolean
@@ -149,6 +152,9 @@ export function PaperGuideReaderPanel({
   onReturnToEvidence,
   returnToEvidenceLabel,
   returnToEvidenceTitle,
+  onOpenPdfPage,
+  openPdfPageLabel,
+  openPdfPageTitle,
   loading,
   error,
   hasMarkdown,
@@ -204,7 +210,7 @@ export function PaperGuideReaderPanel({
             <strong>{evidenceFocusText}</strong>
           </div>
         ) : null}
-        {hasOutline || visibleLocateBadges.length > 0 || statusTextCompact || selectionText || hasDistinctAlternatives ? (
+        {hasOutline || Boolean(onOpenPdfPage) || visibleLocateBadges.length > 0 || statusTextCompact || selectionText || hasDistinctAlternatives ? (
           <div className="kb-reader-meta-side">
             {canReturnToEvidence ? (
               <button
@@ -216,6 +222,18 @@ export function PaperGuideReaderPanel({
               >
                 <AimOutlined />
                 <span>{returnToEvidenceLabel}</span>
+              </button>
+            ) : null}
+            {onOpenPdfPage ? (
+              <button
+                type="button"
+                className="kb-reader-pdf-toolbar-btn"
+                onClick={onOpenPdfPage}
+                title={openPdfPageTitle || openPdfPageLabel || 'Compare against original PDF page'}
+                data-testid="reader-open-pdf-page"
+              >
+                <FilePdfOutlined />
+                <span>{openPdfPageLabel || 'PDF Page'}</span>
               </button>
             ) : null}
             {hasOutline ? (

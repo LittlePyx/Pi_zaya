@@ -314,6 +314,13 @@ def _image_dimensions(path: Path) -> tuple[int, int]:
         return 0, 0
 
 
+def _pil_flat_pixels(img: Any) -> list[Any]:
+    get_flat = getattr(img, "get_flattened_data", None)
+    if callable(get_flat):
+        return list(get_flat())
+    return list(img.getdata())
+
+
 def _image_content_stats(path: Path) -> dict[str, float]:
     try:
         from PIL import Image
@@ -323,11 +330,11 @@ def _image_content_stats(path: Path) -> dict[str, float]:
             width, height = int(gray_full.width), int(gray_full.height)
             gray = gray_full.copy()
             gray.thumbnail((96, 96))
-            pixels = list(gray.getdata())
+            pixels = _pil_flat_pixels(gray)
             edge_rows = max(1, min(8, height))
             band_rows = max(edge_rows, min(32, max(1, int(round(height * 0.025)))))
-            top_edge_pixels = list(gray_full.crop((0, 0, width, edge_rows)).getdata()) if width > 0 else []
-            top_band_pixels = list(gray_full.crop((0, 0, width, band_rows)).getdata()) if width > 0 else []
+            top_edge_pixels = _pil_flat_pixels(gray_full.crop((0, 0, width, edge_rows))) if width > 0 else []
+            top_band_pixels = _pil_flat_pixels(gray_full.crop((0, 0, width, band_rows))) if width > 0 else []
     except Exception:
         return {}
     if not pixels:

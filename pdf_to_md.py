@@ -4568,7 +4568,7 @@ MANDATORY RULES:
    - Do NOT put `\\tag{{}}` outside the `$$ ... $$` math block.
    - If multiple consecutive [MATH] blocks are fragments of the same equation, MERGE them into ONE complete equation and output it once.
    - Do NOT output empty math blocks.
-   - Do NOT output fragment-only sums/products/limits (e.g., a lone \sum with limits and no summand).
+   - Do NOT output fragment-only sums/products/limits (e.g., a lone \\sum with limits and no summand).
    - If the same equation appears twice, output it once.
    - Inline math must use $...$ ONLY. Display math must use $$...$$ ONLY.
    - Do not place raw LaTeX outside math fences.

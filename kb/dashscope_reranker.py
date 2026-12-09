@@ -132,7 +132,7 @@ def maybe_rerank_hits_with_dashscope(
     settings_obj: Any,
     explicit_enabled: bool | None = None,
     candidate_limit: int = 24,
-    protected_prefix: int = 2,
+    protected_prefix: int = 0,
     timeout_s: float = 3.6,
     scorer_override: PairScorer | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any]]:
