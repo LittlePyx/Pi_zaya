@@ -18,6 +18,7 @@ import { maintenanceApi, type MaintenanceStatus } from '../../api/maintenance'
 import { useT } from '../../i18n'
 import type { SettingsFocusTarget } from './settingsEvents'
 import { SettingsUpdatePanel } from './SettingsUpdatePanel'
+import { SettingsStorageMaintenanceCard } from './SettingsStorageMaintenanceCard'
 import { internalSettingsToolsVisible } from '../../utils/internalDebug'
 
 const { Text } = Typography
@@ -1516,15 +1517,22 @@ export function SettingsDrawer({
           </summary>
           <div className="kb-settings-advanced-body">
             {showInternalSettingsTools ? (
-            <SettingsRow title={S.settings_auto_backup_title} description={autoBackupDescription}>
-              <Switch
-                data-testid="settings-auto-backup-switch"
-                checked={autoBackupEnabled}
-                disabled={autoBackupDisabled}
-                loading={maintenanceStatusLoading || autoBackupSaving}
-                onChange={(v) => { void updateAutoBackup(v) }}
-              />
-            </SettingsRow>
+              <>
+                <SettingsRow title={S.settings_auto_backup_title} description={autoBackupDescription}>
+                  <Switch
+                    data-testid="settings-auto-backup-switch"
+                    checked={autoBackupEnabled}
+                    disabled={autoBackupDisabled}
+                    loading={maintenanceStatusLoading || autoBackupSaving}
+                    onChange={(v) => { void updateAutoBackup(v) }}
+                  />
+                </SettingsRow>
+                <SettingsStorageMaintenanceCard
+                  initialStorage={maintenanceStatus?.storage}
+                  S={S}
+                  onRefreshParent={() => { void refreshMaintenanceStatus() }}
+                />
+              </>
             ) : null}
             <SettingsRow title={`${S.top_k}: ${s.topK}`} description={S.settings_top_k_desc}>
               <Slider min={2} max={20} value={s.topK} onChange={(v) => { savePreference({ topK: v }) }} />

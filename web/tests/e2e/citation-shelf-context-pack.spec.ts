@@ -369,6 +369,55 @@ test('initial settings hydration shares the conversation load and a later locale
   await expect.poll(() => messageRequests).toBe(2)
 })
 
+test('locale change while ChatPage module is suspended still refreshes messages after load', async ({ page }) => {
+  let releaseSettings = () => {}
+  let releaseMetadata = () => {}
+  let releaseChatPage = () => {}
+  let chatPageRequested = false
+  const settingsGate = new Promise<void>(resolve => { releaseSettings = resolve })
+  const metadataGate = new Promise<void>(resolve => { releaseMetadata = resolve })
+  const chatPageGate = new Promise<void>(resolve => { releaseChatPage = resolve })
+  await installBackend(page, { settingsGate })
+  await page.route('**/api/sidebar**', route => fulfillJson(route, { projects: [], root_conversations: [], project_conversations: {} }))
+  await page.route('**/api/conversations/conv-context-pack', async route => {
+    await metadataGate
+    await fulfillJson(route, CONVERSATION)
+  })
+  await page.route(url => url.pathname === '/src/pages/ChatPage.tsx', async route => {
+    chatPageRequested = true
+    await chatPageGate
+    await route.continue()
+  })
+  let messageRequests = 0
+  await page.route('**/api/conversations/conv-context-pack/messages_page**', async route => {
+    messageRequests += 1
+    releaseSettings()
+    await fulfillJson(route, { messages: EXISTING_MESSAGES, has_more_before: false, oldest_loaded_id: 1, newest_loaded_id: 2 })
+  })
+  await page.goto('/?conversation=conv-context-pack')
+  try {
+    await expect.poll(() => chatPageRequested).toBe(true)
+    await expect.poll(() => page.evaluate(async () => {
+      const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+      return useSettingsStore.getState().loaded
+    })).toBe(true)
+    expect(messageRequests).toBe(1)
+    await page.evaluate(async () => {
+      const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+      const state = useSettingsStore.getState()
+      useSettingsStore.setState({ uiLocale: 'zh', refsCardLocale: 'zh', localePreferencesRevision: state.localePreferencesRevision + 1 })
+      await new Promise(requestAnimationFrame); await new Promise(requestAnimationFrame)
+    })
+    expect(messageRequests).toBe(1)
+  } finally {
+    releaseSettings()
+    releaseMetadata()
+    releaseChatPage()
+  }
+  await expect(page.locator('.kb-msg-bubble-assistant')).toContainText('The baseline reference is available')
+  await expect.poll(() => messageRequests).toBe(2)
+})
+
 test('an unavailable conversation deep link does not loop or create a conversation', async ({ page }) => {
   await installBackend(page)
   let lookups = 0

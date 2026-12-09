@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hashlib
 import os
 import queue
 import re
@@ -7,13 +8,130 @@ import threading
 import time
 from typing import Any, Iterator, Optional
 
-from openai import OpenAI
+from openai import APIStatusError, AuthenticationError, OpenAI
 
 from .config import Settings
 from .model_call_observability import (
     extract_provider_token_usage,
     record_model_call_observation,
 )
+
+_AUTH_ERROR_TEXT_RE = re.compile(
+    r"(?:invalid_api_key|authentication_error|incorrect\s+api\s+key|"
+    r"\b(?:401|403)\b[^\n]{0,100}\b(?:auth|api[ _-]?key|unauthorized|forbidden)\b)",
+    re.IGNORECASE,
+)
+_AUTH_FAILURE_CACHE_TTL_S = 45.0
+_AUTH_FAILURE_CACHE_LOCK = threading.Lock()
+_AUTH_FAILURE_CACHE: dict[tuple[str, str, str], tuple[float, str, int]] = {}
+
+
+class CachedLLMAuthenticationError(RuntimeError):
+    """Fast-fail wrapper for a recently verified upstream HTTP 401/403 key failure."""
+
+    def __init__(self, message: str, *, status_code: int = 401) -> None:
+        super().__init__(message)
+        self.status_code = int(status_code)
+
+
+def clear_llm_auth_failure_cache() -> None:
+    with _AUTH_FAILURE_CACHE_LOCK:
+        _AUTH_FAILURE_CACHE.clear()
+
+
+def get_cached_llm_auth_failure(
+    *,
+    api_key: str | None,
+    base_url: str | None,
+    model: str | None,
+) -> dict[str, Any] | None:
+    cache_key = _auth_cache_key(api_key, base_url, model)
+    if cache_key is None:
+        return None
+    now = time.monotonic()
+    with _AUTH_FAILURE_CACHE_LOCK:
+        entry = _AUTH_FAILURE_CACHE.get(cache_key)
+        if entry is None:
+            return None
+        expires_at, message, status_code = entry
+        if now >= expires_at:
+            _AUTH_FAILURE_CACHE.pop(cache_key, None)
+            return None
+    return {
+        "ok": False,
+        "error": message,
+        "error_type": "authentication_failed",
+        "status_code": int(status_code),
+    }
+
+
+def is_permanent_llm_auth_error(exc: BaseException | None) -> bool:
+    if exc is None:
+        return False
+    if isinstance(exc, (AuthenticationError, CachedLLMAuthenticationError)):
+        return True
+    status_code = getattr(exc, "status_code", None)
+    if status_code in {401, 403}:
+        return True
+    name = type(exc).__name__.lower()
+    if "authentication" in name or "permissiondenied" in name:
+        return True
+    return bool(_AUTH_ERROR_TEXT_RE.search(str(exc or "")))
+
+
+def _auth_cache_key(api_key: str | None, base_url: str | None, model: str | None) -> tuple[str, str, str] | None:
+    raw_key = str(api_key or "").strip()
+    if not raw_key:
+        return None
+    key_hash = hashlib.sha256(raw_key.encode("utf-8", errors="ignore")).hexdigest()[:16]
+    norm_url = str(base_url or "").strip().rstrip("/").lower()
+    norm_model = str(model or "").strip().lower()
+    return (key_hash, norm_url, norm_model)
+
+
+def _check_cached_auth_failure(
+    *,
+    api_key: str | None,
+    base_url: str | None,
+    model: str | None,
+) -> None:
+    cache_key = _auth_cache_key(api_key, base_url, model)
+    if cache_key is None:
+        return
+    now = time.monotonic()
+    with _AUTH_FAILURE_CACHE_LOCK:
+        entry = _AUTH_FAILURE_CACHE.get(cache_key)
+        if entry is None:
+            return
+        expires_at, message, status_code = entry
+        if now >= expires_at:
+            _AUTH_FAILURE_CACHE.pop(cache_key, None)
+            return
+    raise CachedLLMAuthenticationError(message, status_code=status_code)
+
+
+def _record_auth_failure_if_sdk_status(
+    exc: BaseException,
+    *,
+    is_real_sdk_client: bool,
+    api_key: str | None,
+    base_url: str | None,
+    model: str | None,
+) -> None:
+    if not is_real_sdk_client:
+        return
+    status_code = getattr(exc, "status_code", None)
+    if not (isinstance(exc, (AuthenticationError, APIStatusError)) and status_code in {401, 403}):
+        return
+    cache_key = _auth_cache_key(api_key, base_url, model)
+    if cache_key is None:
+        return
+    with _AUTH_FAILURE_CACHE_LOCK:
+        _AUTH_FAILURE_CACHE[cache_key] = (
+            time.monotonic() + _AUTH_FAILURE_CACHE_TTL_S,
+            str(exc)[:320],
+            int(status_code),
+        )
 
 
 def _stream_user_visible_probe(text: str) -> str:
@@ -54,27 +172,44 @@ def _deepseek_completion_extra_body(
     *,
     route_kind: str,
     model: str,
+    max_tokens: int | None = None,
 ) -> dict[str, Any]:
-    """Select DeepSeek V4 thinking mode without affecting other providers."""
+    """Select thinking mode for official DeepSeek and DashScope thinking models."""
 
-    if str(route_kind or "").strip().lower() != "text":
-        return {}
-    base_url = str(getattr(settings, "text_base_url", "") or "").strip().lower()
+    rk = str(route_kind or "").strip().lower()
+    base_url = str(
+        getattr(settings, "vision_base_url" if rk == "vision" else "text_base_url", "") or ""
+    ).strip().lower()
     model_low = str(model or "").strip().lower()
-    if "api.deepseek.com" not in base_url:
+    configured = str(getattr(settings, "deepseek_thinking_mode", "") or "").strip().lower()
+    env_override = str(os.environ.get("KB_DEEPSEEK_THINKING_MODE", "") or "").strip().lower()
+    if env_override in {"enabled", "disabled"}:
+        configured = env_override
+
+    if "dashscope.aliyuncs.com" in base_url:
+        is_dashscope_thinking_model = model_low.startswith(
+            ("deepseek-", "qwen4-", "qwen3.8-", "qwen3.7-", "glm-5", "kimi-k3")
+        ) or ("/deepseek-" in model_low)
+        if not is_dashscope_thinking_model:
+            return {}
+        if rk == "vision" or (max_tokens is not None and int(max_tokens) <= 600):
+            return {"enable_thinking": False}
+        if configured == "enabled":
+            return {"enable_thinking": True}
+        if configured == "disabled":
+            return {"enable_thinking": False}
+        return {"enable_thinking": "flash" not in model_low}
+
+    if rk != "text" or "api.deepseek.com" not in base_url:
         return {}
     if model_low not in {
         "deepseek-v4-flash",
+        "deepseek-v4.1-flash",
         "deepseek-v4-pro",
         "deepseek-chat",
         "deepseek-reasoner",
     }:
         return {}
-
-    configured = str(getattr(settings, "deepseek_thinking_mode", "") or "").strip().lower()
-    env_override = str(os.environ.get("KB_DEEPSEEK_THINKING_MODE", "") or "").strip().lower()
-    if env_override in {"enabled", "disabled"}:
-        configured = env_override
     if configured not in {"enabled", "disabled"}:
         configured = (
             "enabled"
@@ -202,11 +337,25 @@ class DeepSeekChat:
             self._settings,
             route_kind=route_kind,
             model=model,
+            max_tokens=max_tokens,
+        )
+        is_real_sdk_client = isinstance(client, OpenAI)
+        route_api_key = (
+            self._settings.vision_api_key if route_kind == "vision" else self._settings.text_api_key
+        )
+        route_base_url = (
+            self._settings.vision_base_url if route_kind == "vision" else self._settings.text_base_url
         )
         for attempt in range(retry_count + 1):
             started_at = time.monotonic()
             resp = None
             try:
+                if is_real_sdk_client:
+                    _check_cached_auth_failure(
+                        api_key=route_api_key,
+                        base_url=route_base_url,
+                        model=model,
+                    )
                 request_kwargs = {
                     "model": model,
                     "messages": messages,
@@ -232,6 +381,13 @@ class DeepSeekChat:
                 return text
             except Exception as e:  # noqa: BLE001
                 last_err = e
+                _record_auth_failure_if_sdk_status(
+                    e,
+                    is_real_sdk_client=is_real_sdk_client,
+                    api_key=route_api_key,
+                    base_url=route_base_url,
+                    model=model,
+                )
                 record_model_call_observation(
                     route_kind=route_kind,
                     started_at=started_at,
@@ -241,7 +397,7 @@ class DeepSeekChat:
                     usage_source=resp,
                     error=e,
                 )
-                if attempt >= retry_count:
+                if attempt >= retry_count or is_permanent_llm_auth_error(e):
                     break
                 time.sleep(0.6 * (attempt + 1))
         raise last_err  # type: ignore[misc]
@@ -429,19 +585,27 @@ class DeepSeekChat:
             outcome = "completed"
             call_error: BaseException | None = None
             terminal_event: tuple[str, Any] = ("done", None)
+            route_api_key: str | None = None
+            route_base_url: str | None = None
+            is_real_sdk_client = isinstance(client, OpenAI)
             try:
                 # Real SDK clients are recreated inside the worker.  Sharing a
                 # client created on another thread previously caused httpx pool
                 # corruption after a timed-out request.  Lightweight fake
                 # clients used by tests are intentionally reused.
-                if isinstance(client, OpenAI):
+                if is_real_sdk_client:
                     if route_kind == "vision":
-                        api_key = self._settings.vision_api_key
-                        base_url = self._settings.vision_base_url
+                        route_api_key = self._settings.vision_api_key
+                        route_base_url = self._settings.vision_base_url
                     else:
-                        api_key = self._settings.text_api_key
-                        base_url = self._settings.text_base_url
-                    route_client = OpenAI(api_key=api_key, base_url=base_url, max_retries=0)
+                        route_api_key = self._settings.text_api_key
+                        route_base_url = self._settings.text_base_url
+                    _check_cached_auth_failure(
+                        api_key=route_api_key,
+                        base_url=route_base_url,
+                        model=model,
+                    )
+                    route_client = OpenAI(api_key=route_api_key, base_url=route_base_url, max_retries=0)
                     owns_client = True
                 resources["client"] = route_client
                 request_kwargs = {
@@ -456,9 +620,12 @@ class DeepSeekChat:
                     self._settings,
                     route_kind=route_kind,
                     model=model,
+                    max_tokens=max_tokens,
                 )
                 if extra_body:
                     request_kwargs["extra_body"] = extra_body
+                    if extra_body.get("enable_thinking") is True:
+                        request_kwargs["max_tokens"] = max(int(max_tokens), 4096)
                 resp = route_client.chat.completions.create(
                     **request_kwargs,
                 )
@@ -472,13 +639,23 @@ class DeepSeekChat:
                         choice0 = event.choices[0]
                         delta = getattr(choice0, "delta", None)
                         piece = (getattr(delta, "content", None) or "") if delta is not None else ""
+                        reasoning_piece = (getattr(delta, "reasoning_content", None) or "") if delta is not None else ""
                     except Exception:
                         continue
                     if piece:
                         events.put(("piece", piece))
+                    elif reasoning_piece:
+                        events.put(("thinking", True))
             except Exception as exc:  # noqa: BLE001
                 outcome = "error"
                 call_error = exc
+                _record_auth_failure_if_sdk_status(
+                    exc,
+                    is_real_sdk_client=is_real_sdk_client,
+                    api_key=route_api_key,
+                    base_url=route_base_url,
+                    model=model,
+                )
                 terminal_event = ("error", exc)
             finally:
                 record_model_call_observation(
@@ -595,6 +772,13 @@ class DeepSeekChat:
                         # protocol tail; it must not reset the visible-idle
                         # clock until the projected user text actually grows.
                         yield piece
+                elif kind == "thinking":
+                    last_visible_at = received_at
+                    if first_visible_deadline is not None:
+                        first_visible_deadline = min(
+                            absolute_deadline,
+                            max(float(first_visible_deadline), received_at + visible_timeout_s),
+                        )
                 elif kind == "done":
                     if not emitted:
                         raise RuntimeError("LLM stream completed without user-visible output")

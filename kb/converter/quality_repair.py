@@ -264,7 +264,7 @@ def _reference_map_has_inflated_tail(before_map: dict[int, str], recovered_map: 
 
 
 CONVERSION_QUALITY_RESULT_FILENAME = "conversion_quality_result.json"
-CONVERSION_QUALITY_RULES_VERSION = 19
+CONVERSION_QUALITY_RULES_VERSION = 20
 MAX_CONVERSION_REPAIR_ATTEMPTS = 30
 
 
@@ -2441,6 +2441,10 @@ def _reference_layout(text: str) -> dict[str, Any]:
         }
     char_pos = len("\n".join(lines[:ref_idx]))
     char_ratio = float(char_pos / max(1, len(str(text or ""))))
+    has_closing_before_refs = any(
+        re.match(r"^#{1,6}\s+(?:\d+(?:\.\d+)*\.?\s+|[IVXLC]+\.\s+)?(?:discussion|conclusions?)\b", (ln or "").strip(), re.I)
+        for ln in lines[:ref_idx]
+    )
     ref_count = 0
     body_after = -1
     for idx in range(ref_idx + 1, len(lines)):
@@ -2449,6 +2453,17 @@ def _reference_layout(text: str) -> dict[str, Any]:
             ref_count += 1
             continue
         if BODY_SECTION_HEADING_RE.match(st):
+            if has_closing_before_refs and re.match(r"^(#{1,6})\s+(?:online\s+)?(?:materials?\s+and\s+)?methods?\s*$", st, re.I):
+                methods_lvl = len(st.split()[0])
+                has_later_non_methods = any(
+                    BODY_SECTION_HEADING_RE.match((lines[j] or "").strip())
+                    and len((lines[j] or "").strip().split()[0]) <= methods_lvl
+                    and not re.match(r"^#{1,6}\s+(?:online\s+)?(?:materials?\s+and\s+)?methods?\s*$", (lines[j] or "").strip(), re.I)
+                    for j in range(idx + 1, len(lines))
+                    if (lines[j] or "").strip().startswith("#")
+                )
+                if not has_later_non_methods:
+                    break
             body_after = idx
             break
     # A normal main-body heading after three or more bibliography entries is a
@@ -2581,8 +2596,10 @@ def _source_page_wrapped_word_damage(page_text: str, local_segment: str) -> dict
     Comparing against the source page makes this signal precise without using a
     language dictionary or penalizing legitimate technical vocabulary.
     """
-    source = str(page_text or "")
-    local = str(local_segment or "").lower()
+    source = unicodedata.normalize("NFKC", str(page_text or ""))
+    source = re.sub(r"[\u2010-\u2014]", "-", source)
+    local = unicodedata.normalize("NFKC", str(local_segment or "")).lower()
+    local = re.sub(r"[\u2010-\u2014]", "-", local)
     pairs: list[tuple[str, str]] = []
     for match in _SOURCE_WRAPPED_WORD_RE.finditer(source):
         prefix = str(match.group(1) or "").lower()

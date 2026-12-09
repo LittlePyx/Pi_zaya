@@ -4,9 +4,11 @@ import re
 from pathlib import Path
 
 from kb.training_observation_scope import scope_training_observation_answer
-from kb.source_domain_terms import normalize_verified_noise_sampling_terms
-from kb.source_question_facets import measurement_conditions_question, requests_training_augmentation, requests_sampling_prerequisite
+from kb.source_domain_terms import normalize_verified_noise_sampling_terms, normalize_verified_source_terms
+from kb.source_question_facets import _NOISY_TARGET_EXPECTATION_QUESTION, measurement_conditions_question, requests_training_augmentation, requests_sampling_prerequisite
 from kb.source_fact_scope import scope_explicit_source_facts
+from kb.requested_source_premises import ensure_requested_source_premises
+from kb.provided_premises import attach_supplied_source_passages
 from kb.source_blocks import extract_equation_number, load_source_blocks, normalize_match_text
 from kb.citation_sentences import citation_sentence_spans
 from kb.claim_source_eligibility import incomplete_source_prose
@@ -145,7 +147,7 @@ def attach_direct_source_evidence(plan: dict | None, hits: list[dict] | None) ->
         slots.append(slot)
     if "slots" in result:
         result["slots"] = slots
-    return attach_target_condition_slot(result, hits or [])
+    return attach_target_condition_slot(attach_supplied_source_passages(result, hits or []), hits or [])
 
 
 def prioritize_direct_question_hits(
@@ -280,10 +282,6 @@ _INDEPENDENCE_QUESTION = re.compile(r"(?i)独立性|independence|相关噪声|co
 _STATISTICAL_ASSUMPTIONS_QUESTION = re.compile(
     r"(?i)统计假设|statistical\s+assumptions?|"
     r"(?:信号|signal).{0,40}(?:噪声|noise).{0,30}(?:假设|assumptions?)"
-)
-_NOISY_TARGET_EXPECTATION_QUESTION = re.compile(
-    r"(?i)(?:条件期望|conditional\s+expect).{0,90}(?:干净|带噪|clean|noisy)|"
-    r"(?:干净|带噪|clean|noisy).{0,90}(?:条件期望|conditional\s+expect)"
 )
 _QUALITY_BOUNDARY_QUESTION = re.compile(
     r"(?i)performance\s+boundary|性能边界|(?:outperform|胜过|优于).{0,80}(?:clean targets?|noisy pairs?|干净目标|噪声对)"
@@ -661,8 +659,8 @@ def direct_question_evidence_hits(
     for index in chosen[: max(1, limit)]:
         block = blocks[index]
         text = str(block.get("raw_text") or block.get("text") or "").strip()
-        method_facet = source_facet_score(prompt, text) if not statement and not equation_numbers else 0
-        if method_facet:
+        method_facet = source_facet_score(prompt, text) if (not statement or measurement_conditions_question(prompt)) and not equation_numbers else 0
+        if method_facet and not statement:
             text = source_facet_quote(prompt, text)
         if _QUALITY_BOUNDARY_QUESTION.search(prompt):
             text = quality_boundary_quote(text)

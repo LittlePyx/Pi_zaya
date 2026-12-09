@@ -57,7 +57,7 @@ def _is_post_references_resume_heading_line(text: str) -> bool:
     ):
         return True
     if re.fullmatch(
-        r"(?:appendix|appendices|annex)(?:\s+[A-Z0-9IVXLCM]+(?:[.:]\s*[^\n]{1,100})?)?",
+        r"(?:appendix|appendices|annex)(?:(?:\s+[A-Z0-9IVXLCM]+)?[.:]\s*[^\n]{1,100}|\s+[A-Z0-9IVXLCM]+)?",
         st,
         re.IGNORECASE,
     ):
@@ -413,9 +413,11 @@ def _format_references(md: str) -> str:
     # Split multiple [n] items that got collapsed into one line.
     blob = re.sub(r"\s+(?=\[\d+\])", "\n", blob)
     # Some reference pages emit the next entry as a bare numbered marker after a
-    # normal sentence terminus, e.g. "... (2020). 21. Author ...". Split these
+    # normal sentence terminus, e.g. "... (2020). 21. Author ...", or immediately
+    # after a running header page number ("... 28206 8. M. P. Edgar ..."). Split these
     # before marker normalization so they can become standalone [21] entries.
     blob = re.sub(r"(?<=[\.\?\!])\s+(?=\d{1,4}\.\s+[A-Z])", "\n", blob)
+    blob = re.sub(r"(\b\d{3,6})\s+(?=\d{1,3}\.\s+(?:[A-Z]\.|[A-Z][a-z]+,\s+[A-Z]\.))", r"\1\n", blob)
     # Normalize leading markers like "1] ..." or "1. ...", but do not
     # reinterpret detached year/backref lines like "2020. 2, 5" as references.
     def _looks_detached_volume_continuation(line: str, previous_line: str) -> bool:
@@ -465,7 +467,7 @@ def _format_references(md: str) -> str:
         inline_resume_pat = re.compile(
             r"(?mi)^\s*(?:"
             r"(?:supplementary|supplemental)(?:\s+(?:materials?|information|notes?)(?:\s+[A-Z0-9.]+)?)?"
-            r"|(?:appendix|appendices)(?:\s+[A-Z0-9IVXLCM]+(?:[.:]\s*[^\n]{1,100})?)?"
+            r"|(?:appendix|appendices|annex)(?:(?:\s+[A-Z0-9IVXLCM]+)?[.:]\s*[^\n]{1,100}|\s+[A-Z0-9IVXLCM]+)?"
             r"|[A-Z]\.\s+Additional\s+Experiments"
             r")\s*$",
         )
@@ -638,6 +640,17 @@ def _format_references(md: str) -> str:
 
         if cut_pos is not None and cut_pos > 0:
             s = s[:cut_pos].rstrip(" ,;:-")
+
+        # Drop magazine running-header page/date shards (e.g., "[91] MARCH 2008").
+        if re.fullmatch(
+            r"\[\d{1,5}\]\s+"
+            r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|"
+            r"aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|"
+            r"spring|summer|autumn|fall|winter)\s+(?:19|20)\d{2}\.?",
+            s,
+            flags=re.IGNORECASE,
+        ):
+            return ""
 
         # Drop marker-only shards (e.g., "[1] [2] [3]") and other non-reference leftovers.
         try:

@@ -46,6 +46,7 @@ export function buildAgentTraceSourceStatus({
     qualityGateTitle: buildAgentTraceQualityGateTitle({
       reasons: summary.quality_gate_reasons,
       warnings: summary.quality_gate_warnings,
+      labels,
     }),
     taskLabel,
     researchRunStatus: String(summary.research_run_status || researchRun.status || '').trim(),

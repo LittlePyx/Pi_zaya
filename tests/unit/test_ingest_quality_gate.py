@@ -263,3 +263,59 @@ def test_ingest_prune_removes_existing_nonpaper_artifact_docs(tmp_path: Path):
     assert not doc_chunks_path(db_dir, quality_report_id).exists()
     assert not doc_chunks_path(db_dir, legacy_output_id).exists()
     assert "removed: 2" in proc.stdout
+
+
+def test_incremental_ingest_rewrites_chunks_when_stale_quality_degraded_clears(tmp_path: Path):
+    repo_root = Path(__file__).resolve().parents[2]
+    src = tmp_path / "src"
+    db_dir = tmp_path / "db"
+    src.mkdir(parents=True)
+    md_path = src / "paper.en.md"
+    md_path.write_text(_good_markdown(), encoding="utf-8")
+
+    first = subprocess.run(
+        [sys.executable, "ingest.py", "--src", str(src), "--db", str(db_dir)],
+        cwd=repo_root,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert first.returncode == 0, first.stderr
+
+    doc_id = compute_doc_id(md_path)
+    docs = load_docs_index(db_dir)
+    docs[doc_id]["index_status"] = "quality_degraded"
+    docs[doc_id]["quality_gate"] = {
+        "status": "degraded",
+        "indexable": True,
+        "issue_codes": ["source_page_text_corruption"],
+        "evidence_unreliable_pages": [2],
+    }
+    save_docs_index(db_dir, docs)
+    chunk_rows = [
+        json.loads(line)
+        for line in doc_chunks_path(db_dir, doc_id).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    chunk_rows[0]["meta"]["evidence_ready"] = False
+    chunk_rows[0]["meta"]["conversion_quality_unreliable_pages"] = [2]
+    write_doc_chunks(db_dir, doc_id, chunk_rows)
+
+    second = subprocess.run(
+        [sys.executable, "ingest.py", "--src", str(src), "--db", str(db_dir), "--incremental"],
+        cwd=repo_root,
+        text=True,
+        capture_output=True,
+        timeout=30,
+    )
+    assert second.returncode == 0, second.stderr
+    assert "updated: 1" in second.stdout
+    refreshed_doc = load_docs_index(db_dir)[doc_id]
+    assert refreshed_doc["index_status"] == "ready"
+    refreshed_chunks = [
+        json.loads(line)
+        for line in doc_chunks_path(db_dir, doc_id).read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+    assert all(row["meta"].get("evidence_ready") is True for row in refreshed_chunks)
+

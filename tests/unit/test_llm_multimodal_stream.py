@@ -387,3 +387,33 @@ def test_chat_stream_does_not_send_deepseek_thinking_to_qwen_fallback() -> None:
     assert list(ds.chat_stream(messages=[{"role": "user", "content": "hello"}])) == ["qwen", " fallback"]
     assert primary.calls[0]["extra_body"] == {"thinking": {"type": "disabled"}}
     assert "extra_body" not in secondary.calls[0]
+
+
+def test_dashscope_thinking_models_disable_thinking_for_flash_and_vision() -> None:
+    from kb.llm import _deepseek_completion_extra_body
+    from kb.model_catalog import filter_discovered_models
+
+    class _DashScopeSettings(_FakeSettings):
+        text_base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        vision_base_url = "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        deepseek_thinking_mode = ""
+
+    s = _DashScopeSettings()
+    assert _deepseek_completion_extra_body(
+        s, route_kind="text", model="deepseek-v4.1-flash", max_tokens=1400
+    ) == {"enable_thinking": False}
+    assert _deepseek_completion_extra_body(
+        s, route_kind="vision", model="qwen4-max", max_tokens=2048
+    ) == {"enable_thinking": False}
+    assert _deepseek_completion_extra_body(
+        s, route_kind="text", model="qwen4-max", max_tokens=128
+    ) == {"enable_thinking": False}
+    assert _deepseek_completion_extra_body(
+        s, route_kind="text", model="qwen4-max", max_tokens=1400
+    ) == {"enable_thinking": True}
+
+    discovered_vision = [
+        item["id"] for item in filter_discovered_models(["qwen4-max", "deepseek-v4.1-flash"], target="vision")
+    ]
+    assert discovered_vision == ["qwen4-max"]
+

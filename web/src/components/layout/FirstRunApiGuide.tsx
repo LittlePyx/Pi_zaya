@@ -23,10 +23,14 @@ export function FirstRunApiGuide({
   onAskQuestion: () => void
 }) {
   const S = useT()
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null)
   const status = useOnboardingStore((state) => state.status)
   const loaded = useOnboardingStore((state) => state.loaded)
   const refresh = useOnboardingStore((state) => state.refresh)
+  const isEstablishedWorkspace = Boolean(
+    status && ((status.ready_document_count || 0) >= 2 || (status.grounded_answer_count || 0) >= 1),
+  )
+  const collapsed = collapsedOverride ?? isEstablishedWorkspace
 
   useEffect(() => {
     if (visible) void refresh(true)
@@ -104,7 +108,7 @@ export function FirstRunApiGuide({
           <span>{currentIndex + 1}/3</span>
           <strong>{current.title}</strong>
         </div>
-        <Button size="small" onClick={() => setCollapsed(false)}>{S.first_run_api_guide_continue}</Button>
+        <Button size="small" onClick={() => setCollapsedOverride(false)}>{S.first_run_api_guide_continue}</Button>
       </section>
     )
   }
@@ -127,7 +131,7 @@ export function FirstRunApiGuide({
           size="small"
           icon={<MinusOutlined />}
           aria-label={S.first_run_api_guide_collapse}
-          onClick={() => setCollapsed(true)}
+          onClick={() => setCollapsedOverride(true)}
         />
       </div>
       <div className="kb-first-run-api-guide-steps">

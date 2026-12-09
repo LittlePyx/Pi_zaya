@@ -687,7 +687,7 @@ def build_grounded_ref_why_line(
             and ("wavelet" in summary_low or "total variation" in summary_low)
         ):
             return "原文同时列出 Wiener、BM3D 以及小波或总变分方法，可据此区分空间域与变换域去噪路线，而不是只给出泛化的算法标签。"
-        if "self-supervised" in summary_low and "network" in summary_low:
+        if "self-supervised" in summary_low and "network" in summary_low and re.search(r'\bsingle[- ]pixel\s+imaging\b|单像素成像', summary_low):
             if "ground-truth" in summary_low or "without ground truth" in summary_low:
                 return "该方法采用自监督网络，在无需真值图像的条件下完成重建，为深度学习用于单像素成像提供了具体方法证据。"
             return "该文明确提出用于单像素成像的自监督网络，可作为深度学习如何落到具体重建方法上的直接证据。"
@@ -1073,6 +1073,7 @@ def build_localized_ref_summary_line(
         "self-supervised" in low
         and "network" in low
         and ("ground-truth" in low or "without ground truth" in low)
+        and re.search(r'\bsingle[- ]pixel\s+imaging\b|单像素成像', low)
     ):
         return "该文提出用于单像素成像的自监督网络，在无需真值图像的条件下完成低采样率重建。"
     if (

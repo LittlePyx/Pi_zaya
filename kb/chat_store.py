@@ -8,6 +8,7 @@ import math
 import re
 from pathlib import Path
 from kb import citation_shelf_concurrency as shelf_concurrency
+from kb.conversation_search import search_conversations_in_conn
 
 from kb.path_safety import clean_file_source_path_input
 from kb.research_note_evidence import (
@@ -3090,6 +3091,23 @@ class ChatStore:
                     (project_id, int(limit)),
                 ).fetchall()
         return [dict(r) for r in rows]
+
+    def search_conversations(
+        self,
+        query: str,
+        *,
+        project_id: str | None = None,
+        include_archived: bool = True,
+        limit: int = 20,
+    ) -> list[dict]:
+        with self._connect() as conn:
+            return search_conversations_in_conn(
+                conn,
+                query,
+                project_id=project_id,
+                include_archived=include_archived,
+                limit=limit,
+            )
 
     def sidebar_snapshot(self, limit: int = 80, *, include_archived: bool = False) -> dict:
         lim = max(1, min(300, int(limit or 80)))

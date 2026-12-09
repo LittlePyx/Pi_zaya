@@ -1611,6 +1611,52 @@ def _disambiguate_exact_quote_with_saved_context(
     }
 
 
+def _build_subblock_quote_probes(raw_quote: str, requested_heading: str) -> list[str]:
+    import re
+
+    probes: list[str] = []
+    seen: set[str] = set()
+
+    def _push(candidate: str) -> None:
+        norm = normalize_match_text(candidate)
+        if len(norm) >= 24 and norm not in seen:
+            seen.add(norm)
+            probes.append(norm)
+
+    # 1) Strip leading Markdown heading lines when a saved chunk excerpt spans `# Heading\nParagraph...`
+    without_md_headings = re.sub(r"^(?:\s*#{1,6}\s+[^\n]+\n+)+", "", raw_quote).strip()
+    if without_md_headings != raw_quote:
+        _push(without_md_headings)
+    else:
+        # Handle whitespace-collapsed `## Abstract Modern digital...`
+        inline_stripped = re.sub(
+            r"^\s*#{1,6}\s+(?:abstract|introduction|results?|discussion|methods?|conclusion|summary|\d+(?:\.\d+)*\s+\S+)\s+",
+            "",
+            raw_quote,
+            flags=re.IGNORECASE,
+        ).strip()
+        if inline_stripped != raw_quote:
+            _push(inline_stripped)
+
+    if requested_heading:
+        leaf = requested_heading.split("/")[-1].strip()
+        leaf_clean = re.sub(r"^#{1,6}\s*", "", leaf).strip()
+        if leaf_clean:
+            pattern = re.compile(rf"^\s*#{{0,6}}\s*{re.escape(leaf_clean)}\s+", flags=re.IGNORECASE)
+            stripped_leaf = pattern.sub("", without_md_headings or raw_quote).strip()
+            if stripped_leaf and stripped_leaf != (without_md_headings or raw_quote):
+                _push(stripped_leaf)
+
+    base = without_md_headings or raw_quote
+    # 2) When a saved chunk spans two adjacent paragraphs/blocks, probe individual paragraphs
+    paragraphs = [p.strip() for p in re.split(r"\n\s*\n", base) if not re.match(r"^#{1,6}\s+", p.strip())]
+    if len(paragraphs) >= 2:
+        for para in paragraphs[:2]:
+            if len(para) >= 36:
+                _push(para)
+    return probes
+
+
 def build_research_note_evidence_context(
     *,
     md_path: Path | str,
@@ -1714,6 +1760,33 @@ def build_research_note_evidence_context(
             )
             if target_index is not None:
                 exact_reason = "context_disambiguated"
+        elif not quote_matches:
+            for probe_norm in _build_subblock_quote_probes(quote, requested_heading):
+                probe_matches = [
+                    index
+                    for index, block in enumerate(blocks)
+                    if (
+                        _clean_text(block.get("kind"), limit=40).lower() in candidate_kinds
+                        and probe_norm in normalize_match_text(str(block.get("text") or ""))
+                    )
+                ]
+                if len(probe_matches) == 1:
+                    target_index = probe_matches[0]
+                    quote_matches = probe_matches
+                    exact_reason = "quote_relocated"
+                    break
+                if len(probe_matches) > 1:
+                    disambiguated_idx, disamb_meta = _disambiguate_exact_quote_with_saved_context(
+                        blocks,
+                        probe_matches,
+                        saved_context_snapshot,
+                    )
+                    if disambiguated_idx is not None:
+                        target_index = disambiguated_idx
+                        quote_matches = probe_matches
+                        context_disambiguation = disamb_meta
+                        exact_reason = "context_disambiguated"
+                        break
 
     if target_index is not None:
         target = blocks[target_index]

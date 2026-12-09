@@ -8,7 +8,6 @@ import os
 import re
 import secrets
 import socket
-import tempfile
 import threading
 import time
 from pathlib import Path
@@ -16,6 +15,8 @@ from typing import Any, Mapping
 from urllib.parse import urlparse
 
 import requests
+
+from kb.prefs import PREFS_LOCK, atomic_save_prefs, load_prefs as _load_kb_prefs, resolve_prefs_path
 
 
 _WINDOWS_PATH_RE = re.compile(r"(^|[\s(\"'=])([A-Za-z]:[\\/][^\s\"'<>|]+)")
@@ -58,7 +59,7 @@ _DOCUMENT_COLLECTION_KEY_RE = re.compile(
 _REMOTE_PAYLOAD_DICT_LIMIT = 100
 _REMOTE_PAYLOAD_LIST_LIMIT = 20
 _REMOTE_PAYLOAD_STRING_LIMIT = 500
-_PREFS_WRITE_LOCK = threading.Lock()
+_PREFS_WRITE_LOCK = PREFS_LOCK
 
 
 def _env_bool(name: str, default: bool = False) -> bool:
@@ -77,38 +78,15 @@ def _allow_unauthenticated_remote() -> bool:
 
 
 def _prefs_path() -> Path:
-    configured = str(os.environ.get("KB_USER_PREFS_PATH") or "").strip()
-    if configured:
-        return Path(configured).expanduser()
-    return Path(__file__).resolve().parent.parent / "user_prefs.json"
+    return resolve_prefs_path(Path(__file__).resolve().parent.parent / "user_prefs.json")
 
 
 def _read_prefs() -> dict[str, Any]:
-    try:
-        data = json.loads(_prefs_path().read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-    return dict(data) if isinstance(data, Mapping) else {}
+    return _load_kb_prefs(_prefs_path())
 
 
 def _write_prefs(data: Mapping[str, Any]) -> None:
-    path = _prefs_path()
-    path.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(dict(data), ensure_ascii=False, indent=2)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.name}.", suffix=".tmp", dir=str(path.parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(str(tmp_path), str(path))
-    finally:
-        try:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        except Exception:
-            pass
+    atomic_save_prefs(_prefs_path(), data)
 
 
 def _bool_value(value: object, default: bool = False) -> bool:

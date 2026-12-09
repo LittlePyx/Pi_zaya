@@ -19,6 +19,7 @@ library.sqlite3*
 user_issues.sqlite3*
 tmp_*.sqlite3
 user_prefs.json
+model_connection_checks.json
 db/
 chat.db
 kb_chat.db
@@ -29,6 +30,9 @@ library.db
 # Local logs / temp outputs
 .runtime/
 .codex_logs/
+.codex_tmp/
+.t/
+**/
 .logs/
 /logs/
 .tmp*

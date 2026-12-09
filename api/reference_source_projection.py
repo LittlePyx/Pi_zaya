@@ -156,5 +156,9 @@ def answer_citation_evidence_quote(detail: dict, *, prompt: str = "") -> str:
 
 def reference_question_facet_priority(prompt: str, quote: str) -> int:
     from kb.direct_question_evidence import _QUALITY_BOUNDARY_QUESTION, quality_boundary_quote
+    from kb.source_question_facets import _noise_statistics_score
 
-    return int(bool(_QUALITY_BOUNDARY_QUESTION.search(prompt) and quality_boundary_quote(quote)))
+    # Question facets outrank incidental words shared with a background passage.
+    # Reuse the source selector's explicit, non-negated statistical-premise check.
+    return int(bool((_QUALITY_BOUNDARY_QUESTION.search(prompt) and quality_boundary_quote(quote))
+                    or _noise_statistics_score(prompt, quote)))

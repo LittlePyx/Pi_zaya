@@ -152,7 +152,26 @@ export async function authFetch(input: RequestInfo | URL, init?: RequestInit): P
   return response
 }
 
-export async function responseError(response: Response, fallbackStatusText = 'Request failed'): Promise<Error> {
+export interface ApiResponseError extends Error {
+  status?: number
+  retryAfterSeconds?: number
+}
+
+function parseRetryAfterSeconds(headerValue: string | null): number | undefined {
+  const raw = String(headerValue || '').trim()
+  if (!raw) return undefined
+  if (/^\d+$/.test(raw)) {
+    const secs = Number(raw)
+    return Number.isFinite(secs) && secs >= 0 ? secs : undefined
+  }
+  const parsedMs = Date.parse(raw)
+  if (!Number.isNaN(parsedMs)) {
+    return Math.max(0, Math.ceil((parsedMs - Date.now()) / 1000))
+  }
+  return undefined
+}
+
+export async function responseError(response: Response, fallbackStatusText = 'Request failed'): Promise<ApiResponseError> {
   const statusText = redactSensitiveText(response.statusText || fallbackStatusText, 240) || fallbackStatusText
   let detail = ''
   try {
@@ -162,7 +181,18 @@ export async function responseError(response: Response, fallbackStatusText = 'Re
   } catch {
     detail = ''
   }
-  return new Error(`${response.status} ${statusText}${detail}`)
+  const retryAfterSeconds = response.status === 429
+    ? parseRetryAfterSeconds(response.headers.get('retry-after'))
+    : undefined
+  const retryHint = retryAfterSeconds !== undefined && retryAfterSeconds > 0
+    ? ` (retry after ${retryAfterSeconds}s)`
+    : ''
+  const error = new Error(`${response.status} ${statusText}${detail}${retryHint}`) as ApiResponseError
+  error.status = response.status
+  if (retryAfterSeconds !== undefined) {
+    error.retryAfterSeconds = retryAfterSeconds
+  }
+  return error
 }
 
 export async function responseJson<T>(

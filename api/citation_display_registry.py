@@ -259,7 +259,8 @@ def _citation_claim_context(markdown: str, start: int, end: int) -> str:
     claim = re.sub(r"!\[([^\]]*)\]\([^)]*\)", r"\1", claim)
     claim = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", claim)
     claim = re.sub(r"^\s*(?:[-*+]\s+|\d+[.)、]\s*)", "", claim)
-    claim = re.sub(r"[*_`>#]", " ", claim)
+    claim = re.sub(r'\$\$[\s\S]*?\$\$|\$(?:\\.|[^$\n])+\$|[*_`>#]',
+                   lambda m:m[0] if m[0].startswith('$') else ' ',claim)
     return re.sub(r"\s+", " ", claim).strip()
 
 
@@ -500,6 +501,7 @@ def _dedupe_exact_system_a_evidence_cards(
 def remap_system_a_citations_for_display(
     markdown: str,
     cite_details: list[dict] | None,
+    *, citation_plan: dict | None = None,
 ) -> tuple[str, list[dict], list[dict]]:
     """Make visible System-A numbers contiguous by cited document.
 
@@ -650,9 +652,12 @@ def remap_system_a_citations_for_display(
             count=1,
         )
 
-    from api.citation_occurrence_support import expand_verified_occurrence_quotes, refresh_verified_occurrence_claims
+    from api.citation_occurrence_support import expand_verified_occurrence_quotes, refresh_verified_occurrence_claims, restore_expanded_preview_aliases
+    text = restore_expanded_preview_aliases(text, remapped, _ANSWER_CITATION_LINK_RE)
     remapped = expand_verified_occurrence_quotes(text, remapped, _ANSWER_CITATION_LINK_RE, _citation_claim_context)
     text = _rebind_system_a_occurrence_anchors(text, remapped)
+    from api.collective_citation_occurrences import complete_collective_citations
+    text = complete_collective_citations(text, remapped, citation_plan)
     remapped = refresh_verified_occurrence_claims(text, remapped)
 
     # Keep per-occurrence evidence, but give every card for the same paper the

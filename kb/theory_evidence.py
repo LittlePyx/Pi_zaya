@@ -204,6 +204,11 @@ def signal_noise_assumptions_covered(claim: str, evidence: str) -> bool:
             evidence,
             re.I,
         )
+        or re.search(
+            r'\bnoise(?:\s+[a-z])?\s+(?:(?:is|to\s+be|is\s+assumed\s+to\s+be)\s+)?'
+            r'pixel[- ]wise\s+independent\s+given\s+(?:the\s+)?(?:true\s+)?signal\b',
+            evidence, re.I,
+        )
     )
     signal_subject_surface = _signal_subject_surface(claim, evidence)
     if re.search(r"(?:真实)?信号.{0,24}逐像素.{0,8}独立|signal.{0,30}pixel[- ]wise\s+independent", signal_subject_surface, re.I):
@@ -231,13 +236,36 @@ def signal_noise_assumptions_covered(claim: str, evidence: str) -> bool:
     return True
 
 
+def _density_products(text: str) -> set[str] | None:
+    """Read simple literal density products; do not infer or repair operators."""
+    if not re.search(r'\\prod|∏',text):
+        return set()
+    text=text.replace('\\\\','\\')
+    text=re.sub(r'\\(?:boldsymbol|mathbf|mathrm)\{([A-Za-z])\}',r'\1',text)
+    text=re.sub(r'\s+','',normalized_equation(text))
+    left=r'p\([^()\n$]{1,100}\)='
+    operator=r'(?:\\prod|∏)'
+    starts=list(re.finditer(left+operator,text))
+    matches=list(re.finditer(left+operator+r'(?:_?\{[A-Za-z0-9]\}|_[A-Za-z0-9]|[A-Za-z])?p\([^()\n$]{1,100}\)',text))
+    if len(starts)!=len(matches):
+        return None
+    if any(re.match(r'\$?(?:[-+*/^=]|\\(?:cdot|times|prod|sum))',text[m.end():]) for m in matches):
+        return None
+    # Subscript braces/spacing are typesetting. Keep the actual variables,
+    # conditioning arguments, operand order and operators unchanged.
+    return {re.sub(r'[_{}]','',m[0]) for m in matches}
+
+
 def measurement_conditions_covered(claim: str, evidence: str) -> bool:
     """Check explicit x/y unbiasedness conditions without filling source gaps.
 
     This is a literal relation guard, not an algebra solver. In particular,
     unconditional expectations cannot stand in for the conditional condition.
     """
-    conditional_noise = r'noise[^.;。；\n]{0,65}(?:conditionally\s+(?:pixel[- ]wise\s+)?independent|independent\s+conditional\s+on)|噪声[^。；\n]{0,45}条件独立'
+    products=_density_products(claim)
+    if products is None or not products.issubset(_density_products(evidence) or set()):
+        return False
+    conditional_noise = r'noise[^.;。；\n]{0,65}(?:conditionally\s+(?:pixel[- ]wise\s+)?independent|independent\s+conditional\s+on)|噪声[^。；\n]{0,45}条件独立|噪声[^。；\n]{0,18}给定[^。；\n]{0,12}信号[^。；\n]{0,18}独立'
     if re.search(conditional_noise, claim, re.I) and not re.search(conditional_noise, evidence, re.I):
         return False
     if re.search(r'noise|噪声', claim, re.I) and re.search(r'independent|独立', claim, re.I):
@@ -290,6 +318,61 @@ def normalized_equation(text: str) -> str:
     return re.sub(r"\s+", "", text).strip("$ .。,，;；")
 
 
+def _source_formula_body(literal: str) -> str:
+    return re.sub(r'^\s*In\s+other\s+words,\s*we\s+have\s+that\s+','',literal,flags=re.I)
+
+
+def literal_display_equation_covered(claim: str, evidence: str) -> bool:
+    """Match one entire displayed formula, preserving every operand/operator.
+
+    A formula made of single-letter symbols has no long lexical tokens. Its
+    evidence is the literal formula itself, not surrounding topic words.
+    No algebra, variable substitution or additional prose is accepted here.
+    """
+    display=re.fullmatch(r'\s*\$\$((?:(?!\$\$)[\s\S])+)\$\$\s*',claim)
+    if not display or not re.search(r'=|\\(?:min|max|sum|prod)\b',display[1]):
+        return False
+    wanted=normalized_equation(display[1])
+    if len(wanted)<12:
+        return False
+    for actual in re.finditer(r'\$\$(.*?)\$\$',evidence,re.S):
+        prefix=evidence[max(0,actual.start()-120):actual.start()]
+        if re.search(r'(?:false|incorrect|not\s+true)[^.;\n]{0,45}$|(?:错误|不成立)[^。；\n]{0,25}$',prefix,re.I):
+            continue
+        literal=actual[1]
+        if not set(re.findall(r'\\tag\{(\d+)\}',display[1]))<=set(re.findall(r'\\tag\{(\d+)\}',literal)):
+            continue
+        literal=_source_formula_body(literal)
+        if wanted==normalized_equation(literal):
+            return True
+    return False
+
+
+def _verified_display_formula_origin(claim: str, passage: dict, source_path: str) -> dict:
+    """Recheck a supplied literal formula and every physical source coordinate."""
+    from pathlib import Path
+    from kb.source_blocks import load_source_blocks_cached
+    quote=str(passage.get('text') or passage.get('evidence_quote') or '')
+    fields=('block_id','anchor_id','heading_path','page_start','page_end')
+    if len(quote)<40 or not all(passage.get(k) for k in fields) or not literal_display_equation_covered(claim,quote):
+        return {}
+    try:
+        path=Path(source_path)
+        if passage.get('source_path') and Path(str(passage['source_path'])).resolve()!=path.resolve():
+            return {}
+        block=next((b for b in load_source_blocks_cached(path) if b['block_id']==passage['block_id']),None)
+        if not block or any(str(block.get(k) or '')!=str(passage.get(k) or '') for k in fields):
+            return {}
+        flat=lambda t:re.sub(r'\s+','',t)
+        if flat(quote) not in flat(str(block.get('raw_text') or '')):
+            return {}
+    except (OSError,ValueError,TypeError):
+        return {}
+    return {'citation_plan_evidence_selection_reason':'prompt_aligned_source_sentence',
+            'primary_block_id':block['block_id'],'primary_anchor_id':block['anchor_id'],
+            'page_start':block['page_start']}
+
+
 def normalize_supported_variance_relation(
     answer: str,
     *,
@@ -315,19 +398,22 @@ def protect_source_equations(answer: str, hits: list[dict]) -> tuple[str, dict[s
     Only use the evidence actually selected for the citation. A nearby formula
     or a different source's formula cannot validate a changed equation.
     """
-    equations: dict[str, str] = {}
+    equations: dict[str, tuple[str,str]] = {}
     for number, hit in enumerate(hits, 1):
         meta = hit.get("meta") or {}
         text = str(meta.get("citation_plan_full_evidence_quote") or hit.get("text") or "")
         for literal in source_equation_literals(text):
-            key = normalized_equation(literal)
+            key = normalized_equation(_source_formula_body(literal))
             if "=" in key and len(key) >= 12:
-                equations.setdefault(key, str(number))
+                equations.setdefault(key, (str(number),literal))
     protected: dict[str, str] = {}
 
     def replace(match: re.Match) -> str:
-        number = equations.get(normalized_equation(match[1]))
-        if not number:
+        selected = equations.get(normalized_equation(match[1]))
+        if not selected:
+            return match[0]
+        number,literal=selected
+        if not set(re.findall(r'\\tag\{(\d+)\}',match[1]))<=set(re.findall(r'\\tag\{(\d+)\}',literal)):
             return match[0]
         token = f"<!-- source_equation_{len(protected)} -->"
         protected[token] = "$$" + match[1] + "$$" + f"\n\n原文等式 / Source equation [{number}]."
@@ -349,7 +435,7 @@ def drop_conflicting_source_equations(answer: str, hits: list[dict]) -> tuple[st
     Unrelated expressions remain subject to the ordinary claim audit.
     """
     def subject(equation: str) -> str:
-        lhs, separator, _ = normalized_equation(equation).partition("=")
+        lhs, separator, _ = normalized_equation(_source_formula_body(equation)).partition("=")
         if not separator:
             return ""
         return normalized_equation(re.sub(r"\\(?:mathcal|mathbf|mathrm)\{([^{}]+)\}", r"\1", lhs))

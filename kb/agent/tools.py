@@ -452,14 +452,15 @@ def _balanced_scoped_hits(
             groups.append(group)
     if not groups:
         return []
-    per_source_limit = max(2, (max(1, int(top_k)) + len(groups) - 1) // len(groups))
+    limit = max(1, int(top_k))
+    per_source_fetch = max(4, limit * 2)
     queries = list(dict.fromkeys(str(item or "").strip() for item in query_variants if str(item or "").strip()))
     ranked_groups: list[list[dict[str, Any]]] = []
     for group in groups:
         retriever = BM25Retriever(group)
         best_by_id: dict[str, dict[str, Any]] = {}
         for query in queries:
-            for hit in retriever.search(query, top_k=max(per_source_limit * 4, per_source_limit)):
+            for hit in retriever.search(query, top_k=per_source_fetch):
                 identity = str(hit.get("id") or "").strip() or (
                     str((hit.get("meta") or {}).get("source_path") or "")
                     + "\n"
@@ -473,14 +474,15 @@ def _balanced_scoped_hits(
                 best_by_id.values(),
                 key=lambda hit: float(hit.get("score") or 0.0),
                 reverse=True,
-            )[:per_source_limit]
+            )[:limit]
         )
     balanced: list[dict[str, Any]] = []
-    for rank in range(per_source_limit):
+    max_group_len = max((len(group) for group in ranked_groups), default=0)
+    for rank in range(max_group_len):
         for group in ranked_groups:
             if rank < len(group):
                 balanced.append(group[rank])
-                if len(balanced) >= max(1, int(top_k)):
+                if len(balanced) >= limit:
                     return balanced
     return balanced
 
@@ -720,6 +722,120 @@ def compare_papers(query: str, hits: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _select_source_diverse_indexed_hits(
+    hits: list[dict[str, Any]],
+    *,
+    limit: int,
+) -> list[tuple[int, dict[str, Any]]]:
+    target_limit = max(1, int(limit or 4))
+    selected: list[tuple[int, dict[str, Any]]] = []
+    seen_sources: set[str] = set()
+    indexed_hits = [
+        (index, hit)
+        for index, hit in enumerate(list(hits or []), start=1)
+        if isinstance(hit, dict)
+    ]
+    for index, hit in indexed_hits:
+        source_key = (_source_path(hit) or _source_name(hit)).replace("\\", "/").strip().lower()
+        if source_key and source_key not in seen_sources:
+            seen_sources.add(source_key)
+            selected.append((index, hit))
+        if len(selected) >= target_limit:
+            return selected
+    for index, hit in indexed_hits:
+        if len(selected) >= target_limit:
+            break
+        if any(existing_index == index for existing_index, _ in selected):
+            continue
+        selected.append((index, hit))
+    return selected
+
+
+def _sanitize_label_for_single_claim(value: Any, *, max_chars: int = 96) -> str:
+    clean = re.sub(r"\[[^\]]*\]", " ", str(value or ""))
+    clean = re.sub(r"[.!?。！？]+", " · ", clean)
+    clean = re.sub(r"[*_`|#\r\n]+", " ", clean)
+    clean = re.sub(r"\s+", " ", clean).strip(" -:;·,，；：")
+    if len(clean) <= max_chars:
+        return clean
+    clipped = clean[:max_chars].rsplit(" ", 1)[0].rstrip(" -:;·,，；：")
+    return f"{clipped}…" if clipped else f"{clean[:max_chars]}…"
+
+
+_SENTENCE_SPLIT_ABBREV_RE = re.compile(
+    r"(?<!\bref)(?<!\brefs)(?<!\bFig)(?<!\bFigs)(?<!\bEq)(?<!\bEqs)(?<!\bTab)(?<!\bSec)"
+    r"(?<!\bet al)(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)(?<!\bcf)(?<!\bNo)"
+    r"(?<=[.!?。！？])\s+"
+)
+
+
+def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int = 340) -> str:
+    raw_text = str(hit.get("text") or "")
+    # Strip internal prompt/source wrappers and in-paper citation markers like (ref. 12), [9,10], $^{9,10}$
+    text = re.sub(r"\[Source passage\s*\d+:[^\]]*\]", " ", raw_text, flags=re.IGNORECASE)
+    text = re.sub(r"\(\s*refs?\.?\s*[0-9,\-–\s]+\)", " ", text, flags=re.IGNORECASE)
+    text = re.sub(r"\$\^\{\s*[0-9,\-–\s]+\}\$", "", text)
+    text = re.sub(r"\[[0-9][0-9,\-–\s]*\]", " ", text)
+    text = re.sub(r"(?:^|\n)\s*#{1,6}\s+[^\n]+", " ", text)
+    text = re.sub(r"(?:^|\s)#{1,6}\s*", " ", text)
+    text = re.sub(r"[*_`|]+", " ", text)
+    text = re.sub(r"\s+", " ", text).strip()
+    candidates = [
+        part.strip(" -:;,.。；：")
+        for part in _SENTENCE_SPLIT_ABBREV_RE.split(text)[:8]
+    ]
+    viable = [part for part in candidates if len(part) >= 32]
+    sentence = max(viable, key=len, default=(candidates[0] if candidates else text))
+    # Ensure internal sentence terminators do not split a single bullet into two claims
+    sentence = re.sub(r"[.!?。！？]+\s+", "; ", sentence)
+    out = _clip(sentence, max_chars).rstrip(" -:;,.。；：")
+    # Remove any trailing dangling open-parenthesis fragment like "(ref" or "(Fig"
+    out = re.sub(r"\s*\([^()]{0,24}$", "", out).rstrip(" -:;,.。；：")
+    return out
+
+
+def _leaf_heading_with_page(hit: dict[str, Any], source_label: str, *, prefer_zh: bool = False) -> str:
+    raw_heading = str(_heading(hit) or "").strip()
+    segments = [seg.strip() for seg in raw_heading.split("/") if seg.strip()]
+    src_low = source_label.lower()
+    kept = [
+        seg for seg in segments
+        if seg.lower() not in src_low and src_low not in seg.lower()
+    ]
+    section = _sanitize_label_for_single_claim(" / ".join(kept[-2:]), max_chars=56) if kept else ""
+    meta = _hit_meta(hit)
+    try:
+        p_start = int(meta.get("page_start") or 0)
+    except Exception:
+        p_start = 0
+    page_txt = (f"第 {p_start} 页" if prefer_zh else f"p. {p_start}") if p_start > 0 else ""
+    if section and page_txt:
+        return f"{section}, {page_txt}"
+    return section or page_txt
+
+
+def _format_grounded_evidence_bullet(
+    index: int,
+    hit: dict[str, Any],
+    *,
+    prefer_zh: bool = False,
+) -> str:
+    sentence = _extract_readable_evidence_sentence(hit)
+    if not sentence:
+        return ""
+    source = _sanitize_label_for_single_claim(_source_name(hit), max_chars=96)
+    heading = _leaf_heading_with_page(hit, source, prefer_zh=prefer_zh)
+    prefix = ""
+    if source and not sentence.lower().startswith(source.lower()):
+        if heading:
+            prefix = f"**{source}**（{heading}）——" if prefer_zh else f"**{source}** ({heading}) — "
+        else:
+            prefix = f"**{source}**——" if prefer_zh else f"**{source}** — "
+    elif heading and heading.lower() not in sentence.lower():
+        prefix = f"（{heading}）" if prefer_zh else f"({heading}) "
+    return f"- {prefix}{sentence} [{index}]."
+
+
 def _fallback_grounded_answer(
     query: str,
     hits: list[dict[str, Any]],
@@ -727,28 +843,38 @@ def _fallback_grounded_answer(
     reason: str = "",
     agent_notes: dict[str, Any] | None = None,
 ) -> str:
+    prefer_zh = _has_cjk(query)
     if not hits:
+        if prefer_zh:
+            return "未检索到相关的本地知识库证据，暂无法生成基于论文原文的回答。"
         suffix = f" Reason: {reason}" if reason else ""
         return (
             "No relevant indexed evidence was retrieved, so I cannot produce "
             f"a paper-grounded answer yet.{suffix}"
         )
-    lines = [
-        "No text LLM is configured; showing retrieved evidence notes.",
-        "",
-        "Evidence-backed notes:",
-    ]
-    notes_text = _format_agent_notes(agent_notes)
-    if notes_text:
-        lines.extend(["", "Structured agent notes:", notes_text])
-    for idx, hit in enumerate(hits[:4], start=1):
-        meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
-        source = _source_name(hit)
-        heading = str(meta.get("heading_path") or meta.get("top_heading") or "").strip()
-        location = f" ({heading})" if heading else ""
-        lines.append(f"- [{idx}] {source}{location}: {_clip(hit.get('text'), 260)}")
+    source_limit = 8 if _answer_contract(agent_notes) == "research_brief" else 4
+    selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
+    lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
+    for index, hit in selected_hits:
+        bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)
+        if bullet:
+            lines.append(bullet)
+    missing_key = "missing text api key" in str(reason or "").strip().lower()
     lines.append("")
-    lines.append("Limits: this is a retrieved-evidence summary, not a synthesized LLM answer.")
+    if prefer_zh:
+        if missing_key or not str(reason or "").strip():
+            lines.append("限制：当前本地证据片段已按来源直接列出，因未配置文本生成模型而未能进行自动综合。")
+        else:
+            lines.append("限制：当前本地证据片段已按来源直接列出，因生成模型暂不可用而未能进行自动综合。")
+    else:
+        if missing_key or not str(reason or "").strip():
+            lines.append(
+                "Limits: retrieved local evidence snippets are shown directly because no text LLM is configured; synthesis is unavailable."
+            )
+        else:
+            lines.append(
+                "Limits: retrieved local evidence snippets are shown directly because LLM synthesis is unavailable."
+            )
     return "\n".join(lines).strip()
 
 
@@ -1141,41 +1267,12 @@ def _fallback_quality_gate_answer(
         return _fallback_general_answer(query, reason=reason, academic=True)
     prefer_zh = _has_cjk(query)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence"]
-    selected_hits: list[tuple[int, dict[str, Any]]] = []
     source_limit = 8 if _answer_contract(agent_notes) == "research_brief" else 4
-    seen_sources: set[str] = set()
-    indexed_hits = [
-        (index, hit)
-        for index, hit in enumerate(list(hits or []), start=1)
-        if isinstance(hit, dict)
-    ]
-    for index, hit in indexed_hits:
-        source_key = (_source_path(hit) or _source_name(hit)).replace("\\", "/").strip().lower()
-        if source_key and source_key not in seen_sources:
-            seen_sources.add(source_key)
-            selected_hits.append((index, hit))
-        if len(selected_hits) >= source_limit:
-            break
-    for index, hit in indexed_hits:
-        if len(selected_hits) >= source_limit:
-            break
-        if any(existing_index == index for existing_index, _ in selected_hits):
-            continue
-        selected_hits.append((index, hit))
+    selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
     for index, hit in selected_hits:
-        text = re.sub(r"\[[0-9][0-9,\-\s]*\]", " ", str(hit.get("text") or ""))
-        text = re.sub(r"(?:^|\s)#{1,6}\s*", " ", text)
-        text = re.sub(r"[*_`|]+", " ", text)
-        text = re.sub(r"\s+", " ", text).strip()
-        candidates = [
-            part.strip(" -:;,.\u3002\uff1b\uff1a")
-            for part in re.split(r"(?<=[.!?\u3002\uff01\uff1f])\s+", text)[:8]
-        ]
-        candidates = [part for part in candidates if len(part) >= 32]
-        sentence = max(candidates, key=len, default=text)
-        sentence = _clip(sentence, 360).rstrip(" -:;,.\u3002\uff1b\uff1a")
-        if sentence:
-            lines.append(f"- {sentence} [{index}].")
+        bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)
+        if bullet:
+            lines.append(bullet)
     return "\n".join(lines).strip()
 
 

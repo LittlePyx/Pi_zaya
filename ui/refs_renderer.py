@@ -17,6 +17,7 @@ import requests
 from kb.source_passage_evidence import claim_bound_candidates, claim_occurrence_matches, claim_passage_concepts_covered
 from kb.citation_sentences import citation_sentence_context
 from kb.citation_marker_context import numeric_marker_is_content
+from kb.theory_evidence import _verified_display_formula_origin
 
 from kb.citation_meta import extract_first_doi, fetch_best_crossref_meta
 from kb.citation_card import compose_citation_card
@@ -6915,6 +6916,11 @@ def _annotate_inpaper_citations_with_hover_meta(
                     binding_meta["citation_plan_full_evidence_quote"] = (
                         full_plan_evidence
                     )
+                formula_origin=_verified_display_formula_origin(answer_claim,plan_slot,sp)
+                if formula_origin:
+                    binding_meta.update(formula_origin)
+                    evidence_quote=str(plan_slot.get('evidence_quote') or plan_slot.get('text') or '').strip()
+                    evidence_source='verified_source_excerpt'
             group_evidence_quotes = _verified_citation_group_evidence_quotes(
                 answer_claim
             )
@@ -7358,7 +7364,11 @@ def _annotate_inpaper_citations_with_hover_meta(
     out_lines: list[str] = []
     in_fence = False
     in_display_math = False
-    for ln in s.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+    citation_source_text=s.replace("\r\n", "\n").replace("\r", "\n")
+    citation_line_offset=0
+    for ln in citation_source_text.split("\n"):
+        line_start=citation_line_offset
+        citation_line_offset+=len(ln)+1
         if _CODE_FENCE_LINE_RE.match(ln):
             in_fence = not in_fence
             out_lines.append(ln)
@@ -7386,6 +7396,7 @@ def _annotate_inpaper_citations_with_hover_meta(
         # across every prose fragment so `$x$` or ``code`` cannot reset the
         # per-paragraph System-A/System-B budget.
         line_budget_state: dict = {}
+        equation_note=bool(re.match(r'\s*(?:原文等式\s*/\s*)?Source\s+equation\b',ln,re.I))
         code_parts = _INLINE_CODE_RE.split(ln)
         rebuilt_code: list[str] = []
         code_offset = 0
@@ -7405,8 +7416,8 @@ def _annotate_inpaper_citations_with_hover_meta(
                         _replace_text_segment(
                             mp,
                             table_mode=is_table_row,
-                            context_line=ln,
-                            context_offset=code_offset + math_offset,
+                            context_line=citation_source_text if equation_note else ln,
+                            context_offset=(line_start if equation_note else 0) + code_offset + math_offset,
                             budget_state=line_budget_state,
                         )
                     )

@@ -5,6 +5,13 @@ import re
 
 _RULES = (
     (
+        (r'we adopt the residual learning formulation to train a residual mapping',
+         r'R\s*\(\s*y\s*\)\s*(?:≈|\\approx)\s*v',
+         r'x\s*=\s*y\s*[−-]\s*R\s*\(\s*y\s*\)'),
+        '网络学习噪声残差，再以含噪输入减去预测残差，得到干净图像的估计。',
+        '该段明确区分残差映射与恢复图像，给出输入减去残差的方向；不能将网络输出本身视作干净图像。',
+    ),
+    (
         (r"Our method is applicable to both pixel-wise i\.\s*i\.\s*d\. white noise and spatially correlated noise",),
         "方法的适用范围同时包含逐像素独立同分布的白噪声和空间相关噪声。",
         "该句界定允许的噪声类型；它没有给出两份噪声样本之间的独立性条件，比较方法前提时仍须核对相应方法段落。",
@@ -71,6 +78,11 @@ _RULES = (
         (r"Our method requires only a single noisy realization of each training example and a statistical model of the noise distribution",),
         "每个训练样本只需一份带噪观测，同时仍依赖噪声分布的统计模型。",
         "该段并列给出观测数量和噪声模型要求，可核对训练数据的放宽条件；单份观测不等于完全不需要噪声先验。",
+    ),
+    (
+        (r"We propose a training algorithm which requires only a single noisy realization of each training image,\s*no clean im(?:[-‐‑]\s*)?ages,\s*and a statistical model of the noise distribution",),
+        "该训练算法每张图像只需一份含噪观测，不需干净图像，但仍需噪声分布的统计模型。",
+        "原文并列给出观测数量与噪声模型要求；采样能力须另看方法段，不能把单份观测理解为完全无需噪声先验。",
     ),
     (
         (r"We can therefore recover an estimate of the clean image by doubling our network.s output and subtracting its input",),

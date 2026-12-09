@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 import unicodedata
 
+from kb.evidence_term_mapping import specific_method_identities
+
 
 def remove_new_unpaired_bold(original: str, retained: str) -> str:
     """Do not leave half of an originally paired emphasis after claim pruning."""
@@ -43,5 +45,17 @@ def repair_pruned_line_emphasis(original: str, retained: str) -> str:
             continue
         prefix = re.sub(r'\*\*', '', line).lstrip()[:16]
         matches = [raw for raw in originals if prefix and re.sub(r'\*\*', '', raw).lstrip().startswith(prefix)]
-        result.append(remove_new_unpaired_bold(matches[0], line) if not fenced and len(matches) == 1 else line)
+        if not matches and re.match(r'\s*(?:[-*+]\s+)?(?:It\b|The\s+paper\b|它|该论文)',line,re.I):
+            tail=re.sub(r'^\s*(?:[-*+]\s+)?','',line)
+            labels=[]
+            for raw in originals:
+                label=re.match(r'^(\s*(?:[-*+]\s+)?\*\*([^*\n]+)\*\*\s*)',raw)
+                if label and len(specific_method_identities(label[2]))==1 and raw[label.end():].endswith(tail):
+                    labels.append(label[1])
+            if len(labels)==1:
+                line=labels[0]+tail
+        fixed=remove_new_unpaired_bold(matches[0], line) if not fenced and len(matches) == 1 else line
+        if not fenced and len(matches)==1 and matches[0]!=line:
+            fixed=re.sub(r'[,，]\s*(\[\d{1,4}\])\s*\1(?=[。.!?]|$)',r'\1',fixed)
+        result.append(fixed)
     return '\n'.join(result)

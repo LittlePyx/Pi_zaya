@@ -12,11 +12,20 @@ _PROVIDERS: dict[str, dict[str, object]] = {
         "models": {
             "text": (
                 "qwen3.7-plus-2026-05-26",
+                "qwen4-max",
+                "qwen3.8-max",
+                "deepseek-v4.1-flash",
+                "deepseek-v4-pro",
+                "qwen3.7-plus",
                 "qwen3-max",
                 "qwen-plus",
                 "qwen-turbo",
             ),
             "vision": (
+                "qwen4-max",
+                "qwen3.8-max",
+                "qwen3.7-plus",
+                "qwen3.5-omni-plus",
                 "qwen3-vl-plus",
                 "qwen-vl-max",
                 "qwen-vl-plus",
@@ -31,6 +40,7 @@ _PROVIDERS: dict[str, dict[str, object]] = {
             "text": (
                 "deepseek-v4-flash",
                 "deepseek-v4-pro",
+                "deepseek-v4.1-flash",
             ),
             "vision": (),
         },
@@ -66,7 +76,21 @@ _NON_CHAT_MARKERS = (
     "dall-e",
     "image-generation",
 )
-_VISION_MARKERS = ("vision", "-vl", "vl-", "omni", "gpt-4o", "gpt-4.1", "gpt-5")
+_VISION_MARKERS = (
+    "vision",
+    "-vl",
+    "vl-",
+    "omni",
+    "qwen4-max",
+    "qwen3.8-max",
+    "qwen3.7-plus",
+    "qwen3.6-plus",
+    "qwen3.5-plus",
+    "qwen3.5-ocr",
+    "gpt-4o",
+    "gpt-4.1",
+    "gpt-5",
+)
 
 
 def provider_catalog(*, target: str | None = None) -> list[dict[str, object]]:
@@ -130,6 +154,8 @@ def infer_provider(*, api_key: str | None = None, base_url: str = "") -> tuple[s
     # never be tried against several third-party endpoints.
     if key.startswith(("sk-proj-", "sk-svcacct-")):
         return "openai", "key_prefix"
+    if key.startswith("sk-ws-"):
+        return "qwen", "key_prefix"
     return "", "ambiguous"
 
 

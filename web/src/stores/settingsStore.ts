@@ -16,6 +16,7 @@ type AppUpdateRefreshInput = boolean | (AppUpdateCheckOptions & { auto?: boolean
 let appUpdateInFlight: Promise<AppUpdateCheckPayload> | null = null
 let appUpdateInFlightKey = ''
 let settingsLoadRequestSeq = 0
+let appReadinessRequestSeq = 0
 
 function readInitialTheme(): 'light' | 'dark' {
   try {
@@ -161,6 +162,7 @@ interface SettingsState {
   usesManagedLibraryDefaults: boolean
   uiLocale: 'zh' | 'en'
   localePreferencesRevision: number
+  hydratedLocaleKey: string | null
   theme: 'light' | 'dark'
   sidebarCollapsed: boolean
   model: string
@@ -216,6 +218,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   usesManagedLibraryDefaults: false,
   uiLocale: 'zh',
   localePreferencesRevision: 0,
+  hydratedLocaleKey: null,
   theme: readInitialTheme(),
   sidebarCollapsed: false,
   model: '',
@@ -248,6 +251,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
 
   load: async () => {
     const requestId = ++settingsLoadRequestSeq
+    const readinessRequestId = appReadinessRequestSeq
     set({ loadPending: true, loadError: '' })
     try {
       const data = await settingsApi.get()
@@ -267,6 +271,10 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
       const nextVisionModel = String(visionStatus?.model || nextTextModel || '')
       const nextVisionBaseUrl = String(visionStatus?.base_url || nextTextBaseUrl || '')
       const nextHasVisionApiKey = Boolean(visionStatus?.has_api_key ?? nextHasTextApiKey)
+      const currentLocaleEdited = get().localePreferencesRevision > 0
+      const effectiveUiLocale = currentLocaleEdited ? get().uiLocale : nextUiLocale
+      const effectiveRefsCardLocale = currentLocaleEdited ? get().refsCardLocale : nextRefsCardLocale
+      const initialHydratedLocaleKey = get().hydratedLocaleKey ?? `${nextUiLocale}:${nextRefsCardLocale}:0`
       persistTheme(nextTheme)
       set({
         model: nextTextModel,
@@ -286,7 +294,7 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         webSearchReason: String(webSearchStatus?.reason || 'disabled'),
         autoRoute: Boolean(data.connection?.auto_route),
         llmReadiness: data.readiness || null,
-        appReadiness: data.app_readiness || null,
+        ...(readinessRequestId === appReadinessRequestSeq && !get().appReadinessPending ? { appReadiness: data.app_readiness || null, appReadinessError: '' } : {}),
         topK: (p.top_k as number) || 6,
         temperature: (p.temperature as number) ?? 0.2,
         maxTokens: clampMaxTokens(p.max_tokens),
@@ -296,21 +304,22 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
         answerDepthAuto: p.answer_depth_auto !== false,
         answerModeHint: String(p.answer_mode_hint || '') === 'writing' ? 'reading' : String(p.answer_mode_hint || ''),
         answerOutputMode: String(p.answer_output_mode || ''),
-        refsCardLocale: nextRefsCardLocale,
+        refsCardLocale: effectiveRefsCardLocale,
         qualityDataSharingEnabled: Boolean(p.quality_data_sharing_enabled),
         pdfDir: String(p.pdf_dir || libraryPaths?.pdf_dir || ''),
         mdDir: String(p.md_dir || libraryPaths?.md_dir || ''),
         pdfDirSource: String(p.pdf_dir ? 'preference' : libraryPaths?.pdf_source || ''),
         mdDirSource: String(p.md_dir ? 'preference' : libraryPaths?.md_source || ''),
         usesManagedLibraryDefaults: Boolean(libraryPaths?.uses_managed_defaults),
-        uiLocale: nextUiLocale,
+        uiLocale: effectiveUiLocale,
+        hydratedLocaleKey: initialHydratedLocaleKey,
         theme: nextTheme,
         sidebarCollapsed: Boolean(p.sidebar_collapsed),
         loaded: true,
         loadPending: false,
         loadError: '',
       })
-      if (!String((p as Record<string, unknown>).ui_locale || '').trim()) {
+      if (!currentLocaleEdited && !String((p as Record<string, unknown>).ui_locale || '').trim()) {
         settingsApi.update({ uiLocale: nextUiLocale }).catch(() => {})
       }
     } catch (err) {
@@ -350,11 +359,14 @@ export const useSettingsStore = create<SettingsState>((set, get) => ({
   },
 
   refreshAppReadiness: async () => {
+    const requestId = ++appReadinessRequestSeq
     set({ appReadinessPending: true, appReadinessError: '' })
     try {
       const appReadiness = await settingsApi.appReadiness()
+      if (requestId !== appReadinessRequestSeq) return
       set({ appReadiness, appReadinessPending: false, appReadinessError: '' })
     } catch (err) {
+      if (requestId !== appReadinessRequestSeq) return
       const message = messageFromError(err, 'Failed to refresh app readiness')
       set({ appReadinessPending: false, appReadinessError: message })
       throw err instanceof Error ? err : new Error(message)

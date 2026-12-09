@@ -3,7 +3,9 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 from typing import Any
+import unicodedata
 
+from kb.evidence_term_mapping import evidence_alignment_tokens
 from .citation_structure import has_citation_marker, inspect_citation_structure
 from .types import AgentVerification, EvidenceStatus
 
@@ -13,10 +15,13 @@ _SENTENCE_SPLIT_RE = re.compile(
     r"(?<!e\.g\.)(?<!i\.e\.)(?<!et al\.)(?<!\d\.)(?<=[.!?\u3002\uff01\uff1f])\s+|\n+"
 )
 _BULLET_PREFIX_RE = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s+")
-_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{3,}|[\u4e00-\u9fff]{2,}")
+_TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9_-]{1,}|[\u4e00-\u9fff]{2,}|\b\d+(?:\.\d+)?\b")
+_UNICODE_HYPHEN_RE = re.compile(r"[\u2010-\u2015\u2212]")
 _SOURCE_NOTICE_RE = re.compile(
     r"^(?:Note:\s*(?:local citations|no matching local knowledge-base evidence)|"
-    r"(?:\u6ce8\u610f|\u6ce8)[:\uff1a]\s*(?:\u5e26\s*\[n\]|\u672c\u5730\u77e5\u8bc6\u5e93|local))",
+    r"(?:\u6ce8\u610f|\u6ce8|\u8bf4\u660e|\u63d0\u793a)[:\uff1a]\s*(?:\u5e26\s*\[n\]|\u672c\u5730\u77e5\u8bc6\u5e93|local|\u5f53\u524d\u6587\u672c|\u6a21\u578b\u670d\u52a1)|"
+    r"\u6a21\u578b\u670d\u52a1\u6682\u65f6\u4e0d\u53ef\u7528|"
+    r"The model service is temporarily unavailable)",
     flags=re.IGNORECASE,
 )
 _HYBRID_NOTICE_RE = re.compile(
@@ -149,8 +154,27 @@ def split_answer_claims(answer: str) -> list[str]:
     return [item.text for item in classify_answer_claims(answer) if item.kind != "source_notice"]
 
 
+def _normalize_verifier_text(value: object) -> str:
+    s = str(value or "")
+    if not s:
+        return ""
+    if not s.isascii():
+        s = unicodedata.normalize("NFKC", s)
+        s = _UNICODE_HYPHEN_RE.sub("-", s)
+    return s
+
+
 def _claim_terms(text: str) -> set[str]:
-    return {token.lower() for token in _TOKEN_RE.findall(str(text or ""))}
+    norm = _normalize_verifier_text(text)
+    if not norm:
+        return set()
+    terms = {
+        token.lower()
+        for token in _TOKEN_RE.findall(norm)
+        if token.lower() not in {"the", "and", "for", "with", "from", "that", "this", "are", "was", "were", "can", "not", "via"}
+    }
+    terms.update(evidence_alignment_tokens(norm))
+    return terms
 
 
 def _source_summary(hit: dict[str, Any], *, overlap_terms: int) -> dict[str, Any]:
@@ -185,7 +209,24 @@ def _matched_cited_evidence_sources(
         hit = evidence_hits[hit_index]
         if not isinstance(hit, dict):
             continue
-        text = str(hit.get("text") or "")
+        meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+        deep_snippets = " ".join(
+            str(item or "").strip()
+            for key in ("ref_show_snippets", "ref_snippets")
+            for item in list(meta.get(key) or [])
+            if str(item or "").strip()
+        )
+        text = " ".join(
+            part
+            for part in (
+                str(hit.get("text") or ""),
+                str(meta.get("citation_plan_evidence_quote") or ""),
+                deep_snippets,
+                str(meta.get("heading_path") or meta.get("top_heading") or ""),
+                str(meta.get("source_name") or meta.get("title") or ""),
+            )
+            if part
+        )
         hit_terms = _claim_terms(text)
         overlap = len(claim_terms & hit_terms)
         if overlap >= 2:

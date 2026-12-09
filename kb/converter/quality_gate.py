@@ -262,6 +262,13 @@ def prepare_markdown_for_index(
 
 
 def index_quality_document_fields(assessment: dict[str, Any]) -> dict[str, Any]:
+    unreliable_pages = sorted(
+        {
+            int(item)
+            for item in list((assessment or {}).get("evidence_unreliable_pages") or [])
+            if str(item or "").isdigit() and int(item) > 0
+        }
+    )[:500]
     gate = {
         "status": str((assessment or {}).get("status") or ""),
         "indexable": bool((assessment or {}).get("indexable")),
@@ -272,6 +279,7 @@ def index_quality_document_fields(assessment: dict[str, Any]) -> dict[str, Any]:
         "blocking_issue_codes": [
             str(item) for item in list((assessment or {}).get("blocking_issue_codes") or []) if str(item or "").strip()
         ][:30],
+        "evidence_unreliable_pages": unreliable_pages,
         "report_path": str((assessment or {}).get("report_path") or ""),
     }
     return {

@@ -21,7 +21,13 @@ from kb.store import (
 )
 
 
-def _incremental_chunks_are_usable(db_dir: Path, doc_id: str, record: dict | None) -> bool:
+def _incremental_chunks_are_usable(
+    db_dir: Path,
+    doc_id: str,
+    record: dict | None,
+    *,
+    quality_fields: dict | None = None,
+) -> bool:
     if not isinstance(record, dict):
         return False
     if int(record.get("chunk_schema_version") or 0) != int(CHUNK_SCHEMA_VERSION):
@@ -29,11 +35,23 @@ def _incremental_chunks_are_usable(db_dir: Path, doc_id: str, record: dict | Non
     expected_count = int(record.get("num_chunks") or 0)
     if expected_count <= 0:
         return False
+    expected_unreliable: list[int] | None = None
+    if isinstance(quality_fields, dict) and quality_fields:
+        if str(record.get("index_status") or "") != str(quality_fields.get("index_status") or ""):
+            return False
+        prev_gate = record.get("quality_gate") if isinstance(record.get("quality_gate"), dict) else {}
+        next_gate = quality_fields.get("quality_gate") if isinstance(quality_fields.get("quality_gate"), dict) else {}
+        expected_unreliable = list(next_gate.get("evidence_unreliable_pages") or [])
+        if list(prev_gate.get("evidence_unreliable_pages") or []) != expected_unreliable:
+            return False
+        if list(prev_gate.get("issue_codes") or []) != list(next_gate.get("issue_codes") or []):
+            return False
     path = doc_chunks_path(db_dir, doc_id)
     try:
         if not path.is_file() or path.stat().st_size <= 0:
             return False
         actual_count = 0
+        has_excluded_chunk = False
         with path.open("r", encoding="utf-8") as handle:
             for line in handle:
                 raw = line.strip()
@@ -42,9 +60,14 @@ def _incremental_chunks_are_usable(db_dir: Path, doc_id: str, record: dict | Non
                 chunk = json.loads(raw)
                 if not isinstance(chunk, dict) or not str(chunk.get("text") or "").strip():
                     return False
-                if int((chunk.get("meta") or {}).get("chunk_schema_version") or 0) != int(CHUNK_SCHEMA_VERSION):
+                meta = chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {}
+                if int(meta.get("chunk_schema_version") or 0) != int(CHUNK_SCHEMA_VERSION):
                     return False
+                if meta.get("evidence_ready") is False:
+                    has_excluded_chunk = True
                 actual_count += 1
+        if expected_unreliable is not None and not expected_unreliable and has_excluded_chunk:
+            return False
         return actual_count == expected_count
     except Exception:
         return False
@@ -214,7 +237,12 @@ def _prepare_ingest_document(
             and bool(args.incremental)
             and bool(previous)
             and previous.get("sha1") == sha1
-            and _incremental_chunks_are_usable(db_dir, doc_id, previous)
+            and _incremental_chunks_are_usable(
+                db_dir,
+                doc_id,
+                previous,
+                quality_fields=quality_fields,
+            )
         )
         if not incremental_ready:
             text = path.read_text(encoding="utf-8", errors="replace")
@@ -304,7 +332,12 @@ def _commit_prepared_ingest(
             args.incremental
             and previous
             and previous.get("sha1") == item["sha1"]
-            and _incremental_chunks_are_usable(db_dir, doc_id, previous)
+            and _incremental_chunks_are_usable(
+                db_dir,
+                doc_id,
+                previous,
+                quality_fields=item.get("quality_fields") if isinstance(item.get("quality_fields"), dict) else None,
+            )
         ):
             quality_fields = dict(item["quality_fields"])
             if quality_fields:

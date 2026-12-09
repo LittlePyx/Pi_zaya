@@ -33,16 +33,11 @@ def _clean_env_key(raw: str) -> str | None:
     return v or None
 
 
+from kb.prefs import load_prefs as _load_kb_prefs, resolve_prefs_path
+
+
 def _load_runtime_prefs() -> dict:
-    configured = str(os.environ.get("KB_USER_PREFS_PATH") or "").strip()
-    prefs_path = Path(configured).expanduser() if configured else Path(__file__).resolve().parent.parent / "user_prefs.json"
-    if not prefs_path.exists():
-        return {}
-    try:
-        data = json.loads(prefs_path.read_text(encoding="utf-8"))
-    except Exception:
-        return {}
-    return data if isinstance(data, dict) else {}
+    return _load_kb_prefs(resolve_prefs_path(Path(__file__).resolve().parent.parent / "user_prefs.json"))
 
 
 def _clean_pref_str(value: object) -> str | None:
@@ -159,13 +154,34 @@ def load_settings() -> Settings:
     requested_text_model = ""
 
     # --- text model ---------------------------------------------------
-    # Prefer DeepSeek (cheapest / fastest for text).  Fall back to Qwen,
-    # then OpenAI.
+    # Explicit credentials saved via the Settings UI (user_prefs.json) take
+    # priority over .env / OS environment variables so users can replace an
+    # expired .env key from the UI without restarting or editing files.
     env_text_api_key = _clean_env_key(
         _env("DEEPSEEK_API_KEY") or _env("QWEN_API_KEY") or _env("OPENAI_API_KEY") or ""
     )
-    text_api_key = env_text_api_key or stored_text_api_key
-    if _env("DEEPSEEK_API_KEY"):
+    if stored_text_api_key:
+        text_api_key = stored_text_api_key
+        inferred_default_url = (
+            "https://dashscope.aliyuncs.com/compatible-mode/v1"
+            if stored_text_api_key.startswith("sk-ws-")
+            else "https://api.openai.com/v1"
+        )
+        text_base_url = (
+            stored_text_base_url or _env("OPENAI_BASE_URL") or inferred_default_url
+        ).strip().rstrip("/")
+        if "api.deepseek.com" in text_base_url and not text_base_url.endswith("/v1"):
+            text_base_url = text_base_url + "/v1"
+        if "api.deepseek.com" in text_base_url:
+            default_stored_model = "deepseek-v4-flash"
+        elif "dashscope.aliyuncs.com" in text_base_url:
+            default_stored_model = DEFAULT_QWEN_TEXT_MODEL
+        else:
+            default_stored_model = (_env("OPENAI_MODEL") or "gpt-4o").strip()
+        text_model = (stored_text_model or default_stored_model).strip()
+        requested_text_model = text_model
+    elif _env("DEEPSEEK_API_KEY"):
+        text_api_key = env_text_api_key
         text_base_url = (
             _env("DEEPSEEK_BASE_URL") or "https://api.deepseek.com/v1"
         ).strip().rstrip("/")
@@ -174,13 +190,14 @@ def load_settings() -> Settings:
         # Provider-specific model settings must not inherit OPENAI_MODEL:
         # sending (for example) ``gpt-4o`` to DeepSeek produces a misleading
         # connection failure even though the DeepSeek key is valid.
-        raw_model = (_env("DEEPSEEK_MODEL") or "deepseek-v4-flash").strip()
+        raw_model = (_env("DEEPSEEK_MODEL") or stored_text_model or "deepseek-v4-flash").strip()
         requested_text_model = raw_model
         # Use the explicit V4 fast path rather than DeepSeek's retiring aliases.
         if raw_model in ("deepseek-chat", "deepseek-reasoner"):
             raw_model = "deepseek-v4-flash"
         text_model = raw_model
     elif _env("QWEN_API_KEY"):
+        text_api_key = env_text_api_key
         text_base_url = (
             _env("QWEN_BASE_URL") or "https://dashscope.aliyuncs.com/compatible-mode/v1"
         ).strip().rstrip("/")
@@ -191,13 +208,8 @@ def load_settings() -> Settings:
             or _env("OPENAI_MODEL")
             or DEFAULT_QWEN_TEXT_MODEL
         ).strip()
-    elif stored_text_api_key:
-        text_base_url = (
-            stored_text_base_url or _env("OPENAI_BASE_URL") or "https://api.openai.com/v1"
-        ).strip().rstrip("/")
-        text_model = (stored_text_model or _env("OPENAI_MODEL") or "gpt-4o").strip()
-        requested_text_model = text_model
     else:
+        text_api_key = env_text_api_key
         text_base_url = (
             stored_text_base_url or _env("OPENAI_BASE_URL") or "https://api.openai.com/v1"
         ).strip().rstrip("/")
@@ -226,10 +238,15 @@ def load_settings() -> Settings:
     # Qwen VL is the primary vision model.  DeepSeek does not support
     # image inputs through its API at time of writing.
     env_vision_api_key = _clean_env_key(_env("QWEN_API_KEY") or "")
-    dedicated_vision_api_key = env_vision_api_key or stored_vision_api_key
+    dedicated_vision_api_key = stored_vision_api_key or env_vision_api_key
     vision_api_key = dedicated_vision_api_key or text_api_key
     vision_uses_text_fallback = not bool(dedicated_vision_api_key)
-    if _env("QWEN_API_KEY"):
+    if stored_vision_api_key:
+        vision_base_url = (
+            stored_vision_base_url or "https://dashscope.aliyuncs.com/compatible-mode/v1"
+        ).strip().rstrip("/")
+        vision_model = (stored_vision_model or DEFAULT_QWEN_VISION_MODEL).strip()
+    elif _env("QWEN_API_KEY"):
         vision_base_url = (
             _env("QWEN_BASE_URL") or "https://dashscope.aliyuncs.com/compatible-mode/v1"
         ).strip().rstrip("/")
@@ -240,11 +257,6 @@ def load_settings() -> Settings:
             or _env("OPENAI_MODEL")
             or DEFAULT_QWEN_VISION_MODEL
         ).strip()
-    elif stored_vision_api_key:
-        vision_base_url = (
-            stored_vision_base_url or "https://dashscope.aliyuncs.com/compatible-mode/v1"
-        ).strip().rstrip("/")
-        vision_model = (stored_vision_model or DEFAULT_QWEN_VISION_MODEL).strip()
     else:
         # No dedicated vision key — fall back to text model for everything.
         vision_base_url = text_base_url

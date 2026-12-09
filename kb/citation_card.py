@@ -1150,6 +1150,9 @@ def _compose_system_a(rec: dict[str, Any], *, locale: str = "") -> dict[str, Any
     )
     claim = pack.answer_claim
     evidence = pack.evidence_quote
+    from kb.theory_evidence import _verified_display_formula_origin
+    literal_formula_locked=bool(_verified_display_formula_origin(
+        claim_raw,{**rec,'text':evidence_raw_for_pack},str(rec.get('source_path') or '')))
     exact_support_locked = bool(
         (
             str(rec.get("routing_reason") or "").strip().lower()
@@ -1193,7 +1196,7 @@ def _compose_system_a(rec: dict[str, Any], *, locale: str = "") -> dict[str, Any
     )
     exact_evidence = (
         clean_display_text(evidence_raw_for_pack, max_len=900)
-        if exact_support_locked or structured_metric_evidence_locked or compound_plan_evidence_locked
+        if exact_support_locked or structured_metric_evidence_locked or compound_plan_evidence_locked or literal_formula_locked
         else ""
     )
     if exact_evidence:

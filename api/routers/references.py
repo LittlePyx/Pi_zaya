@@ -123,7 +123,7 @@ _SHELF_METADATA_BACKFILL_STATE: dict[str, object] = {
 }
 # Bump whenever persisted References-panel payloads should be rebuilt instead
 # of reused. This protects older conversations after card-copy contract changes.
-_REFS_RENDER_PAYLOAD_SCHEMA_VERSION = 104
+_REFS_RENDER_PAYLOAD_SCHEMA_VERSION = 138
 _REFS_SOURCE_PATH_MAX_CHARS = 1_200
 _REFS_LOCALE_MAX_CHARS = 24
 _REFS_META_MAX_JSON_CHARS = 90_000
@@ -2375,7 +2375,7 @@ def _overlay_refs_payload_with_answer_citations(
                 primary.update(source_name=source_name, heading_path=heading_path, anchor_kind=projection["anchor_kind"],
                                snippet=evidence_quote, highlight_snippet=evidence_quote)
                 summary_line, why_line = _answer_citation_card_copy([projection], prefer_zh=prefer_zh, prompt=prompt)
-                relation = source_relation_copy(evidence_quote) if prefer_zh else None
+                relation = source_relation_copy(evidence_quote, prefer_zh=prefer_zh)
                 if relation:
                     summary_line, why_line = relation
             meta.update(

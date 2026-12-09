@@ -211,10 +211,45 @@ def _paper_guide_answer_hit_score(hit: dict, *, prompt: str) -> float:
         if any(token in heading_norm for token in ("abstract", "introduction", "materials and methods")):
             score -= 1.6
     elif family == "reproduce":
-        if any(token in heading_norm for token in ("materials and methods", "microscope setup", "hardware control", "data acquisition", "data analysis", "software packages")):
-            score += 5.0
-        if any(token in text_norm for token in ("cobolt", "hamamatsu", "picoquant", "symphotime", "pyLabLib", "dwell time", "camera exposure", "scan control")):
-            score += 3.0
+        if bool(meta.get("in_methods_region")) or any(
+            token in heading_norm
+            for token in (
+                "materials and methods",
+                "experimental setup",
+                "microscope setup",
+                "optical setup",
+                "system setup",
+                "hardware control",
+                "data acquisition",
+                "data analysis",
+                "software packages",
+                "implementation",
+            )
+        ):
+            score += 6.5
+        if any(
+            token in text_norm
+            for token in (
+                "cobolt",
+                "hamamatsu",
+                "picoquant",
+                "symphotime",
+                "pyLabLib",
+                "texas instruments",
+                "thorlabs",
+                "nikkor",
+                "nikon",
+                "olympus",
+                "zeiss",
+                "andor",
+                "dwell time",
+                "camera exposure",
+                "scan control",
+            )
+        ):
+            score += 4.5
+        if re.search(r"(?i)(?:more\s+details?\s+(?:are|is)\s+given\s+in|see)\s+(?:online\s+)?(?:materials?\s+and\s+)?methods?\b", text):
+            score -= 3.5
         if any(token in heading_norm for token in ("abstract", "discussion")):
             score -= 1.5
     elif family == "equation":
@@ -526,7 +561,7 @@ def _select_paper_guide_answer_hits(
         raw_key = (
             src,
             normalize_match_text(heading),
-            hashlib.sha1(text[:320].encode("utf-8", "ignore")).hexdigest()[:12],
+            hashlib.sha1(normalize_match_text(text)[:320].encode("utf-8", "ignore")).hexdigest()[:12],
         )
         if raw_key in seen_raw:
             continue
@@ -590,6 +625,8 @@ def _select_paper_guide_answer_hits(
             # Supplemental SourceBlock scans mark every returned row as targeted,
             # including high-scoring generic sections. When the question names a
             # section, only an actual section match may satisfy the hard gate.
+            if bool(meta_hit.get("in_methods_region")) and ("methods" in set(requested_sections)):
+                return True
             if _paper_guide_hit_matches_requested_targets(hit, prompt=prompt):
                 return True
             if _paper_guide_requested_box_numbers(prompt) or (_extract_figure_number(prompt) > 0):
@@ -616,6 +653,7 @@ def _select_paper_guide_answer_hits(
         for score, hit in ranked
         if all(hit is not priority for priority in priority_hits)
     )
+    seen_norm_texts: set[str] = set()
     for _score, hit in ordered_ranked:
         meta = hit.get("meta", {}) or {}
         src = str(meta.get("source_path") or "").strip()
@@ -629,13 +667,67 @@ def _select_paper_guide_answer_hits(
             continue
         if _looks_like_title_only_hit(hit) and out:
             continue
+        norm_text_key = normalize_match_text(str(hit.get("text") or ""))[:220]
+        if norm_text_key and len(norm_text_key) >= 40 and norm_text_key in seen_norm_texts:
+            continue
         out_key = (src, block_id or focus_norm) if (target_filtered or is_targeted_block) else (src, focus_norm)
         if out_key in seen_out:
             continue
         seen_out.add(out_key)
+        if norm_text_key and len(norm_text_key) >= 40:
+            seen_norm_texts.add(norm_text_key)
         out.append(hit)
         if len(out) >= limit:
             break
+
+    # Cross-section follow-through: when a selected figure caption or overview
+    # sentence explicitly defers details to Methods ("More details are given in
+    # Materials and Methods", "(see Methods)") or on reproduce/method requests,
+    # ensure at least one substantive Methods/Experimental-setup prose block is
+    # included so specific hardware/protocol parameters are not left behind.
+    def _is_substantive_methods_prose(h: dict) -> bool:
+        if _looks_like_heading_only_hit(h) or _looks_like_title_only_hit(h):
+            return False
+        m = h.get("meta", {}) or {}
+        txt = str(h.get("text") or "").strip()
+        if len(txt) < 60 or re.match(r"^\s*\*?\s*fig(?:ure)?\.?\s*\d", txt, flags=re.I):
+            return False
+        if bool(m.get("in_methods_region")):
+            return True
+        h_norm = normalize_match_text(str(m.get("heading_path") or m.get("top_heading") or ""))
+        return any(
+            tok in h_norm
+            for tok in (
+                "materials and methods",
+                "experimental setup",
+                "microscope setup",
+                "optical setup",
+                "system setup",
+                "methodology",
+                "implementation",
+            )
+        )
+
+    points_to_methods = any(
+        re.search(
+            r"(?i)(?:more\s+details?\s+(?:are|is)\s+given\s+in|see|detailed\s+in|described\s+in)\s+"
+            r"(?:the\s+)?(?:online\s+)?(?:materials?\s+and\s+)?methods?\b",
+            str(h.get("text") or ""),
+        )
+        for h in out
+    )
+    if out and (points_to_methods or family in {"reproduce", "method"}) and not any(_is_substantive_methods_prose(h) for h in out):
+        best_methods_hit = next(
+            (h for _sc, h in ranked if id(h) not in {id(x) for x in out} and _is_substantive_methods_prose(h)),
+            None,
+        )
+        if best_methods_hit is not None:
+            if len(out) < limit:
+                out.append(best_methods_hit)
+            elif len(out) >= 2:
+                out[-1] = best_methods_hit
+            else:
+                out = [best_methods_hit]
 
     # A multi-fact question may need two short immutable blocks from the same
     # PDF page: e.g. one "Images" paragraph and one "Masks" paragraph, or an

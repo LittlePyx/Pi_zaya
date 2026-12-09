@@ -12,6 +12,47 @@ export interface MaintenanceBackupList {
   items: MaintenanceBackupItem[]
 }
 
+export interface MaintenanceSqliteFileReport {
+  name: string
+  exists: boolean
+  size_bytes: number
+  wal_size_bytes: number
+  shm_size_bytes: number
+  total_disk_bytes: number
+  page_size: number
+  page_count: number
+  freelist_count: number
+  reclaimable_bytes: number
+  fragmentation_ratio: number
+  error?: string
+}
+
+export interface MaintenanceStorageReport {
+  total_disk_bytes: number
+  total_reclaimable_bytes: number
+  databases: Record<string, MaintenanceSqliteFileReport>
+}
+
+export interface MaintenanceCompactItem {
+  name: string
+  status: string
+  before_bytes: number
+  after_bytes: number
+  reclaimed_bytes: number
+  estimated_reclaimable_bytes?: number
+}
+
+export interface MaintenanceCompactResult {
+  ok: boolean
+  status: string
+  dry_run: boolean
+  targets: string[]
+  reclaimed_bytes: number
+  pre_compact_backup?: MaintenanceBackupItem | null
+  items: MaintenanceCompactItem[]
+  errors?: Array<string | { name?: string; error?: string }>
+}
+
 export interface MaintenanceStatus {
   data_protection: {
     enabled: boolean
@@ -34,6 +75,7 @@ export interface MaintenanceStatus {
     keep: number
     directory?: string
   }
+  storage?: MaintenanceStorageReport
 }
 
 export interface MaintenanceBackupVerification {
@@ -156,6 +198,13 @@ async function downloadUrl(url: string, fallbackName: string) {
 
 export const maintenanceApi = {
   status: () => api.get<MaintenanceStatus>('/api/maintenance/status'),
+  storage: () => api.get<MaintenanceStorageReport>('/api/maintenance/storage'),
+  compactDatabases: (body?: {
+    targets?: string[]
+    dry_run?: boolean
+    create_backup?: boolean
+    force?: boolean
+  }) => api.post<MaintenanceCompactResult>('/api/maintenance/databases/compact', body || {}),
   listBackups: () => api.get<MaintenanceBackupList>('/api/maintenance/backups'),
   createBackup: (label = '') => api.post<MaintenanceBackupItem>('/api/maintenance/backups', { label }),
   verifyBackup: (name: string) => api.get<MaintenanceBackupVerification>(`/api/maintenance/backups/${encodeURIComponent(name)}/verify`),

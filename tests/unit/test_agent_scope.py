@@ -111,3 +111,56 @@ def test_retrieve_evidence_balances_explicit_basket_sources(monkeypatch, tmp_pat
     assert sources.count("papers/paper-a.md") == 3
     assert sources.count("papers/paper-b.md") == 1
     assert result["requested_source_count"] == 2
+
+
+def test_research_agent_current_paper_scope_prevents_global_topk_starvation(monkeypatch, tmp_path):
+    from kb.agent import tools
+
+    chunks = [
+        {
+            "id": f"b-{index}",
+            "text": f"Denoising loss objective training formulation details in Paper B chunk {index}.",
+            "meta": {
+                "source_path": "papers/paper-b.md",
+                "source_name": "Paper B",
+                "title": "Paper B",
+                "heading_path": "Methods",
+                "evidence_ready": True,
+            },
+        }
+        for index in range(12)
+    ]
+    chunks.append(
+        {
+            "id": "a-1",
+            "text": "Paper A introduces a masked denoising loss objective for single-image training.",
+            "meta": {
+                "source_path": "papers/paper-a.md",
+                "source_name": "Paper A",
+                "title": "Paper A",
+                "heading_path": "Method / Loss",
+                "evidence_ready": True,
+            },
+        }
+    )
+    monkeypatch.setattr(tools, "load_all_chunks", lambda _path: chunks)
+    captured: dict[str, list[dict]] = {}
+
+    def fake_answer(query, hits, **kwargs):
+        captured["hits"] = list(hits)
+        return {"observation": "answered", "answer": "Paper A uses a masked denoising loss [1]."}
+
+    monkeypatch.setattr(runner, "generate_grounded_answer", fake_answer)
+
+    result = runner.run_research_agent(
+        "Compare the denoising loss objective in this paper",
+        db_dir=tmp_path,
+        top_k=4,
+        query_scope="current_paper",
+        current_source_path="papers/paper-a.md",
+    )
+
+    assert [hit["meta"]["source_path"] for hit in captured["hits"]] == ["papers/paper-a.md"]
+    assert result["agent_trace"]["question_type"] == "single_paper_qa"
+    assert "compare_papers" not in [step["tool"] for step in result["agent_trace"]["plan"]]
+    assert result["agent_trace"]["context"]["usable_hit_count"] == 1

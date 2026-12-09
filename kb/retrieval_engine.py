@@ -1691,6 +1691,24 @@ def _group_hits_by_doc_for_refs(
             ),
             None,
         )
+        if primary_table_hit is not None:
+            pt_meta = primary_table_hit.get("meta") if isinstance(primary_table_hit.get("meta"), dict) else {}
+            if str(pt_meta.get("structured_kind") or "").strip().lower() == "table_metric":
+                col_tokens = {t.lower() for t in tokenize(str(pt_meta.get("table_metric_label") or "")) if t}
+                stem_tokens = {t.lower() for t in tokenize(Path(src).stem.replace("_", " ")) if t}
+                focus_tokens = {t.lower() for t in tokenize(evidence_focus_query) if t}
+                if col_tokens and col_tokens.issubset(stem_tokens):
+                    pt_block = str(pt_meta.get("block_id") or pt_meta.get("table_index") or "")
+                    for alt_h in hs2[1:8]:
+                        alt_meta = alt_h.get("meta") if isinstance(alt_h.get("meta"), dict) else {}
+                        if str(alt_meta.get("structured_kind") or "").strip().lower() != "table_row":
+                            continue
+                        if pt_block and str(alt_meta.get("block_id") or alt_meta.get("table_index") or "") != pt_block:
+                            continue
+                        row_tokens = {t.lower() for t in tokenize(str(alt_meta.get("table_row_label") or "")) if t}
+                        if row_tokens and len(row_tokens & focus_tokens) >= min(2, len(row_tokens)):
+                            primary_table_hit = alt_h
+                            break
         primary_table_text = str((primary_table_hit or {}).get("text") or "").strip()
         primary_table_meta = (
             dict((primary_table_hit or {}).get("meta") or {})

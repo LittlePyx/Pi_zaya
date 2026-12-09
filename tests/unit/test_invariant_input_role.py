@@ -19,6 +19,7 @@ ANSWER = (
 
 
 def test_supported_definition_names_the_function_arguments_input_role() -> None:
+    SOURCE = 'J is a subset of the dimensions, and f is a J-invariant function: it has the property that the value of f(x) restricted to dimensions in J, f(x)J, does not depend on the value of x restricted to J, xJ. This enables self-supervision when the noise in the data is conditionally independent between sets of dimensions.'
     answer, audit = audit_and_repair_claim_evidence(
         ANSWER,
         [{"text": SOURCE}],
@@ -100,6 +101,7 @@ def test_only_the_cited_evidence_body_can_supply_the_relation() -> None:
 def test_clarified_answer_keeps_its_source_card_locator_and_literal_quote(
     tmp_path, monkeypatch
 ) -> None:
+    SOURCE = 'J is a subset of the dimensions, and f is a J-invariant function: it has the property that the value of f(x) restricted to dimensions in J, f(x)J, does not depend on the value of x restricted to J, xJ. This enables self-supervision when the noise in the data is conditionally independent between sets of dimensions.'
     from api import chat_render
     from kb.source_blocks import load_source_blocks_cached
 

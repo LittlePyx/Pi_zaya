@@ -16,7 +16,9 @@ def explicit_owned_comparison_clause(claim: str, source_name: str) -> str:
     if not owner:
         return claim
     boundaries = [0]
-    for match in re.finditer(r',\s*(?:while|whereas)\s+|，\s*而\s*', claim, re.I):
+    for match in re.finditer(r',\s*(?:while|whereas)\s+|，\s*而\s*|，\s*(?=([A-Za-z][A-Za-z0-9-]*)\b)', claim, re.I):
+        if match[1] and not specific_method_identities(match[1]):
+            continue
         if not numeric_marker_is_content(claim, match.start()):
             boundaries.extend((match.start(), match.end()))
     boundaries.append(len(claim))

@@ -54,3 +54,33 @@ def test_planner_intent_for_comparison_selects_comparison_tool():
     assert "compare_papers" in intent.required_tools
     assert intent.evidence_need == "high"
     assert "comparison_keyword" in intent.routing_signals
+
+
+def test_planner_does_not_misclassify_single_paper_benchmark_or_different_modifier():
+    benchmark_intent = plan_research_intent("What benchmark datasets does this paper evaluate on?")
+    assert benchmark_intent.task_type == "single_paper_qa"
+    assert "compare_papers" not in benchmark_intent.required_tools
+    assert "experiment_summary" in benchmark_intent.routing_signals
+    assert benchmark_intent.evidence_need == "high"
+
+    assert classify_question_type("How does the model perform under different noise levels?") == "single_paper_qa"
+    assert classify_question_type("该方法在不同噪声水平下表现如何？") == "single_paper_qa"
+    assert classify_question_type("How is Paper A different from Paper B?") == "multi_paper_comparison"
+    assert classify_question_type("方法 A 与方法 B 有什么不同？") == "multi_paper_comparison"
+
+
+def test_planner_keeps_within_paper_comparison_in_single_paper_qa_under_current_paper_scope():
+    intent = plan_research_intent(
+        "Compare the L1 and L2 loss terms in this paper.",
+        query_scope="current_paper",
+    )
+    question_type, plan = plan_research_question(
+        "Compare the L1 and L2 loss terms in this paper.",
+        query_scope="current_paper",
+    )
+
+    assert intent.task_type == "single_paper_qa"
+    assert question_type == "single_paper_qa"
+    assert "within_paper_comparison" in intent.routing_signals
+    assert intent.evidence_need == "high"
+    assert "compare_papers" not in [step.tool for step in plan]

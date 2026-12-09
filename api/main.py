@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 import os
 from contextlib import asynccontextmanager
 
@@ -31,6 +32,9 @@ from kb.task_runtime import _bg_reconcile_persisted_jobs
 from kb.user_issue_store import start_remote_outbox_worker
 
 
+_logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     recovery_handler = chat.maintain_research_note_evidence_for_recovered_sources
@@ -42,15 +46,24 @@ async def lifespan(app: FastAPI):
     try:
         _bg_reconcile_persisted_jobs()
     except Exception:
-        pass
+        _logger.warning(
+            "Startup persisted job reconciliation failed; continuing in degraded state.",
+            exc_info=True,
+        )
     try:
         start_remote_outbox_worker(user_issues._issue_db_path())
     except Exception:
-        pass
+        _logger.warning(
+            "Startup user-issue outbox worker failed to launch; continuing without worker.",
+            exc_info=True,
+        )
     try:
         warm_retriever_async(load_settings().db_dir)
     except Exception:
-        pass
+        _logger.warning(
+            "Startup retriever warmup failed; continuing with lazy retriever initialization.",
+            exc_info=True,
+        )
     try:
         yield
     finally:
@@ -68,6 +81,7 @@ async def shelf_conflict_response(_request: Request, _error: CitationShelfConfli
 
 _CORS_EXPOSE_HEADERS = [
     "Content-Disposition",
+    "Retry-After",
     "Server-Timing",
     "X-KB-Refs-Counts",
     "X-KB-Refs-Mode",

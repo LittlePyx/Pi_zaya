@@ -1,8 +1,22 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 from functools import lru_cache
 from typing import Iterable
+
+
+_UNICODE_HYPHEN_RE = re.compile(r"[\u2010-\u2015\u2212]")
+
+
+def _normalize_surface_unicode(value: object) -> str:
+    s = str(value or "")
+    if not s:
+        return ""
+    if not s.isascii():
+        s = unicodedata.normalize("NFKC", s)
+        s = _UNICODE_HYPHEN_RE.sub("-", s)
+    return s
 
 
 _ASCII_STOPWORDS = {
@@ -17,31 +31,77 @@ _GENERIC_METHOD_IDENTITIES = {
     "3d",
     "3dgs",
     "ai",
+    "apd",
+    "ber",
     "ccd",
+    "cmos",
     "cnn",
     "cnr",
+    "cpu",
     "cvpr",
+    "daq",
+    "dcnn",
     "dl",
     "dmd",
     "dnn",
+    "dof",
     "doi",
+    "emccd",
+    "fid",
+    "flops",
+    "fov",
+    "fpa",
+    "fpga",
     "fps",
+    "gan",
+    "gpu",
+    "iccv",
+    "icip",
     "ieee",
+    "iou",
+    "ir",
+    "laser",
+    "led",
+    "lfm",
+    "lidar",
     "lpips",
-    "mri",
+    "lpr",
     "lsa",
+    "lstm",
+    "lwir",
+    "macs",
+    "mae",
+    "mlp",
+    "moem",
+    "mri",
+    "mse",
     "natphoton",
     "nerf",
+    "nir",
+    "oe",
+    "oled",
     "pdf",
+    "peled",
+    "pmt",
     "pnsr",
     "psnr",
     "rgb",
     "rmse",
+    "rnn",
     "sci",
+    "slm",
     "snr",
+    "sota",
     "spad",
     "spi",
+    "spie",
     "ssim",
+    "swir",
+    "thz",
+    "unet",
+    "uv",
+    "vae",
+    "vit",
 }
 _METHOD_IDENTITY_EQUIVALENTS = (
     frozenset({"piln", "ilnet"}),
@@ -59,7 +119,7 @@ def specific_method_identities(value: object) -> set[str]:
     # prefix (for example ``OE-2007-Single-shot``) as one mixed-case method
     # identifier. Distinctive model names such as SCIGS, SCINeRF and NAFNet
     # remain single alphanumeric tokens and are still protected.
-    surface = str(value or "")
+    surface = _normalize_surface_unicode(value)
     for token in re.findall(r"\b[A-Za-z][A-Za-z0-9]{2,}\b", surface):
         if sum(1 for char in token if char.isupper()) < 2:
             continue
@@ -107,6 +167,11 @@ def method_identity_conflicts(claim: object, evidence: object) -> bool:
 # English academic source passages. Values intentionally mirror terms commonly
 # written verbatim in papers; they are never used to generate user-facing prose.
 _CJK_EVIDENCE_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
+    (r"信号", ("signal",)),
+    (r"逐像素", ("pixel", "wise")),
+    (r"(?:不是|并非|不)逐像素独立", ("not",)),
+    (r"\binvariance\b", ("invariant",)),
+    (r"\bheld[- ]out\s+coordinates?\b", ("subset", "dimensions")),
     (r"空间相关噪声", ("spatially", "correlated", "noise")),
     (r"从噪声分布中?采样", ("sample", "noise", "distribution")),
     (r"已知(?:的)?噪声分布", ("known", "noise", "distribution")),
@@ -383,6 +448,35 @@ _CJK_EVIDENCE_HINTS: tuple[tuple[str, tuple[str, ...]], ...] = (
         r"传播到整幅图像|扩散到整幅图像|全局污染",
         ("propagate", "spread", "entire", "image", "reconstruction"),
     ),
+    (r"单像素成像", ("single", "pixel", "imaging")),
+    (r"单像素相机", ("single", "pixel", "camera")),
+    (r"鬼成像|关联成像", ("ghost", "correlated", "imaging")),
+    (r"光场(?:显微(?:镜)?)?", ("light", "field", "microscope", "microscopy")),
+    (r"量子关联|光子对", ("quantum", "correlation", "photon", "pairs")),
+    (r"体积重建|三维重建", ("volumetric", "3d", "reconstruction")),
+    (r"微米", ("micron", "microns")),
+    (r"像素阵列", ("pixel", "array")),
+    (r"光栅扫描", ("raster", "scan")),
+    (r"基函数扫描|基扫描", ("basis", "scan")),
+    (r"压缩采样", ("compressive", "sampling")),
+    (r"均方误差", ("mse", "mean", "squared", "error")),
+    (r"光子计数", ("photon", "counting")),
+    (r"哈达玛", ("hadamard",)),
+    (r"空间光调制器", ("spatial", "light", "modulator", "slm")),
+    (r"数字微镜(?:器件)?", ("digital", "micromirror", "device", "dmd")),
+    (r"雪崩光电二极管", ("avalanche", "photodiode", "apd")),
+    (r"数据依赖|样本稀缺|标注数据", ("data", "datasets", "reliance", "labeled", "training")),
+    (r"抗干扰|散射介质|湍流|散斑", ("scattering", "media", "turbulence", "interference", "speckle")),
+    (r"伪影|失真", ("artifacts", "distortion")),
+    (r"低光|弱光|光子级", ("photon", "level", "low", "light")),
+    (r"无监督|小样本|半监督", ("unsupervised", "few", "shot", "semi", "supervised")),
+    (r"低频|高频|空间频率|能量集中", ("low", "high", "frequency", "frequencies", "spectrum", "energy")),
+    (r"激光雷达", ("lidar", "radar")),
+    (r"图像无关|免成像", ("image", "free", "classification")),
+    (r"钙钛矿", ("perovskite",)),
+    (r"双腔|微腔|谐振腔", ("dual", "cavity", "microcavity")),
+    (r"激射阈值|低阈值", ("lasing", "threshold", "low")),
+    (r"电驱动|脉冲电激发", ("electrically", "driven", "pulsed", "electrical", "excitation")),
 )
 
 
@@ -392,13 +486,17 @@ _COMPILED_CJK_EVIDENCE_HINTS = tuple(
 )
 
 
+def canonical_evidence_term(term: str) -> str:
+    return {'unbiasedness': 'unbiased', 'invariance': 'invariant'}.get(term.lower(), term.lower())
+
+
 @lru_cache(maxsize=512)
 def _alignment_token_snapshot(text: str, extra_stopwords: frozenset[str]) -> frozenset[str]:
     """Share only immutable tokenization results; support checks still run."""
     stopwords = set(_ASCII_STOPWORDS)
     stopwords.update(extra_stopwords)
     tokens = {
-        token
+        canonical_evidence_term(token)
         for token in re.findall(r"[a-z0-9]+", text.lower())
         if (len(token) >= 3 or token in {"2d", "3d"}) and token not in stopwords
     }
@@ -425,7 +523,7 @@ def evidence_alignment_tokens(
     support decisions are not cached, and different stopword sets stay apart.
     """
     stopwords = frozenset(str(item or "").strip().lower() for item in (extra_stopwords or ()))
-    return set(_alignment_token_snapshot(str(value or ""), stopwords))
+    return set(_alignment_token_snapshot(_normalize_surface_unicode(value), stopwords))
 
 
 __all__ = [

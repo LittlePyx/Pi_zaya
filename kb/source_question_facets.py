@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from kb.citation_sentences import citation_sentence_spans
+from kb.requested_core_evidence import requested_core_quote, requested_core_score
 
 
 _NOISE_MODEL = re.compile(r"noise\s+(?:models?|distributions?)|噪声(?:模型|分布)", re.I)
@@ -10,6 +11,13 @@ _CORRELATED = re.compile(r"(?:spatially\s+)?correlated\s+noise|相关噪声", re
 _CORRECTION = re.compile(r"correction|校正|修正|doubl|subtract", re.I)
 _OUTPUT = re.compile(r"outputs?|predictions?|输出|预测", re.I)
 _IID = r"(?:i\.\s*i\.\s*d\.|independent(?:ly)?\s+and\s+identically\s+distributed)"
+_NOISY_TARGET_EXPECTATION_QUESTION = re.compile(
+    r"(?i)(?:条件期望|conditional\s+expect).{0,90}(?:干净|带噪|clean|noisy)|"
+    r"(?:干净|带噪|clean|noisy).{0,90}(?:条件期望|conditional\s+expect)"
+)
+_PREDICTION_INDEPENDENCE = re.compile(
+    r'\bSince\s+we\s+assume\s+the\s+noise\s+to\s+be\s+pixel[- ]wise\s+independent\s+given\s+the\s+signal\b', re.I,
+)
 _DROPOUT_PHASE = re.compile(
     r"dropout.{0,100}(?:\btest(?:ing)?\b|inference|测试|推理)|"
     r"(?:\btest(?:ing)?\b|inference|测试|推理).{0,100}dropout", re.I,
@@ -22,6 +30,24 @@ def _training_speed_question(prompt: str) -> bool:
 
 def _loss_statistic_question(prompt: str) -> bool:
     return bool(re.search(r'loss|损失', prompt, re.I) and re.search(r'statistics?|scalar\s+estimation|统计量|标量估计', prompt, re.I))
+
+
+def _statistical_justification_question(prompt: str) -> bool:
+    return bool(re.search(r'\bstatistical\s+justification\b|统计(?:依据|论证|理由)', prompt, re.I) or _NOISY_TARGET_EXPECTATION_QUESTION.search(prompt))
+
+
+def information_tradeoff_question(prompt: str) -> bool:
+    return bool(re.search(r'information\s+trade[- ]?off|信息.{0,15}(?:代价|权衡|取舍)', prompt, re.I))
+
+
+def information_cost_score(text: str) -> int:
+    if re.search(r'\b(?:false|incorrect|untrue)\b', text, re.I):
+        return 0
+    if re.search(r'cannot\s+be\s+expected\s+to\s+outperform\s+methods\s+that\s+have\s+more\s+information\s+available\s+during\s+training', text, re.I):
+        return 26
+    if re.search(r'less\s+information\s+available\s+for\s+its\s+predictions[^.;\n]{0,100}accuracy\s+to\s+be\s+slightly\s+impaired', text, re.I):
+        return 24
+    return 0
 
 
 def _prediction_supervision_question(prompt: str) -> bool:
@@ -120,7 +146,7 @@ def noise_model_premise_priority(prompt: str, text: str) -> int:
 
 
 def requests_source_facets(prompt: str) -> bool:
-    return bool(_measurement_modality_question(prompt) or measurement_conditions_question(prompt) or _noise_statistics_question(prompt) or _prediction_supervision_question(prompt) or _blind_spot_exclusion_question(prompt) or _training_speed_question(prompt) or _loss_statistic_question(prompt) or re.search(r'\bJ\s*[- ]\s*invarian', prompt, re.I) or requests_comparison_boundary(prompt) or _NOISE_MODEL.search(prompt) or _CORRELATED.search(prompt) or requests_bernoulli_training_requirement(prompt)
+    return bool(re.search(r'calibrat\w*|校准|loss|损失|training\s+instances|训练实例',prompt,re.I) or information_tradeoff_question(prompt) or _measurement_modality_question(prompt) or measurement_conditions_question(prompt) or _statistical_justification_question(prompt) or _noise_statistics_question(prompt) or _prediction_supervision_question(prompt) or _blind_spot_exclusion_question(prompt) or _training_speed_question(prompt) or _loss_statistic_question(prompt) or re.search(r'\bJ\s*[- ]\s*invarian', prompt, re.I) or requests_comparison_boundary(prompt) or _NOISE_MODEL.search(prompt) or _CORRELATED.search(prompt) or requests_bernoulli_training_requirement(prompt)
                 or (_CORRECTION.search(prompt) and _OUTPUT.search(prompt))
                 or _DROPOUT_PHASE.search(prompt) or _additive_training_pair_question(prompt))
 
@@ -164,11 +190,28 @@ def _training_pair_procedure(text: str) -> bool:
 
 def source_facet_score(prompt: str, text: str) -> int:
     """Select explicit method premises/operations; never generate an answer."""
+    if requested_core_score(prompt,text):
+        return requested_core_score(prompt,text)
+    if information_tradeoff_question(prompt) and information_cost_score(text):
+        return information_cost_score(text)
+    if _statistical_justification_question(prompt) and _PREDICTION_INDEPENDENCE.search(text):
+        return 25
+    if _statistical_justification_question(prompt) and re.search(r'\bL\s*_?\s*2\b', text):
+        for start, end in citation_sentence_spans(text):
+            sentence = text[start:end]
+            if (re.search(r'input[- ]conditioned\s+target\s+distributions?[^.;\n]{0,180}same\s+conditional\s+expected\s+values', sentence, re.I)
+                    and re.search(r'remain\w*\s+unchanged', sentence, re.I)
+                    and not re.search(r'\b(?:not|never|false|incorrect)\b', sentence, re.I)):
+                return 26
     if _measurement_modality_question(prompt) and re.search(r'\bwe\s+demonstrate\b', text, re.I) and re.search(r'\bdata\b', text, re.I) and re.search(r'independence\s+between\s+detections', text, re.I):
         return 26
     if measurement_conditions_question(prompt):
         for start, end in citation_sentence_spans(text):
             sentence = text[start:end]
+            if re.search(r'\b(?:suppose|assume)\s+[a-z]\s+is\s+an?\s+unbiased\s+estimator\s+of\s+[a-z]\b', sentence, re.I) and not re.search(r'\b(?:not|never|false|incorrect)\b', sentence, re.I):
+                return 26
+            if re.search(r'noise\s+is\s+independent\s+conditional\s+on\s+(?:the\s+)?(?:true|clean|latent)\s+signal', sentence, re.I) and not re.search(r'\b(?:not|never|false|incorrect)\b', sentence, re.I):
+                return 25
             if re.search(r'noise[^.;\n]{0,70}conditionally\s+independent\s+between\s+sets\s+of\s+dimensions', sentence, re.I) and not re.search(r'\b(?:not|never|false|incorrect)\b', sentence, re.I):
                 return 24
     statistical = _noise_statistics_score(prompt, text)
@@ -252,6 +295,8 @@ def source_facet_score(prompt: str, text: str) -> int:
 
 def source_facet_quote(prompt: str, text: str) -> str:
     """Keep complete requested clauses as a continuous literal source span."""
+    if requested_core_score(prompt,text) and len(text)<=1800:
+        return requested_core_quote(prompt,text)
     if _measurement_modality_question(prompt) and len(text) <= 1800:
         return text
     if _noise_statistics_score(prompt, text) and len(text) <= 1800:

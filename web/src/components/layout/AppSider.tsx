@@ -40,8 +40,10 @@ import { useChatStore } from '../../stores/chatStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import type { Conversation, Project } from '../../api/chat'
 import { CHAT_MAIN_WINDOW_NAME, READER_SESSION_NAV_CHANNEL } from '../chat/reader/readerTypes'
+import { useConversationLocaleRefresh } from '../chat/useConversationLocaleRefresh'
 import { SettingsDrawer } from './SettingsDrawer'
 import { FirstRunApiGuide } from './FirstRunApiGuide'
+import { SidebarConversationSearchPanel } from './SidebarConversationSearchPanel'
 import {
   OPEN_SETTINGS_EVENT,
   apiSettingsTargetFromUnknown,
@@ -381,6 +383,8 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const projectConversations = useChatStore((s) => s.projectConversations)
   const rootConversations = useChatStore((s) => s.rootConversations)
   const activeConvId = useChatStore((s) => s.activeConvId)
+  const conversationLoading = useChatStore((s) => s.conversationLoading)
+  const refreshActiveConversationLocale = useChatStore((s) => s.refreshActiveConversationLocale)
   const loadSidebarData = useChatStore((s) => s.loadSidebarData)
   const selectProject = useChatStore((s) => s.selectProject)
   const createProject = useChatStore((s) => s.createProject)
@@ -399,11 +403,28 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const appReadiness = useSettingsStore((s) => s.appReadiness)
   const appUpdate = useSettingsStore((s) => s.appUpdate)
   const settingsLoaded = useSettingsStore((s) => s.loaded)
+  const uiLocale = useSettingsStore((s) => s.uiLocale)
+  const refsCardLocale = useSettingsStore((s) => s.refsCardLocale)
+  const localePreferencesRevision = useSettingsStore((s) => s.localePreferencesRevision)
+  const hydratedLocaleKey = useSettingsStore((s) => s.hydratedLocaleKey)
   const refreshAppReadiness = useSettingsStore((s) => s.refreshAppReadiness)
   const refreshAppUpdate = useSettingsStore((s) => s.refreshAppUpdate)
   const hasTextApiKey = useSettingsStore((s) => s.hasTextApiKey)
   const visionUsesTextFallback = useSettingsStore((s) => s.visionUsesTextFallback)
   const showInternalSettingsTools = internalSettingsToolsVisible()
+
+  useConversationLocaleRefresh(
+    activeConvId,
+    conversationLoading,
+    {
+      loaded: settingsLoaded,
+      uiLocale,
+      refsCardLocale,
+      localePreferencesRevision,
+      hydratedLocaleKey,
+    },
+    refreshActiveConversationLocale,
+  )
 
   const [drawerOpen, setDrawerOpen] = useState(false)
   const [projectModalOpen, setProjectModalOpen] = useState(false)
@@ -946,6 +967,15 @@ export function AppLayout({ children }: { children: ReactNode }) {
         </div>
 
         <div className="kb-sider-scroll flex-1 overflow-y-auto px-1.5 pb-1.5 space-y-0.5">
+          {!sidebarCollapsed ? (
+            <SidebarConversationSearchPanel
+              keyword={keyword}
+              activeConvId={activeConvId}
+              loadedConversationIds={allConversationIds}
+              S={S}
+              onOpenConversation={openConversation}
+            />
+          ) : null}
           {visibleProjects.length > 0 ? (
             visibleProjects.map(({ project, conversations, forceExpanded }) => {
               const collapsed = normalizedKeyword ? false : (collapsedProjects[project.id] ?? !forceExpanded)

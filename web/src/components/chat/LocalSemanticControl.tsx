@@ -10,17 +10,18 @@ import {
   PlayCircleOutlined,
   ThunderboltOutlined,
 } from '@ant-design/icons'
-import type { LocalSemanticComponentResponse } from '../../api/retrieval'
+import type { LocalSemanticControlStatus } from '../../api/retrieval'
 import { useT } from '../../i18n'
 import type { LocalRetrievalMode } from './useLocalSemanticRetrieval'
 
 interface Props {
-  status: LocalSemanticComponentResponse | null
+  status: LocalSemanticControlStatus | null
   preferredMode: LocalRetrievalMode
   scopeEligible: boolean
   disabled?: boolean
   busy?: boolean
   onModeChange: (mode: LocalRetrievalMode) => void
+  onInspect: () => Promise<unknown>
   onEnable: () => Promise<unknown>
   onResume: () => Promise<unknown>
   onCancel: () => Promise<unknown>
@@ -38,6 +39,7 @@ export function LocalSemanticControl({
   disabled = false,
   busy = false,
   onModeChange,
+  onInspect,
   onEnable,
   onResume,
   onCancel,
@@ -167,6 +169,7 @@ export function LocalSemanticControl({
       <Tooltip title={semanticInUse ? S.chat_retrieval_semantic_tip : S.chat_retrieval_bm25_tip}>
         <Dropdown
           trigger={['click']}
+          onOpenChange={(open) => { if (open) void run(onInspect) }}
           disabled={disabled || busy}
           menu={{
             items,

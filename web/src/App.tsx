@@ -81,9 +81,9 @@ function App() {
                 </>
               ) : null}
               <Route path="/reader/session/:sessionId" element={<ReaderPage />} />
-              <Route path="/" element={<AppLayout><ChatPage /></AppLayout>} />
-              <Route path="/library" element={<AppLayout><LibraryPage /></AppLayout>} />
-              <Route path="/notes" element={<AppLayout><ResearchNotesPage /></AppLayout>} />
+              <Route path="/" element={<AppLayout><Suspense fallback={<RouteFallback />}><ChatPage /></Suspense></AppLayout>} />
+              <Route path="/library" element={<AppLayout><Suspense fallback={<RouteFallback />}><LibraryPage /></Suspense></AppLayout>} />
+              <Route path="/notes" element={<AppLayout><Suspense fallback={<RouteFallback />}><ResearchNotesPage /></Suspense></AppLayout>} />
               <Route path="*" element={<Navigate to="/" replace />} />
             </Routes>
           </Suspense>

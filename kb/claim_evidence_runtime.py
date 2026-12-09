@@ -1,4 +1,6 @@
 from __future__ import annotations
+from kb.render_computation_cache import memoize_render_computation
+from kb.evidence_term_mapping import canonical_evidence_term
 from kb.explicit_technique_enumeration import technique_pair_quantities
 
 from kb.explicit_noise_relations import iid_relation_covered
@@ -16,13 +18,15 @@ from kb.citation_marker_context import numeric_marker_is_content, strip_citation
 from kb.invariant_input_role import clarify_supported_input_role
 from kb.source_blocks import normalize_inline_markdown
 from kb.theory_evidence import (
-    drop_conflicting_source_equations, normalize_supported_variance_relation, protect_source_equations,
+    drop_conflicting_source_equations, normalize_supported_variance_relation, protect_source_equations, literal_display_equation_covered,
 )
 
 from kb.evidence_binding import (
     _claim_fact_quantities_for_evidence,
+    _normalize_binding_unicode,
     _quantity_is_covered,
     _quantity_label,
+    _strip_local_evidence_provenance_prefix,
     _system_a_fact_quantities,
     assess_system_a_hit_binding,
     explicit_claim_relations_covered,
@@ -486,8 +490,10 @@ def _claim_units(answer: str) -> list[str]:
 
 
 def _plain_claim(text: str) -> str:
-    value = strip_citation_decoration(str(text or ""), _CITATION_RE)
-    value = re.sub(r"[*_`>#]", " ", value)
+    norm = _strip_local_evidence_provenance_prefix(_normalize_binding_unicode(text))
+    value = strip_citation_decoration(norm, _CITATION_RE)
+    value = re.sub(r'\$\$[\s\S]*?\$\$|\$(?:\\.|[^$\n])+\$|[*_`>#]',
+                   lambda m:m[0] if m[0].startswith('$') else ' ',value)
     return re.sub(r"\s+", " ", value).strip()
 
 
@@ -661,6 +667,20 @@ def _meaningful_numbers(text: str) -> list[str]:
 def _is_epistemic_retrieval_limit(plain: str) -> bool:
     """Recognize complete, nonnumeric limits on what retrieved evidence proves."""
     plain = re.sub(r"^(?:结论|Conclusion|Verdict)[：:]\s*", "", plain, flags=re.I)
+    if re.match(
+        r"^(?:"
+        r"The\s+current\s+retrieval\s+did\s+not\s+find\s+(?:direct\s+)?evidence\b"
+        r"|None\s+of\s+the\s+(?:[a-z0-9-]+\s+)?retrieved\s+(?:documents?|papers?|snippets?|passages?|sources?)\b.{0,40}\b(?:mention|discuss|address|cover|contain)\b"
+        r"|No\s+(?:retrieved\s+)?(?:snippet|document|paper|passage|source)\s+(?:contains?|mentions?|addresses?|discusses?)\b"
+        r"|(?:Therefore,\s+)?based\s+(?:solely\s+)?on\s+the\s+retrieved\b.{0,80}\bcontains?\s+no\s+(?:paper|evidence|study|document)\b"
+        r"|To\s+locate\s+such\s+papers?,\s+consider\s+searching\b"
+        r"|(?:当前|本次|现有)检索(?:到的)?(?:文献|结果|片段|证据|内容)?(?:中)?(?:均)?(?:未发现|未找到|未提及|未包含|没有找到|没有关于)"
+        r"|(?:当前)?文献库(?:中)?(?:检索到的)?(?:文献|片段|论文)?(?:均)?(?:未提及|未包含|未涉及|没有关于)"
+        r")",
+        plain,
+        flags=re.IGNORECASE,
+    ):
+        return True
     return bool(
         (re.fullmatch(
             r"(?:(?:这|此)(?:只能|仅能|仅)(?:说明|表明)(?:所引|当前引用|当前检索)"
@@ -741,7 +761,7 @@ def _is_high_risk_claim(unit: str) -> bool:
         return False
     return bool(
         _meaningful_numbers(plain)
-        or re.search(r'独立|同分布|零均值|无偏|\b(?:unbiased|independent)\b|\bi\.\s*i\.\s*d\.(?!\w)', plain, re.I)
+        or re.search(r'独立|统计依赖|同分布|零均值|无偏|\b(?:unbiased|independent|statistical\s+dependence)\b|\bi\.\s*i\.\s*d\.(?!\w)', plain, re.I)
         or has_checkable_action_fact(plain)
         or _RISK_RE.search(plain)
         or re.search(
@@ -769,6 +789,16 @@ def _hit_payload(hit: dict[str, Any]) -> str:
         "\n".join(
             str(item or "")
             for item in list(meta.get("citation_plan_evidence_quotes") or [])
+            if str(item or "").strip()
+        ),
+        "\n".join(
+            str(item or "")
+            for item in list(meta.get("ref_show_snippets") or [])
+            if str(item or "").strip()
+        ),
+        "\n".join(
+            str(item or "")
+            for item in list(meta.get("ref_snippets") or [])
             if str(item or "").strip()
         ),
     ]
@@ -1314,7 +1344,113 @@ def _concept_ids(text: str) -> set[int]:
         if any(alias in normalized for alias in aliases)
     }
 
+_SUPPORT_RELATION_REQUIREMENTS = (
+    (
+        re.compile(
+            r"(?=.*位置)(?=.*(?:角度|动量))(?=.*相机)"
+            r"(?=.*(?:牺牲|取舍|权衡))",
+            re.I,
+        ),
+        re.compile(
+            r"(?=.*(?:\bposition\b|位置))"
+            r"(?=.*(?:\bangular\b|\bmomentum\b|角度|动量))"
+            r"(?=.*(?:\bcameras?\b|相机))"
+            r"(?=.*(?:\bsacrific|\btrade[- ]?off\b|牺牲|取舍|权衡))",
+            re.I,
+        ),
+    ),
+    (
+        re.compile(
+            r"牺牲.{0,32}换取|(?:帧率|时间分辨率).{0,24}(?:空间)?分辨率.{0,12}权衡|"
+            r"\btrade[- ]?off\b|\bat the expense of\b",
+            re.I,
+        ),
+        re.compile(r"牺牲|换取|权衡|\btrade[- ]?off\b|\bsacrific|\bat the expense of\b", re.I),
+    ),
+    (
+        re.compile(r"互补信息.{0,20}(?:合并|融合)|(?:合并|融合).{0,20}互补信息|\bmerge\w* complementary\b", re.I),
+        re.compile(r"互补|合并|融合|\bcomplementary\b|\bmerg|\bcombin|\bfus|\bintegrat", re.I),
+    ),
+    (
+        re.compile(r"超分辨率重建|\bsuper[- ]?resolution reconstruction\b", re.I),
+        re.compile(r"超分辨率.{0,16}重建|\bsuper[- ]?resolution\b.{0,40}\breconstruct", re.I),
+    ),
+    (
+        re.compile(r"信噪比|\bSNR\b|\bsignal[- ]to[- ]noise\b", re.I),
+        re.compile(r"信噪比|\bSNR\b|\bsignal[- ]to[- ]noise\b", re.I),
+    ),
+    (
+        re.compile(r"噪声(?:鲁棒性|特性)|\bnoise robustness\b|\bnoise characteristics?\b", re.I),
+        re.compile(r"噪声|\bnoise\b", re.I),
+    ),
+    (
+        re.compile(r"不同采样率|采样率下|\bacross (?:different )?sampling rates?\b", re.I),
+        re.compile(r"采样率|\bsampling (?:ratio|rate)s?\b", re.I),
+    ),
+    (
+        re.compile(r"空间频率.{0,8}结构信息|\bspatial frequency.{0,16}structure", re.I),
+        re.compile(r"空间频率|结构信息|\bspatial frequenc|\bspatial structure", re.I),
+    ),
+    (
+        re.compile(r"(?:算法|硬件).{0,16}复杂度|\b(?:algorithm|hardware).{0,20}complexity\b", re.I),
+        re.compile(r"复杂度|\bcomplexity\b", re.I),
+    ),
+    (
+        re.compile(r"频域.{0,12}稀疏|\bfrequency[- ]domain.{0,20}spars", re.I),
+        re.compile(r"频域.{0,12}稀疏|\bfrequency[- ]domain.{0,20}spars", re.I),
+    ),
+    (
+        re.compile(r"有限.{0,16}测量预算|总帧数|\bfixed.{0,16}measurement budget\b", re.I),
+        re.compile(r"有限.{0,16}测量预算|总帧数|\bfixed.{0,16}measurement budget\b|\btotal frame count\b", re.I),
+    ),
+    (
+        re.compile(r"不改变.{0,20}(?:编码|基函数)|\bwithout changing.{0,24}(?:encoding|basis)\b", re.I),
+        re.compile(r"不改变.{0,20}(?:编码|基函数)|\bwithout changing.{0,24}(?:encoding|basis)\b", re.I),
+    ),
+    (
+        re.compile(r"正交(?:的|组合)|\borthogonal(?:ly)?(?: combin| design| dimension)", re.I),
+        re.compile(r"正交(?:的|组合)|\borthogonal(?:ly)?(?: combin| design| dimension)", re.I),
+    ),
+    (
+        re.compile(
+            r"(?:二值掩码|binary\s+masks?).{0,48}(?:拼接|连接|作为.{0,12}输入|concatenat|input)",
+            re.I,
+        ),
+        re.compile(
+            r"(?:二值掩码|binary\s+masks?).{0,48}(?:拼接|连接|作为.{0,12}输入|concatenat|input)",
+            re.I,
+        ),
+    ),
+)
 
+_SUPPORT_RELATION_REQUIREMENTS = (
+    *_SUPPORT_RELATION_REQUIREMENTS,
+    (
+        re.compile(
+            r"(?:\u65f6\u95f4\u6233|\u65f6\u95f4|\u65f6\u5e8f)(?:\u7ea7)?\s*token|"
+            r"\b(?:timestamp|temporal)\s+tokens?\b",
+            re.I,
+        ),
+        re.compile(r"\b(?:timestamp|temporal)\s+tokens?\b", re.I),
+    ),
+    (
+        re.compile(
+            r"\u53d8\u91cf\s*(?:\u4f5c\u4e3a|\u4e3a)?\s*token|"
+            r"\b(?:variate|variable)\s+tokens?\b",
+            re.I,
+        ),
+        re.compile(r"\b(?:variate|variable)\s+tokens?\b", re.I),
+    ),
+    (
+        re.compile(r"\u901a\u9053\u72ec\u7acb|\bchannel[-\s]+independen", re.I),
+        re.compile(r"\bchannel[-\s]+independen", re.I),
+    ),
+    (_OPTIMIZATION_DETAIL_RE, _OPTIMIZATION_DETAIL_RE),
+    (_MASK_COMPRESSION_DETAIL_RE, _MASK_COMPRESSION_DETAIL_RE),
+)
+
+
+@memoize_render_computation
 def _support_score(
     claim: str,
     evidence: str,
@@ -1322,7 +1458,7 @@ def _support_score(
     allow_comparison_scope: bool = False,
 ) -> int:
     claim_plain = _plain_claim(claim)
-    evidence_text = str(evidence or "")
+    evidence_text = _normalize_binding_unicode(evidence)
     evidence_norm = re.sub(r"\s+", " ", evidence_text).lower()
     if not claim_plain or not evidence_norm or retrieval_limit_claim(claim_plain):
         return 0
@@ -1367,113 +1503,12 @@ def _support_score(
         return 0
     if not explicit_claim_relations_covered(claim_plain, evidence_text):
         return 0
-    explicit_relation_requirements = (
-        (
-            re.compile(
-                r"(?=.*位置)(?=.*(?:角度|动量))(?=.*相机)"
-                r"(?=.*(?:牺牲|取舍|权衡))",
-                re.I,
-            ),
-            re.compile(
-                r"(?=.*(?:\bposition\b|位置))"
-                r"(?=.*(?:\bangular\b|\bmomentum\b|角度|动量))"
-                r"(?=.*(?:\bcameras?\b|相机))"
-                r"(?=.*(?:\bsacrific|\btrade[- ]?off\b|牺牲|取舍|权衡))",
-                re.I,
-            ),
-        ),
-        (
-            re.compile(
-                r"牺牲.{0,32}换取|(?:帧率|时间分辨率).{0,24}(?:空间)?分辨率.{0,12}权衡|"
-                r"\btrade[- ]?off\b|\bat the expense of\b",
-                re.I,
-            ),
-            re.compile(r"牺牲|换取|权衡|\btrade[- ]?off\b|\bsacrific|\bat the expense of\b", re.I),
-        ),
-        (
-            re.compile(r"互补信息.{0,20}(?:合并|融合)|(?:合并|融合).{0,20}互补信息|\bmerge\w* complementary\b", re.I),
-            re.compile(r"互补|合并|融合|\bcomplementary\b|\bmerg|\bcombin|\bfus|\bintegrat", re.I),
-        ),
-        (
-            re.compile(r"超分辨率重建|\bsuper[- ]?resolution reconstruction\b", re.I),
-            re.compile(r"超分辨率.{0,16}重建|\bsuper[- ]?resolution\b.{0,40}\breconstruct", re.I),
-        ),
-        (
-            re.compile(r"信噪比|\bSNR\b|\bsignal[- ]to[- ]noise\b", re.I),
-            re.compile(r"信噪比|\bSNR\b|\bsignal[- ]to[- ]noise\b", re.I),
-        ),
-        (
-            re.compile(r"噪声(?:鲁棒性|特性)|\bnoise robustness\b|\bnoise characteristics?\b", re.I),
-            re.compile(r"噪声|\bnoise\b", re.I),
-        ),
-        (
-            re.compile(r"不同采样率|采样率下|\bacross (?:different )?sampling rates?\b", re.I),
-            re.compile(r"采样率|\bsampling (?:ratio|rate)s?\b", re.I),
-        ),
-        (
-            re.compile(r"空间频率.{0,8}结构信息|\bspatial frequency.{0,16}structure", re.I),
-            re.compile(r"空间频率|结构信息|\bspatial frequenc|\bspatial structure", re.I),
-        ),
-        (
-            re.compile(r"(?:算法|硬件).{0,16}复杂度|\b(?:algorithm|hardware).{0,20}complexity\b", re.I),
-            re.compile(r"复杂度|\bcomplexity\b", re.I),
-        ),
-        (
-            re.compile(r"频域.{0,12}稀疏|\bfrequency[- ]domain.{0,20}spars", re.I),
-            re.compile(r"频域.{0,12}稀疏|\bfrequency[- ]domain.{0,20}spars", re.I),
-        ),
-        (
-            re.compile(r"有限.{0,16}测量预算|总帧数|\bfixed.{0,16}measurement budget\b", re.I),
-            re.compile(r"有限.{0,16}测量预算|总帧数|\bfixed.{0,16}measurement budget\b|\btotal frame count\b", re.I),
-        ),
-        (
-            re.compile(r"不改变.{0,20}(?:编码|基函数)|\bwithout changing.{0,24}(?:encoding|basis)\b", re.I),
-            re.compile(r"不改变.{0,20}(?:编码|基函数)|\bwithout changing.{0,24}(?:encoding|basis)\b", re.I),
-        ),
-        (
-            re.compile(r"正交(?:的|组合)|\borthogonal(?:ly)?(?: combin| design| dimension)", re.I),
-            re.compile(r"正交(?:的|组合)|\borthogonal(?:ly)?(?: combin| design| dimension)", re.I),
-        ),
-        (
-            re.compile(
-                r"(?:二值掩码|binary\s+masks?).{0,48}(?:拼接|连接|作为.{0,12}输入|concatenat|input)",
-                re.I,
-            ),
-            re.compile(
-                r"(?:二值掩码|binary\s+masks?).{0,48}(?:拼接|连接|作为.{0,12}输入|concatenat|input)",
-                re.I,
-            ),
-        ),
-    )
-    explicit_relation_requirements = (
-        *explicit_relation_requirements,
-        (
-            re.compile(
-                r"(?:\u65f6\u95f4\u6233|\u65f6\u95f4|\u65f6\u5e8f)(?:\u7ea7)?\s*token|"
-                r"\b(?:timestamp|temporal)\s+tokens?\b",
-                re.I,
-            ),
-            re.compile(r"\b(?:timestamp|temporal)\s+tokens?\b", re.I),
-        ),
-        (
-            re.compile(
-                r"\u53d8\u91cf\s*(?:\u4f5c\u4e3a|\u4e3a)?\s*token|"
-                r"\b(?:variate|variable)\s+tokens?\b",
-                re.I,
-            ),
-            re.compile(r"\b(?:variate|variable)\s+tokens?\b", re.I),
-        ),
-        (
-            re.compile(r"\u901a\u9053\u72ec\u7acb|\bchannel[-\s]+independen", re.I),
-            re.compile(r"\bchannel[-\s]+independen", re.I),
-        ),
-        (_OPTIMIZATION_DETAIL_RE, _OPTIMIZATION_DETAIL_RE),
-        (_MASK_COMPRESSION_DETAIL_RE, _MASK_COMPRESSION_DETAIL_RE),
-    )
+    if literal_display_equation_covered(claim,evidence_text):
+        return 5
     if any(
         claim_pattern.search(claim_low) and not evidence_pattern.search(evidence_norm)
         and not (claim_pattern is _MASK_COMPRESSION_DETAIL_RE and has_masked_frame_sum(evidence_text))
-        for claim_pattern, evidence_pattern in explicit_relation_requirements
+        for claim_pattern, evidence_pattern in _SUPPORT_RELATION_REQUIREMENTS
     ):
         return 0
     quantity_claim, quantity_evidence, multiplier_covered = _prepare_quantity_surfaces(
@@ -1500,12 +1535,12 @@ def _support_score(
     evidence_acronyms = {item.lower() for item in _ACRONYM_RE.findall(evidence_norm.upper())}
     score += 2 * len(claim_acronyms & evidence_acronyms)
     claim_terms = {
-        term.lower()
+        canonical_evidence_term(term)
         for term in _EN_TERM_RE.findall(claim_plain)
         if term.lower() not in _STOPWORDS
     }
     evidence_terms = {
-        term.lower()
+        canonical_evidence_term(term)
         for term in _EN_TERM_RE.findall(evidence_norm)
         if term.lower() not in _STOPWORDS
     }
@@ -1886,6 +1921,24 @@ def _join_pruned_claim_segments(segments: list[str], kept: list[str]) -> str:
     return remove_new_unpaired_bold(joiner.join(segments), rebuilt)
 
 
+def _unwrap_parenthesized_numeric_citations(text: str) -> str:
+    # Unwrap redundant parens wrapping only numeric citation markers, e.g. "（[1]）" -> " [1] ",
+    # so subsequent citation pruning or display remapping never leaves empty "（）" / "()".
+    unwrapped = re.sub(
+        r"[（(]\s*((?:\[\d{1,4}\]\s*)+)[）)]",
+        lambda m: f" {m.group(1).strip()} ",
+        str(text or ""),
+    )
+    unwrapped = re.sub(r"[ \t]{2,}", " ", unwrapped)
+    return unwrapped
+
+
+def _clean_empty_citation_parens(text: str) -> str:
+    cleaned = re.sub(r"[（(]\s*[,，;；、\s]*[）)]", "", str(text or ""))
+    cleaned = re.sub(r"\s+([。！？.!?；;，,])", r"\1", cleaned)
+    return cleaned
+
+
 def _strip_unplanned_numeric_citations(
     answer: str,
     allowed_citation_numbers: set[int],
@@ -1904,17 +1957,45 @@ def _strip_unplanned_numeric_citations(
         return ""
 
     cleaned = _NUMERIC_CITATION_RE.sub(replace, str(answer or ""))
-    cleaned = re.sub(r"\s+([。！？.!?；;])", r"\1", cleaned)
+    cleaned = _clean_empty_citation_parens(cleaned)
     return cleaned, removed
 
 
-def _drop_unsupported_uncited_claims(answer: str) -> tuple[str, list[str]]:
+def _closing_block_citations_for_line(
+    lines: list[str],
+    line_idx: int,
+) -> list[int]:
+    """Return closing citation numbers when a comma/semicolon list block cites at its tail."""
+    cur = lines[line_idx].strip()
+    if not _LIST_PREFIX_RE.match(cur):
+        return []
+    for look_idx in range(line_idx + 1, min(len(lines), line_idx + 8)):
+        nxt = lines[look_idx].strip()
+        if not nxt:
+            break
+        if _HEADING_RE.match(nxt) or nxt.startswith(("```", "~~~")):
+            break
+        cites = [int(m.group(1)) for m in _NUMERIC_CITATION_RE.finditer(nxt)]
+        if cites and (
+            re.match(r"^(?:其中|式中|where\b|with\b)", nxt, flags=re.IGNORECASE)
+            or not _LIST_PREFIX_RE.match(nxt)
+            or look_idx == len(lines) - 1
+        ):
+            return cites
+    return []
+
+
+def _drop_unsupported_uncited_claims(
+    answer: str, *, answer_hits: list[dict[str, Any]] | None = None,
+) -> tuple[str, list[str]]:
     """Drop factual model additions that strict planned evidence cannot support."""
 
     dropped: list[str] = []
     output_lines: list[str] = []
     in_fence = False
-    for raw_line in str(answer or "").splitlines():
+    raw_lines = str(answer or "").splitlines()
+    hits = [h for h in list(answer_hits or []) if isinstance(h, dict)]
+    for line_idx, raw_line in enumerate(raw_lines):
         stripped = raw_line.strip()
         if stripped.startswith(("```", "~~~")):
             in_fence = not in_fence
@@ -1926,14 +2007,37 @@ def _drop_unsupported_uncited_claims(answer: str) -> tuple[str, list[str]]:
         prefix_match = _LIST_PREFIX_RE.match(stripped)
         prefix = prefix_match.group(0) if prefix_match else ""
         body = stripped[len(prefix) :] if prefix else stripped
+        closing_cites = _closing_block_citations_for_line(raw_lines, line_idx) if prefix else []
         kept: list[str] = []
         segments = _split_claim_segments(body)
         for segment in segments:
             if _is_high_risk_claim(segment) and not _CITATION_RE.search(segment):
+                if closing_cites and hits and (
+                    "$" in segment
+                    or any(
+                        0 < c <= len(hits) and _support_score(segment, _hit_payload(hits[c - 1])) >= 2
+                        for c in closing_cites
+                    )
+                ):
+                    kept.append(segment)
+                    continue
                 dropped.append(_plain_claim(segment)[:220])
                 continue
             kept.append(segment)
         if not kept:
+            # Removing a factual bold heading must not merge its following
+            # claims into the preceding paper's section. Keep only a uniquely
+            # identified bibliographic title; the discarded predicate and all
+            # following claims still go through their ordinary evidence gates.
+            if re.fullmatch(r"\*\*[^*\n]{1,160}\*\*", stripped) and answer_hits:
+                index = _section_source_hit_index(stripped, answer_hits)
+                named = _mentioned_source_hit_indexes(stripped, answer_hits, identity_only=True)
+                if index > 0 and named == [index]:
+                    hit = answer_hits[index - 1]
+                    meta = hit.get('meta') or {}
+                    title = str(meta.get('source_name') or meta.get('title') or hit.get('title') or '').strip()
+                    if title and '\n' not in title:
+                        output_lines.append(f'## {title}')
             continue
         leading = raw_line[: len(raw_line) - len(raw_line.lstrip())]
         output_lines.append(f"{leading}{prefix}{_join_pruned_claim_segments(segments, kept)}")
@@ -2036,7 +2140,7 @@ def _strip_weak_numeric_citations(
                 ),
                 segment,
             )
-            cleaned = re.sub(r"\s+([。！？.!?；;])", r"\1", cleaned)
+            cleaned = _clean_empty_citation_parens(cleaned)
             rebuilt.append(cleaned)
             stripped.append(
                 {
@@ -2203,7 +2307,7 @@ def _strip_user_visible_rejected_citations(
                 lambda match: "" if int(match.group(1)) in rejected_set else match.group(0),
                 segment,
             )
-            cleaned = re.sub(r"\s+([。！？.!?；;])", r"\1", cleaned)
+            cleaned = _clean_empty_citation_parens(cleaned)
             rebuilt.append(cleaned)
             rejected.append(
                 {
@@ -3550,7 +3654,10 @@ def audit_and_repair_claim_evidence(
         hit if (not strict_plan or index in allowed_numbers) else {}
         for index, hit in enumerate(hits, start=1)
     ]
-    scoped, source_equations = protect_source_equations(str(answer or ""), eligible_hits)
+    scoped, source_equations = protect_source_equations(
+        _unwrap_parenthesized_numeric_citations(str(answer or "")),
+        eligible_hits,
+    )
     dropped_equation_conflicts = []
     if drop_unsupported_unplanned_claims or drop_unsupported_high_risk_claims:
         scoped, dropped_equation_conflicts = drop_conflicting_source_equations(scoped, eligible_hits)
@@ -3646,7 +3753,7 @@ def audit_and_repair_claim_evidence(
         )
     dropped_unplanned_claims: list[str] = []
     if (strict_plan and drop_unsupported_unplanned_claims) or drop_unsupported_high_risk_claims:
-        repaired, dropped_unplanned_claims = _drop_unsupported_uncited_claims(repaired)
+        repaired, dropped_unplanned_claims = _drop_unsupported_uncited_claims(repaired, answer_hits=eligible_hits)
     # Run source-conditioned completeness repairs once more after unsupported
     # claim removal. The model may have supplied a weak version of the requested
     # fact that correctly gets dropped; the direct evidence version must then be

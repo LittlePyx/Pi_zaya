@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import urlsplit
 
+from kb.quarantined_page_disclosure import sanitize_excluded_page_sources
 from kb.web_sources import safe_external_url
 
 
@@ -348,7 +349,8 @@ def build_agent_source_summary(agent_trace: dict | None) -> dict[str, Any]:
         external_supplement_unavailable=external_supplement_unavailable,
     )
 
-    return {
+    excluded_page_sources = sanitize_excluded_page_sources(context.get("excluded_page_sources"))
+    summary_out: dict[str, Any] = {
         "kind": kind,
         "label_key": label_key,
         "label": label,
@@ -371,3 +373,6 @@ def build_agent_source_summary(agent_trace: dict | None) -> dict[str, Any]:
         "web_sources": web_sources,
         "external_supplement_unavailable": external_supplement_unavailable,
     }
+    if excluded_page_sources:
+        summary_out["excluded_page_sources"] = excluded_page_sources
+    return summary_out

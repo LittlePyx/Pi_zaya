@@ -170,6 +170,12 @@ export function useLibraryUploadDraftActions({
           suggestionBasisDetail: String(res.meta?.basis_detail || ''),
           suggestionMatchMethod: String(res.meta?.match_method || ''),
           suggestionYearSource: String(res.meta?.year_source || ''),
+          layoutComplexityLevel: String(res.layout_complexity?.complexity_level || ''),
+          recommendVisionLlm: Boolean(res.layout_complexity?.recommend_vision_llm),
+          layoutComplexityReasons: Array.isArray(res.layout_complexity?.reasons)
+            ? res.layout_complexity.reasons.map((item) => String(item || '')).filter(Boolean)
+            : [],
+          visionConfigured: res.layout_complexity ? Boolean(res.layout_complexity.vision_configured) : true,
           status: res.duplicate ? 'duplicate' : 'ready',
           failureStage: res.duplicate ? 'duplicate' : '',
           selected: res.duplicate ? false : x.selected,

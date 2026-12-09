@@ -1,5 +1,5 @@
 from __future__ import annotations
-
+from kb.render_computation_cache import memoize_render_computation, quote_binding_inputs
 import json
 import os
 import re
@@ -3780,7 +3780,7 @@ def _ordered_fragment_match_score(needle: str, haystack: str) -> tuple[float, in
         score += 0.24
     return float(score), int(matched)
 
-
+@memoize_render_computation(key=quote_binding_inputs)
 def _quote_binding_score(needle: str, block: dict | None) -> tuple[float, str, int]:
     if not isinstance(block, dict):
         return -1.0, "", 0

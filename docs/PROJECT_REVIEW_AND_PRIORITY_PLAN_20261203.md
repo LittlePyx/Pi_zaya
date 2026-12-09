@@ -1,0 +1,263 @@
+# Pi_zaya 项目全景评审、七十问深度诊断与优先级行动方案
+
+日期：`2026-12-03`  
+状态：`全景诊断基线 + 分阶段实施指南（首批高优问题已启动修复）`
+
+---
+
+## 一、项目定位总结：Pi_zaya 是做什么的？
+
+**Pi_zaya**（仓库目录 `kb_chat`）是一个**本地优先（Local-first）、强证据可追溯（Evidence-grounded）的学术 PDF 深度阅读与核验助手**，基于 **FastAPI + React + SQLite + 本地混合索引** 构建，并提供零环境依赖的 Windows 桌面安装器与便携版。
+
+### 1.1 解决的核心科研痛点
+通用“上传 PDF 聊天”工具在严肃学术阅读中普遍存在四大缺陷：
+1. **引用无法精确定位原文**：回答流畅但无法回到具体页面、段落、公式或表格验证真伪。
+2. **库内事实与模型先验混淆**：模型用预训练记忆暗中填补论文未提及的细节，造成归属幻觉。
+3. **复杂学术排版转换失真**：双栏跨页、行内/行间公式、参考文献列表转换损坏，直接污染下游分块与检索。
+4. **检索范围与推理过程黑盒化**：用户无法确认结论来自当前论文、项目文献篮还是外部知识。
+
+### 1.2 核心设计准则与产品边界
+- **无证据不立论，有结论必可回溯**：每条库内主张均绑定文档、页码、标题层级与块级锚点，支持阅读器一键定位。
+- **来源隔离与显式披露**：默认 `Library only`（仅文献库），证据不足时诚实说明；仅在用户按会话显式选择 `Model supplement` 或 `Web supplement` 且本地证据不足时启用外部补充，网页检索失败绝不静默退回模型幻觉。
+- **克制的产品边界**：专注**库内论文阅读、证据查找、跨文对比、引用溯源、主张核验与证据笔记整理**；明确不做论文代写、段落改写润色或投稿准备工具。
+
+---
+
+## 二、核心功能全景矩阵
+
+| 功能板块 | 核心能力说明 | 关键模块路径 |
+|---|---|---|
+| **1. 带锚点的 PDF 转换与质量中心** | 本地解析 + 可选视觉模型（如 Qwen-VL）转为保留 `<!-- kb_page: N -->` 页码标记、章节、图表、公式与双栏参考文献的 Markdown；SQLite 持久化断点续传（重启不自动扣费，复用校验缓存）；支持质量门禁扫描、页级安全修复与失败自动回滚，问答自动排除不可靠页面。 | `kb/converter/pipeline.py`、`kb/conversion_job_store.py`、`kb/converter/quality_center.py`、`kb/converter/quality_repair.py` |
+| **2. 多作用域混合检索** | 支持 `current_paper`（本文）、`basket`（项目文献篮）、`library`（全库）三级范围；默认与全库采用 BM25 + 查询翻译/扩展 + RRF + 结构化索引（章节/表格/公式/图片/参考文献）；用户显式授权安装本地组件后，在单篇或文献篮范围内启用 BM25 + 本地精确余弦向量融合（不上传文库，故障自动回退 BM25）。 | `kb/retrieval_engine.py`、`kb/product_query_policy.py`、`kb/local_semantic_component_service.py`、`kb/hybrid_retriever.py`、`kb/embedding_index.py` |
+| **3. Research Agent 运行时** | 默认问答运行时，自动识别单篇问答、多篇对比、阅读路线指南、上游参考文献追查四类意图并调度工具链；内置前置临时证据矩阵、会话级三级补充来源策略、无 API Key 降级模式，以及默认收起的可折叠轨迹审计面板（`AgentTracePanel`）。 | `kb/agent/runner.py`、`kb/agent/planner.py`、`kb/agent/tools.py`、`kb/agent/source_policy.py`、`web/src/components/chat/AgentTracePanel.tsx` |
+| **4. 逐句核验与阅读器精确定位** | 多层定稿守卫：覆盖逐句引用覆盖率、动作极性冲突拦截、数值/单位/公式字面量及实验前提作用域校验，支持单次修复与保守纯证据回退；高保真引用卡片一键跳转分屏/独立阅读器，支持 Crossref 参考文献元数据后台同步。 | `kb/agent/verifier.py`、`kb/claim_polarity_guard.py`、`kb/generation_answer_finalize_runtime.py`、`api/reference_ui.py`、`web/src/pages/ReaderPage.tsx` |
+| **5. 文献篮、研究笔记与内部工作流** | 项目文献篮（带 CAS 409 并发冲突保护）支持跨会话收集与选定追问；研究笔记支持划选文字/表格/公式/图片带精确锚点入库、防重检测、标签/置顶/归档、回到原文、证据大纲编排及 Markdown/Word 备份导出；内部构建保留持久化证据矩阵、研究简报与研究空白模块。 | `web/src/components/chat/CiteShelf.tsx`、`kb/citation_shelf_concurrency.py`、`web/src/pages/ResearchNotesPage.tsx`、`kb/research_note.py`、`kb/evidence_matrix.py` |
+| **6. 桌面打包、安全鉴权与评估门禁** | Windows 原生托盘启动器（`Pi_zaya.exe`）与免管理员安装器，内置 Python/前端资产、自动避让端口、`%LOCALAPPDATA%\Pi_zaya` 数据隔离与首用示例论文；支持公开只读 + 管理写令牌鉴权、请求体大小守卫、超大文件行数棘轮及 7400+ 单测与回放基准。 | `packaging/windows/PiZayaLauncher.cs`、`packaging/windows/Pi_zaya.iss`、`api/main.py`、`tools/check_architecture_budgets.py`、`docs/EVAL_DASHBOARD.md` |
+
+---
+
+## 三、七大视角 × 各十个关键问题（共 70 问）
+
+### 3.1 产品定位与用户价值视角（10 问）
+1. **“不写作”边界与下游工具衔接**：用户整理完研究笔记和证据大纲后，进入 Zotero / Overleaf / Word 写作时，当前导出在 BibTeX citekey 映射与结构化引用格式上是否足以无缝衔接，而不突破“不代写”红线？
+2. **隐藏高阶工作区的回归条件**：持久化证据矩阵、研究简报与研究空白自 `beta.11` 起对普通下载版隐藏，距离重新开放最核心的“合成质量契约”卡点是什么？能否以更轻量的单表最小形态先行回归？
+3. **核心“Aha Moment”与竞品差异化**：面对 NotebookLM、Zotero 插件、SciSpace、Elicit，Pi_zaya 最不可替代的单一高频价值点是什么？新用户前 5 分钟内能否稳定感知？
+4. **BYOK（自备 API Key）首用流失率**：首次使用需配置文本模型 Key（且复杂 PDF 推荐单独配置视觉模型 Key），目标科研用户因密钥申请与计费配置导致的流失比例如何降低？
+5. **研究笔记与既有个人知识库的边界**：`ResearchNotesPage` 已具备标签、归档、大纲、Word 导出等能力，它是定位为替代 Obsidian/Notion，还是阅读期的“高保真证据中转站”？
+6. **跨学科泛化能力**：当前打磨高度聚焦计算成像/去噪领域；扩展到生物医学（超大补充材料图表）、计算机系统（架构与吞吐图）或人文社科（百页长文档与脚注）时，现有产品假设是否依然成立？
+7. **网页补充（Web Supplement）的学术信源约束**：触发联网补充时，是否应将外部源严格限制在学术数据库（Crossref、Semantic Scholar、arXiv、PubMed），避免混入非同行评议内容？
+8. **个人单机版 vs. 课题组协作版主航道**：仓库同时维护 Windows 个人桌面包与带管理令牌的 Web 部署能力，中长期主航道是深耕单人桌面端，还是演进为实验室共享文献库？
+9. **百篇级文库的长期记忆召回**：当用户半年积累数百篇论文与上百条会话后，如何高效支持“我之前读过的哪篇论文提到了某个特定假设/负面结论”这类跨时间记忆检索？
+10. **无 Key 降级模式的独立价值**：无文本模型 Key 时的检索证据直出模式，是否值得从“防崩溃兜底”升级为“零 Token 成本的纯本地精准原文检索引擎”工作模式？
+
+### 3.2 代码架构与工程可维护性视角（10 问）
+1. **万行级巨型文件解耦**：`api/chat_render.py`（17.3k 行）、`api/reference_ui.py`（11.2k 行）、`kb/generation_answer_finalize_runtime.py`（10.7k 行）、`kb/task_runtime.py`（10.5k 行）以及零余量的 `web/src/stores/chatStore.ts`、`api/routers/library.py`、`kb/reference_index.py` 如何按清晰领域边界逐步拆解？
+2. **特定论文硬编码规则渗透风险**：`kb/` 中存在若干直接匹配 Noise2Noise / Noise2Void / J-invariance 原文句式的正则模块（如 `n2n_target_condition.py`、`denoising_quality_boundary.py`），如何防止引擎对测试语料过拟合，并抽象为通用语义/结构校验层？
+3. **多套问答与偏好基础设施重复**：`paper_guide_*`、传统 `rag.py` 与 `kb/agent/*` 多轨并存，同时 `user_prefs.json` 在 `kb/prefs.py`、`api/deps.py`、`kb/user_issue_remote.py` 存在三套分叉读写实现，如何收敛单一事实源？
+4. **手工维护双缓存版本号的脆弱性**：定稿与卡片渲染每次规则微调都需手工递增缓存版本（如 `164/138`），能否改为基于模块/规则内容摘要自动派生？
+5. **SQLite 单库体积膨胀（>1 GB）与并发锁**：本地 `chat.sqlite3` 已超 1 GB，消息 `meta` 中的大轨迹载荷与历史快照如何分级压缩/归档，避免 WAL 锁竞争与冷加载变慢？
+6. **胖 API 渲染层导致的评测分裂**：`api/chat_render.py` 与 `api/reference_ui.py` 承载了大量业务裁剪与证据重绑定逻辑，是否导致离线评测与真实 HTTP 冷接口易产生行为偏差？
+7. **源文件重命名/迁移的跨表事务一致性**：重命名或恢复文献时，文库、文献篮、历史引用、研究笔记与向量索引通过回调同步，部分失败时如何保证幂等补偿与零悬空锚点？
+8. **进程内线程队列的扩展边界**：`task_runtime.py` 依赖单进程线程锁与内存态同步，未来若将重度 PDF 转换隔离为独立 Worker 进程，状态协议如何平滑演进？
+9. **弱类型嵌套字典传递成本**：内部广泛使用多层 `dict` 兜底读取（`meta` / `ui_meta` / `primary_evidence`），是否在检索命中与引用卡核心边界引入强类型不可变契约？
+10. **异常静默吞没与静态检查债务**：多处启动与持久化路径存在 `except Exception: pass`（如 `api/main.py` lifespan），且 Ruff 仅开启基础规则，如何分批补齐可观测日志与静态门禁？
+
+### 3.3 PDF 转换、解析与数据底座视角（10 问）
+1. **无视觉模型时的转换质量落差**：未配置视觉模型时，纯本地解析在双栏公式与复杂表格上的退化程度如何？能否在导入预检时自动给出“建议启用视觉模型”分级提示？
+2. **长文档转换吞吐与限流恢复**：默认 8 路视觉并发下，百页综述或教材的转换耗时、费用预估及上游 429 断路器触发后的恢复体验如何优化？
+3. **跨页结构与 `<!-- kb_page: N -->` 边界**：跨页段落、跨页长表与跨页推导在页锚点切分时，如何避免语义截断并保证 `page_start`/`page_end` 跨页定位完整？
+4. **LaTeX 重写文本与原 PDF 物理字形对齐**：视觉模型规范化后的公式符号与原 PDF 底层字符流不完全一致时，如何提升 PDF 原页高亮框的几何对齐命中率？
+5. **单页定向修复的上下文缝合**：仅重转问题页并拼回缓存健康页时，如何防止跨页断句连字符丢失、章节层级错位或邻页图表重复？
+6. **质量降级强制入库后的问答透明度**：当核心实验表恰好位于被自动排除的“不可靠页”时，回答界面是否明确提示“第 X 页因转换质量受限未纳入证据”，而非笼统提示无证据？
+7. **作者-年份制与非标引文解析**：相比 `[12]` 数字标号，`reference_index.py` 在 `(Author et al., 2020)`、脚注引文及混排参考文献上的绑定准确率是否存在短板？
+8. **图像内部文字与子图信息召回**：当关键对比结论仅出现在架构框图或曲线图图例中而正文未详述时，转换期是否需要可选的图内结构化摘要索引？
+9. **离线环境与无 DOI 预印本元数据补全**：Crossref 超时或面对无 DOI 的 arXiv/Workshop 文献时，本地解析标题/作者/年份的准确率如何兜底？
+10. **同篇论文版本迭代（预印本 → 正式版）锚点迁移**：用户用正式版替换预印本 PDF 后，已有研究笔记与文献篮摘录如何通过文本指纹自动重定位到新页码与新块 ID？
+
+### 3.4 检索、RAG 与 Research Agent 算法视角（10 问）
+1. **意图路由误判与单篇作用域召回饥饿**：`planner.py` 中 `benchmark`/`different` 等泛化词易将单篇提问误判为 `multi_paper_comparison`，且 `runner.py` 在 `current_paper` 模式下未向 `retrieve_evidence` 前置传入 `current_source_path`，全库 Top-K 截断后过滤易导致本文命中归零——如何立即根治？
+2. **全库范围禁用本地稠密检索的长期演进**：全库探索恰是最易出现术语不一致的场景；未来在控制跨文误召回（wrong-source rate）的前提下，能否通过高阈值 Cross-Encoder 重排探索全库语义召回？
+3. **规则定稿剪枝 vs. 语义蕴含模型**：确定性正则守卫在候选 55–74 中频繁出现“严则误删正确复合句、宽则漏放错误绑定”的拉锯，何时引入轻量本地 NLI / Cross-Encoder 接管细粒度语义蕴含判断？
+4. **中英跨语言学术术语对齐**：中文提问检索英文 PDF 时，新兴缩写与数学概念在翻译失败或词表未覆盖时的召回兜底率如何量化提升？
+5. **千篇级文库下精确余弦与 BM25 内存曲线**：当文库扩展至数千篇 PDF（数十万 chunks）时，全量 chunk 载入内存与精确矩阵扫描的延迟/内存拐点在哪？何时引入按需分片或 ANN 索引？
+6. **多轮追问的指代消解与范围继承**：多轮对话中追问“第二种方法在低信噪比下呢”，如何精准锁定上一轮涉及的目标论文子集而不引入无关噪声文档？
+7. **“原文未做某实验”等否定性问题核验**：基于 Top-K 局部片段如何区分“论文确实没有该消融实验”与“检索未召回附录对应段落”，防止虚假否定结论？
+8. **前置临时证据矩阵的信息损耗**：生成回答前先压缩为 `method/result/limitation` 矩阵行，若提取阶段漏掉关键限定条件，主回答生成阶段能否从原始片段自动补齐？
+9. **定稿单次修复失败退回纯证据摘要的可读性**：线上触发保守纯证据摘要兜底的真实比例是多少？回退格式能否优化为结构化分点证据卡而非生硬拼接？
+10. **多厂商基座模型的引用契约鲁棒性**：不同模型（Qwen / DeepSeek / OpenAI / 本地小模型）的角标位置与改写习惯差异显著，如何降低后处理门禁对特定模型输出风格的敏感度？
+
+### 3.5 前端交互、阅读器与用户体验视角（10 问）
+1. **首屏与首次流程加载性能**：首次使用流程在多进程测试中曾逼近 30 秒预算（单轮产生上千请求），如何进一步收敛首屏并发请求数与重型组件懒加载粒度？
+2. **懒加载边界与初始化期间切换语言竞态**：`App.tsx` 引入页面级 `Suspense` 后，`ChatPage` 尚未挂载完时切换语言会导致 `useConversationLocaleRefresh` 将变更后的语言键误记为初始值而漏刷消息（候选 74 核心失败项）——如何从架构上根治？
+3. **提问框三组正交开关的认知减负**：查询范围、检索模式（词法/混合语义）、补充来源（仅库内/模型/网页）并列展示，如何通过场景预设或渐进披露避免普通用户混淆“本地语义”与“模型知识补充”？
+4. **阅读器 PDF 原页与 Markdown 双视图同步精度**：复杂跨栏表格或长公式在双视图对照时，滚动同步与高亮框落点的视觉一致性如何持续打磨？
+5. **密集引用回答的核验交互心流**：单条回答含十余处角标时，如何通过行内悬停预览与卡片联动减少用户在聊天流、引用栏、阅读器三栏间的视线往返？
+6. **Agent 轨迹术语面向科研人员的可解释性**：如何将 `needs_review`、`unsupported_reason` 等工程审计字段转化为非计算机学科用户一眼能懂的核查建议？
+7. **文献篮并发冲突（409）的无损合并体验**：多标签页或阅读器独立窗口同时操作文献篮触发 409 时，前端能否自动合并非冲突增删项而非仅提示刷新重试？
+8. **阅读器复杂选区转研究笔记的源码还原**：跨行内公式、上下标与正文混合划选时，DOM 选区映射回原始 Markdown/LaTeX 的边界保真度如何保障？
+9. **本地语义组件安装的磁盘与进度预期**：解压约 514 MiB 组件并构建向量索引时，磁盘余量检查、耗时预估与后台非阻塞体验是否完备？
+10. **动态切换界面语言（i18n）的无闪烁一致性**：切换中英文后，侧边栏、当前会话消息包、引用卡片说明与系统状态徽章能否同步平滑刷新且不残留旧语言缓存？
+
+### 3.6 测试、基准评估与发布门禁视角（10 问）
+1. **串联重型门禁导致长期无法合入 `main` 的治理**：候选 55–74 因“7456 单测 + 608 回放 + 4 套 e2e + 76 新生成 + 全量人工核读”任一微瑕即整轮停摆，如何拆分为“快速 PR 必过门禁（Tier 1）”与“发版候选科学验收门禁（Tier 2）”？
+2. **沉淀真实可复现基准至 `EVAL_DASHBOARD.md`**：仪表盘目前坚持诚实留白（`TBD`），何时将候选迭代中已严格核实的检索与引用指标正式固化为带环境指纹的基准版本？
+3. **跨学科未见语料（Unseen Domain）盲测**：引入完全不写特定规则的生物医学、NLP 系统、经济学盲测集时，系统的真实零样本泛化基线是多少？
+4. **区分模型采样随机性与代码回归**：新生成门禁受远端 API 采样微小波动影响，如何通过录制确定性回放夹具与统计置信区间分离“代码退化”和“模型抖动”？
+5. **并发负载下 E2E 硬超时抖动**：4 Worker 并行跑 Playwright 时，固定 5s/8s/30s 断言易受本机瞬时 I/O 影响，如何分离功能正确性断言与独立性能基准测试？
+6. **历史负例集（158+ 错误对）的定期审计**：如何防止历史负例积累出过窄的词法禁区，误伤合理的学术同义表达？
+7. **Token 消耗与端到端延迟自动画像**：每次版本迭代能否自动输出单题平均输入/输出 Token、视觉转换单页成本与各阶段 P50/P95 延迟对比表？
+8. **全链路证据漏斗自动归因**：当某题最终缺卡时，评测脚本能否直接定位损耗发生在“分块 → 召回 → 融合 → 生成引用 → 定稿剪枝”哪一环？
+9. **跨多个历史版本的升级迁移回归**：从早期 `beta` 覆盖升级至新版时，旧版 SQLite、页面缓存与偏好文件的自动迁移是否有专职回归套件？
+10. **工作区临时产物与脏目录治理**：根目录下散落的调试日志及因路径转义异常残留的嵌套目录（如含全角/私有区冒号的脏目录）如何通过清理工具与 `.gitignore` 彻底收口？
+
+### 3.7 安全、桌面分发、性能运维与未来演进视角（10 问）
+1. **Windows 代码签名与安装信任链**：未签名安装包易触发 SmartScreen 警告拦截，何时引入 Authenticode 证书签名或包管理器渠道？
+2. **安装包体积分层策略**：内置 286 MiB 本地语义离线包后体积显著增大，正式发布是否提供“标准轻量包 + 离线语义完整包”双版本选择？
+3. **macOS / Linux 科研用户覆盖**：面对高校大量 Mac（Apple Silicon）与 Linux 用户，跨平台桌面端封装的技术选型与时间表是什么？
+4. **本地静态 API Key 安全加固**：`user_prefs.json` 保存了模型 API Key，如何先保证原子写入与最小文件权限（`0o600`），并逐步演进至系统凭据库（如 Windows DPAPI）加密？
+5. **公开部署模式下的配额保护与会话隔离**：开启公开免登录访问 + 管理写鉴权时，如何增加单 IP 限流与访客会话隔离，防止共享会话泄露或耗尽主人 API 额度？
+6. **本地存储膨胀与自动垃圾回收**：针对转换切图缓存、历史向量快照与大于 1 GB 的 `chat.sqlite3`，维护中心是否提供一键孤立资产清理与数据库 `VACUUM` 瘦身？
+7. **轻量版本更新提醒**：在不做静默自动更新的前提下，如何完善非侵入式的 Release 新版校验提醒与校验和指引？
+8. **问题上报（Remote Outbox）的零泄露红线审计**：如何持续通过自动化模糊测试确保远程反馈绝不夹带未发表论文标题、本地路径、原文片段或密钥？
+9. **MCP Server 本地工具生态开放**：将锚点检索、原文读取与参考文献解析暴露为标准本地 MCP Server，能否低成本撬动 Claude Desktop / Cursor 等外部科研工作流？
+10. **涉密/未发表稿件的全离线端侧大模型闭环**：对接本地 Ollama / vLLM 小参数文本与视觉模型时，Prompt 与定稿门禁如何适配以实现真正 100% 断网可用？
+
+---
+
+## 四、优先级排序：哪些问题最应该最先解决？
+
+按照**“阻塞当前发布门禁 > 导致核心证据漏召回/竞态损坏 > 可维护性与安全底座 > 中长期演进”**的原则，将上述问题收敛为三批行动序列：
+
+### 第一优先级（P0 — 立即解决：直接阻塞门禁与核心功能正确性）
+1. **[P0-1] 修复初始化/懒加载期间切换语言导致消息刷新丢失的竞态（对应 3.5-Q2 & 候选 74 唯一阻塞项）**
+   - **根因**：`App.tsx` 为 `ChatPage` 增加独立 `Suspense` 后，`AppLayout` 先挂载并触发会话加载与设置水合；若在 `ChatPage` 懒加载完成前（或处于 `/library`、`/notes` 页面时）发生语言切换，`ChatPage` 内的 `useConversationLocaleRefresh` 首次挂载会将变更后的语言键当作初始状态吞掉，导致 `messages_page` 漏发第二次请求。
+   - **方案**：在 `settingsStore` 记录初始水合语言基线 `hydratedLocaleKey`，升级 `useConversationLocaleRefresh` 对比水合基线，并将该 Hook 提升至同步挂载的 `AppLayout`（`AppSider.tsx`）。
+2. **[P0-2] 修复 Research Agent 单篇锁定（`current_paper`）召回饥饿与意图误判（对应 3.4-Q1）**
+   - **根因**：`kb/agent/runner.py` 在 `basket` 模式下前置传入 `source_paths`，但在 `current_paper` 模式下漏传 `current_source_path`，导致先跑全库 Top-K 再按单篇后置过滤，极易因其他高分论文挤占 Top-K 而使当前论文命中归零；同时 `kb/agent/planner.py` 中孤立的 `benchmark`、`different` 等词会将单篇内部提问误路由至 `multi_paper_comparison`。
+   - **方案**：`current_paper` 作用域前置传入 `source_paths=[current_source_path]`（保留后置过滤双重保险）；收紧 `planner.py` 跨文对比词法触发条件并支持单篇作用域下的意图收敛。
+
+### 第二优先级（P1 — 紧随解决：消除并发写损坏、启动黑盒与架构预算卡死）
+3. **[P1-1] 收敛三套分叉的 `user_prefs.json` 读写实现并加固锁与文件权限（对应 3.2-Q3 & 3.7-Q4）**
+   - **根因**：`kb/prefs.py`（非原子直写）、`api/deps.py`（无锁原子写）与 `kb/user_issue_remote.py`（私有锁原子写）三处各自读写同一份含 API Key 的 `user_prefs.json`，跨模块并发更新存在覆盖与损坏隐患。
+   - **方案**：在 `kb/prefs.py` 建立进程级可重入锁 + `mkstemp`/`fsync`/`os.replace` 原子落盘 + `0o600` 权限收敛，`api/deps.py` 与 `kb/user_issue_remote.py` 统一委托调用。
+4. **[P1-2] 消除 FastAPI `lifespan` 启动期静默吞没异常的黑盒隐患（对应 3.2-Q10）**
+   - **根因**：`api/main.py` 启动时对持久化转换任务恢复对账、问题上报 Worker 与检索器预热使用裸 `except Exception: pass`，故障时毫无日志痕迹。
+   - **方案**：保持 fail-open 不中断服务启动，同时记录结构化 `logger.warning` 告警堆栈。
+5. **[P1-3] 释放零余量核心文件的架构预算压力并清理工作区脏目录（对应 3.2-Q1 & 3.6-Q10）**
+   - **根因**：`web/src/stores/chatStore.ts` 已达 `3148/3149` 行（仅 1 行余量），任何修复都会触碰门禁红线；同时工作区根目录存在因路径转义错误生成的残留 `.tmp_mamba` 脏目录。
+   - **方案**：从 `chatStore.ts` 抽离内聚的引用加载生命周期辅助模块 `chatStoreRefsLifecycle.ts`，清理根目录路径转义脏目录并完善 `.gitignore` 防护。
+
+### 第三优先级（P2 — 下一阶段规划：系统性演进）
+6. **门禁分层改革**：将确定性单测/契约回放/核心 smoke 设为日常合入门禁，将 76 题全量新生成与人工 PDF 核读作为 Release Candidate 门禁。
+7. **去领域化语义核验**：逐步用轻量本地蕴含/重排契约替换 `kb/` 中针对特定去噪论文句式的硬编码正则守卫，并建立跨学科盲测集。
+8. **大文件持续拆解与 SQLite 瘦身**：分阶段拆解 `api/chat_render.py`、`api/reference_ui.py`、`kb/task_runtime.py`，并为 `chat.sqlite3` 增加大轨迹归档压缩与 `VACUUM` 维护工具。
+
+---
+
+## 五、首批高优问题修复实施记录与验证结果（2026-12-03）
+
+本轮已按上述优先级完成 **P0-1、P0-2、P1-1、P1-2、P1-3** 共五组实质性修复，并通过全套门禁校验：
+
+| 编号 | 对应问题 | 修改文件 | 核心改动与效果 | 验证结果 |
+|---|---|---|---|---|
+| **1. P0-1** | 3.5-Q2：懒加载与初始化期间切换语言漏刷消息竞态 | `web/src/stores/settingsStore.ts`、`web/src/components/chat/useConversationLocaleRefresh.ts`、`web/src/components/layout/AppSider.tsx`、`web/src/pages/ChatPage.tsx`、`web/tests/e2e/citation-shelf-context-pack.spec.ts` | 在 `settingsStore` 记录初始服务端水合基线 `hydratedLocaleKey`；升级 `useConversationLocaleRefresh` 识别挂载前已发生的语言变更；将该 Hook 从懒加载 `ChatPage` 提升至同步外壳 `AppLayout`，彻底消除候选 74 的 `messages_page` 漏刷阻塞。 | Playwright `citation-shelf-context-pack.spec.ts`（含新增 `ChatPage` 挂起期间切换语言用例）与 `first-run-route-loading.spec.ts` 全部通过。 |
+| **2. P0-2** | 3.4-Q1：Research Agent 单篇范围召回饥饿、微语料负 IDF 与路由误判 | `kb/agent/runner.py`、`kb/agent/planner.py`、`kb/agent/tools.py`、`kb/retriever.py`、`tests/unit/test_agent_planner.py`、`tests/unit/test_agent_scope.py` | `current_paper` 作用域前置传入 `source_paths=[current_source_path]`；为 `BM25Retriever` 增加 `average_idf <= 0`（1–2 块微语料）时的非负 IDF 兜底；修复 `_balanced_scoped_hits` 在单源块数不足时提前截断 `top_k` 的缺陷；收紧 `planner.py` 对 `benchmark`/`different` 的跨文对比误触发并收敛单篇内部对比意图。 | Agent 与检索全套单测（400+ 用例）及 `validate_research_agent_golden.py` 黄金集校验全部通过。 |
+| **3. P1-1** | 3.2-Q3 & 3.7-Q4：三处分叉的 `user_prefs.json` 读写竞态与权限收紧 | `kb/prefs.py`、`api/deps.py`、`kb/user_issue_remote.py`、`kb/config.py`、`api/routers/settings.py`、`tests/unit/test_prefs_atomic_concurrency.py` | 将分散在多模块的非原子/独立锁读写统一到 `kb/prefs.py` 的共享 `PREFS_LOCK`（`RLock`）+ `mkstemp`/`fsync`/`os.replace` 原子替换 + POSIX `0o600` 属主权限保护；`update_settings` 与后台客户端 ID 生成共享同一互斥锁。 | `test_prefs_atomic_concurrency.py`、`test_settings_api.py`、`test_user_issue_store.py` 共 104 项测试全部通过。 |
+| **4. P1-2** | 3.2-Q10：FastAPI `lifespan` 启动异常静默吞没黑盒 | `api/main.py`、`tests/unit/test_main_lifespan_logging.py` | 对持久化转换任务对账、远程问题发件箱 Worker 与检索器预热的启动异常补充不含敏感路径/凭据的结构化 `logger.warning` 告警，同时保持 fail-open 启动韧性。 | `test_main_lifespan_logging.py` 单测通过。 |
+| **5. P1-3** | 3.2-Q1 & 3.6-Q10：`chatStore.ts` 零余量行数门禁压力与根目录脏产物 | `web/src/stores/chatStoreRefsLifecycle.ts`、`web/src/stores/chatStore.ts`、`.gitignore` | 抽离内聚的引用加载请求序号与语言键生命周期模块，使 `chatStore.ts` 从 `3148/3149` 行降至 `3061/3149` 行（释放 88 行安全余量）；清理根目录下路径转义残留的 `.tmp_mamba` 脏目录并加固 `.gitignore`。 | `check_architecture_budgets.py`、全仓 `ruff check .`、前端 `npm run lint` 与 `npm run build` 全部零错误通过。 |
+
+---
+
+## 六、第二批存储维护、公开限流与零余量模块解耦记录（2026-12-03）
+
+承接首批修复，本轮继续推进了 **SQLite 存储治理、公开部署付费接口限流保护、前后端四大零余量/准零余量核心模块解耦**，全部通过门禁验证：
+
+| 编号 | 对应问题 | 修改/新增文件 | 核心改动与效果 | 验证结果 |
+|---|---|---|---|---|
+| **6. P1-4** | 3.2-Q5 & 3.7-Q6：SQLite 空间膨胀诊断与安全 `VACUUM` 维护 | `kb/sqlite_maintenance.py`、`kb/maintenance.py`、`api/routers/maintenance.py`、`tests/unit/test_sqlite_maintenance.py` | 新增只读空间碎片画像（`page_size`、`page_count`、`freelist_count`、WAL 旁路与 `reclaimable_bytes` 汇总）并接入 `maintenance_status`；新增 `/api/maintenance/storage` 与 `/api/maintenance/databases/compact`，支持活跃任务阻塞拦截、`dry_run` 预估、可选压缩前快照及 `wal_checkpoint(TRUNCATE)` + `VACUUM` 空间回收。 | `test_sqlite_maintenance.py`、`test_maintenance.py`、`test_maintenance_api.py` 共 24 项通过。 |
+| **7. P1-5** | 3.7-Q5：公开免登录部署下付费生成接口防刷限流 | `api/rate_limit.py`、`api/routers/generate.py`、`api/routers/chat.py`、`api/main.py`、`tests/unit/test_generation_rate_limit.py` | 新增线程安全且内存有界（LRU 上限 4096 桶）的客户端 IP 滑动窗口限流器，保护 `/api/generate` 与 `/api/chat/research-agent`；默认豁免已认证管理员与本机回环请求（未显式开启 `KB_TRUST_PROXY_HEADERS` 时忽略伪造 `X-Forwarded-For`），超限返回 `429` 与 `Retry-After` 响应头。 | `test_generation_rate_limit.py`、`test_chat_upload_and_generate_api.py`、`test_api_auth_guard.py` 共 88 项通过。 |
+| **8. P2-1** | 3.2-Q1：后端两大零余量核心模块拆解 | `api/library_router_helpers.py`、`api/routers/library.py`、`kb/reference_index_fs.py`、`kb/reference_index.py` | 抽离题录建议标签、安全删除、修复任务归并与参考文献尾部读取/作者年份回退解析逻辑，保持模块属性向后兼容既有测试桩；`library.py` 降至 `8976/9156`（释放 180 行），`reference_index.py` 降至 `4682/4928`（释放 246 行）。 | `test_reference_index.py`、`test_reference_index_quality_gate.py`、`test_library_phase1_api.py` 共 184 项通过。 |
+| **9. P2-2** | 3.2-Q1：前端两大准零余量工作区组件拆解 | `web/src/pages/researchNoteEvidenceHealth.tsx`、`web/src/pages/ResearchNotesPage.tsx`、`web/src/components/chat/citeShelfCardModel.ts`、`web/src/components/chat/CiteShelf.tsx` | 抽离研究笔记证据健康状态/差异高亮/基线合并纯函数与文献篮卡片表面/来源轨迹视图模型；`ResearchNotesPage.tsx` 降至 `2693/3003`（释放 310 行），`CiteShelf.tsx` 降至 `2223/2424`（释放 201 行）。 | `check_architecture_budgets.py`、全仓 `ruff check .`、前端 `eslint`/`tsc`/`vite build` 及 Playwright 工作区回归通过。 |
+
+---
+
+## 七、第三批证据漏斗诊断、分层门禁、任务运行时拆解与全量双套件验收记录（2026-12-03）
+
+承接前两批修复，本轮按序完成了 **5 阶段证据漏斗归因工具、双层发布门禁治理、后台任务运行时解耦、降级/回退回答可读性升级，以及全量 Playwright 三套件端到端验收**：
+
+| 编号 | 对应问题 | 修改/新增文件 | 核心改动与效果 | 验证结果 |
+|---|---|---|---|---|
+| **10. P2-3** | 3.6-Q1 & 3.6-Q8：证据漏斗秒级归因与分层门禁治理 | `kb/evidence_funnel.py`、`tools/research_qa/diagnose_evidence_funnel.py`、`tools/run_tiered_gates.py`、`docs/TIERED_GATES_RUNBOOK.md`、`tests/unit/test_evidence_funnel_and_tiered_gates.py` | 构建覆盖 `corpus_chunks -> raw_retrieval -> scope_and_confidence_gate -> answer_citation_usage -> claim_verification_retention` 的 5 阶段归因引擎与 CLI，精准定位 8 类掉落原因（含全库/作用域 BM25 真实排名）；落地 Tier 1（`pr-fast`，约 21 秒）与 Tier 2（`rc-full`）双层门禁执行器与操作手册。 | `test_evidence_funnel_and_tiered_gates.py` 全部通过，`run_tiered_gates.py --tier tier1` 4/4 步骤 20.68s 绿灯通过。 |
+| **11. P2-4** | 3.2-Q1、3.1-Q10 & 3.4-Q9：`task_runtime.py` 解耦与降级/质量回退回答升级 | `kb/task_runtime_refs_precompute.py`、`kb/task_runtime.py`、`kb/agent/tools.py`、`tests/unit/test_agent_answer_presentation.py` | 从 `kb/task_runtime.py` 抽离研究切面均衡、文献篮合成卡片与引用预计算模块，`task_runtime.py` 从 `10491/10529` 降至 `10004/10529`（释放 487 行余量，且零破坏既有测试桩）；重构 `_fallback_grounded_answer` 与 `_fallback_quality_gate_answer`，彻底消除无模型降级时原始 `agent_notes` JSON 泄漏，补齐中英双语边界提示、多源均衡抽样与 `**论文**（章节）` 前缀，并保持断言核验 100% `grounded`（`unsupported_claims = 0`）。 | Agent、研究简报、任务运行时与转换恢复共 226 项单测通过；`check_architecture_budgets.py` 与 `ruff check .` 全部零错误通过。 |
+| **12. P0/RC 全量验收** | 3.5-Q2 & 3.6-Q3：候选 74 曾阻塞的前端 `core` 套件与全量回归闭环 | `web/tests/e2e/*`（全量执行验证） | 在合入 `Suspense` 语言刷新竞态修复与前后端大模块解耦后，顺序执行前端静态门禁、生产构建与 Playwright 三套完整回归矩阵，验证引用架、阅读器精确定位、研究笔记、证据矩阵与普通用户公开表面零回归。 | `npm run lint`、`npm run build` 零错误；Playwright `test:e2e:core` **149 passed (2.2m)**、`test:e2e:smoke` **216 passed, 3 skipped (4.0m)**、`test:e2e:public-surface` **4 passed (17.3s)**（总计 **369 passed, 0 failed**）。 |
+
+---
+
+## 八、第四批深层功能盲区挖掘与前后端全栈联动推进记录（2026-12-08）
+
+围绕用户在真实长期科研使用中极易遇到、但此前前后端存在“有能力无入口”或“静默黑盒”的四处高价值盲区，本轮完成了端到端功能、API 与前端交互闭环：
+
+| 编号 | 挖掘出的关键盲区 | 修改/新增文件 | 核心改动与全栈效果 | 验证结果 |
+|---|---|---|---|---|
+| **13. 跨会话全文与论文记忆检索** | 3.1-Q9：侧边栏搜索此前仅在前端内存过滤最近 80 条未归档会话标题；当积累上百条会话或自动归档后，按历史回答中的指标、术语或绑定论文检索完全命中不到 | `kb/conversation_search.py`、`kb/chat_store.py`、`api/routers/chat.py`、`web/src/api/conversationSearch.ts`、`web/src/components/layout/SidebarConversationSearchPanel.tsx`、`web/src/components/layout/AppSider.tsx` | 后端新增基于 `INSTR(LOWER(...), ?)`（防 `%`/`_` 通配符误匹配、自动跳过在线占位消息、清理内部引用标记）的跨会话检索，覆盖会话标题、绑定论文名与历史消息正文（含自动归档会话），按 `title > source > message` 排序并返回上下文片段；前端侧边栏新增 220ms 防抖记忆命中面板，一键跳转目标历史对话。 | 后端契约单测与 Playwright `fullstack-phase4-features.spec.ts` 通过。 |
+| **14. 转换质量隔离页问答期透明披露** | 3.3-Q6：`quality_gate.py` 生成 `docs.json` 字段时漏存 `evidence_unreliable_pages`，且问答命中或锁定 `quality_degraded` 文献时前后端均不提示哪些页因转换损坏被隔离（`evidence_ready=False`），易让用户误以为原文无相关实验 | `kb/converter/quality_gate.py`、`kb/quarantined_page_disclosure.py`、`kb/agent/runner.py`、`kb/agent/source_summary.py`、`kb/task_runtime.py`、`web/src/components/chat/quarantinedPagesNotice.ts`、`web/src/components/chat/AssistantMessageNotices.tsx` | 修复 `index_quality_document_fields` 持久化 `evidence_unreliable_pages`；新增 `collect_excluded_page_sources` 并在 Agent 运行时及 `agent_source_summary` 中透传 `excluded_page_sources`（即使检索 0 命中也对当前锁定文献生效）；前端回答顶部渲染琥珀色透明提示条，列出受影响论文与隔离页码并提供一键前往文献库修复链接。 | `test_ingest_quality_gate.py`、`test_agent_source_summary.py`、新增单测与 E2E 用例全部通过。 |
+| **15. 研究笔记一键 BibTeX（`.bib`）配套引文导出** | 3.1-Q1：公开版核心笔记工作区 `ResearchNotesPage` 仅支持导出 Markdown 与 Word，缺少关联论文的 BibTeX 导出，用户在 Overleaf / Zotero 衔接时需手工回溯补齐引文 | `kb/research_note_bibtex.py`、`api/routers/chat.py`、`web/src/pages/researchNoteExportActions.ts`、`web/src/pages/ResearchNotesPage.tsx` | 新增遵守“不代写”产品边界的纯题录导出接口 `/api/chat/research-note/export-bibtex`，自动关联 `LibraryStore` 题录元数据、解析规范文件名兜底、转义特殊字符并生成防冲突确定性 citekey；在单篇笔记底部导出栏与组合证据大纲弹窗同步上线“导出 BibTeX”按钮。 | 新增后端单测、既有 `research-notes-workspace.spec.ts` 与新增 E2E 导出测试全部通过。 |
+| **16. 设置页 SQLite 存储健康压缩面板与前端 `429 Retry-After` 友好提示** | 3.7-Q5 & 3.7-Q6：第二批后端已实现 SQLite 空间诊断/安全压缩与生成接口 429 限流，但前端设置面板缺少可视化入口，且 `client.ts` 丢弃了 `Retry-After` 等待秒数响应头 | `web/src/api/client.ts`、`web/src/api/maintenance.ts`、`web/src/components/layout/SettingsStorageMaintenanceCard.tsx`、`web/src/components/layout/SettingsDrawer.tsx`、`web/src/i18n/zh.ts`、`web/src/i18n/en.ts` | `responseError` 自动提取 `429` 的 `Retry-After` 秒数并附加 `(retry after Ns)` 提示；在内部维护设置区新增 `SettingsStorageMaintenanceCard`，零额外挂载请求展示各 SQLite 库磁盘占用与可回收空间，支持一键预估与先快照备份再 `VACUUM` 回收，普通公开构建保持隐藏不泄漏内部接口。 | `api-client.spec.ts`、`settings-api-guidance.spec.ts`、`fullstack-phase4-features.spec.ts` 与 `test:e2e:public-surface` 共 60+ 项 E2E 测试全部通过。 |
+
+---
+
+## 九、第五批导入排版预检、Citekey 证据附录、免 Key 原文直出与门禁可读性推进记录（2026-12-08）
+
+针对学术 PDF 导入前转换退化风险无预警、研究笔记导出正文与 `.bib` 缺少 Citekey 映射、无 API Key/断网状态下无法在对话中检索已建库文献，以及 Agent 质量门禁直接暴露英文下划线错误码四项深层科研痛点，本轮继续完成了全栈端到端落地：
+
+| 编号 | 挖掘出的深层痛点 | 修改/新增文件 | 核心改动与全栈效果 | 验证结果 |
+|---|---|---|---|---|
+| **17. PDF 导入前排版复杂度毫秒级预检与视觉模型预警** | 3.3-Q1 & 3.3-Q4：此前用户只有耗时转换完双栏/密集公式/扫描版 PDF 后，才在质量中心发现公式或表格退化，导入工作台在未配置独立视觉模型（VL）时无任何前置风险提示 | `kb/pdf_layout_complexity.py`、`api/routers/library.py`、`web/src/api/library.ts`、`web/src/pages/library/libraryPageUtils.ts`、`web/src/pages/library/useLibraryUploadDraftActions.ts`、`web/src/pages/library/LibraryUploadDraftWorkbench.tsx` | 新增基于 PyMuPDF 版面分栏重叠、数学字体/符号密度、图表标题与低文本图像页的毫秒级探针 `inspect_pdf_layout_complexity` 并接入 `/api/library/upload/inspect`；导入工作台即时展示版面特征标签（多栏排版/密集公式/扫描页），当检测到复杂版面且未配置视觉模型时弹出预警条与一键“配置视觉模型”跳转按钮。 | `test_fullstack_phase5_enhancements.py`、`library-metadata-draft.spec.ts` 与 `fullstack-phase5-features.spec.ts` 全部通过。 |
+| **18. 研究笔记导出 Markdown/Word 与 `.bib` 1:1 Citekey 证据索引打通** | 3.1-Q1 深化：第四批支持导出 `.bib` 后，导出的 Markdown / Word 笔记仍不含各条摘录对应的 `@citekey` 与定位索引，用户在 Pandoc / Quarto / LaTeX 整理证据时仍需人工逐篇核对哪个摘录对应哪个 citekey | `kb/research_note_bibtex.py`、`api/routers/chat.py`、`web/src/pages/researchNoteExportActions.ts`、`web/src/pages/ResearchNotesPage.tsx` | 抽离共享文献消解核心 `collect_resolved_research_note_sources`，新增 `build_research_note_sources_appendix` 与 `/api/chat/research-note/export-markdown` 并扩展 Word 导出接口，保证附录中的 `[@citekey]` 与 `.bib` 条目 100% 一一对应（仅输出客观文献元数据与原文定位摘录，严守不代写边界）；前端笔记导出栏新增“附带来源与 Citekey 索引”勾选项，覆盖复制、导出 Markdown 与导出 Word。 | 后端 `.bib` / Markdown / `.docx` XML 一致性单测、`research-notes-workspace.spec.ts` 与 `fullstack-phase5-features.spec.ts` 全部通过。 |
+| **19. 零 Token / 免 API Key 纯本地原文直出检索对话通道** | 3.4-Q9 & 3.7-Q9：未配置大模型 API Key、Key 额度耗尽或处于纯离线环境时，对话发送按钮此前会被完全拦截跳转设置页，导致本地已转换入库的 PDF 知识库无法在主对话流中直接检索与留痕 | `api/routers/chat.py`、`web/src/api/localEvidenceTurn.ts`、`web/src/components/chat/ChatInput.tsx`、`web/src/pages/ChatPage.tsx` | 新增 `/api/conversations/{conv_id}/local-evidence-turn`，在服务端剥离一切外部模型/联网凭据执行纯本地 BM25/结构化证据检索、多源均衡摘录排版、引用角标校验、隔离页透明披露与 `message_refs` 落库（零外部 Token 消耗）；前端在未配置文本 API Key 时于主发送按钮旁展示“免 Key 检索原文”次级按钮，同时保持主发送按钮引导配置 API Key 的既有交互契约。 | 后端强制拦截 `DeepSeekChat.chat` 零调用单测、`settings-api-guidance.spec.ts` 与 `fullstack-phase5-features.spec.ts` 全部通过。 |
+| **20. Agent 质量门禁原因码科研可读性本地化** | 3.4-Q7：Agent 轨迹面板回答质量标签的悬停详情此前直接拼接后端内部 snake_case 原因码（如 `missing_local_citation`、`unsupported_local_claim`、`trace_debug_removed`），对科研用户不够直观 | `web/src/components/chat/agentTraceQualityGate.ts`、`web/src/components/chat/agentTraceSourceStatus.ts`、`web/src/i18n/zh.ts`、`web/src/i18n/en.ts` | 在不传 `labels` 时保留原始透传行为以兼容底层单元测试契约；在传入 `labels` 的 UI 渲染链路中将全部内部质量门禁与引用核验码映射为清晰的中英双语科研提示（如“部分结论超出已检出原文片段支持范围”、“已自动清理内部调试文本”），未知自由文本保持无损回退。 | `agent-trace-actions.spec.ts` 与 `fullstack-phase5-features.spec.ts` 全部通过。 |
+
+---
+
+## 十、第六批真实 31 篇文献语料与在线浏览器端到端评测缺陷清零记录（2026-12-08）
+
+在脱离 Mock 环境、直接针对本地真实 31 篇已转换论文（2,251 个 chunk）/ 33 个真实学术 PDF 与在线 Chromium 浏览器开展多场景端到端实测后，共挖掘并一次性清零 12 项真实长尾缺陷（严守候选 74 四个冻结引用模块不改动与架构行数预算红线）：
+
+| 编号 | 真实语料暴露问题 | 修改文件 | 核心修复与前后量化对比 | 验证结果 |
+|---|---|---|---|---|
+| **21. 免 Key / 离线跨语种召回与 System-A 角标契约闭合** | 中文免 Key 提问对英文文献库 `0` 命中（RRF 分数与跨语种词项重叠被 `_assess_retrieval_confidence` 误杀）；`local-evidence-turn` 未写 `citation_plan` 导致 `[2]` 误路由为 `[R2]`、篇名硬切、外露 `[Source passage]` 与 `(ref` | `kb/tokenize.py`、`kb/product_query_policy.py`、`kb/agent/runner.py`、`kb/agent/tools.py`、`api/routers/chat.py` | 分词器加入非 ASCII `NFKC` 合字拆解（`light-ﬁeld` -> `light`/`field`）；拆分离线领域词表与泛化词表；`_assess_retrieval_confidence` 纳入 `query_variants` 译后词项并兼容 RRF 正分数；`local-evidence-turn` 注入 `system_b_enabled: False` 的 System-A 引用计划与干净句级摘录。中文跨语种免 Key 检索从 `0` 命中提升至 **`6` 命中（`0.37s`，`support_ratio = 1.0`）**，角标 100% 绑定为 `[1]`。 | 真实 31 篇语料复测、实机浏览器浮窗巡检与 `test_fullstack_phase5_enhancements.py` 全部通过。 |
+| **22. 主问答 `401` 熔断、空壳断头恢复、超纲拒答与隔离页竞态消除** | 上游 Key `401` 时重复无意义重试；`evidence_final_gate` 过滤噪声后留下 22 字空标题；问库外 `CRISPR-Cas9` 强塞高光谱论文；`SciAdv-2017` 因 SSE 结束早于 `agent_trace` 落库漏报第 8–9 页隔离提示 | `kb/llm.py`、`kb/source_grounded_fallback.py`、`kb/task_runtime.py`、`kb/agent/runner.py`、`web/src/components/chat/quarantinedPagesNotice.ts`、`web/src/pages/ChatPage.tsx` | `kb/llm.py` 新增真实 SDK `401/403` 45s 熔断缓存并跳过非流式重试与 self-heal；`build_provider_failure_grounded_fallback` 增加显式锚点词重叠门禁（`CRISPR-Cas9` 零重叠时诚实拒答并清空无关 `message_refs`）及空壳后置原文要点恢复；将 `agent_trace` 与 `excluded_page_sources` 提前至 `answer_published` 前落库，并在 `api.text.blocked` 时开放“免 Key 检索原文”按钮。 | `test_task_runtime_answer_contract.py`（85 项）、Tier-1 门禁与真实语料 11 组问答全绿。 |
+| **23. 文献列表持久化缓存提速与 PDF 版面探针重标定** | `/api/library/files` 冷进程重扫 31 篇 Markdown 耗时 `2,625ms`；PDF 版面探针对 `32/33`（97%）真实双栏论文建议启用视觉模型，平均耗时 `91.4ms` | `api/library_router_helpers.py`、`api/routers/library.py`、`kb/pdf_layout_complexity.py` | 新增基于 `(md_mtime_ns, md_size, report_mtime_ns, report_size, rules_version)` 自失效的持久化磁盘缓存与并行构建，冷进程缓存命中降至 **`463.7ms`**（热请求 `209.6ms`）；探针改为 6 页跨度抽样并聚焦扫描页/多页高密公式，真实 33 篇 PDF 视觉预警率从 `97%` 精准收敛至 **`18%`（6/33）**，平均耗时降至 **`43.3ms`**。 | 33 篇真实 PDF 基准测试与 `test_fullstack_phase5_enhancements.py` 通过。 |
+| **24. BibTeX 复合题录、合字/连字符跨会话检索与跨块重定位** | `["Song K, Bian Y, et al"]` 生成 `k_2025_advances`；截断文件名带 `...`；跨会话搜 `light-field` / `Single-Pixel` 漏检 `ﬁ` 与 `U+2010`；跨标题摘录重定位 `no_match` | `kb/research_note_bibtex.py`、`kb/conversation_search.py`、`kb/research_note_evidence.py` | 拆分复合字符串作者并转写 `others`（生成 `song_2025_advances`），支持无年份 `arXiv` 文件名与回读 Markdown `# H1` 还原完整标题；SQLite 注册 `kb_search_norm` 实现 NFKC + Unicode 连字符检索（4/4 边界用例与实机侧栏检索全中）；重定位器支持剥离前导 Markdown 标题与分段精确重定位。 | 31 篇全库 `.bib` 校验、跨会话检索与实机研究笔记 2/2 准确核查通过。 |
+| **25. 存量库引导条自动折叠、防裁切与角标浮窗中文化** | 180px 三步首次引导条在已有 31 篇文献时仍全站霸屏；首条消息顶部裁切；证据胶囊泄漏 `### 证据`；中文界面角标浮窗残留英文句式与 `formi...` 断词 | `web/src/components/layout/FirstRunApiGuide.tsx`、`web/src/components/chat/reader/messageStructuredProvenance.ts`、`web/src/components/chat/citationPopoverLocalization.ts`、`web/src/components/chat/citationPopoverStatusModel.ts`、`kb/evidence_binding.py`、`web/src/styles/chatMessages.css` | 已就绪文献 `>= 2` 或已有有据回答时默认折叠引导条为单行（释放 142px 视口空间且保持新用户首次引导 E2E 100% 兼容）；剥离胶囊标题/列表前缀并按词边界截断；补齐角标浮窗支撑说明中文映射。 | `npm run lint`、`npm run build`、7 套 Playwright E2E（**126 passed**）及 `public-surface`（**4 passed**）全部通过。 |
+
+---
+
+## 十一、第七批接入真实百炼双模型（`qwen-plus` + `qwen3-vl-plus`）后的 33/33 全量转换入库与跨语种综合解答精修记录（2026-12-08）
+
+在接入有效百炼工作空间凭据并同时跑通文本生成（`qwen-plus`）与视觉转换（`qwen3-vl-plus`）后，针对剩余 2 篇待转换经典论文及全量 **33 篇已入库文献（`2,369` 个检索切片）** 执行了 12 组真实大模型 RAG 综合解答与实机浏览器巡检，继续挖掘并清零 6 项仅在真实视觉转换与中英跨语种生成链路中出现的深层缺陷：
+
+| 编号 | 真实双模型实测暴露问题 | 修改文件 | 核心修复与量化效果 | 验证结果 |
+|---|---|---|---|---|
+| **26. 百炼 `sk-ws-` 前缀识别、UI 保存 Key 优先级与视觉转换 `401` 首错熔断** | 百炼按量工作空间 Key 前缀 `sk-ws-` 未被自动归入 `qwen` provider；`load_settings()` 先读 `.env`/OS 环境变量导致旧失效 Key 覆盖用户在设置页保存的新 Key；视觉转换遇到 `401` 仍连续重试 3 页才开路 | `kb/model_catalog.py`、`kb/config.py`、`api/routers/settings.py`、`kb/converter/vision_circuit_breaker.py` | 支持 `sk-ws-` 自动识别并默认绑定百炼 `compatible-mode/v1`；`user_prefs.json` 中显式保存的文本/视觉 Key 优先于环境变量；`PATCH /api/settings` 即时清理 `401` 熔断缓存；视觉转换 `auth_failed` 首错即熔断。 | `test_settings_api.py`、`test_config_model_selection.py`（共 61 项）及 `/api/settings/test-llm` 文本/视觉双通道实测通过。 |
+| **27. 期刊页眉/跨页裸序号与无编号 `APPENDIX:` 后处理修复（达成 `33/33` 全量入库）** | `OE-2020` 第 17 页 OSA 运行页眉与单独成行的 `8.` 粘连导致第 `[8]` 条参考文献丢失（`82/83` 触发质量门禁阻断入库）；`Duarte 2008` 第 9 页 IEEE 杂志方括号页码页眉 `[91] MARCH 2008` 被拆为伪参考文献 `[91]` 导致页锚错位且无编号 `APPENDIX: ...` 被裁除 | `kb/converter/post_processing.py`、`kb/converter/post_references.py` | 识别并清理 OSA/Optica 与 IEEE 杂志方括号页码运行页眉；段落重排对单独成行的裸序号 `8.` / `[8]` 及附录标题前向断段；支持无字母编号的 `APPENDIX: ...` 章节保留并剔除 `[91] MARCH 2008` 伪参考文献。两篇论文 100% 保留全部参考文献（`83/83` 与 `31/31` + 第 9 页完整泊松噪声附录），文献库达成 **`33/33` 转换与索引全就绪（`pending: 0`、`index_ready: 33`）**。 | 166 项 `test_post_processing_*.py` 单测与真实视觉转换入库通过。 |
+| **28. 真实中文综合解答的跨语种角标绑定、深读片段对齐与公式列表保护** | 真实 `qwen-plus` 中文回答引用英文文献时：① PDF 连字 `light-ﬁeld`（`U+FB01`）及通用物理/硬件缩写 `DOF`/`MSE`/`APD`/`SLM`/`GAN` 触发跨方法冲突误判；② `verifier.py` 仅做字面词交集且未纳入 `ref_show_snippets`/`ref_snippets` 深读片段，导致 Case 3 中文对比回答被整段降级为 `### 证据`；③ 尾部 `其中 ... [1]` 闭合公式列表中间项被删、`（[1]）` 残留 `（）`、库外拒答首句被删 | `kb/evidence_term_mapping.py`、`kb/evidence_binding.py`、`kb/claim_evidence_runtime.py`、`kb/quoted_source_detail.py`、`kb/agent/verifier.py`、`kb/task_runtime.py` | 全链路接入 `NFKC` + Unicode 连字符归一化与免 Key 页码前缀剥离；扩充通用物理/硬件缩写白名单与中英光学对齐词表；将 `ref_show_snippets`/`ref_snippets` 同步纳入 `_hit_payload`、`evidence_body_surface` 与 `verifier.py`；保护尾部闭合引用的公式枚举项与中英库外缺失声明，自动解包 `（[1]）` 消除空括号。 | 190 项证据绑定/断言校验单测、Tier-1 门禁（4/4，18.07s）、12 组真实大模型 RAG 评测及实机浏览器 `0` 报错验收通过。 |
+
+---
+
+## 十二、第八批转换质量隔离真因清零、百炼思考旗舰适配与跨章节方法深读推进记录（2026-12-09）
+
+围绕真实问答页面暴露的历史转换隔离横幅串扰、增量入库切片状态脱节、百炼 2026 新一代思考模型（`qwen4-max` / `deepseek-v4.1-flash`）接入以及单篇阅读指导停留在图注未追入 `Methods` 正文四大关键点，本轮完成全链路闭环：
+
+| 编号 | 关键问题 | 修改文件 | 核心修复与量化效果 | 验证结果 |
+|---|---|---|---|---|
+| **29. 增量入库切片质量状态同步与质量扫描器两处误报修复** | ① `ingest.py --incremental` 在 `.en.md` 的 `sha1` 未变时直接复用旧 `db/chunks/<doc_id>.jsonl`，导致质量门禁恢复 `ready` 后切片内旧 `evidence_ready: False` 永久残留；② `_source_page_wrapped_word_damage` 未做 `NFKC` 连字归一化，将 PDF 跨行 `ﬂuores-\ncence`/`ﬁla-\nmentous` 误判为断词缺失；③ `_reference_layout` 未识别 Nature 子刊 `Discussion -> References -> Methods -> References` 标准版式 | `ingest.py`、`kb/converter/quality_repair.py` | `_incremental_chunks_are_usable` 校验 `quality_fields` 与切片 `evidence_ready` 一致性，不一致时强制重写 `.jsonl`；跨行断词检测统一 `NFKC` + 连字符归一化；识别收盘章节后的 `Methods` 后置版式并升级 `CONVERSION_QUALITY_RULES_VERSION = 20`。全库 **33/33 篇论文全部达成 `quality_ready: 33`、`index_ready: 33`、`excluded_chunks: 0`**。 | `test_ingest_quality_gate.py`、`test_converter_quality_gate.py` 与全库 33 篇重索引验证通过。 |
+| **30. 全库检索隔离横幅按实际引用文献精准披露 & 显式综述标题防劫持** | 全库检索模式在生成前对 Top-K 全部后台候选切片预填 `excluded_page_sources` 且生成后不重算，导致未被回答引用的后台候选文献污染警告横幅；复合中英提问超过 8 个英文词被截断且遇 `单像素 + 综述` 无条件注入 `NatPhoton-2019` 篇名；转置对比表列切片压制完整指标行 | `kb/quarantined_page_disclosure.py`、`kb/agent/runner.py`、`kb/task_runtime.py`、`kb/product_query_policy.py`、`kb/retrieval_engine.py` | 单篇阅读指导/文献篮范围始终披露所选文献隔离页，全库开放检索仅披露**回答实际引用（或无角标时显式点名）**的文献；复合句保留完整双篇名且显式点名具体综述（如 `12 years on` / `Optics Express`）时不再注入 `NatPhoton-2019`；转置对比表（列为方案、行为指标）优先提升匹配指标的完整 `table_row`。 | `test_fullstack_phase4_enhancements.py`、`test_retrieval_engine_refs_pack.py` 与实机重跑验证通过。 |
+| **31. 千问多模态旗舰 `qwen4-max` + 文本 `deepseek-v4.1-flash` 接入与百炼思考链控制** | 百炼通道的 `deepseek-v4.1-flash`、`qwen4-max`、`qwen3.8-max` 默认开启思考链（`reasoning_content`），短辅助调用（翻译/连接测试）易耗尽 `max_tokens` 返回空串，长思考易误触流式首字可见超时，且视觉模型发现列表未纳入原生多模态的 `qwen4-max`/`qwen3.8-max` | `kb/model_catalog.py`、`kb/llm.py`、`kb/converter/llm_worker.py`、`api/routers/settings.py`、`tests/unit/test_llm_multimodal_stream.py` | 目录补齐 `qwen4-max`（多模态视觉首选）、`qwen3.8-max`、`deepseek-v4.1-flash`、`deepseek-v4-pro` 等；百炼视觉调用、短辅助调用（`max_tokens <= 600`）与 `-flash` 档默认发送 `enable_thinking: False`，开启思考的模型接入 `reasoning_content` 流式心跳保活与 `4096` Token 保底。 | 140 项相关单测与 `/api/settings/test-llm` 文本/视觉双通道实测通过。 |
+| **32. 单篇阅读指导跨图注追入 `Materials and Methods / Experimental setup` 正文** | 论文将 `## Experimental setup` 作为 `## MATERIALS AND METHODS` 同级兄弟标题时被目标章节过滤误筛，且图注 `"More details are given in Materials and Methods"` 占满槽位未继续追踪方法正文 | `kb/paper_guide_prompting.py`、`kb/paper_guide_retrieval_runtime.py`、`kb/paper_guide_answer_selection.py`、`kb/paper_guide_message_builder.py` | 顺序扫描识别 `Materials and Methods` 物理区间内的同级兄弟小节、消除重复图注占槽，并在命中图注指向 `Materials and Methods` 时自动补入对应方法正文段；`SciAdv-2017` 实验装置问答耗时降至 **`7.22s`** 并一次性答全 DMD/镜头/APD 全部具体型号。 | 新增回归单测、Tier-1 门禁（4/4）与实机浏览器验收通过。 |
+
+
+
+
+
+

@@ -20,7 +20,9 @@ from api.internal_access import management_api_allowed, require_management_api
 from api.security import auth_token_configured, management_auth_required, management_token_configured, request_is_authenticated
 from kb.file_ops import _pick_directory_dialog
 from kb.library_paths import resolve_library_paths
+from kb.llm import clear_llm_auth_failure_cache, get_cached_llm_auth_failure
 from kb.maintenance import latest_restore_review_state
+from kb.prefs import PREFS_LOCK
 from kb.model_catalog import (
     fallback_models,
     filter_discovered_models,
@@ -267,23 +269,39 @@ def _provider_fingerprint(*, api_key: str | None, base_url: str, model: str) -> 
 
 def _provider_readiness(s, target: Literal["text", "vision"]) -> dict:
     if target == "vision":
-        has_key = bool(s.vision_api_key)
+        raw_api_key = s.vision_api_key
+        has_key = bool(raw_api_key)
         base_url = s.vision_base_url
         model = s.vision_model
         uses_text_fallback = bool(getattr(s, "vision_uses_text_fallback", False))
-        fingerprint = _provider_fingerprint(api_key=s.vision_api_key, base_url=base_url, model=model)
+        fingerprint = _provider_fingerprint(api_key=raw_api_key, base_url=base_url, model=model)
     else:
-        has_key = bool(s.text_api_key)
+        raw_api_key = s.text_api_key
+        has_key = bool(raw_api_key)
         base_url = s.text_base_url
         model = s.text_model
         uses_text_fallback = False
-        fingerprint = _provider_fingerprint(api_key=s.text_api_key, base_url=base_url, model=model)
+        fingerprint = _provider_fingerprint(api_key=raw_api_key, base_url=base_url, model=model)
 
     last_test = _LLM_TEST_RESULTS.get(target)
     if last_test and last_test.get("fingerprint") != fingerprint:
         last_test = None
     if last_test is None:
         last_test = load_connection_check(target, fingerprint)
+    if last_test is None and has_key:
+        cached_auth_failure = get_cached_llm_auth_failure(
+            api_key=raw_api_key,
+            base_url=base_url,
+            model=model,
+        )
+        if cached_auth_failure is not None:
+            last_test = {
+                "ok": False,
+                "checked_at": time.time(),
+                "error": str(cached_auth_failure.get("error") or "API authentication failed (401)"),
+                "error_type": "authentication_failed",
+                "fingerprint": fingerprint,
+            }
 
     if not has_key:
         status = "missing"
@@ -811,32 +829,34 @@ class PrefsPatch(BaseModel):
 
 @router.patch("/settings", dependencies=[Depends(require_management_api)])
 def update_settings(body: PrefsPatch):
-    prefs = load_prefs()
-    patch = body.model_dump(exclude_none=True)
-    previous_quality_sharing_enabled = _pref_bool(prefs.get("quality_data_sharing_enabled"))
-    quality_sharing_disabled = False
-    quality_sharing_enabled_from_off = False
-    quality_cleanup_result: dict | None = None
-    for k, v in patch.items():
-        normalized = _normalize_pref_value(k, v)
-        if k in (_API_KEY_PREF_KEYS | _LLM_PREF_KEYS) and not normalized:
-            prefs.pop(k, None)
-        else:
-            prefs[k] = normalized
-        if k == "quality_data_sharing_enabled" and normalized is False:
-            quality_sharing_disabled = True
-            prefs.pop("quality_data_client_id", None)
-        elif k == "quality_data_sharing_enabled" and normalized is True and not str(prefs.get("quality_data_client_id") or "").strip():
-            quality_sharing_enabled_from_off = not previous_quality_sharing_enabled
-            prefs["quality_data_client_id"] = secrets.token_urlsafe(18)
-        elif k == "quality_data_sharing_enabled" and normalized is True:
-            quality_sharing_enabled_from_off = not previous_quality_sharing_enabled
-    if quality_sharing_enabled_from_off:
-        _discard_stale_quality_data_before_enable()
-    save_prefs(prefs)
+    with PREFS_LOCK:
+        prefs = load_prefs()
+        patch = body.model_dump(exclude_none=True)
+        previous_quality_sharing_enabled = _pref_bool(prefs.get("quality_data_sharing_enabled"))
+        quality_sharing_disabled = False
+        quality_sharing_enabled_from_off = False
+        quality_cleanup_result: dict | None = None
+        for k, v in patch.items():
+            normalized = _normalize_pref_value(k, v)
+            if k in (_API_KEY_PREF_KEYS | _LLM_PREF_KEYS) and not normalized:
+                prefs.pop(k, None)
+            else:
+                prefs[k] = normalized
+            if k == "quality_data_sharing_enabled" and normalized is False:
+                quality_sharing_disabled = True
+                prefs.pop("quality_data_client_id", None)
+            elif k == "quality_data_sharing_enabled" and normalized is True and not str(prefs.get("quality_data_client_id") or "").strip():
+                quality_sharing_enabled_from_off = not previous_quality_sharing_enabled
+                prefs["quality_data_client_id"] = secrets.token_urlsafe(18)
+            elif k == "quality_data_sharing_enabled" and normalized is True:
+                quality_sharing_enabled_from_off = not previous_quality_sharing_enabled
+        if quality_sharing_enabled_from_off:
+            _discard_stale_quality_data_before_enable()
+        save_prefs(prefs)
     if quality_sharing_disabled:
         quality_cleanup_result = _discard_unsent_quality_data_outbox()
     try:
+        clear_llm_auth_failure_cache()
         get_settings.cache_clear()
     except Exception:
         pass
@@ -1058,14 +1078,18 @@ def _test_chat_completion(*, api_key: str | None, base_url: str, model: str, tim
         timeout=timeout_s,
         max_retries=0,
     )
-    resp = client.chat.completions.create(
-        model=model,
-        messages=[{"role": "user", "content": "Hi, reply OK in one word."}],
-        temperature=0.0,
-        max_tokens=16,
-        timeout=timeout_s,
-    )
-    reply = (resp.choices[0].message.content or "").strip()
+    create_kwargs: dict = {
+        "model": model,
+        "messages": [{"role": "user", "content": "Hi, reply OK in one word."}],
+        "temperature": 0.0,
+        "max_tokens": 16,
+        "timeout": timeout_s,
+    }
+    if "dashscope.aliyuncs.com" in str(base_url or "").lower():
+        create_kwargs["extra_body"] = {"enable_thinking": False}
+    resp = client.chat.completions.create(**create_kwargs)
+    msg = resp.choices[0].message
+    reply = (getattr(msg, "content", None) or getattr(msg, "reasoning_content", None) or "").strip()
     return {"ok": True, "reply": reply}
 
 

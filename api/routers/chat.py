@@ -6,7 +6,9 @@ import re
 import threading
 import time
 import uuid
+from dataclasses import is_dataclass, replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any, Literal
 from urllib.parse import quote, unquote
 
@@ -19,6 +21,7 @@ from api.chat_render import enrich_messages_with_reference_render
 from api.contracts.research_agent import ResearchAgentRequest, ResearchAgentResponse
 from api.deps import get_chat_store, get_settings, load_prefs
 from api.internal_access import require_management_api
+from api.rate_limit import require_generation_rate_limit
 from api.upload_limits import (
     is_probably_pdf,
     max_chat_upload_files,
@@ -37,6 +40,8 @@ from api.routers.library import (
 from kb.file_ops import _path_exists
 from kb.agent.runner import run_research_agent
 from kb.agent.schema import validate_agent_trace
+from kb.agent.source_summary import build_agent_source_summary
+from kb.generation_agent_finalize_runtime import _gen_compact_agent_trace
 from kb.maintenance import create_auto_snapshot
 from kb.paper_guide_provenance import _resolve_paper_guide_md_path
 from kb.path_safety import (
@@ -55,8 +60,14 @@ from kb.path_safety import (
     verified_image_bytes_mime,
 )
 from kb.pdf_tools import ensure_dir
+from kb.library_store import LibraryStore
 from kb.reader_session_store import ReaderSessionStore
 from kb.research_note import research_note_docx, research_note_filename
+from kb.research_note_bibtex import (
+    build_research_note_bibtex,
+    compose_research_note_markdown_with_sources,
+    research_note_bibtex_filename,
+)
 from kb.research_note_evidence import (
     RESEARCH_NOTE_EVIDENCE_MAINTENANCE_VERSION,
     RESEARCH_NOTE_EVIDENCE_SYSTEM_RETRY_REASONS,
@@ -190,6 +201,24 @@ class AppendMsgBody(BaseModel):
     content: str = Field(..., max_length=_CHAT_MESSAGE_MAX_CHARS)
 
 
+class LocalEvidenceTurnBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    prompt: str = Field(..., min_length=1, max_length=_CHAT_MESSAGE_MAX_CHARS)
+    top_k: int = Field(6, ge=1, le=20)
+    query_scope: str = Field("", max_length=40)
+    prompt_context: dict[str, Any] | None = None
+    source_lock_path: str = Field("", max_length=_CHAT_SOURCE_PATH_MAX_CHARS)
+    source_lock_name: str = Field("", max_length=_CHAT_SOURCE_NAME_MAX_CHARS)
+
+    @field_validator("prompt_context")
+    @classmethod
+    def _validate_prompt_context(cls, value: Any) -> dict[str, Any] | None:
+        if value is None:
+            return None
+        return _bounded_dict(value, name="prompt_context", max_json_chars=_CHAT_STATE_MAX_JSON_CHARS)
+
+
 class UpdateMsgBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
@@ -213,6 +242,9 @@ class ResearchNoteExportBody(BaseModel):
 
     title: str = Field(..., min_length=1, max_length=_CHAT_TITLE_MAX_CHARS)
     content_markdown: str = Field(..., min_length=1, max_length=_CHAT_RESEARCH_NOTE_MAX_CHARS)
+    source_state: dict[str, Any] = Field(default_factory=dict)
+    include_sources_appendix: bool = False
+    locale: str = Field("zh", max_length=16)
 
     @field_validator("title", "content_markdown")
     @classmethod
@@ -221,6 +253,39 @@ class ResearchNoteExportBody(BaseModel):
         if not clean:
             raise ValueError("value must not be blank")
         return clean
+
+    @field_validator("source_state")
+    @classmethod
+    def _validate_export_source_state(cls, value: Any) -> dict[str, Any]:
+        return _bounded_dict(
+            value if value is not None else {},
+            name="source_state",
+            max_json_chars=_CHAT_RESEARCH_NOTE_SOURCE_STATE_MAX_JSON_CHARS,
+        )
+
+
+class ResearchNoteBibtexExportBody(BaseModel):
+    model_config = ConfigDict(extra="ignore")
+
+    title: str = Field(..., min_length=1, max_length=_CHAT_TITLE_MAX_CHARS)
+    source_state: dict[str, Any] = Field(default_factory=dict)
+
+    @field_validator("title")
+    @classmethod
+    def _strip_bibtex_title(cls, value: str) -> str:
+        clean = str(value or "").replace("\x00", "").strip()
+        if not clean:
+            raise ValueError("title must not be blank")
+        return clean
+
+    @field_validator("source_state")
+    @classmethod
+    def _validate_bibtex_source_state(cls, value: Any) -> dict[str, Any]:
+        return _bounded_dict(
+            value if value is not None else {},
+            name="source_state",
+            max_json_chars=_CHAT_RESEARCH_NOTE_SOURCE_STATE_MAX_JSON_CHARS,
+        )
 
 
 class ResearchNoteEvidenceContextBody(BaseModel):
@@ -1403,7 +1468,11 @@ def _save_chat_image(*, raw_name: str, data: bytes, sha1: str) -> dict:
     }
 
 
-@router.post("/chat/research-agent", response_model=ResearchAgentResponse)
+@router.post(
+    "/chat/research-agent",
+    response_model=ResearchAgentResponse,
+    dependencies=[Depends(require_generation_rate_limit)],
+)
 def run_chat_research_agent(body: ResearchAgentRequest) -> ResearchAgentResponse:
     query = str(body.query or body.prompt or "").strip()
     if not query:
@@ -1429,10 +1498,30 @@ def run_chat_research_agent(body: ResearchAgentRequest) -> ResearchAgentResponse
     return ResearchAgentResponse.model_validate(payload)
 
 
+def _load_library_citation_records_safely(limit: int = 5000) -> list[dict[str, Any]]:
+    try:
+        settings = get_settings()
+        lib_db = getattr(settings, "library_db_path", None)
+        if lib_db:
+            return LibraryStore(lib_db).list_citation_records(limit=limit)
+    except Exception:
+        pass
+    return []
+
+
 @router.post("/chat/research-note/export")
 def export_chat_research_note(body: ResearchNoteExportBody):
+    markdown_body = body.content_markdown
+    if body.include_sources_appendix and body.source_state:
+        markdown_body, _ = compose_research_note_markdown_with_sources(
+            body.content_markdown,
+            body.source_state,
+            library_records=_load_library_citation_records_safely(),
+            include_sources_appendix=True,
+            locale=body.locale,
+        )
     try:
-        content = research_note_docx(body.title, body.content_markdown)
+        content = research_note_docx(body.title, markdown_body)
     except Exception as exc:
         raise HTTPException(500, "research note export failed") from exc
     filename = research_note_filename(body.title)
@@ -1445,6 +1534,47 @@ def export_chat_research_note(body: ResearchNoteExportBody):
                 f'attachment; filename="{ascii_filename}"; '
                 f"filename*=UTF-8''{quote(filename)}"
             ),
+        },
+    )
+
+
+@router.post("/chat/research-note/export-markdown")
+def export_chat_research_note_markdown(body: ResearchNoteExportBody):
+    markdown_body, citekey_count = compose_research_note_markdown_with_sources(
+        body.content_markdown,
+        body.source_state,
+        library_records=_load_library_citation_records_safely() if body.include_sources_appendix else None,
+        include_sources_appendix=bool(body.include_sources_appendix),
+        locale=body.locale,
+    )
+    return {
+        "markdown": markdown_body,
+        "citekey_count": citekey_count,
+    }
+
+
+@router.post("/chat/research-note/export-bibtex")
+def export_chat_research_note_bibtex(body: ResearchNoteBibtexExportBody):
+    library_records = _load_library_citation_records_safely()
+    try:
+        bib_text, entry_count = build_research_note_bibtex(
+            body.title,
+            body.source_state,
+            library_records=library_records,
+        )
+    except Exception as exc:
+        raise HTTPException(500, "research note BibTeX export failed") from exc
+    filename = research_note_bibtex_filename(body.title)
+    ascii_filename = research_note_bibtex_filename(body.title.encode("ascii", "ignore").decode())
+    return Response(
+        content=bib_text.encode("utf-8"),
+        media_type="application/x-bibtex; charset=utf-8",
+        headers={
+            "Content-Disposition": (
+                f'attachment; filename="{ascii_filename}"; '
+                f"filename*=UTF-8''{quote(filename)}"
+            ),
+            "X-KB-Bibtex-Count": str(entry_count),
         },
     )
 
@@ -3044,6 +3174,26 @@ def create_conversation(body: CreateConvBody):
     return {"id": conv_id}
 
 
+@router.get("/conversations/search")
+def search_conversations(
+    q: str = Query("", max_length=_CHAT_TITLE_MAX_CHARS),
+    project_id: str | None = Query(None, max_length=120),
+    include_archived: bool = True,
+    limit: int = Query(20, ge=1, le=50),
+):
+    clean_q = str(q or "").strip()
+    pid = str(project_id).strip() or None if isinstance(project_id, str) else None
+    if not clean_q:
+        return {"query": "", "items": []}
+    items = get_chat_store().search_conversations(
+        clean_q,
+        project_id=pid,
+        include_archived=bool(include_archived),
+        limit=int(limit or 20),
+    )
+    return {"query": clean_q, "items": items}
+
+
 @router.get("/conversations/{conv_id}")
 def get_conversation(conv_id: str):
     conv = get_chat_store().get_conversation(conv_id)
@@ -3193,6 +3343,38 @@ def get_message_agent_trace(msg_id: int, conv_id: str = Query("")):
     }
 
 
+def _settings_without_llm_keys(settings: Any) -> Any:
+    if is_dataclass(settings):
+        return replace(
+            settings,
+            text_api_key=None,
+            vision_api_key=None,
+            auto_route=False,
+            query_expansion_enabled=False,
+            agent_web_search_enabled=False,
+            agent_web_search_api_key=None,
+        )
+    ns = SimpleNamespace(**dict(getattr(settings, "__dict__", {}) or {}))
+    ns.text_api_key = None
+    ns.vision_api_key = None
+    ns.api_key = None
+    ns.auto_route = False
+    ns.query_expansion_enabled = False
+    ns.agent_web_search_enabled = False
+    ns.agent_web_search_api_key = None
+    return ns
+
+
+def _is_default_conversation_title(raw_title: str) -> bool:
+    clean = " ".join(str(raw_title or "").split()).strip()
+    if not clean:
+        return True
+    low = clean.lower()
+    if clean in {"新会话", "新对话"} or low in {"new chat", "new conversation"}:
+        return True
+    return clean.startswith("新会话 ·") or low.startswith("new conversation ·")
+
+
 @router.post("/conversations/{conv_id}/messages")
 def append_message(conv_id: str, body: AppendMsgBody):
     store = get_chat_store()
@@ -3200,6 +3382,145 @@ def append_message(conv_id: str, body: AppendMsgBody):
         raise HTTPException(404, "conversation not found")
     msg_id = store.append_message(conv_id, body.role, body.content)
     return {"id": msg_id}
+
+
+def _build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any], list[str]]:
+    numbered_hits: list[dict[str, Any]] = []
+    slots: list[dict[str, Any]] = []
+    canonical_paths: list[str] = []
+    for idx, raw_hit in enumerate(hits, start=1):
+        hit = dict(raw_hit)
+        meta = dict(hit.get("meta") or {}) if isinstance(hit.get("meta"), dict) else {}
+        meta["ref_answer_citation_num"] = idx
+        hit["meta"] = meta
+        numbered_hits.append(hit)
+        src_path = str(meta.get("source_path") or hit.get("source_path") or "").strip()
+        src_name = str(meta.get("source_name") or hit.get("source_name") or "").strip()
+        canonical_paths.append(src_path)
+        slots.append({
+            "claim_type": "paper_evidence",
+            "preferred_system": "system_a",
+            "topic": str(meta.get("heading_path") or src_name or ""),
+            "candidate_hits": [idx],
+            "source_path": src_path,
+            "source_name": src_name,
+            "heading_path": str(meta.get("heading_path") or ""),
+            "evidence_quote": str(hit.get("text") or "")[:900],
+            "block_id": str(meta.get("block_id") or ""),
+            "anchor_id": str(meta.get("anchor_id") or ""),
+            "anchor_kind": str(meta.get("anchor_kind") or ""),
+            "page_start": meta.get("page_start"),
+            "page_end": meta.get("page_end"),
+        })
+    budget_n = max(4, len(numbered_hits))
+    plan = {
+        "version": 1,
+        "source": "local_evidence_turn",
+        "intent": "direct_local_evidence",
+        "system_a_enabled": True,
+        "system_b_enabled": False,
+        "budget": {"system_a": budget_n, "system_b": 0},
+        "per_paragraph_budget": {"system_a": budget_n, "system_b": 0},
+        "route_policy": {
+            "system_a": "retrieved_paper_text_only",
+            "system_b": "disabled",
+        },
+        "slots": slots,
+    }
+    return numbered_hits, plan, canonical_paths
+
+
+@router.post(
+    "/conversations/{conv_id}/local-evidence-turn",
+    dependencies=[Depends(require_generation_rate_limit)],
+)
+def run_conversation_local_evidence_turn(conv_id: str, body: LocalEvidenceTurnBody):
+    clean_prompt = str(body.prompt or "").replace("\x00", "").strip()
+    if not clean_prompt:
+        raise HTTPException(400, "prompt required")
+    store = get_chat_store()
+    conv = store.get_conversation(conv_id)
+    if conv is None:
+        raise HTTPException(404, "conversation not found")
+
+    is_first_turn = len(store.get_messages(conv_id, limit=1)) == 0
+    source_lock_path = str(body.source_lock_path or "").strip()
+    source_lock_name = str(body.source_lock_name or "").strip()
+    if source_lock_path:
+        source_lock_path = _resolve_allowed_paper_guide_source_path(source_lock_path)
+    elif str(conv.get("mode") or "").strip().lower() == "paper_guide":
+        bound_path = str(conv.get("bound_source_path") or "").strip()
+        if bound_path:
+            source_lock_path = bound_path
+            source_lock_name = source_lock_name or str(conv.get("bound_source_name") or "").strip()
+
+    user_msg_id = store.append_message(conv_id, "user", clean_prompt)
+    local_settings = _settings_without_llm_keys(get_settings())
+    payload = run_research_agent(
+        clean_prompt,
+        db_dir=local_settings.db_dir,
+        settings=local_settings,
+        top_k=max(1, min(20, int(body.top_k or 6))),
+        temperature=0.0,
+        max_tokens=1200,
+        query_scope=str(body.query_scope or ""),
+        selected_research_context=body.prompt_context or {},
+        current_source_path=source_lock_path,
+        current_source_name=source_lock_name,
+        external_supplement_mode="disabled",
+    )
+    answer = str(payload.get("answer") or "").strip()
+    raw_trace = payload.get("agent_trace") if isinstance(payload.get("agent_trace"), dict) else {}
+    raw_hits = [h for h in list(payload.get("hits") or []) if isinstance(h, dict)]
+    hits, citation_plan, canonical_paths = _build_local_evidence_system_a_plan(raw_hits)
+
+    assistant_msg_id = store.append_message(conv_id, "assistant", answer)
+    compact_trace = _gen_compact_agent_trace(raw_trace)
+    source_summary = build_agent_source_summary(compact_trace) if compact_trace else {}
+    meta_payload: dict[str, Any] = {
+        "agent_trace": compact_trace,
+        "agent_mode": "research_agent",
+        "local_evidence_only": True,
+        "answer_quality": {
+            "minimum_ok": True,
+            "has_hits": bool(hits),
+            "citation_plan": citation_plan if hits else {},
+        },
+    }
+    if canonical_paths:
+        meta_payload["canonical_hit_paths"] = canonical_paths
+    if source_summary:
+        meta_payload["agent_source_summary"] = source_summary
+    store.merge_message_meta(assistant_msg_id, meta_payload)
+
+    if hits:
+        prompt_sig = hashlib.sha1(clean_prompt.encode("utf-8", errors="ignore")).hexdigest()[:16]
+        scores = [float(h.get("score") or 0.0) for h in hits]
+        store.upsert_message_refs(
+            user_msg_id=user_msg_id,
+            conv_id=conv_id,
+            prompt=clean_prompt,
+            prompt_sig=prompt_sig,
+            hits=hits,
+            scores=scores,
+            used_query=clean_prompt,
+            used_translation=False,
+        )
+
+    if is_first_turn and _is_default_conversation_title(str(conv.get("title") or "")):
+        auto_title = " ".join(clean_prompt.split())[:48]
+        if auto_title:
+            store.set_title(conv_id, auto_title)
+
+    return {
+        "conversation_id": conv_id,
+        "user_message_id": int(user_msg_id),
+        "assistant_message_id": int(assistant_msg_id),
+        "answer": answer,
+        "agent_trace": compact_trace,
+        "agent_source_summary": source_summary,
+        "hit_count": len(hits),
+    }
 
 
 @router.patch("/messages/{msg_id}")

@@ -34,6 +34,7 @@ def reconcile_citation_markers(
         for row in details
         if isinstance(row, dict) and row.get("anchor")
     }
+    cards={str(row.get('anchor') or ''):row for row in details if isinstance(row,dict)}
 
     def replace(match: re.Match[str]) -> str:
         if numeric_marker_is_content(body, match.start()):
@@ -41,7 +42,14 @@ def reconcile_citation_markers(
         number = int(match.group(1))
         anchor = match.group(2)
         if anchor:
-            return match.group(0) if anchors.get(anchor) == number else ""
+            if anchors.get(anchor) != number:
+                return ''
+            row=cards[anchor]
+            if row.get('evidence_source')=='verified_source_excerpt' and row.get('heading_path') and '"source:' in match[0]:
+                title=f"source: {row.get('source_name') or ''} | ref {number} | {row['heading_path']}"
+                title=title.replace('"',"'").replace('\n',' ')
+                return f'[{number}](#{anchor} "{title}")'
+            return match.group(0)
         if body[match.end() :].startswith("("):
             return match.group(0)  # External URLs/ordinary Markdown links.
         # Only generation's document numbers are protocol. Arrays, years and

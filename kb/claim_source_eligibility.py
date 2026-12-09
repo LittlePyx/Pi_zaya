@@ -6,14 +6,19 @@ import re
 def retrieval_limit_claim(claim: str) -> bool:
     """An evidence-window limitation cannot be supported as a paper assertion."""
     plain = re.sub(r'^[\s*#>\-]+', '', str(claim or ''))
+    if re.search(r'(?:当前|本轮)(?:引用|检索)(?:到的)?(?:证据|片段|内容|结果)(?:仅|只)(?:给出|包含|展示|提供)', plain):
+        return True
+    if re.search(r'\bretrieved\s+(?:text|fragment|snippet|passage)\s+(?:cuts?\s+off|ends?\s+before|is\s+truncated)\b', plain, re.I) and re.search(r'\bnot\s+(?:stated|shown|given)\s+in\s+the\s+retrieved\s+evidence\b', plain, re.I):
+        return True
     return bool(re.match(
-        r'(?:not\s+(?:directly\s+)?(?:stated|specified|provided|shown|reported)\s+in\s+'
+        r'(?:(?:the\s+)?missing\s+(?:retrieved\s+)?(?:snippets?|excerpts?|passages?|evidence)\s+(?:do\s+not|does\s+not|cannot)\s+(?:prove|establish|show|confirm)\b|'
+        r'not\s+(?:directly\s+)?(?:stated|specified|provided|shown|reported)\s+in\s+'
         r'(?:the\s+)?(?:(?:current|currently|selected)\s+)?(?:retrieved|cited)\s+'
         r'(?:evidence|snippets?|excerpts?|passages?)\s*[:：]|'
         r'(?:the\s+)?(?:(?:current|currently)\s+)?(?:retrieved|cited|selected|provided)\s+'
         r'(?:(?:retrieved|cited|selected|provided)\s+)?(?:evidence|snippets?|excerpts?|passages?)\s+'
         r'(?:cannot|can\x27t|does\s+not|do\s+not|doesn\x27t|don\x27t)\s+'
-        r'(?:establish|confirm|determine|prove|support|provide|show|specify|state|describe|detail|report|give|contain|include)\b|'
+        r'(?:(?:fully|directly|reliably)\s+)?(?:establish|confirm|determine|prove|support|provide|show|specify|state|describe|detail|report|give|contain|include)\b|'
         r'(?:the\s+)?(?:current\s+)?(?:retrieved|cited|selected|provided)\s+'
         r'(?:evidence|snippets?|excerpts?|passages?)\s+(?:contains?|includes?|reports?)\s+no\b|'
         r'no\s+(?:retrieved|cited|selected|provided)\s+(?:snippet|excerpt|passage)\s+'
@@ -24,6 +29,7 @@ def retrieval_limit_claim(claim: str) -> bool:
         r'this\s+is\s+(?:a|the)\s+boundary\s+of\s+(?:the\s+)?(?:retrieved|selected|cited)\s+(?:snippets|excerpts|passages|evidence)\b|'
         r'absence\s+of\s+[^.!?]{0,160}\s+in\s+(?:these|the\s+(?:retrieved|selected|cited))\s+'
         r'(?:snippets|excerpts|passages)\s+does\s+not\s+(?:prove|establish|show)\b|'
+        r'(?:这段|该段|上述)(?:证据|检索片段|引用片段)(?:并)?(?:没有|未|无法|不能)(?:直接)?(?:说明|表明|证明|给出|支持)|'
         r'(?:当前|本轮)(?:引用|检索)(?:到的)?(?:证据|片段|内容|结果)'
         r'(?:并)?(?:无法|不能|不足以|未直接|未|没有))', plain, re.I,
     ))

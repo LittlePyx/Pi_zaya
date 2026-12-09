@@ -553,3 +553,35 @@ test('api request wrapper preserves AbortError for intentionally cancelled reque
   expect(result.name).toBe('AbortError')
   expect(result.message).not.toBe(result.expected)
 })
+
+test('responseError surfaces Retry-After seconds on 429 rate-limit responses', async ({ page }) => {
+  const seenBodies: string[] = []
+  await installClientMocks(page, seenBodies)
+  await page.goto('/')
+
+  const result = await page.evaluate(async () => {
+    const { responseError } = await import('/src/api/client.ts')
+    const response = new Response(
+      JSON.stringify({ detail: 'Generation rate limit exceeded' }),
+      {
+        status: 429,
+        statusText: 'Too Many Requests',
+        headers: {
+          'content-type': 'application/json',
+          'retry-after': '37',
+        },
+      },
+    )
+    const err = await responseError(response)
+    return {
+      message: err.message,
+      status: err.status ?? 0,
+      retryAfterSeconds: err.retryAfterSeconds ?? -1,
+    }
+  })
+
+  expect(result.status).toBe(429)
+  expect(result.retryAfterSeconds).toBe(37)
+  expect(result.message).toContain('Generation rate limit exceeded')
+  expect(result.message).toContain('(retry after 37s)')
+})

@@ -13,7 +13,11 @@ from kb.evidence_term_mapping import evidence_alignment_tokens, specific_method_
 from kb.source_blocks import load_source_blocks_cached, normalize_match_text
 from kb.source_passage_evidence import claim_passage_concepts_covered
 from kb.claim_source_scope import explicit_owned_comparison_clause, owned_source_body_claim
-from kb.explicit_source_attribution import source_attribution_covered
+from kb.explicit_source_attribution import source_attribution_covered, section_location_covered
+from kb.provided_premises import supplied_passage_prefix
+from kb.theory_evidence import _verified_display_formula_origin
+from kb.quoted_source_detail import quoted_detail_context,literal_detail_candidates
+from api.declared_training_role import retain_declared_training_role,retain_declared_unpaired_observations
 
 
 def message_citation_plan(rec: dict | None) -> dict:
@@ -31,6 +35,8 @@ def message_citation_plan(rec: dict | None) -> dict:
 
 def _supports(claim: str, quote: str, heading: str, source: str, *, binding_meta: dict | None = None) -> bool:
     claim = explicit_owned_comparison_clause(claim, source)
+    if not section_location_covered(claim, heading):
+        return False
     # Related summary-statistic prose cannot substitute for a target theorem.
     if not source_attribution_covered(claim, quote, source):
         return False
@@ -88,7 +94,7 @@ def _slot_supports(claim: str, slot: dict) -> bool:
     if slot.get("block_id") and not passage:
         return False
     if slot.get("evidence_selection_reason") == "claim_source_passage":
-        return bool(passage) and _passage_supports(claim, passage, str(slot.get("source_name") or ""))
+        return bool(passage) and _passage_supports(claim, passage, str(slot.get("source_name") or ""),source_path=str(slot.get('source_path') or ''))
     quote = passage["text"] if passage else str(slot.get("evidence_quote") or "")
     if passage and _support_score(owned_source_body_claim(claim, str(slot.get('source_name') or slot.get('source_path') or '')), quote) < 5:
         return False
@@ -131,26 +137,39 @@ def with_verified_slot_origin(detail: dict, slot: dict) -> dict:
     return {**detail, 'citation_plan_evidence_selection_reason': reason}
 
 
-def keep_verified_occurrence_excerpt(detail: dict, slots: list[dict]) -> bool:
-    """Do not replace a supported occurrence with another claim's window."""
+def keep_verified_occurrence_excerpt(detail: dict, slots: list[dict]) -> dict | None:
+    """Keep this occurrence's verified block through lossy card compaction.
+
+    Restore only a supplied, literal span of the very same physical block when
+    the compact preview lost a premise. All ordinary support gates still run.
+    """
     if detail.get('is_inpaper') or detail.get('citation_route')!='system_a' or detail.get('evidence_source')!='verified_source_excerpt':
-        return False
+        return None
     source=str(detail.get('source_path') or '')
     current=_literal_verified_passage({**detail,'text':detail.get('evidence_quote')},source)
     claim=str(detail.get('answer_claim') or '')
     if not current or not claim:
-        return False
-    matched=False
+        return None
+    from api.citation_occurrence_support import verified_occurrence_candidates
     for slot in slots:
         if _canonical_source_path_identity(str(slot.get('source_path') or ''))!=_canonical_source_path_identity(source):
             continue
         planned=_literal_verified_passage({**slot,'text':slot.get('evidence_quote')},source)
-        if planned and all(planned.get(k)==current.get(k) for k in ('block_id','anchor_id','heading_path','page_start','page_end')):
-            matched=True;break
-    if not matched:
-        return False
-    from api.citation_occurrence_support import verified_occurrence_candidates
-    return bool(verified_occurrence_candidates(detail,[detail],claim))
+        if not planned or any(planned.get(k)!=current.get(k) for k in ('block_id','anchor_id','heading_path','page_start','page_end')):
+            continue
+        if verified_occurrence_candidates(detail,[detail],claim):
+            return dict(detail)
+        quotes=[planned['text']]
+        if detail.get('reader_evidence_source') in {'verified_source_block','citation_plan_located_block'}:
+            quotes.append(str(detail.get('reader_evidence_quote') or ''))
+        for quote in dict.fromkeys(quotes):
+            if not 40<=len(quote)<=1800:
+                continue
+            restored={**detail, **{key:quote for key in ('evidence_quote','card_evidence','raw','summary_line')},
+                      'source_excerpt_previous_quote':detail.get('evidence_quote')}
+            if _literal_verified_passage({**restored,'text':quote},source) and verified_occurrence_candidates(restored,[restored],claim):
+                return restored
+    return None
 
 
 def _declared_source_passages(slot: dict) -> list[dict]:
@@ -195,7 +214,7 @@ def _retrieved_passages(slots: list[dict], hits: list[dict], source: str) -> dic
         if _canonical_source_path_identity(str(meta.get("source_path") or "")) != identity:
             continue
         for raw in meta.get("source_passages") or []:
-            if isinstance(raw, dict) and (passage := _verified_passage(raw, source)):
+            if isinstance(raw, dict) and (passage := _verified_passage(supplied_passage_prefix(raw), source)):
                 result[str(passage["block_id"])] = passage
     for slot in slots:
         for passage in _declared_source_passages(slot):
@@ -215,7 +234,7 @@ def _passage_slot(parent: dict, passage: dict, number: int) -> dict:
     }
 
 
-def _passage_supports(claim: str, passage: dict, source_name: str) -> bool:
+def _passage_supports(claim: str, passage: dict, source_name: str, *, source_path: str='') -> bool:
     # Keep source ownership checks while requiring the body to meet the
     # existing score independently of titles and section headings.
     text = passage["text"]
@@ -224,7 +243,9 @@ def _passage_supports(claim: str, passage: dict, source_name: str) -> bool:
     # all remaining actions, objects and other method names still pass both
     # body support and binding gates without help from the heading.
     body_claim = owned_source_body_claim(claim, source_name)
-    return _support_score(body_claim, text) >= 5 and _supports(body_claim, text, "", source_name)
+    proof=_verified_display_formula_origin(body_claim,passage,source_path or str(passage.get('source_path') or ''))
+    verified=_verified_passage(passage,source_path) if source_path else {}
+    return _support_score(body_claim, text) >= 5 and _supports(body_claim, text, str(verified.get('heading_path') or ''), source_name,binding_meta=proof)
 
 
 def _deduplicate_verified_slots(slots: list[dict]) -> list[dict]:
@@ -297,7 +318,15 @@ def prepare_claim_passage_plan(rec: dict, ref_pack: dict | None, answer: str) ->
             added = True
         elif not full and slot.pop("citation_plan_full_evidence_quote", None) is not None:
             added = True
-    for claim in [*_claim_units(answer), *cited_table_cell_claims(answer)]:
+    units=[*_claim_units(answer), *cited_table_cell_claims(answer)]
+    for marker in re.finditer(r'(?<!\[)\[(\d{1,4})\](?!\])',answer):
+        if not numeric_marker_is_content(answer,marker.start()):
+            context=_citation_claim_context(answer,marker.start(),marker.end())
+            if context.startswith('$$') and context.endswith('$$'):
+                units.append(context+f'\n\n原文等式 / Source equation [{marker[1]}].')
+            elif quoted_detail_context(answer,marker.start(),marker.end()):
+                units.append(context)
+    for claim in units:
         for marker in re.finditer(r"(?<!\[)\[(\d{1,4})\](?!\])", claim):
             if numeric_marker_is_content(claim, marker.start()):
                 continue
@@ -335,13 +364,14 @@ def prepare_claim_passage_plan(rec: dict, ref_pack: dict | None, answer: str) ->
             # A related heading cannot make an unrelated body support a claim.
             candidates = {key: passage for key, passage in _retrieved_passages(
                 source_slots, hits, str(source_slots[0]["source_path"])
-            ).items() if _passage_supports(local_claim, passage, str(source_slots[0].get("source_name") or ""))}
+            ).items() if _passage_supports(local_claim, passage, str(source_slots[0].get("source_name") or ""),source_path=str(source_slots[0]['source_path']))}
+            candidates=literal_detail_candidates(local_claim,candidates)
             if not candidates:
                 for slot in source_slots:
                     parent = _verified_passage({**slot, 'text': slot.get('evidence_quote')}, str(slot.get('source_path') or ''))
                     if parent and 40 <= len(parent['source_block_text']) <= 1800:
                         full = {**parent, 'text': parent['source_block_text']}
-                        if _passage_supports(local_claim, full, str(slot.get('source_name') or '')):
+                        if _passage_supports(local_claim, full, str(slot.get('source_name') or ''),source_path=str(slot['source_path'])):
                             candidates[str(full['block_id'])] = full
             # Multiple physically different matches are ambiguous; never pick
             # a page by retrieval order or turn a namesake paper into evidence.
@@ -379,6 +409,10 @@ def prepare_claim_passage_render(rec: dict, ref_pack: dict | None, answer: str) 
     """
     if not isinstance(ref_pack, dict):
         return rec, answer
+    from kb.loss_identity_scope import prune_unverified_scope_assertions
+    answer=prune_unverified_scope_assertions(answer,message_citation_plan(rec))
+    answer=retain_declared_training_role(rec,ref_pack,answer)
+    answer=retain_declared_unpaired_observations(rec,ref_pack,answer)
     canonical = list((rec.get("meta") or {}).get("canonical_hit_paths") or [])
     slots = [dict(s) for s in message_citation_plan(rec).get("slots", []) if isinstance(s, dict)]
     insertions = []
@@ -439,7 +473,7 @@ def prepare_claim_passage_render(rec: dict, ref_pack: dict | None, answer: str) 
                 full_matches = [(slot, {**p, 'text': p['source_block_text']}) for slot, p in verified
                                 if 40 <= len(p['source_block_text']) <= 1800
                                 and losses <= set(re.findall(r'\bL\s*(\d+)\b', p['source_block_text'], re.I))
-                                and _passage_supports(claim, {**p, 'text': p['source_block_text']}, str(slot.get('source_name') or ''))
+                                and _passage_supports(claim, {**p, 'text': p['source_block_text']}, str(slot.get('source_name') or ''),source_path=str(slot['source_path']))
                                 and all(_slot_supports(c, {**slot, 'evidence_quote': p['source_block_text']}) for c in slot.get('passage_bound_claims', []))]
                 if len({p['block_id'] for _, p in full_matches}) == 1:
                     slot, p = full_matches[0]

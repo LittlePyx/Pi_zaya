@@ -1,10 +1,36 @@
 from __future__ import annotations
+
+from kb.render_computation_cache import memoize_render_computation
 from kb.explicit_technique_enumeration import technique_pair_quantities
 
 import difflib
 import re
+import unicodedata
 from decimal import Decimal, InvalidOperation
 from functools import lru_cache
+
+
+_BINDING_UNICODE_HYPHEN_RE = re.compile(r"[\u2010-\u2015\u2212]")
+_LOCAL_EVIDENCE_PROVENANCE_PREFIX_RE = re.compile(
+    r"^\s*(?:[-*+]\s+)?(?:\*\*[^*\n]{2,200}\*\*|[^\n（(—–]{3,180}?)\s*"
+    r"[（(][^()\n（）]{1,160}?(?:第\s*\d+\s*页|\bp\.?\s*\d+)\s*[）)]\s*"
+    r"(?:——|--|—|–)\s*"
+)
+
+
+def _normalize_binding_unicode(value: object) -> str:
+    s = str(value or "")
+    if not s:
+        return ""
+    if not s.isascii():
+        s = unicodedata.normalize("NFKC", s)
+        s = _BINDING_UNICODE_HYPHEN_RE.sub("-", s)
+    return s
+
+
+def _strip_local_evidence_provenance_prefix(text: str) -> str:
+    stripped = _LOCAL_EVIDENCE_PROVENANCE_PREFIX_RE.sub("", str(text or "")).strip()
+    return stripped if len(stripped) >= 12 else str(text or "").strip()
 
 from kb.evidence_term_mapping import (
     evidence_alignment_tokens,
@@ -16,7 +42,7 @@ from kb.claim_polarity_guard import claim_polarity_conflicts
 from kb.training_information_relation import training_information_relation_covered
 from kb.explicit_training_assignments import explicit_training_assignments_covered, named_equation_covered, noise_augmentation_training_covered, prediction_average_covered
 from kb.explicit_noise_relations import IID_PATTERN, iid_relation_covered, known_noise_model_covered, named_synthetic_sample_covered, sampling_ability_covered
-from kb.theory_evidence import conditional_noise_domain_surface
+from kb.theory_evidence import conditional_noise_domain_surface, literal_display_equation_covered
 from kb.claim_source_eligibility import retrieval_limit_claim
 from kb.claim_source_scope import explicit_owned_comparison_clause
 from kb.explicit_claim_metrics import named_metrics_covered, qualitative_outperformance_covered
@@ -200,6 +226,7 @@ _EXPLICIT_CLAIM_RELATION_REQUIREMENTS: tuple[tuple[re.Pattern, re.Pattern], ...]
 )
 
 
+@memoize_render_computation
 def explicit_claim_relations_covered(claim: str, evidence: str) -> bool:
     """Reject a strong answer relation unless the evidence states that relation."""
 
@@ -269,7 +296,7 @@ _SYSTEM_A_DOMAIN_PATTERNS: tuple[tuple[str, re.Pattern], ...] = (
     (
         "deep learning",
         re.compile(
-            r"(?i)\bdeep\s+learning\b|\bneural\s+network\b|"
+            r"(?i)\bdeep\s+learning\b|\bneural\s+networks?\b|\bdenoising\s+NN\b|"
             r"\btransformer\s+networks?\b|深度学习|神经网络"
         ),
     ),
@@ -1240,6 +1267,8 @@ def _specific_system_a_support_relation(
     *,
     prefer_zh: bool,
 ) -> str:
+    if literal_display_equation_covered(claim,evidence):
+        return ('该公式逐项对应已核验原文，操作数、条件变量与运算符均相同。' if prefer_zh else 'The displayed formula matches the verified source, including its operands, conditioning variables and operators.')
     claim_low = str(claim or "").lower()
     evidence_low = str(evidence or "").lower()
     if (
@@ -1304,7 +1333,12 @@ def assess_system_a_hit_binding(
     evidence_quote: str,
     source_name: str,
 ) -> dict:
-    claim = re.sub(r"\s+", " ", normalize_inline_markdown(str(answer_claim or ""))).strip()
+    raw_claim_norm = _strip_local_evidence_provenance_prefix(_normalize_binding_unicode(answer_claim))
+    claim = re.sub(r"\s+", " ", normalize_inline_markdown(raw_claim_norm)).strip()
+    claim = _strip_local_evidence_provenance_prefix(claim)
+    source_name = _normalize_binding_unicode(source_name)
+    heading = _normalize_binding_unicode(heading)
+    evidence_quote = _normalize_binding_unicode(evidence_quote)
     claim = explicit_owned_comparison_clause(claim, source_name)
     if retrieval_limit_claim(claim):
         return {'status':'candidate','confidence':0.0,'suppress_link':True,
@@ -1317,7 +1351,7 @@ def assess_system_a_hit_binding(
     # chose an earlier sentence for navigation/display.
     plan_binding_evidence = ""
     if (meta or {}).get("citation_plan_evidence_authoritative"):
-        plan_binding_evidence = str(
+        plan_binding_evidence = _normalize_binding_unicode(
             (meta or {}).get("citation_plan_full_evidence_quote") or ""
         ).strip()
     # A hierarchical heading often starts with the paper title. That title
@@ -1327,14 +1361,25 @@ def assess_system_a_hit_binding(
     # earlier source-grounded relation produced by the citation planner, so it
     # remains a secondary binding surface.
     binding_heading = _binding_heading_context(heading, source_name)
-    evidence_body_surface = " ".join(
-        [
-            str(evidence_quote or ""),
-            plan_binding_evidence,
-            str((hit or {}).get("text") or ""),
-            binding_heading,
-            str((meta or {}).get("why_line") or ""),
-        ]
+    ref_deep_snippets = ""
+    if str((meta or {}).get("evidence_source") or "") != "verified_source_excerpt":
+        ref_deep_snippets = " ".join(
+            str(item or "").strip()
+            for key in ("ref_show_snippets", "ref_snippets")
+            for item in list((meta or {}).get(key) or [])
+            if str(item or "").strip()
+        )
+    evidence_body_surface = _normalize_binding_unicode(
+        " ".join(
+            [
+                str(evidence_quote or ""),
+                plan_binding_evidence,
+                str((hit or {}).get("text") or ""),
+                ref_deep_snippets,
+                binding_heading,
+                str((meta or {}).get("why_line") or ""),
+            ]
+        )
     )
     evidence_surface = " ".join(
         [evidence_body_surface, str(heading or ""), str(source_name or "")]
@@ -2117,7 +2162,8 @@ def assess_system_a_hit_binding(
         else:
             quote = re.sub(r"\s+", " ", str(evidence_quote or "")).strip()
             if len(quote) > 140:
-                quote = quote[:137].rstrip() + "..."
+                clipped = quote[:137].rsplit(" ", 1)[0].rstrip(" ,;:(")
+                quote = f"{clipped or quote[:137].rstrip()}…"
             reason = (
                 f"原文在该定位处给出的具体陈述是：“{quote}”"
                 if prefer_zh and quote
@@ -2140,7 +2186,8 @@ def assess_system_a_hit_binding(
         terms = sorted(keyword_overlap)
         quote = re.sub(r"\s+", " ", str(evidence_quote or "")).strip()
         if len(quote) > 140:
-            quote = quote[:137].rstrip() + "..."
+            clipped = quote[:137].rsplit(" ", 1)[0].rstrip(" ,;:(")
+            quote = f"{clipped or quote[:137].rstrip()}…"
         reason = (
             f"回答明确指向该论文；原文定位处写道：“{quote}”"
             if prefer_zh

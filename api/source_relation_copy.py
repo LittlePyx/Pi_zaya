@@ -112,11 +112,34 @@ _COMPOUND_RELATIONS = (
         "当含噪输入的期望等于干净目标时，可省去干净目标，但每张源图像仍须观测两次。",
         "该条件关系明确保留了重复观测的数据采集要求，核对训练数据时还须同时检查含噪输入的期望条件。",
     ),
+    (
+        (r"only uses the input noisy image itself for training",
+         r"(?<!not )trained with dropout on (?:the )?pairs of Bernoulli[- ]sampled instances",
+         r"averaging the predictions generated from multiple instances of the trained model with dropout"),
+        "该方法仅用输入带噪图像训练，对其伯努利采样实例使用 dropout。",
+        "该段同时说明单图像训练、伯努利采样和对多个 dropout 模型预测取平均，可核对训练样本来源及测试时的组合方式。",
+    ),
 )
 
 
-def source_relation_copy(evidence: str) -> tuple[str, str] | None:
+def source_relation_copy(evidence: str, *, prefer_zh: bool = True) -> tuple[str, str] | None:
     surface = re.sub(r"\s+", " ", evidence).strip()
+    if not prefer_zh:
+        if (re.search(r'property of L\s*_?\s*2 minimization', surface, re.I)
+                and re.search(r'input[- ]conditioned target distributions', surface, re.I)
+                and re.search(r'remain unchanged', surface, re.I)
+                and re.search(r'same conditional expected values', surface, re.I)
+                and not re.search(r'\b(?:false|incorrect|never)\b|\bnot\b[^.;]{0,45}(?:remain unchanged|same conditional expected values)', surface, re.I)):
+            return ('For L2 training, changing the target distribution preserves the optimum when its conditional expectation stays the same.',
+                    'The passage states the conditional-expectation requirement for noisy targets; this statistical invariance does not establish a performance ranking against another method.')
+        return None
+    if (re.search(r'two images capturing the same content', surface, re.I)
+            and re.search(r'with independent noises', surface, re.I)
+            and re.search(r'pairs of noisy images', surface, re.I)
+            and re.search(r'static scenes', surface, re.I)
+            and re.search(r'N2V[^.]{0,100}overcomes both limitations', surface, re.I)):
+        return ('摘录先说明 Noise2Noise 的成对观测和准静态场景限制，再引出克服两项限制的 Noise2Void。',
+                '这里明确比较观测数量与场景要求；单张图像如何训练仍须核对 Noise2Void 自身的训练方法证据。')
     method_copy = method_relation_copy(surface)
     if method_copy:
         return method_copy

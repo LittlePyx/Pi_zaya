@@ -341,10 +341,18 @@ export function mergeStructuredSnippetAliases(...groups: Array<string[] | null |
 }
 
 export function shortSegmentLabel(input: string, maxLen = 84): string {
-  const text = stripMarkdownInline(String(input || '')).replace(/\s+/g, ' ').trim()
+  const cleanedRaw = String(input || '')
+    .replace(/^\s*#{1,6}\s*(?:(?:证据|原文证据|依据|Evidence|Located\s+source\s+evidence)\s*[-—:：]?\s*)?/i, '')
+    .replace(/^\s*[-*•]\s+/, '')
+  const text = stripMarkdownInline(cleanedRaw).replace(/\s+/g, ' ').trim()
   if (!text) return ''
   if (text.length <= maxLen) return text
-  return `${text.slice(0, Math.max(18, maxLen - 3)).trimEnd()}...`
+  const slice = text.slice(0, Math.max(18, maxLen - 1))
+  const wordBoundary = slice.lastIndexOf(' ')
+  const clipped = wordBoundary >= Math.floor(slice.length * 0.65)
+    ? slice.slice(0, wordBoundary).trimEnd()
+    : slice.trimEnd()
+  return `${clipped}…`
 }
 
 export function buildStructuredProvenanceLocateEntries(

@@ -1,6 +1,256 @@
 from __future__ import annotations
 
+from pathlib import Path
 import re
+import unicodedata
+
+from kb.product_query_policy import translate_query_for_search
+
+
+_UNICODE_HYPHENS_RE = re.compile(r"[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]")
+_FALLBACK_QUERY_STOPWORDS = {
+    "the",
+    "and",
+    "for",
+    "with",
+    "from",
+    "that",
+    "this",
+    "what",
+    "which",
+    "where",
+    "when",
+    "why",
+    "how",
+    "does",
+    "into",
+    "about",
+    "paper",
+    "papers",
+    "study",
+    "studies",
+    "work",
+    "works",
+    "article",
+    "articles",
+    "model",
+    "models",
+    "method",
+    "methods",
+    "approach",
+    "approaches",
+    "algorithm",
+    "algorithms",
+    "system",
+    "systems",
+    "result",
+    "results",
+    "performance",
+    "comparison",
+    "compare",
+    "compared",
+    "difference",
+    "differences",
+    "advantage",
+    "advantages",
+    "disadvantage",
+    "disadvantages",
+    "limitation",
+    "limitations",
+    "challenge",
+    "challenges",
+    "future",
+    "direction",
+    "directions",
+    "application",
+    "applications",
+    "prediction",
+    "predict",
+    "summary",
+    "summarize",
+    "overview",
+    "explain",
+    "describe",
+    "using",
+    "based",
+}
+_ZH_GENERIC_QUERY_FRAGMENTS = (
+    "请问",
+    "文献库",
+    "论文",
+    "文献",
+    "文章",
+    "研究中",
+    "研究",
+    "方法",
+    "模型",
+    "预测",
+    "原理",
+    "机制",
+    "工作",
+    "对比",
+    "比较",
+    "优劣",
+    "优缺点",
+    "优势",
+    "缺点",
+    "局限",
+    "挑战",
+    "区别",
+    "差异",
+    "不同",
+    "如何",
+    "怎么",
+    "怎样",
+    "什么",
+    "哪些",
+    "哪个",
+    "哪种",
+    "为什么",
+    "有何",
+    "有什么",
+    "是否有",
+    "有没有",
+    "介绍",
+    "总结",
+    "概述",
+    "分析",
+    "说明",
+    "给出",
+    "列出",
+)
+
+
+def _normalize_surface(text: str) -> str:
+    norm = unicodedata.normalize("NFKC", str(text or ""))
+    return _UNICODE_HYPHENS_RE.sub("-", norm)
+
+
+def _specific_query_terms(prompt: str) -> tuple[set[str], set[str]]:
+    norm_q = _normalize_surface(prompt)
+    try:
+        translated = _normalize_surface(translate_query_for_search(None, norm_q))
+    except Exception:
+        translated = ""
+    combined = f"{norm_q} {translated}".strip()
+
+    en_terms: set[str] = set()
+    for raw in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", combined):
+        low = raw.lower().strip("_-")
+        if len(low) >= 3 and low not in _FALLBACK_QUERY_STOPWORDS:
+            en_terms.add(low)
+        if "-" in low:
+            for part in low.split("-"):
+                part = part.strip("_")
+                if len(part) >= 3 and part not in _FALLBACK_QUERY_STOPWORDS:
+                    en_terms.add(part)
+
+    zh_cleaned = norm_q
+    for frag in _ZH_GENERIC_QUERY_FRAGMENTS:
+        zh_cleaned = zh_cleaned.replace(frag, " ")
+    zh_terms: set[str] = set()
+    for block in re.findall(r"[\u4e00-\u9fff]{2,}", zh_cleaned):
+        block = block.strip("的了和与及在対对中上下面向关于以及")
+        if len(block) >= 2 and block not in _ZH_GENERIC_QUERY_FRAGMENTS:
+            zh_terms.add(block)
+    return en_terms, zh_terms
+
+
+def _hit_query_overlap_score(hit: dict, en_terms: set[str], zh_terms: set[str]) -> int:
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    surface = _normalize_surface(
+        " ".join(
+            [
+                str(hit.get("text") or ""),
+                str((meta or {}).get("heading_path") or ""),
+                str((meta or {}).get("top_heading") or ""),
+                str((meta or {}).get("source_path") or ""),
+            ]
+        )
+    )
+    surface_low = surface.lower()
+    word_set = set(re.findall(r"[a-z][a-z0-9_]{2,}", surface_low))
+    score = 0
+    for term in en_terms:
+        if "-" in term:
+            if term in surface_low:
+                score += 2
+        elif term in word_set:
+            score += 1
+    for zh_term in zh_terms:
+        if zh_term in surface:
+            score += 2
+    return score
+
+
+def _clean_fallback_snippet(raw_text: str, *, max_chars: int = 300) -> str:
+    text = _normalize_surface(raw_text)
+    text = re.sub(r"\[Source passage\s*\d+\s*:[^\]]*\]", " ", text, flags=re.IGNORECASE)
+    lines = []
+    for raw_line in text.splitlines():
+        s = raw_line.strip()
+        if not s:
+            continue
+        if re.match(r"^#{1,6}\s+", s):
+            s = re.sub(r"^#{1,6}\s+", "", s).strip()
+            if len(s) <= 80 and not re.search(r"[.!?。！？]", s):
+                continue
+        lines.append(s)
+    cleaned = " ".join(lines) if lines else text
+    cleaned = re.sub(r"^#{1,6}\s+", "", cleaned).strip()
+    cleaned = re.sub(r"\$\^\{[^}]{1,24}\}\$", "", cleaned)
+    cleaned = re.sub(r"\(\s*refs?\.?\s*[\d,\s–-]+\)", "", cleaned, flags=re.IGNORECASE)
+    cleaned = re.sub(r"\s*\[(?:\d+(?:\s*[,–-]\s*\d+)*)\]", "", cleaned)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip(" -–—:;,")
+    if not cleaned:
+        return ""
+    sentences = [
+        part.strip()
+        for part in re.split(
+            r"(?<!\bref)(?<!\brefs)(?<!\bfig)(?<!\bfigs)(?<!\beq)(?<!\bal)(?<!\d)(?<=[.!?。！？])\s+",
+            cleaned,
+            flags=re.IGNORECASE,
+        )
+        if len(part.strip()) >= 28
+    ]
+    chosen = sentences[0] if sentences else cleaned
+    if len(chosen) < 72 and len(sentences) >= 2 and len(chosen) + 1 + len(sentences[1]) <= max_chars:
+        chosen = f"{chosen} {sentences[1]}"
+    if len(chosen) > max_chars:
+        clipped = chosen[: max_chars - 1].rsplit(" ", 1)[0].rstrip(" ,;:(")
+        chosen = (clipped or chosen[: max_chars - 1]).rstrip() + "…"
+    chosen = re.sub(r"\(\s*refs?\.?\s*[\d,\s–-]*…$", "…", chosen, flags=re.IGNORECASE)
+    return chosen.strip()
+
+
+def _fallback_item_label(meta: dict) -> str:
+    src = str((meta or {}).get("source_path") or (meta or {}).get("source_name") or "").strip()
+    doc_name = ""
+    if src:
+        doc_name = Path(src).name
+        for suffix in (".en.md", ".md", ".pdf"):
+            if doc_name.lower().endswith(suffix):
+                doc_name = doc_name[: -len(suffix)]
+                break
+        if len(doc_name) > 56:
+            clipped = doc_name[:56].rsplit(" ", 1)[0].rstrip(" -_,;:")
+            doc_name = f"{clipped}…" if len(clipped) >= 24 else f"{doc_name[:56]}…"
+    raw_heading = str((meta or {}).get("heading_path") or (meta or {}).get("top_heading") or "").strip()
+    leaf_heading = ""
+    if raw_heading:
+        parts = [re.sub(r"^#{1,6}\s*", "", p).strip() for p in raw_heading.split(" / ") if p.strip()]
+        if parts:
+            leaf_heading = parts[-1]
+            if doc_name and leaf_heading.lower()[:24] == doc_name.lower()[:24]:
+                leaf_heading = ""
+    page = (meta or {}).get("page_start") or (meta or {}).get("page")
+    page_tag = f"p. {int(page)}" if isinstance(page, int) and page > 0 else ""
+    detail = ", ".join([x for x in (leaf_heading, page_tag) if x])
+    if doc_name and detail:
+        return f"**{doc_name}** ({detail})"
+    if doc_name:
+        return f"**{doc_name}**"
+    return detail
 
 
 def _evidence_surfaces(hit: dict) -> list[str]:
@@ -253,7 +503,43 @@ def build_exact_relation_grounded_fallback(
     return ""
 
 
-def build_provider_failure_grounded_fallback(prompt: str, hits: list[dict]) -> str:
+_BROAD_METHOD_TERMS = {
+    "deep",
+    "learning",
+    "neural",
+    "network",
+    "networks",
+    "machine",
+    "data",
+    "image",
+    "images",
+    "imaging",
+    "optical",
+    "computational",
+}
+
+
+def _extract_explicit_prompt_anchors(prompt: str) -> set[str]:
+    norm_q = _normalize_surface(prompt)
+    anchors: set[str] = set()
+    for raw in re.findall(r"[A-Za-z][A-Za-z0-9_-]{2,}", norm_q):
+        low = raw.lower().strip("_-")
+        if len(low) >= 3 and low not in _FALLBACK_QUERY_STOPWORDS and low not in _BROAD_METHOD_TERMS:
+            anchors.add(low)
+        if "-" in low:
+            for part in low.split("-"):
+                part = part.strip("_")
+                if len(part) >= 3 and part not in _FALLBACK_QUERY_STOPWORDS and part not in _BROAD_METHOD_TERMS:
+                    anchors.add(part)
+    return anchors
+
+
+def build_provider_failure_grounded_fallback(
+    prompt: str,
+    hits: list[dict],
+    *,
+    auth_failed: bool = False,
+) -> str:
     rows = [
         hit
         for hit in list(hits or [])
@@ -267,19 +553,88 @@ def build_provider_failure_grounded_fallback(prompt: str, hits: list[dict]) -> s
     if exact:
         return exact
 
-    lines = [
-        "模型服务暂时不可用，先列出已定位的原文依据："
-        if prefer_zh
-        else "The model service is temporarily unavailable. Located source evidence:"
-    ]
-    for number, hit in enumerate(rows[:3], start=1):
+    explicit_anchors = _extract_explicit_prompt_anchors(q)
+    en_terms, zh_terms = _specific_query_terms(q)
+    domain_en_terms = {t for t in en_terms if t not in _BROAD_METHOD_TERMS}
+
+    if explicit_anchors:
+        anchor_matches = [
+            _hit_query_overlap_score(hit, explicit_anchors, set()) for hit in rows
+        ]
+        if max(anchor_matches, default=0) <= 0:
+            if prefer_zh:
+                prefix = (
+                    "模型服务暂时不可用（API Key 认证失败）"
+                    if auth_failed
+                    else "模型服务暂时不可用"
+                )
+                return (
+                    f"{prefix}，且在本地文献库检索到的候选片段中未发现与“{q[:80]}”"
+                    "直接相关的原文证据，因此不引用无关文献或作额外推测。"
+                )
+            prefix = (
+                "The model service is temporarily unavailable (API key authentication failed)"
+                if auth_failed
+                else "The model service is temporarily unavailable"
+            )
+            return (
+                f"{prefix}, and no directly matching passage for “{q[:80]}” was found "
+                "in the retrieved local literature snippets."
+            )
+    elif domain_en_terms:
+        domain_matches = [
+            _hit_query_overlap_score(hit, domain_en_terms, zh_terms) for hit in rows
+        ]
+        if max(domain_matches, default=0) <= 0:
+            if prefer_zh:
+                prefix = (
+                    "模型服务暂时不可用（API Key 认证失败）"
+                    if auth_failed
+                    else "模型服务暂时不可用"
+                )
+                return (
+                    f"{prefix}，且在本地文献库检索到的候选片段中未发现与“{q[:80]}”"
+                    "直接相关的原文证据，因此不引用无关文献或作额外推测。"
+                )
+            prefix = (
+                "The model service is temporarily unavailable (API key authentication failed)"
+                if auth_failed
+                else "The model service is temporarily unavailable"
+            )
+            return (
+                f"{prefix}, and no directly matching passage for “{q[:80]}” was found "
+                "in the retrieved local literature snippets."
+            )
+
+    scored_indices = sorted(
+        range(len(rows)),
+        key=lambda idx: (-_hit_query_overlap_score(rows[idx], en_terms, zh_terms), idx),
+    )
+    selected_indices = scored_indices[:3]
+
+    if prefer_zh:
+        header = (
+            "模型服务暂时不可用（当前文本模型 API Key 认证失败 401，请前往设置更新有效 Key），暂无法生成综合解答，先列出已定位的原文依据："
+            if auth_failed
+            else "模型服务暂时不可用，暂无法生成综合解答，先列出已定位的原文依据："
+        )
+    else:
+        header = (
+            "The model service is temporarily unavailable (text model API key authentication failed with 401; please update your key in Settings). Synthesis is unavailable; located source evidence:"
+            if auth_failed
+            else "The model service is temporarily unavailable. Synthesis is unavailable; located source evidence:"
+        )
+    lines = [header]
+    for idx in selected_indices:
+        number = idx + 1
+        hit = rows[idx]
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
-        heading = str(
-            (meta or {}).get("heading_path") or (meta or {}).get("top_heading") or ""
-        ).strip()
-        snippet = re.sub(r"\s+", " ", str(hit.get("text") or "").strip())
-        if len(snippet) > 360:
-            snippet = snippet[:357].rstrip() + "..."
-        line = f"- {heading}: {snippet}" if heading else f"- {snippet}"
-        lines.append(f"{line} [{number}]")
+        label = _fallback_item_label(meta or {})
+        snippet = _clean_fallback_snippet(str(hit.get("text") or ""), max_chars=300)
+        if not snippet:
+            snippet = re.sub(r"\s+", " ", str(hit.get("text") or "").strip())[:240]
+        if label:
+            lines.append(f'- {label}: “{snippet}” [{number}]')
+        else:
+            lines.append(f'- “{snippet}” [{number}]')
     return "\n".join(lines).strip()

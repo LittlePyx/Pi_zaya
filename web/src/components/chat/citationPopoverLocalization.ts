@@ -72,12 +72,52 @@ export function buildCitationPopoverLocalizers(S: CitationPopoverLocalizationStr
     return labels[text] || text
   }
 
+  const isZhLocale = /[\u4e00-\u9fff]/.test(String(S.cite_kind_evidence || ''))
+
   const localizeKnownBody = (value: string): string => {
     const text = compact(value)
     if (!text) return ''
     const missingReferenceMatch = text.match(/^Reference \[(\d{1,4})]\s+is cited in the opened Reader document, but the converted References section does not contain a matching bibliography entry\.?$/i)
     if (missingReferenceMatch) {
       return S.cite_missing_reference_entry_body.replace('{n}', missingReferenceMatch[1])
+    }
+    if (isZhLocale) {
+      const supportedBySourceMatch = text.match(
+        /^The answer sentence is supported by the located source, which states:\s*["“]([\s\S]*?)["”]$/i,
+      )
+      if (supportedBySourceMatch) {
+        return `原文在该定位处给出的具体陈述是：“${supportedBySourceMatch[1].trim()}”`
+      }
+      const explicitPaperMatch = text.match(
+        /^The answer explicitly names this paper;\s*the located source states:\s*["“]([\s\S]*?)["”]$/i,
+      )
+      if (explicitPaperMatch) {
+        return `回答明确指向该论文；原文定位处写道：“${explicitPaperMatch[1].trim()}”`
+      }
+      const technicalPointMatch = text.match(
+        /^The located source directly contains the technical point\s*["“]([\s\S]*?)["”]\.?$/i,
+      )
+      if (technicalPointMatch) {
+        return `原文该定位处直接包含技术要点“${technicalPointMatch[1].trim()}”。`
+      }
+      const reusedEvidenceMatch = text.match(
+        /^This citation reuses the source evidence actually supplied during answer generation(?:\s+and matches the claim terms\s+(.+?))?\.?$/i,
+      )
+      if (reusedEvidenceMatch) {
+        const terms = String(reusedEvidenceMatch[1] || '').trim()
+        return terms
+          ? `该引用复用生成回答时实际提供的原文证据，且与答案中的关键词“${terms}”一致。`
+          : '该引用复用生成回答时实际提供的原文证据。'
+      }
+      const verifiedBlockMatch = text.match(
+        /^This citation uses evidence with a verified page and source block(?:\s+and matches the claim terms\s+(.+?))?\.?$/i,
+      )
+      if (verifiedBlockMatch) {
+        const terms = String(verifiedBlockMatch[1] || '').trim()
+        return terms
+          ? `该引用使用了已核对页码和原文块的证据，且与答案中的关键词“${terms}”一致。`
+          : '该引用使用了已核对页码和原文块的证据。'
+      }
     }
     if (/前端缺少后端 cite_details/.test(text)) return S.cite_frontend_candidate_reason
     if (/前端根据本轮 References 临时补齐/.test(text)) return S.cite_candidate_support_default

@@ -22,6 +22,19 @@ _UNSET = object()
 class LocalSemanticComponentLifecycleStore:
     """Durable v2 lifecycle ledger; raw failure ids remain internal."""
 
+    @staticmethod
+    def peek_state(db_dir: Path | str) -> str | None:
+        """Read existing progress without creating a ledger or probing a model."""
+        path = Path(db_dir).expanduser().resolve(strict=False) / "local_semantic_component_lifecycle.sqlite3"
+        if not path.is_file():
+            return None
+        try:
+            with sqlite3.connect(path.as_uri() + "?mode=ro", uri=True) as connection:
+                row = connection.execute("SELECT state FROM local_semantic_component_jobs ORDER BY updated_at DESC, created_at DESC LIMIT 1").fetchone()
+            return str(row[0]) if row else None
+        except sqlite3.Error:
+            return "unknown"
+
     def __init__(self, db_dir: Path | str) -> None:
         self.db_dir = Path(db_dir).expanduser().resolve(strict=False)
         self.path = self.db_dir / "local_semantic_component_lifecycle.sqlite3"

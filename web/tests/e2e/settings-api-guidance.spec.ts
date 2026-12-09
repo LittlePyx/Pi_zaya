@@ -1158,3 +1158,70 @@ test('settings can lock the current access-token session when the auth gate is e
   await expect.poll(() => backend.getLogoutCalls()).toBe(1)
   await expect(page.locator('.kb-auth-gate')).toContainText('Access Token Required')
 })
+
+
+for (const oldFails of [false, true]) {
+  test(`a late readiness ${oldFails ? 'error' : 'response'} cannot replace a completed restore review`, async ({ page }) => {
+    let releaseOld!: () => void
+    const oldGate = new Promise<void>((resolve) => { releaseOld = resolve })
+    let calls = 0
+    await page.route('**/api/sidebar**', (route) => route.fulfill({ json: { projects: [], root_conversations: [], project_conversations: {} } }))
+    await page.route('**/api/readiness', async (route) => {
+      calls += 1
+      if (calls === 1) {
+        await oldGate
+        await route.fulfill({ status: oldFails ? 503 : 200, json: oldFails ? { detail: 'old readiness failure' } : { status: 'warning', items: [{ key: 'recent_restore' }], restore: { acknowledged: false } } })
+      } else {
+        await route.fulfill({ json: { status: 'ok', items: [], restore: { acknowledged: true } } })
+      }
+    })
+    await page.goto('/__message_list_test__')
+    const first = page.evaluate(async () => {
+      const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+      await useSettingsStore.getState().refreshAppReadiness().catch(() => {})
+    })
+    await expect.poll(() => calls).toBe(1)
+    await page.evaluate(async () => {
+      const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+      await useSettingsStore.getState().refreshAppReadiness()
+    })
+    releaseOld()
+    await first
+    const state = await page.evaluate(async () => {
+      const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+      const s = useSettingsStore.getState()
+      return { acknowledged: s.appReadiness?.restore?.acknowledged, items: s.appReadiness?.items, pending: s.appReadinessPending, error: s.appReadinessError }
+    })
+    expect(state).toEqual({ acknowledged: true, items: [], pending: false, error: '' })
+  })
+}
+
+test('an earlier settings load cannot restore a notice cleared by a readiness refresh', async ({ page }) => {
+  let releaseSettings!: () => void
+  const gate = new Promise<void>((resolve) => { releaseSettings = resolve })
+  let settingsRequested = false
+  await page.route('**/api/sidebar**', (route) => route.fulfill({ json: { projects: [], root_conversations: [], project_conversations: {} } }))
+  await page.route('**/api/settings', async (route) => {
+    settingsRequested = true
+    await gate
+    await route.fulfill({ json: { prefs: { ui_locale: 'en' }, app_readiness: { status: 'warning', items: [{ key: 'recent_restore' }], restore: { acknowledged: false } } } })
+  })
+  await page.route('**/api/readiness', (route) => route.fulfill({ json: { status: 'ok', items: [], restore: { acknowledged: true } } }))
+  await page.goto('/__message_list_test__')
+  const loading = page.evaluate(async () => {
+    const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+    await useSettingsStore.getState().load()
+  })
+  await expect.poll(() => settingsRequested).toBe(true)
+  await page.evaluate(async () => {
+    const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+    await useSettingsStore.getState().refreshAppReadiness()
+  })
+  releaseSettings()
+  await loading
+  const acknowledged = await page.evaluate(async () => {
+    const { useSettingsStore } = await import('/src/stores/settingsStore.ts')
+    return useSettingsStore.getState().appReadiness?.restore?.acknowledged
+  })
+  expect(acknowledged).toBe(true)
+})

@@ -9,6 +9,7 @@ from typing import TypedDict
 import threading
 
 from kb import runtime_state as RUNTIME
+from kb.render_computation_cache import memoize_render_computation
 
 
 class SourceBlock(TypedDict, total=False):
@@ -90,6 +91,7 @@ def _anchor_id(kind: str, index: int) -> str:
     return f"{prefix}_{int(max(1, index)):05d}"
 
 
+@memoize_render_computation
 def normalize_inline_markdown(input_text: str) -> str:
     text = str(input_text or "")
     if not text:
@@ -108,6 +110,7 @@ def normalize_inline_markdown(input_text: str) -> str:
     return text
 
 
+@memoize_render_computation
 def normalize_match_text(input_text: str) -> str:
     return normalize_inline_markdown(input_text).lower()
 

@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 from pathlib import Path
+from kb.citation_sentences import citation_sentence_context
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.inpaper_citation_grounding import (
@@ -2748,15 +2749,15 @@ def _resolve_paper_guide_support_markers(
         if "[[SUPPORT:" not in str(raw_line or ""):
             continue
         line = str(raw_line or "")
-        surface = _normalize_paper_guide_support_surface(line)
-        if _is_paper_guide_support_meta_line(surface):
-            lines[idx] = _SUPPORT_MARKER_RE.sub("", line).rstrip()
-            continue
-        if _is_paper_guide_broad_summary_line(surface, prompt_family=prompt_family):
-            lines[idx] = _SUPPORT_MARKER_RE.sub("", line).rstrip()
-            continue
+        line_surface = _normalize_paper_guide_support_surface(line)
+        inline_occurrence = any(re.search(r'[A-Za-z0-9\u4e00-\u9fff]',_SUPPORT_MARKER_RE.sub('',line[m.end():])) for m in _SUPPORT_MARKER_RE.finditer(line))
+        scoped_context = inline_occurrence or _is_paper_guide_support_meta_line(line_surface) or _is_paper_guide_broad_summary_line(line_surface, prompt_family=prompt_family)
 
         def _repl(m: re.Match[str]) -> str:
+            occurrence_context = citation_sentence_context(line,m.start(),m.end()) if scoped_context else line
+            surface = _normalize_paper_guide_support_surface(occurrence_context) if scoped_context else line_surface
+            if _is_paper_guide_support_meta_line(surface) or _is_paper_guide_broad_summary_line(surface,prompt_family=prompt_family):
+                return ""
             support_id = str(m.group(1) or "").strip()
             try:
                 doc_idx = int(m.group(2) or 0)
@@ -2865,7 +2866,7 @@ def _resolve_paper_guide_support_markers(
             anchor_id = str(rebound.get("anchor_id") or slot.get("anchor_id") or "").strip()
             heading_path = str(rebound.get("heading_path") or slot.get("heading_path") or slot.get("heading") or "").strip()
             locate_anchor = str(rebound.get("locate_anchor") or slot.get("locate_anchor") or "").strip()
-            ref_num, mode = _resolve_paper_guide_support_ref_num(slot_for_ref, context_text=line)
+            ref_num, mode = _resolve_paper_guide_support_ref_num(slot_for_ref, context_text=surface if scoped_context else line)
             resolution = _build_paper_guide_support_resolution(
                     doc_idx=int(doc_idx),
                     support_id=support_id or str(slot.get("support_id") or "").strip(),
@@ -2894,6 +2895,9 @@ def _resolve_paper_guide_support_markers(
             evidence_selection_reason = str(slot.get("evidence_selection_reason") or "").strip()
             if evidence_selection_reason:
                 resolution["evidence_selection_reason"] = evidence_selection_reason
+            if scoped_context:
+                resolution["occurrence_context_scoped"] = True
+                resolution["segment_text"] = re.sub(r'\s+([,.;:!?])',r'\1',normalize_inline_markdown(_SUPPORT_MARKER_RE.sub('',occurrence_context))).strip()
             resolutions.append(resolution)
             if int(ref_num or 0) > 0:
                 sid = str(slot.get("sid") or "").strip()
@@ -2930,6 +2934,7 @@ def _resolve_paper_guide_support_markers(
                 rec["segment_index"] = int(span.get("segment_index") or 0)
                 rec["segment_kind"] = str(span.get("kind") or "").strip()
                 rec["segment_snippet_key"] = str(span.get("snippet_key") or "").strip()
-                rec["segment_text"] = str(span.get("text") or rec.get("segment_text") or "").strip()
+                if not rec.get("occurrence_context_scoped"):
+                    rec["segment_text"] = str(span.get("text") or rec.get("segment_text") or "").strip()
                 break
     return out.strip(), resolutions

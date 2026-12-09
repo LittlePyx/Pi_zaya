@@ -576,3 +576,62 @@ def test_generate_grounded_answer_disabled_mode_blocks_external_generation(monke
     assert result["llm_used"] is False
     assert result["answer_mode"] == "evidence_grounded"
     assert result["source_blend"] == "local_grounded"
+
+
+def test_degraded_no_llm_fallback_never_leaks_agent_notes_json_and_verifies_grounded():
+    class _NoKeySettings:
+        text_api_key = ""
+
+    hits = [
+        {
+            "text": "Compressed sensing transformer reconstruction achieves 34.80 dB PSNR on Set11 [18].",
+            "meta": {
+                "source_name": "Paper Alpha",
+                "source_path": "paper-alpha.md",
+                "heading_path": "Sec. 4.2 Quantitative Results",
+            },
+        },
+        {
+            "text": "Additional ablation details from the same paper.",
+            "meta": {
+                "source_name": "Paper Alpha",
+                "source_path": "paper-alpha.md",
+                "heading_path": "Sec. 4.3 Ablation",
+            },
+        },
+        {
+            "text": "Diffusion prior phase retrieval improves robustness under Poisson measurement noise.",
+            "meta": {
+                "source_name": "Paper Beta",
+                "source_path": "paper-beta.md",
+                "heading_path": "Method / Noise Model",
+            },
+        },
+    ]
+    agent_notes = {
+        "research_run": {"status": "synthesizing", "source_policy": "local_only", "query_scope": "basket"},
+        "evidence_gate": {"evidence_status": "grounded", "answer_mode": "evidence_grounded"},
+    }
+
+    result = tools.generate_grounded_answer(
+        "对比这两篇论文的核心实验结果与鲁棒性结论",
+        hits,
+        settings=_NoKeySettings(),
+        agent_notes=agent_notes,
+    )
+    answer = result["answer"]
+    verification = tools.verify_answer_citations(answer, hits)["verification"]
+
+    assert result["llm_used"] is False
+    assert "Structured agent notes" not in answer
+    assert '"research_run"' not in answer
+    assert '"evidence_gate"' not in answer
+    assert "[18]" not in answer
+    assert "## 证据" in answer
+    assert "**Paper Alpha**" in answer
+    assert "**Paper Beta**" in answer
+    assert "[1]" in answer and "[3]" in answer
+    assert verification["unsupported_claims"] == 0
+    assert verification["supported_claims"] == 3
+    assert verification["evidence_status"] == "grounded"
+

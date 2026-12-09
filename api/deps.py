@@ -1,13 +1,11 @@
 from __future__ import annotations
 
-import json
-import os
-import tempfile
 from functools import lru_cache
 from pathlib import Path
 
-from kb.config import Settings, load_settings
 from kb.chat_store import ChatStore
+from kb.config import Settings, load_settings
+from kb.prefs import atomic_save_prefs, load_prefs as _load_kb_prefs, resolve_prefs_path
 
 
 @lru_cache(maxsize=1)
@@ -25,38 +23,12 @@ _PREFS_PATH = _HERE / "user_prefs.json"
 
 
 def prefs_path() -> Path:
-    configured = str(os.environ.get("KB_USER_PREFS_PATH") or "").strip()
-    if configured:
-        return Path(configured).expanduser()
-    return _PREFS_PATH
+    return resolve_prefs_path(_PREFS_PATH)
 
 
 def load_prefs() -> dict:
-    p = prefs_path()
-    if p.exists():
-        try:
-            data = json.loads(p.read_text("utf-8"))
-        except Exception:
-            return {}
-        return data if isinstance(data, dict) else {}
-    return {}
+    return _load_kb_prefs(prefs_path())
 
 
 def save_prefs(data: dict) -> None:
-    p = prefs_path()
-    p.parent.mkdir(parents=True, exist_ok=True)
-    payload = json.dumps(data, ensure_ascii=False, indent=2)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=str(p.parent))
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-            fh.flush()
-            os.fsync(fh.fileno())
-        os.replace(str(tmp_path), str(p))
-    finally:
-        try:
-            if tmp_path.exists():
-                tmp_path.unlink()
-        except Exception:
-            pass
+    atomic_save_prefs(prefs_path(), data)

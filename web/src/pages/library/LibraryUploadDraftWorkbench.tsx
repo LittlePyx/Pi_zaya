@@ -30,6 +30,7 @@ import {
   type UploadDraftFilter,
   type UploadErrorReason,
 } from './libraryPageUtils'
+import { dispatchOpenSettings } from '../../components/layout/settingsEvents'
 import './LibraryUploadDraftWorkbench.css'
 
 const { Text } = Typography
@@ -113,6 +114,18 @@ function failedReasonMeta(S: Record<string, string>): Record<UploadFailureReason
     network: { label: S.lib_fail_network, icon: <ApiOutlined /> },
     other: { label: S.lib_fail_other, icon: <ExclamationCircleOutlined /> },
   }
+}
+
+function layoutComplexityReasonText(reasons: string[] | undefined, S: Record<string, string>): string {
+  if (!Array.isArray(reasons) || reasons.length === 0) return ''
+  const labels = reasons.map((code) => {
+    if (code === 'scanned_pages') return S.lib_layout_reason_scanned || 'Scanned pages'
+    if (code === 'multi_column') return S.lib_layout_reason_multicol || 'Multi-column'
+    if (code === 'dense_math') return S.lib_layout_reason_math || 'Dense equations'
+    if (code === 'tables_or_figures') return S.lib_layout_reason_tables || 'Figures/tables'
+    return code
+  })
+  return labels.join(' · ')
 }
 
 function failedReasonLabel(S: Record<string, string>, reason: UploadErrorReason) {
@@ -293,7 +306,36 @@ export function LibraryUploadDraftWorkbench({
                             {draft.suggestionBasisLabel}
                           </Tag>
                         ) : null}
+                        {draft.recommendVisionLlm ? (
+                          <Tag
+                            color={draft.visionConfigured ? 'blue' : 'warning'}
+                            data-testid="upload-draft-complexity-tag"
+                          >
+                            {layoutComplexityReasonText(draft.layoutComplexityReasons, S)
+                              || (S.lib_layout_complex_tag || 'Complex layout')}
+                          </Tag>
+                        ) : null}
                       </div>
+                      {draft.recommendVisionLlm && !draft.visionConfigured ? (
+                        <div
+                          className="ml-6 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300/70 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-300/40 dark:bg-amber-300/10 dark:text-amber-100"
+                          data-testid="upload-draft-vision-warning"
+                        >
+                          <span>
+                            {S.lib_layout_recommend_vision_warn
+                              || 'Complex academic layout detected while no dedicated vision model is configured; formulas or tables may degrade.'}
+                          </span>
+                          <Button
+                            size="small"
+                            type="link"
+                            className="!h-auto !p-0 text-xs font-medium"
+                            data-testid="upload-draft-configure-vision-btn"
+                            onClick={() => dispatchOpenSettings('vision')}
+                          >
+                            {S.lib_layout_configure_vision_btn || 'Configure Vision Model'}
+                          </Button>
+                        </div>
+                      ) : null}
                       {draft.suggestionBasisDetail ? (
                         <Text type="secondary" className="block pl-6 text-xs">{draft.suggestionBasisDetail}</Text>
                       ) : null}

@@ -19,6 +19,7 @@ from kb.local_semantic_component_service import (
     local_semantic_component_disclosure,
     local_semantic_component_management_available,
 )
+from kb.local_semantic_component_lifecycle_store import LocalSemanticComponentLifecycleStore
 
 
 router = APIRouter(prefix="/api/retrieval", tags=["retrieval"])
@@ -83,6 +84,22 @@ def _local_component_payload(
 
 def _raise_component_error(exc: LocalSemanticComponentLifecycleError) -> None:
     raise HTTPException(status_code=409, detail=exc.code) from exc
+
+
+@router.get("/local-component/discovery", dependencies=[Depends(require_management_api)])
+def local_semantic_component_discovery() -> dict[str, object]:
+    """Describe the optional control without probing or claiming runtime health."""
+    supported = local_semantic_component_management_available()
+    prior_state = LocalSemanticComponentLifecycleStore.peek_state(get_settings().db_dir)
+    return {
+        "schema_version": 1,
+        "default_mode": "bm25",
+        "product_enabled": LOCAL_SEMANTIC_COMPONENT_PRODUCT_ENABLED,
+        "install_available": supported,
+        "show_mode_control": bool(LOCAL_SEMANTIC_COMPONENT_PRODUCT_ENABLED and supported),
+        "requires_status": prior_state not in {None, "ready"},
+        "component": local_semantic_component_disclosure(),
+    }
 
 
 @router.get(

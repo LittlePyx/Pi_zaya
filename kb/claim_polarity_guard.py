@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 from dataclasses import dataclass
 
 
@@ -53,7 +54,8 @@ def _terms(words: list[str]) -> frozenset[str]:
     return frozenset(word[:-1] if word.endswith("s") and not word.endswith("ss") else word for word in words if word not in _STOP and len(word) >= 3)
 
 
-def _facts(text: str) -> list[_ActionFact]:
+@lru_cache(maxsize=512)
+def _facts(text: str) -> tuple[_ActionFact, ...]:
     facts: list[_ActionFact] = []
     for clause in _BREAK.split(_action_surface(text)):
         words = _WORD.findall(clause)
@@ -75,7 +77,7 @@ def _facts(text: str) -> list[_ActionFact]:
                 terms = _terms(object_words)
                 if len(terms) >= 2:
                     facts.append(_ActionFact(kind, polarity, terms))
-    return facts
+    return tuple(facts)
 
 
 def claim_polarity_conflicts(claim: str, evidence: str) -> bool:

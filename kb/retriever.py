@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+import math
 import re
 
 from rank_bm25 import BM25Okapi
@@ -86,6 +87,17 @@ class BM25Retriever:
         self._chunks = list(chunks or [])
         self._corpus_tokens = [tokenize(c.get("text", "")) for c in self._chunks]
         self._bm25 = BM25Okapi(self._corpus_tokens) if self._corpus_tokens else None
+        if self._bm25 is not None and float(getattr(self._bm25, "average_idf", 0.0) or 0.0) <= 0.0:
+            corpus_size = len(self._corpus_tokens)
+            doc_freqs = getattr(self._bm25, "doc_freqs", [])
+            df_by_term: dict[str, int] = {}
+            for doc_freq in doc_freqs:
+                for term in doc_freq:
+                    df_by_term[term] = df_by_term.get(term, 0) + 1
+            self._bm25.idf = {
+                term: math.log(1.0 + (corpus_size + 0.5) / (df + 0.5))
+                for term, df in df_by_term.items()
+            }
 
     @property
     def is_empty(self) -> bool:

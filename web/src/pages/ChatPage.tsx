@@ -20,7 +20,6 @@ import { restoreShelfItems } from '../components/chat/citeShelfStorage'
 import { useChatPerfSnapshot } from '../components/chat/useChatPerfSnapshot'
 import { useExternalSupplementMode } from '../components/chat/useExternalSupplementMode'
 import { useLocalSemanticRetrieval } from '../components/chat/useLocalSemanticRetrieval'
-import { useConversationLocaleRefresh } from '../components/chat/useConversationLocaleRefresh'
 import { resolveQueryScope, useChatSendFlow } from '../components/chat/useChatSendFlow'
 import { useChatTimeline } from '../components/chat/useChatTimeline'
 import { useChatUploadFlow } from '../components/chat/useChatUploadFlow'
@@ -35,6 +34,7 @@ import { useResearchContextAttrs } from '../components/chat/researchContextAttrs
 import type { SelectedResearchContextPack } from '../components/chat/researchContextPack'
 import { dispatchOpenSettings, type ApiSettingsTarget } from '../components/layout/settingsEvents'
 import { chatApi, type ProjectResearchStatusAction, type QueryScope } from '../api/chat'
+import { runLocalEvidenceTurn } from '../api/localEvidenceTurn'
 import type { CiteShelfItem } from '../components/chat/citationState'
 import { useT } from '../i18n'
 import { internalDebugBrowserEnabled } from '../utils/internalDebug'
@@ -67,13 +67,15 @@ export default function ChatPage() {
   const projects = useChatStore((s) => s.projects)
   const selectProject = useChatStore((s) => s.selectProject)
   const createConversation = useChatStore((s) => s.createConversation)
+  const createPaperGuideConversation = useChatStore((s) => s.createPaperGuideConversation)
+  const refreshActiveConversationLocale = useChatStore((s) => s.refreshActiveConversationLocale)
+  const loadSidebarData = useChatStore((s) => s.loadSidebarData)
   const guideBindings = useChatStore((s) => s.guideBindings)
   const uploadItems = useChatStore((s) => s.uploadItems)
   const pendingImages = useChatStore((s) => s.pendingImages)
   const uploading = useChatStore((s) => s.uploading)
   const removePendingImage = useChatStore((s) => s.removePendingImage)
   const cancelGen = useChatStore((s) => s.cancelGeneration)
-  const refreshActiveConversationLocale = useChatStore((s) => s.refreshActiveConversationLocale)
   const settings = useSettingsStore()
   const onboardingStatus = useOnboardingStore((s) => s.status)
   const liveRunning = Boolean(generation)
@@ -484,8 +486,6 @@ export default function ChatPage() {
     shelfProjectScope,
   ])
 
-  useConversationLocaleRefresh(activeConvId, conversationLoading, settings, refreshActiveConversationLocale)
-
   useEffect(() => {
     const convId = String(activeConvId || '').trim()
     if (!convId || queryScopeConversationRef.current === convId) return
@@ -574,6 +574,74 @@ export default function ChatPage() {
     const sourceName = researchContext.guideSource.sourceName
     return { sourcePath, sourceName }
   }, [researchContext.guideSource.sourceName, researchContext.guideSource.sourcePath])
+
+  const [localEvidenceSearching, setLocalEvidenceSearching] = useState(false)
+  const onSendLocalEvidenceOnly = useCallback(async (rawText: string): Promise<boolean> => {
+    const cleanPrompt = String(rawText || '').trim()
+    if (!cleanPrompt) return false
+    setLocalEvidenceSearching(true)
+    try {
+      let convId = String(activeConvId || '').trim()
+      if (!convId) {
+        if (effectiveGuide.sourcePath) {
+          convId = await createPaperGuideConversation({
+            sourcePath: effectiveGuide.sourcePath,
+            sourceName: effectiveGuide.sourceName,
+            sourceReady: Boolean(researchContext.guideSource.ready),
+          })
+        } else {
+          convId = await createConversation()
+        }
+      }
+      const contextPackForSend = resolvedQueryScope === 'basket' ? currentSelectedResearchContext : null
+      const sourceLockPath = resolvedQueryScope === 'current_paper'
+        ? String(researchContext.activeSource.sourcePath || '').trim()
+        : ''
+      const sourceLockName = resolvedQueryScope === 'current_paper'
+        ? String(researchContext.activeSource.sourceName || '').trim()
+        : ''
+      await runLocalEvidenceTurn(convId, {
+        prompt: cleanPrompt,
+        top_k: settings.topK || 6,
+        query_scope: resolvedQueryScope,
+        prompt_context: contextPackForSend
+          ? (contextPackForSend as unknown as Record<string, unknown>)
+          : null,
+        source_lock_path: sourceLockPath,
+        source_lock_name: sourceLockName,
+      })
+      if (contextPackForSend) {
+        clearSelectedResearchContextIfCurrent(contextPackForSend.id)
+      }
+      await Promise.all([
+        refreshActiveConversationLocale(),
+        loadSidebarData().catch(() => {}),
+      ])
+      return true
+    } catch (err: unknown) {
+      const detail = err instanceof Error ? err.message : String(err || '')
+      message.error(detail || S.upload_failed_generic)
+      return false
+    } finally {
+      setLocalEvidenceSearching(false)
+    }
+  }, [
+    S.upload_failed_generic,
+    activeConvId,
+    clearSelectedResearchContextIfCurrent,
+    createConversation,
+    createPaperGuideConversation,
+    currentSelectedResearchContext,
+    effectiveGuide.sourceName,
+    effectiveGuide.sourcePath,
+    loadSidebarData,
+    refreshActiveConversationLocale,
+    researchContext.activeSource.sourceName,
+    researchContext.activeSource.sourcePath,
+    researchContext.guideSource.ready,
+    resolvedQueryScope,
+    settings.topK,
+  ])
 
   const handleShelfActivityChange = useCallback((state: ShelfActivityState) => {
     setShelfActivity((current) => (
@@ -686,6 +754,7 @@ export default function ChatPage() {
         localSemanticScopeEligible={localSemanticScopeEligible}
         localSemanticBusy={localSemanticRetrieval.busy}
         onLocalRetrievalModeChange={localSemanticRetrieval.setPreferredMode}
+        onLocalSemanticInspect={localSemanticRetrieval.refresh}
         onLocalSemanticEnable={localSemanticRetrieval.enable}
         onLocalSemanticResume={localSemanticRetrieval.resume}
         onLocalSemanticCancel={localSemanticRetrieval.cancel}
@@ -694,6 +763,9 @@ export default function ChatPage() {
         onExternalSupplementModeChange={setExternalSupplementMode}
         webSupplementAvailable={settings.webSearchAvailable}
         onConfigureWebSupplement={() => openApiSettings('web')}
+        showLocalEvidenceOnly={settings.loaded && (!settings.hasTextApiKey || researchContext.api.text.blocked)}
+        localEvidenceSearching={localEvidenceSearching}
+        onSendLocalEvidenceOnly={onSendLocalEvidenceOnly}
       />
     </>
   )

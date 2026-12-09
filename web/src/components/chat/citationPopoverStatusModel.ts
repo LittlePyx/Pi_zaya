@@ -54,7 +54,7 @@ function looksTemplateBindingReason(value: string): boolean {
   if (!text) return false
   return (
     /^this citation (?:reuses|uses|is only)/i.test(text)
-    || /^this (?:answer sentence|claim) is supported by/i.test(text)
+    || /^(?:this|the) (?:answer sentence|claim) is supported by/i.test(text)
     || /^the (?:same )?source (?:passage )?(?:directly )?(?:contains|reports|provides)/i.test(text)
     || /^the answer and source align/i.test(text)
     || /^\u8be5?\u5f15\u7528\u590d\u7528\u751f\u6210\u56de\u7b54\u65f6/.test(text)

@@ -524,6 +524,19 @@ export interface LibraryDeleteResponse {
   needs_reindex: boolean
 }
 
+export interface PdfLayoutComplexityInfo {
+  page_count: number
+  sampled_pages: number
+  multi_column_pages: number
+  math_signal_pages: number
+  figure_or_table_pages: number
+  scanned_low_text_pages: number
+  complexity_level: 'simple' | 'moderate' | 'complex' | string
+  recommend_vision_llm: boolean
+  reasons: string[]
+  vision_configured: boolean
+}
+
 export interface UploadInspectResponse {
   name: string
   sha1: string
@@ -542,6 +555,7 @@ export interface UploadInspectResponse {
     basis_label: string
     basis_detail: string
   }
+  layout_complexity?: PdfLayoutComplexityInfo
 }
 
 export interface UploadCommitResponse {

@@ -22,6 +22,19 @@ from kb.source_locator_receipts import relocate_repaired_source_plan
 _SOURCE_EXCERPT_MAX_LEN = 1800
 
 
+def compose_source_citation_card(detail: dict, slots: list[dict], *, render_locale: str = "") -> dict:
+    """Keep a provided, verified occurrence before prose compaction can lose it."""
+    from api.claim_passage_plan import keep_verified_occurrence_excerpt
+    from kb.citation_card import compose_citation_card
+    kept = keep_verified_occurrence_excerpt(detail, slots)
+    composed = compose_citation_card(detail, locale=render_locale)
+    quote = str((kept or {}).get('evidence_quote') or '')
+    if not 40 <= len(quote) <= _SOURCE_EXCERPT_MAX_LEN or composed.get('evidence_quote') == quote:
+        return composed
+    restored = {**composed, **{key: quote for key in ('evidence_quote', 'card_evidence', 'summary_line', 'raw')}}
+    return refresh_source_citation_cards([restored], render_locale=render_locale)[0]
+
+
 def _restore_leading_qualifier(block: dict, quote: str) -> str:
     """Keep a located sentence's logical prefix when its preview starts late."""
     raw = str(block.get('raw_text') or '')

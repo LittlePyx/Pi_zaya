@@ -5,8 +5,9 @@ import re
 from kb.evidence_term_mapping import _METHOD_IDENTITY_EQUIVALENTS, specific_method_identities
 from kb.citation_sentences import citation_sentence_spans
 from kb.explicit_training_assignments import explicit_training_assignments_covered
-from kb.explicit_noise_relations import named_synthetic_sample_covered
+from kb.explicit_noise_relations import named_synthetic_sample_covered, _nominal_sample_roles_covered
 from kb.explicit_source_details import explicit_source_details_covered
+from kb.quoted_source_detail import plain_source_label
 
 
 _MODEL_ESTIMATION = re.compile(r'estimat\w*\s+(?:(?:the|a|an|unknown)\s+){0,3}noise\s+(?:model|distribution)|noise\s+(?:model|distribution)\s+(?:is|are|can\s+be|may\s+be)\s+(?:estimated|learned)|噪声(?:模型|分布)[^。；;\n]{0,20}(?:估计|估测)|估计(?:的)?未知量', re.I)
@@ -42,8 +43,27 @@ def _owned_predicate(evidence: str, source_name: str, predicate) -> bool:
 
 def source_attribution_covered(claim: str, evidence: str, source_name: str) -> bool:
     """Keep named displays, baseline lists and training provenance in the quote."""
-    if not explicit_training_assignments_covered(claim, evidence) or not named_synthetic_sample_covered(claim, evidence) or not explicit_source_details_covered(claim, evidence):
+    reporter = re.search(r'\b([A-Za-z][A-Za-z0-9-]{2,})\s*(?:论文|paper)\s*(?:复述|讨论|描述|说明|states?|describes?|reviews?)',claim,re.I)
+    if reporter and specific_method_identities(reporter[1]) and not re.search(r'(?<![A-Za-z0-9])'+re.escape(reporter[1])+r'(?![A-Za-z0-9])',source_name,re.I):
         return False
+    caption = re.search(r'\b(?:Figure|Fig\.?)\s*(\d+)\s*[’\x27]?s?\s+caption\b|图\s*(\d+)\s*(?:的)?图注|\b(?:Figure|Fig\.?)\s*(\d+)\s+(?:(?:also|likewise)\s+)?(?:shows?|separates?|depicts?|illustrates?|presents?)\b|图\s*(\d+)\s*(?:也|还)?(?:显示|展示|给出|说明)',claim,re.I)
+    if caption:
+        number=next(n for n in caption.groups() if n)
+        if not re.search(r'(?:\bFigure|\bFig\.?|图)\s*'+number+r'(?!\d)',evidence,re.I):
+            return False
+    if not explicit_training_assignments_covered(claim, evidence) or not named_synthetic_sample_covered(claim, evidence) or not _nominal_sample_roles_covered(claim, evidence) or not explicit_source_details_covered(claim, evidence):
+        return False
+    if re.search(r'阅读建议[^。\n]{0,30}核对', claim):
+        if any(not _owns_fact(name, source_name) for name in specific_method_identities(claim)):
+            return False
+    for short in re.finditer(r'"([^"\n]{18,39})"|“([^”\n]{18,39})”',claim):
+        phrase = short[1] or short[2]
+        prefix = claim[max(0,short.start()-100):short.start()]
+        reported = re.search(r'(?:states?|says?|notes?|writes?)\s+(?:(?:directly|explicitly)\s+)?(?:that\s+)?$|原文(?:为|是|写道)?\s*[:：]?\s*$',prefix,re.I)
+        if reported and len(re.findall(r'[A-Za-z]+',phrase))>=4 and not re.search(r'[\u4e00-\u9fff$\\=]',phrase):
+            flat = lambda value: re.sub(r'\s+','',value).casefold()
+            if flat(phrase) not in flat(evidence):
+                return False
     for match in re.finditer(r'([A-Za-z][A-Za-z0-9-]*)\s*(?:(?:论文|paper)\s*)?(?:明确)?(?:指出|说明|声称|states?\b|notes?\b|describes?\b|论文对)', claim, re.I):
         attributed = specific_method_identities(match[1])
         if attributed and not _owns_fact(match[1], source_name):
@@ -85,7 +105,7 @@ def source_attribution_covered(claim: str, evidence: str, source_name: str) -> b
     if re.search(r'"[^"\n]{40,}"|“[^”\n]{40,}”', claim) and not re.search(r'\bparaphras\w*|意译|转述', claim, re.I):
         # Token boundaries preserve words, variable case and logical operators,
         # while mathematical punctuation can have typesetting spaces.
-        tokens = lambda value: re.findall(r'\w+|[^\w\s]', re.sub(r'\$([A-Za-z])\$', r'\1', value.replace('’', "'").replace('‘', "'")))
+        tokens = lambda value: re.findall(r'\w+|[^\w\s]', re.sub(r'\$([A-Za-z])\$', r'\1', plain_source_label(value).replace('’', "'").replace('‘', "'")))
         source_tokens = tokens(evidence)
         for match in re.finditer(r'"([^"\n]{40,})"|“([^”\n]{40,})”', claim):
             # Ellipses explicitly signal a partial quotation. A false premise
@@ -139,4 +159,15 @@ def source_attribution_covered(claim: str, evidence: str, source_name: str) -> b
                 present.update(equivalents)
         if wanted - present:
             return False
+    return True
+
+
+def section_location_covered(claim: str, heading: str) -> bool:
+    """A named section location must match the actual located heading."""
+    numbers=re.findall(r'第\s*(\d+(?:\.\d+)*)\s*节|\bsection\s+(\d+(?:\.\d+)*)',claim,re.I)
+    if any(not re.search(r'(?<![\d.])'+re.escape(next(n for n in pair if n))+r'(?!\d|\.\d)',heading) for pair in numbers):
+        return False
+    conclusion = r'结论(?:部分|章节|一节)|(?:in|from)\s+(?:the\s+)?conclusions?\s+section'
+    if re.search(conclusion,claim,re.I) and not re.search(r'conclusions?|结论',heading,re.I):
+        return False
     return True

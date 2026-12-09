@@ -33,12 +33,9 @@ def _clamp_float(value: object, *, default: float, low: float, high: float) -> f
 
 def _open_lock_file(path: Path) -> BinaryIO:
     path.parent.mkdir(parents=True, exist_ok=True)
-    handle = path.open("a+b", buffering=0)
-    handle.seek(0, os.SEEK_END)
-    if handle.tell() < 1:
-        handle.write(b"\0")
-        handle.flush()
-    return handle
+    # Both OS locking APIs can lock beyond EOF. Initializing a byte here races
+    # with an owner that has truncated the metadata while holding that lock.
+    return path.open("a+b", buffering=0)
 
 
 def _try_lock(handle: BinaryIO) -> bool:

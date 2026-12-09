@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 
 from kb.citation_marker_context import numeric_marker_is_content
+from kb.citation_sentences import citation_sentence_spans
 from kb.n2n_target_condition import _verified_block
 from kb.source_question_facets import _additive_training_pair_question
 
@@ -59,7 +60,13 @@ def scope_training_observation_answer(answer: str, *, prompt: str, citation_plan
                 protected=True
         if protected or paragraph.lstrip().startswith(('>','$$')):
             kept.append(paragraph);continue
-        invalid = any(not numeric_marker_is_content(paragraph,m.start()) and re.sub(r'\s+','',m[1]) not in allowed
-                      for m in expression.finditer(paragraph))
-        if not invalid:kept.append(paragraph)
+        removed = []
+        for left, right in citation_sentence_spans(paragraph):
+            sentence = paragraph[left:right]
+            if any(not numeric_marker_is_content(sentence,m.start()) and re.sub(r'\s+','',m[1]) not in allowed
+                   for m in expression.finditer(sentence)):
+                removed.append((left,right))
+        for left, right in reversed(removed):
+            paragraph = paragraph[:left] + paragraph[right:]
+        kept.append(paragraph)
     return ''.join(kept).strip()

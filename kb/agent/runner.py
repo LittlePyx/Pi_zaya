@@ -3,6 +3,7 @@ from __future__ import annotations
 import math
 import re
 import time
+import unicodedata
 import uuid
 from pathlib import Path
 from typing import Any
@@ -10,6 +11,10 @@ from typing import Any
 from kb.reference_query_family import prompt_requests_answer_audit
 from kb.claim_verification_observability import record_production_claim_verification
 from kb.local_observability import emit_local_observation
+from kb.quarantined_page_disclosure import (
+    collect_excluded_page_sources,
+    sanitize_excluded_page_sources,
+)
 
 from .planner import plan_research_intent, plan_research_question
 from .research_run import build_research_run
@@ -46,15 +51,26 @@ _CONFIDENCE_STOPWORDS = {
     "about",
     "after",
     "again",
+    "algorithm",
+    "algorithms",
     "also",
     "answer",
+    "approach",
+    "approaches",
     "based",
     "before",
     "between",
+    "challenge",
+    "challenges",
     "compare",
+    "conclusion",
+    "conclusions",
+    "direction",
+    "directions",
     "does",
     "doing",
     "from",
+    "future",
     "give",
     "have",
     "into",
@@ -65,11 +81,18 @@ _CONFIDENCE_STOPWORDS = {
     "make",
     "method",
     "methods",
+    "model",
+    "models",
     "paper",
     "papers",
     "please",
+    "prediction",
+    "problem",
+    "problems",
     "read",
     "really",
+    "result",
+    "results",
     "show",
     "shows",
     "study",
@@ -187,15 +210,27 @@ def _confidence_token(token: str) -> str:
     return text
 
 
+_UNICODE_HYPHEN_RE = re.compile(r"[\u2010\u2011\u2012\u2013\u2014\u2015\u2212]")
+
+
 def _confidence_terms(text: object) -> set[str]:
+    raw_str = str(text or "")
+    if raw_str and not raw_str.isascii():
+        raw_str = unicodedata.normalize("NFKC", raw_str)
+        raw_str = _UNICODE_HYPHEN_RE.sub("-", raw_str)
     terms: set[str] = set()
-    for raw in _TOKEN_RE.findall(str(text or "")):
+    for raw in _TOKEN_RE.findall(raw_str):
         token = _confidence_token(raw)
         if not token or token in _CONFIDENCE_STOPWORDS:
             continue
         if len(token) < 3 and not re.search(r"[\u4e00-\u9fff]", token):
             continue
         terms.add(token)
+        if "-" in token or "_" in token:
+            for part in re.split(r"[-_]+", token):
+                sub = _confidence_token(part)
+                if sub and len(sub) >= 3 and sub not in _CONFIDENCE_STOPWORDS:
+                    terms.add(sub)
     return terms
 
 
@@ -269,7 +304,7 @@ def _hit_confidence_row(
     scope_signal = bool(scoped_source_requested and score >= 0.5)
     useful = bool(
         len(overlap) >= 2
-        or (len(overlap) >= 1 and score >= 1.0)
+        or (len(overlap) >= 1 and score > 0.0)
         or score >= 8.0
         or meta_signal
         or scope_signal
@@ -292,9 +327,13 @@ def _assess_retrieval_confidence(
     hits: list[dict[str, Any]],
     *,
     scope_context: dict[str, Any] | None = None,
+    query_variants: list[str] | None = None,
 ) -> dict[str, Any]:
     candidate_hits = [hit for hit in list(hits or []) if isinstance(hit, dict)]
-    query_terms = _confidence_terms(query)
+    query_terms = set(_confidence_terms(query))
+    for variant in list(query_variants or []):
+        if variant:
+            query_terms.update(_confidence_terms(variant))
     if not candidate_hits:
         return {
             "level": "none",
@@ -730,6 +769,8 @@ def build_generation_agent_notes(
     evidence_hits: list[dict[str, Any]] | None = None,
     candidate_hits: list[dict[str, Any]] | None = None,
     scope_context: dict[str, Any] | None = None,
+    db_dir: str | Path | None = None,
+    selected_research_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Build the agent evidence gate used by the legacy streaming generator.
 
@@ -737,9 +778,10 @@ def build_generation_agent_notes(
     same source-policy decision that the standalone research-agent endpoint
     uses before answer generation.
     """
-    intent = plan_research_intent(query)
-    question_type, _plan = plan_research_question(query)
     scoped_context = dict(scope_context or {})
+    effective_scope = _normalize_query_scope(scoped_context.get("query_scope"))
+    intent = plan_research_intent(query, query_scope=effective_scope)
+    question_type, _plan = plan_research_question(query, query_scope=effective_scope)
     hits = [hit for hit in list(evidence_hits or []) if isinstance(hit, dict)]
     candidates = [hit for hit in list(candidate_hits or []) if isinstance(hit, dict)]
     confidence_source = hits if hits else candidates
@@ -794,27 +836,38 @@ def build_generation_agent_notes(
     external_supplement_mode = normalize_external_supplement_mode(
         str(scoped_context.get("external_supplement_mode") or "disabled")
     )
+    excluded_page_sources = sanitize_excluded_page_sources(
+        scoped_context.get("excluded_page_sources")
+    ) or collect_excluded_page_sources(
+        db_dir=db_dir,
+        scope_context=scoped_context,
+        selected_research_context=selected_research_context,
+        hits=hits or candidates,
+    )
+    out_context: dict[str, Any] = {
+        "planner_intent": intent.to_dict(),
+        "planner_confidence": intent.confidence,
+        "evidence_need": intent.evidence_need,
+        "retrieved_hit_count": int(len(candidates)),
+        "usable_hit_count": int(len(hits)),
+        "retrieval_confidence": str(public_confidence.get("level") or ""),
+        "answer_source_blend": str(gate.get("source_blend") or ""),
+        "answer_mode": str(gate.get("answer_mode") or ""),
+        "source_policy": str(gate.get("source_policy") or ""),
+        "external_supplement_mode": external_supplement_mode,
+        "hybrid_generation_recommended": bool(hybrid_generation),
+        "pre_answer_evidence_matrix_rows": len(agent_notes["evidence_matrix"]),
+        "pre_answer_source_policy": agent_notes["research_run"]["source_policy"],
+    }
+    if excluded_page_sources:
+        out_context["excluded_page_sources"] = excluded_page_sources
     return {
         "question_type": question_type,
         "planner_intent": intent.to_dict(),
         "agent_notes": agent_notes,
         "retrieval_confidence": public_confidence,
         "hybrid_generation_recommended": bool(hybrid_generation),
-        "context": {
-            "planner_intent": intent.to_dict(),
-            "planner_confidence": intent.confidence,
-            "evidence_need": intent.evidence_need,
-            "retrieved_hit_count": int(len(candidates)),
-            "usable_hit_count": int(len(hits)),
-            "retrieval_confidence": str(public_confidence.get("level") or ""),
-            "answer_source_blend": str(gate.get("source_blend") or ""),
-            "answer_mode": str(gate.get("answer_mode") or ""),
-            "source_policy": str(gate.get("source_policy") or ""),
-            "external_supplement_mode": external_supplement_mode,
-            "hybrid_generation_recommended": bool(hybrid_generation),
-            "pre_answer_evidence_matrix_rows": len(agent_notes["evidence_matrix"]),
-            "pre_answer_source_policy": agent_notes["research_run"]["source_policy"],
-        },
+        "context": out_context,
     }
 
 
@@ -968,8 +1021,6 @@ def run_research_agent(
     answer_contract: str = "",
     external_supplement_mode: str = "disabled",
 ) -> dict[str, Any]:
-    intent = plan_research_intent(query)
-    question_type, plan = plan_research_question(query)
     scope_context = _build_scope_context(
         query_scope=query_scope,
         selected_research_context=selected_research_context,
@@ -977,6 +1028,9 @@ def run_research_agent(
         current_source_name=current_source_name,
         source="direct_research_agent",
     )
+    effective_scope = _normalize_query_scope(scope_context.get("query_scope"))
+    intent = plan_research_intent(query, query_scope=effective_scope)
+    question_type, plan = plan_research_question(query, query_scope=effective_scope)
     scope_context["research_run_id"] = f"rr_{uuid.uuid4().hex[:16]}"
     scope_context["external_supplement_mode"] = normalize_external_supplement_mode(
         external_supplement_mode
@@ -1011,6 +1065,13 @@ def run_research_agent(
             }
             if scope_context.get("query_scope") == "basket":
                 retrieval_kwargs["source_paths"] = selected_source_paths
+            elif scope_context.get("query_scope") == "current_paper":
+                locked_source = _clip_context_value(
+                    scope_context.get("current_source_path") or current_source_path,
+                    max_chars=1200,
+                )
+                if locked_source:
+                    retrieval_kwargs["source_paths"] = [locked_source]
             result = _run_step(
                 trace,
                 idx,
@@ -1024,10 +1085,15 @@ def run_research_agent(
                 scope_context=scope_context,
                 selected_research_context=selected_research_context,
             )
+            retrieval_variants = [
+                str(result.get("used_query") or "").strip(),
+                *[str(v or "").strip() for v in list(result.get("query_variants") or [])],
+            ]
             retrieval_confidence = _assess_retrieval_confidence(
                 query,
                 scoped_hits,
                 scope_context=scope_context,
+                query_variants=[v for v in retrieval_variants if v],
             )
             context["hits"] = [
                 hit for hit in list(retrieval_confidence.get("usable_hits") or []) if isinstance(hit, dict)
@@ -1128,6 +1194,17 @@ def run_research_agent(
                 pass
     if not context["answer"]:
         context["answer"] = "Research Agent Mode could not generate an answer. See agent_trace.errors for details."
+    excluded_page_sources = collect_excluded_page_sources(
+        db_dir=db_dir,
+        scope_context=scope_context,
+        selected_research_context=selected_research_context,
+        hits=context["hits"],
+        answer=str(context.get("answer") or ""),
+    )
+    if excluded_page_sources:
+        scope_context["excluded_page_sources"] = excluded_page_sources
+    else:
+        scope_context.pop("excluded_page_sources", None)
     _finalize_agent_trace(
         trace,
         query,
@@ -1149,9 +1226,12 @@ def build_agent_trace_for_completed_answer(
     agent_notes: dict[str, Any] | None = None,
     answer_mode: str = "",
     generation_output: dict[str, Any] | None = None,
+    db_dir: str | Path | None = None,
+    selected_research_context: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    intent = plan_research_intent(query)
-    question_type, plan = plan_research_question(query)
+    effective_scope = _normalize_query_scope((scope_context or {}).get("query_scope"))
+    intent = plan_research_intent(query, query_scope=effective_scope)
+    question_type, plan = plan_research_question(query, query_scope=effective_scope)
     hits = [h for h in list(evidence_hits or []) if isinstance(h, dict)]
     resolved_answer_mode = str(answer_mode or _answer_mode(agent_notes) or "").strip()
     verification_started_at = time.perf_counter()
@@ -1164,6 +1244,18 @@ def build_agent_trace_for_completed_answer(
     verification_elapsed_ms = int(round((time.perf_counter() - verification_started_at) * 1000))
     final_status = _normalize_trace_status(status)
     context = dict(scope_context or {})
+    if db_dir:
+        excluded_page_sources = collect_excluded_page_sources(
+            db_dir=db_dir,
+            scope_context=context,
+            selected_research_context=selected_research_context,
+            hits=hits,
+            answer=answer,
+        )
+        if excluded_page_sources:
+            context["excluded_page_sources"] = excluded_page_sources
+        else:
+            context.pop("excluded_page_sources", None)
     context.setdefault("planner_intent", intent.to_dict())
     context.setdefault("planner_confidence", intent.confidence)
     context.setdefault("evidence_need", intent.evidence_need)

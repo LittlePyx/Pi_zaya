@@ -11,6 +11,10 @@ import {
   hasAutomaticLocalSemanticFallback,
   messageHasAutomaticLocalSemanticFallback,
 } from './localRetrievalOutcome'
+import {
+  extractMessageExcludedPageSources,
+  formatPageRangeSummary,
+} from './quarantinedPagesNotice'
 
 const { Text } = Typography
 
@@ -142,8 +146,9 @@ export function AssistantMessageNotices({
   })
   const sourceNoticeViewModel = viewModel.sourceNoticeViewModel
   const showRetrievalFallback = messageHasAutomaticLocalSemanticFallback(message)
+  const excludedPageSources = extractMessageExcludedPageSources(message)
 
-  if (!viewModel.hasVisibleNotice && !showRetrievalFallback) return null
+  if (!viewModel.hasVisibleNotice && !showRetrievalFallback && excludedPageSources.length === 0) return null
 
   return (
     <>
@@ -183,6 +188,34 @@ export function AssistantMessageNotices({
                 : `Candidate refs for cross-check: ${viewModel.lowConfidenceMeta.candidateRefs.map((num) => `[${num}]`).join(', ')}.`}
             </div>
           ) : null}
+        </div>
+      ) : null}
+      {excludedPageSources.length > 0 ? (
+        <div
+          className="mb-4 rounded-2xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-900 dark:border-amber-300/50 dark:bg-amber-300/10 dark:text-amber-100"
+          data-testid="assistant-excluded-pages-notice"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2 font-medium">
+            <span>
+              {S.msg_excluded_pages_title || 'Some pages were excluded due to conversion quality'}
+            </span>
+            <a
+              href="/library"
+              className="text-xs font-medium underline opacity-90 hover:opacity-100"
+              data-testid="assistant-excluded-pages-library-link"
+            >
+              {S.msg_excluded_pages_open_library || 'Open Library'}
+            </a>
+          </div>
+          <div className="mt-1 text-xs opacity-90">
+            {excludedPageSources
+              .map((item) =>
+                (S.msg_excluded_pages_item || '{source}: pages {pages}')
+                  .replace('{source}', item.source_name)
+                  .replace('{pages}', formatPageRangeSummary(item.excluded_pages)),
+              )
+              .join(' · ')}
+          </div>
         </div>
       ) : null}
       {viewModel.showProvenanceLabel ? (

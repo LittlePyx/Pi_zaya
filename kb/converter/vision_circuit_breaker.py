@@ -104,12 +104,24 @@ def vision_circuit_failure_kind(exc: Exception) -> str:
     if status_code is None:
         status_code = getattr(getattr(exc, "response", None), "status_code", None)
     try:
-        if int(status_code) == 429:
-            return "rate_limited"
+        code_int = int(status_code) if status_code is not None else 0
     except Exception:
-        pass
+        code_int = 0
+    if code_int in {401, 403}:
+        return "auth_failed"
+    if code_int == 429:
+        return "rate_limited"
     name = type(exc).__name__.lower()
     message = str(exc or "").strip().lower()
+    if (
+        "authentication" in name
+        or "permissiondenied" in name
+        or "invalid_api_key" in message
+        or "authentication_error" in message
+        or "incorrect api key" in message
+        or bool(re.search(r"(?:http|status(?:_code)?|error\s+code)\s*[:=]?\s*(?:401|403)\b", message))
+    ):
+        return "auth_failed"
     explicit_429 = bool(
         re.search(r"(?:http|status(?:_code)?|error\s+code)\s*[:=]?\s*429\b", message)
     )
@@ -175,7 +187,7 @@ class VisionCircuitBreaker:
         policy: VisionCircuitPolicy,
     ) -> bool:
         kind = str(failure_kind or "").strip().lower()
-        if kind not in {"timeout", "rate_limited"}:
+        if kind not in {"timeout", "rate_limited", "auth_failed"}:
             self.record_neutral(key)
             return False
         if not policy.enabled:
@@ -193,8 +205,8 @@ class VisionCircuitBreaker:
             state.probe_inflight = False
             state.updated_at = now
             state.last_failure_kind = kind
-            if was_half_open:
-                state.consecutive_failures = int(policy.failure_threshold)
+            if was_half_open or kind == "auth_failed":
+                state.consecutive_failures = max(state.consecutive_failures + 1, int(policy.failure_threshold))
             else:
                 state.consecutive_failures += 1
             opened = int(state.consecutive_failures) >= int(policy.failure_threshold)

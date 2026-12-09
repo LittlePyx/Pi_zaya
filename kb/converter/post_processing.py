@@ -193,10 +193,24 @@ def _looks_like_running_journal_header_line(text: str) -> bool:
     t = _normalize_text(text or "").strip()
     if not t:
         return False
-    low = t.lower()
+    t_no_hash = re.sub(r"^#{1,6}\s+", "", t).strip()
+    low = t_no_hash.lower()
     if re.fullmatch(r"nature\s*\|\s*vol\.?\s*\d+.*\|\s*\d{1,5}", low):
         return True
     if re.fullmatch(r"www\.nature\.com/(?:nature|articles|[-a-z0-9_/]+)", low):
+        return True
+    if re.fullmatch(
+        r"(?:vol\.\s*\d+\s*,\s*no\.\s*\d+\s*/\s*[^/]{3,40}\s*/\s*(?:optics express|optica|applied optics|optics letters|biomedical optics express|journal of the optical society of america(?:\s+[ab])?)\s+\d{1,6}"
+        r"|(?:\d{1,2}\s+[a-z]+\s+\d{4}|[a-z]+\s+\d{4})\s*/\s*vol\.\s*\d+[^/]{0,30}/\s*(?:optics express|optica|applied optics|optics letters|biomedical optics express)\s+\d{1,6})",
+        low,
+    ):
+        return True
+    if re.fullmatch(
+        r"ieee\s+[a-z0-9&,\-\s]{3,70}\s+\[\d{1,5}\]\s+"
+        r"(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun(?:e)?|jul(?:y)?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)"
+        r"\s+(?:19|20)\d{2}",
+        low,
+    ):
         return True
     has_page_marker = bool(re.search(r"\bpage\s+\d+\s+of\s+\d+\b", low))
     has_journal_name = bool(
@@ -205,8 +219,8 @@ def _looks_like_running_journal_header_line(text: str) -> bool:
             low,
         )
     )
-    has_volume_marker = bool(re.search(r"\(\d{4}\)\s+\d+[:\s]\d+", t))
-    has_author_pair = bool(re.search(r"\b[A-Z][a-z]+(?:\s+and\s+[A-Z][a-z]+)\b", t))
+    has_volume_marker = bool(re.search(r"\(\d{4}\)\s+\d+[:\s]\d+", t_no_hash))
+    has_author_pair = bool(re.search(r"\b[A-Z][a-z]+(?:\s+and\s+[A-Z][a-z]+)\b", t_no_hash))
     return bool(has_page_marker and (has_journal_name or has_volume_marker or has_author_pair))
 
 def _reflow_hard_wrapped_paragraphs(md: str) -> str:
@@ -263,11 +277,20 @@ def _reflow_hard_wrapped_paragraphs(md: str) -> str:
             or caption_like_re.match(line)
             or italic_line_re.match(line)
             or _looks_like_promotable_numbered_heading_line(s)
+            or _is_references_heading_line(s)
+            or _is_post_references_resume_heading_line(s)
         ):
             flush_buf()
             out.append(line)
             continue
             
+        # Standalone bare list/reference marker line (e.g. "8." or "[8]") starts a new item
+        # and should join with following lines rather than trailing onto the previous paragraph.
+        if re.fullmatch(r"(?:\d{1,4}\.|\[\d{1,4}\])", s):
+            flush_buf()
+            buf.append(s)
+            continue
+
         # Image link
         if s.startswith("![") and s.endswith(")"):
             flush_buf()

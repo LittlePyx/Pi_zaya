@@ -18,6 +18,7 @@ from typing import Any, Mapping
 from kb import runtime_state
 from kb.bg_queue_state import snapshot as bg_snapshot
 from kb.config import Settings
+from kb.sqlite_maintenance import inspect_sqlite_storage
 
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -479,6 +480,7 @@ def maintenance_status(settings: Settings) -> dict[str, Any]:
             "keep": keep_count,
             "directory": str(backup_dir()),
         },
+        "storage": inspect_sqlite_storage(settings),
     }
 
 

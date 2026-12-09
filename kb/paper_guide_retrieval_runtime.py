@@ -2044,6 +2044,8 @@ def _paper_guide_targeted_source_block_hits(
             if active_box > 0 and window_remaining > 0:
                 box_context_indices.add(idx)
                 window_remaining -= 1
+    methods_section_requested = "methods" in set(_paper_guide_requested_section_targets(q))
+    in_methods_region = False
     for idx, block in enumerate(blocks):
         if not isinstance(block, dict):
             continue
@@ -2051,9 +2053,26 @@ def _paper_guide_targeted_source_block_hits(
         heading = str(block.get("heading_path") or "").strip()
         if not text:
             continue
+        heading_leaf_low = heading.split(" / ")[-1].strip().lower()
+        if re.search(
+            r"^(?:references?|bibliography|works\s+cited|acknowledg(?:e)?ments?|funding|"
+            r"author\s+contributions?|competing\s+interests?|additional\s+information|"
+            r"supplementary(?:\s+information|\s+materials?)?|extended\s+data|appendix)\b",
+            heading_leaf_low,
+        ):
+            in_methods_region = False
+        elif re.search(
+            r"(?:^|\s/\s)(?:online\s+)?(?:materials?\s+and\s+)?methods?\b",
+            heading.lower(),
+        ):
+            in_methods_region = True
         combined = "\n".join(part for part in (heading, text[:800]) if part)
         box_context_match = idx in box_context_indices
-        target_match = box_context_match or _paper_guide_text_matches_requested_targets(combined, prompt=q)
+        target_match = (
+            box_context_match
+            or (methods_section_requested and in_methods_region)
+            or _paper_guide_text_matches_requested_targets(combined, prompt=q)
+        )
         if require_target_match and (not target_match):
             continue
         score = 0.0
@@ -2456,6 +2475,8 @@ def _paper_guide_targeted_source_block_hits(
         if page_start > 0:
             meta["page_start"] = page_start
             meta["page_end"] = page_end if page_end > 0 else page_start
+        if in_methods_region:
+            meta["in_methods_region"] = True
         if box_context_match:
             meta["paper_guide_target_scope"] = "box_context"
         ranked.append(
@@ -2476,7 +2497,7 @@ def _paper_guide_targeted_source_block_hits(
             (
                 str((hit.get("meta") or {}).get("heading_path") or "")
                 + "\n"
-                + str(hit.get("text") or "")
+                + normalize_match_text(str(hit.get("text") or ""))
             ).encode("utf-8", "ignore")
         ).hexdigest()[:16]
         if key in seen:

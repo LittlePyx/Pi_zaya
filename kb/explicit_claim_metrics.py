@@ -19,6 +19,9 @@ def qualitative_outperformance_covered(claim: str, evidence: str) -> bool:
     moderation = r'(?:performance|性能)[^.;。；\n]{0,25}(?:drops?\s+in\s+moderation|适度下降|下降幅度.{0,5}(?:温和|较小))|(?:适度|温和)[^。；\n]{0,10}(?:性能下降|下降)'
     if re.search(moderation, claim, re.I) and not re.search(moderation, evidence, re.I):
         return False
+    impairment = r'accuracy[^.;。；\n]{0,55}(?:slightly\s+)?impaired\s+(?:compared\s+to|relative\s+to)\s+(?:a\s+)?normal\s+network|准确率[^。；\n]{0,35}(?:受损|降低)'
+    if re.search(impairment,claim,re.I) and not re.search(impairment,evidence,re.I):
+        return False
     requested = list(re.finditer(r'outperform\w*|优于|胜过', claim, re.I))
     if not requested:
         return True

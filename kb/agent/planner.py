@@ -6,8 +6,10 @@ from .types import AgentIntent, AgentPlanStep, EvidenceNeed, QuestionType, ToolN
 
 
 _COMPARISON_RE = re.compile(
-    r"\b(compare|comparison|versus|vs\.?|difference|differences|different|contrast|trade-?off|benchmark)\b"
-    r"|(?:\u6bd4\u8f83|\u5bf9\u6bd4|\u533a\u522b|\u5dee\u5f02|\u4e0d\u540c|\u76f8\u6bd4|\u76f8\u8f83|\u53d6\u820d|\u6743\u8861)"
+    r"\b(compare|comparison|versus|vs\.?|difference|differences|different\s+from|contrast|trade-?offs?"
+    r"|benchmark(?:ed|ing)?\s+(?:against|with|versus|vs\.?))\b"
+    r"|(?:\u6bd4\u8f83|\u5bf9\u6bd4|\u533a\u522b|\u5dee\u5f02|\u76f8\u6bd4|\u76f8\u8f83|\u53d6\u820d|\u6743\u8861)"
+    r"|(?:\u6709\u4f55|\u6709\u4ec0\u4e48|\u54ea\u91cc|\u600e\u4e48|(?:[\u4e0e\u548c\u8ddf][^\s\uff0c\u3002\uff1f\uff1b,;?!]{1,18}))\u4e0d\u540c"
     r"|(?:\bA\s+vs\.?\s+B\b)",
     flags=re.IGNORECASE,
 )
@@ -54,12 +56,24 @@ _PLAN_GOALS: dict[ToolName, str] = {
 }
 
 
-def _classify_question_type_from_text(text: str) -> QuestionType:
+def _is_current_paper_scope(query_scope: str) -> bool:
+    raw = str(query_scope or "").strip().lower().replace("-", "_")
+    return raw in {"current", "paper", "current_paper", "source", "reader"}
+
+
+def _classify_question_type_from_text(
+    text: str,
+    *,
+    query_scope: str = "",
+    target_count: int = 0,
+) -> QuestionType:
     if not text:
         return "unknown"
     if _ANSWER_AUDIT_RE.search(text):
         return "multi_paper_comparison"
     if _COMPARISON_RE.search(text):
+        if _is_current_paper_scope(query_scope) and target_count < 2:
+            return "single_paper_qa"
         return "multi_paper_comparison"
     if _READING_GUIDE_RE.search(text):
         return "reading_guide"
@@ -68,8 +82,10 @@ def _classify_question_type_from_text(text: str) -> QuestionType:
     return "single_paper_qa"
 
 
-def classify_question_type(query: str) -> QuestionType:
-    return _classify_question_type_from_text(str(query or "").strip())
+def classify_question_type(query: str, *, query_scope: str = "") -> QuestionType:
+    text = str(query or "").strip()
+    targets = _extract_target_papers(text)
+    return _classify_question_type_from_text(text, query_scope=query_scope, target_count=len(targets))
 
 
 def _tools_for_question_type(question_type: QuestionType) -> list[ToolName]:
@@ -99,12 +115,14 @@ def _extract_target_papers(text: str) -> list[str]:
     return targets[:6]
 
 
-def _routing_signals(text: str, question_type: QuestionType) -> list[str]:
+def _routing_signals(text: str, question_type: QuestionType, *, query_scope: str = "") -> list[str]:
     signals: list[str] = []
     if _ANSWER_AUDIT_RE.search(text):
         signals.append("answer_audit")
     elif question_type == "multi_paper_comparison":
         signals.append("comparison_keyword")
+    elif question_type == "single_paper_qa" and _is_current_paper_scope(query_scope) and _COMPARISON_RE.search(text):
+        signals.append("within_paper_comparison")
     elif question_type == "reading_guide":
         signals.append("reading_guide_keyword")
     elif question_type == "reference_followup":
@@ -125,7 +143,10 @@ def _routing_signals(text: str, question_type: QuestionType) -> list[str]:
 def _evidence_need(question_type: QuestionType, signals: list[str]) -> EvidenceNeed:
     if question_type in {"multi_paper_comparison", "reference_followup"}:
         return "high"
-    if any(signal in {"method_extraction", "limitation_analysis", "experiment_summary"} for signal in signals):
+    if any(
+        signal in {"method_extraction", "limitation_analysis", "experiment_summary", "within_paper_comparison"}
+        for signal in signals
+    ):
         return "high"
     if question_type == "reading_guide":
         return "medium"
@@ -140,7 +161,10 @@ def _confidence(text: str, question_type: QuestionType, signals: list[str], targ
     score = 0.55
     if question_type != "single_paper_qa":
         score = 0.82
-    if any(signal in {"method_extraction", "limitation_analysis", "experiment_summary"} for signal in signals):
+    if any(
+        signal in {"method_extraction", "limitation_analysis", "experiment_summary", "within_paper_comparison"}
+        for signal in signals
+    ):
         score = max(score, 0.72)
     if targets:
         score += 0.05
@@ -149,11 +173,15 @@ def _confidence(text: str, question_type: QuestionType, signals: list[str], targ
     return max(0.0, min(0.95, score))
 
 
-def classify_agent_intent(query: str) -> AgentIntent:
+def classify_agent_intent(query: str, *, query_scope: str = "") -> AgentIntent:
     text = str(query or "").strip()
-    question_type = _classify_question_type_from_text(text)
     targets = _extract_target_papers(text)
-    signals = _routing_signals(text, question_type)
+    question_type = _classify_question_type_from_text(
+        text,
+        query_scope=query_scope,
+        target_count=len(targets),
+    )
+    signals = _routing_signals(text, question_type, query_scope=query_scope)
     return AgentIntent(
         task_type=question_type,
         target_papers=targets,
@@ -164,10 +192,10 @@ def classify_agent_intent(query: str) -> AgentIntent:
     )
 
 
-def plan_research_intent(query: str) -> AgentIntent:
-    return classify_agent_intent(query)
+def plan_research_intent(query: str, *, query_scope: str = "") -> AgentIntent:
+    return classify_agent_intent(query, query_scope=query_scope)
 
 
-def plan_research_question(query: str) -> tuple[QuestionType, list[AgentPlanStep]]:
-    intent = classify_agent_intent(query)
+def plan_research_question(query: str, *, query_scope: str = "") -> tuple[QuestionType, list[AgentPlanStep]]:
+    intent = classify_agent_intent(query, query_scope=query_scope)
     return intent.task_type, [AgentPlanStep(goal=_PLAN_GOALS[tool], tool=tool) for tool in intent.required_tools]

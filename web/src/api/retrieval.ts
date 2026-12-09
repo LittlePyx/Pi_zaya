@@ -46,7 +46,27 @@ export interface LocalSemanticComponentResponse {
   created?: boolean
 }
 
+export interface LocalSemanticComponentDiscovery {
+  schema_version: 1
+  default_mode: 'bm25'
+  show_mode_control: boolean
+  product_enabled: boolean
+  install_available: boolean
+  requires_status: boolean
+  component: LocalSemanticComponentDisclosure
+  hybrid_local?: undefined
+}
+
+export type LocalSemanticControlStatus = LocalSemanticComponentResponse | LocalSemanticComponentDiscovery
+
 export const retrievalApi = {
+  getLocalSemanticComponentDiscovery: async () => {
+    const next = await api.get<LocalSemanticComponentDiscovery>('/api/retrieval/local-component/discovery')
+    if (next.schema_version !== 1 || typeof next.show_mode_control !== 'boolean' || typeof next.requires_status !== 'boolean' || 'hybrid_local' in next) {
+      throw new Error('component_discovery_unavailable')
+    }
+    return next
+  },
   getLocalSemanticComponent: () =>
     api.get<LocalSemanticComponentResponse>('/api/retrieval/local-component'),
   enableLocalSemanticComponent: () =>

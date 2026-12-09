@@ -395,6 +395,15 @@ class LLMWorker:
         if not self._client:
             raise RuntimeError("LLM client not initialized")
 
+        if "extra_body" not in kwargs:
+            base_url_low = str(getattr(self.cfg.llm, "base_url", "") or "").strip().lower()
+            model_low = str(getattr(self.cfg.llm, "model", "") or "").strip().lower()
+            if "dashscope.aliyuncs.com" in base_url_low and (
+                model_low.startswith(("qwen4-", "qwen3.8-", "qwen3.7-", "deepseek-", "glm-5", "kimi-k3"))
+                or "/deepseek-" in model_low
+            ):
+                kwargs["extra_body"] = {"enable_thinking": False}
+
         try:
             hard_timeout_s = float(hard_timeout_s_override or 0.0)
         except Exception:
@@ -471,6 +480,15 @@ class LLMWorker:
     def _llm_create(self, **kwargs):
         if not self._client:
             raise RuntimeError("LLM client not initialized")
+
+        if "extra_body" not in kwargs:
+            base_url_low = str(getattr(self.cfg.llm, "base_url", "") or "").strip().lower()
+            model_low = str(getattr(self.cfg.llm, "model", "") or "").strip().lower()
+            if "dashscope.aliyuncs.com" in base_url_low and (
+                model_low.startswith(("qwen4-", "qwen3.8-", "qwen3.7-", "deepseek-", "glm-5", "kimi-k3"))
+                or "/deepseek-" in model_low
+            ):
+                kwargs["extra_body"] = {"enable_thinking": False}
         request_timeout_override = kwargs.pop("_request_timeout_s", None)
         hard_timeout_override = kwargs.pop("_hard_timeout_s", None)
         semaphore_timeout_override = kwargs.pop("_semaphore_timeout_s", None)

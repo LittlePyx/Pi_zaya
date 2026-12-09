@@ -5,12 +5,13 @@ import json
 import re
 import uuid
 from typing import Any
-from fastapi import APIRouter, Body, HTTPException, Query, Request
+from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.contracts.generation import GenerationStreamEvent
 from api.deps import get_settings, get_chat_store, load_prefs
 from api.internal_access import internal_api_allowed, require_internal_api
+from api.rate_limit import require_generation_rate_limit
 from api.routers.chat import _normalize_chat_image_attachment, _resolve_allowed_paper_guide_source_path
 from api.sse import sse_generator, sse_response
 from kb.answer_presentation import clean_assistant_answer_presentation_text
@@ -382,7 +383,7 @@ class CancelGenerationBody(BaseModel):
     task_id: str = Field("", max_length=160)
 
 
-@router.post("")
+@router.post("", dependencies=[Depends(require_generation_rate_limit)])
 def start_generation(body: GenerateBody):
     settings = get_settings()
     chat_store = get_chat_store()

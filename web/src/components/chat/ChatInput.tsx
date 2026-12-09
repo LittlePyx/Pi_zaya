@@ -14,7 +14,7 @@ import { useT } from '../../i18n'
 import { ChatScopeControl } from './ChatScopeControl'
 import { ExternalSupplementControl } from './ExternalSupplementControl'
 import { LocalSemanticControl } from './LocalSemanticControl'
-import type { LocalSemanticComponentResponse } from '../../api/retrieval'
+import type { LocalSemanticControlStatus } from '../../api/retrieval'
 import type { LocalRetrievalMode } from './useLocalSemanticRetrieval'
 
 const { TextArea } = Input
@@ -41,15 +41,19 @@ interface Props {
   onExternalSupplementModeChange: (mode: ExternalSupplementMode) => void
   webSupplementAvailable?: boolean
   onConfigureWebSupplement?: () => void
-  localSemanticStatus: LocalSemanticComponentResponse | null
+  localSemanticStatus: LocalSemanticControlStatus | null
   localRetrievalMode: LocalRetrievalMode
   localSemanticScopeEligible: boolean
   localSemanticBusy?: boolean
   onLocalRetrievalModeChange: (mode: LocalRetrievalMode) => void
+  onLocalSemanticInspect: () => Promise<unknown>
   onLocalSemanticEnable: () => Promise<unknown>
   onLocalSemanticResume: () => Promise<unknown>
   onLocalSemanticCancel: () => Promise<unknown>
   onLocalSemanticRemove: () => Promise<unknown>
+  showLocalEvidenceOnly?: boolean
+  localEvidenceSearching?: boolean
+  onSendLocalEvidenceOnly?: (text: string) => Promise<boolean> | boolean
 }
 
 const IMAGE_EXTS = new Set(['png', 'jpg', 'jpeg', 'webp', 'gif', 'bmp'])
@@ -189,9 +193,13 @@ export function ChatInput({
   localSemanticBusy = false,
   onLocalRetrievalModeChange,
   onLocalSemanticEnable,
+  onLocalSemanticInspect,
   onLocalSemanticResume,
   onLocalSemanticCancel,
   onLocalSemanticRemove,
+  showLocalEvidenceOnly = false,
+  localEvidenceSearching = false,
+  onSendLocalEvidenceOnly,
 }: Props) {
   const S = useT()
   const [text, setText] = useState('')
@@ -240,8 +248,15 @@ export function ChatInput({
 
   const submit = () => {
     const t = text.trim()
-    if ((!t && pendingImages.length === 0) || generating || uploading) return
+    if ((!t && pendingImages.length === 0) || generating || uploading || localEvidenceSearching) return
     if (onSend(text)) setText('')
+  }
+
+  const submitLocalEvidenceOnly = async () => {
+    const t = text.trim()
+    if (!t || generating || uploading || localEvidenceSearching || !onSendLocalEvidenceOnly) return
+    const ok = await onSendLocalEvidenceOnly(text)
+    if (ok) setText('')
   }
 
   const onKey = (e: KeyboardEvent) => {
@@ -478,6 +493,7 @@ export function ChatInput({
                   busy={localSemanticBusy}
                   onModeChange={onLocalRetrievalModeChange}
                   onEnable={onLocalSemanticEnable}
+                  onInspect={onLocalSemanticInspect}
                   onResume={onLocalSemanticResume}
                   onCancel={onLocalSemanticCancel}
                   onRemove={onLocalSemanticRemove}
@@ -496,15 +512,29 @@ export function ChatInput({
                     {S.stop}
                   </Button>
                 ) : (
-                  <Button
-                    className="kb-send-btn"
-                    type="primary"
-                    icon={<SendOutlined />}
-                    onClick={submit}
-                    disabled={(!text.trim() && pendingImages.length === 0) || uploading}
-                  >
-                    {S.send}
-                  </Button>
+                  <>
+                    {showLocalEvidenceOnly && onSendLocalEvidenceOnly ? (
+                      <Button
+                        className="kb-local-evidence-btn"
+                        data-testid="chat-local-evidence-only-btn"
+                        onClick={() => { void submitLocalEvidenceOnly() }}
+                        loading={localEvidenceSearching}
+                        disabled={!text.trim() || uploading}
+                        title={S.chat_local_evidence_only_hint}
+                      >
+                        {S.chat_local_evidence_only_btn}
+                      </Button>
+                    ) : null}
+                    <Button
+                      className="kb-send-btn"
+                      type="primary"
+                      icon={<SendOutlined />}
+                      onClick={submit}
+                      disabled={(!text.trim() && pendingImages.length === 0) || uploading || localEvidenceSearching}
+                    >
+                      {S.send}
+                    </Button>
+                  </>
                 )}
               </div>
             </div>

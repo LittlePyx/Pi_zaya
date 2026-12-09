@@ -1,5 +1,5 @@
-﻿from __future__ import annotations
-
+from __future__ import annotations
+from kb.render_computation_cache import with_render_computation_cache
 import copy
 import hashlib
 import inspect
@@ -9,7 +9,7 @@ import re
 from functools import lru_cache
 from pathlib import Path
 from api.claim_passage_plan import message_citation_plan as _message_citation_plan, prepare_claim_passage_render, with_verified_slot_origin, keep_verified_occurrence_excerpt
-from api.source_card_contract import prepare_source_card_message, refresh_source_citation_cards
+from api.source_card_contract import prepare_source_card_message, refresh_source_citation_cards, compose_source_citation_card
 
 from api.message_render_contract import (
     build_render_cache_payload as _contract_build_render_cache_payload,
@@ -160,7 +160,7 @@ def _call_with_optional_render_locale(func, *args, render_locale: str = "", **kw
 _REF_MAP_CACHE: dict[str, dict[int, str]] = {}
 # Bump whenever citation rendering/card contracts change in a way that should
 # repair historical conversations on the next page load.
-_RENDER_CACHE_SCHEMA_VERSION = 131
+_RENDER_CACHE_SCHEMA_VERSION = 164
 
 
 def _reading_claim_is_retrieval_notice(value: str) -> bool:
@@ -1835,14 +1835,14 @@ def _refine_system_a_cite_evidence_from_citation_plan(
             out.append(detail)
             continue
         if (
-            str(detail.get("selection_reason") or "").strip().lower()
-            == "comparison_source_block_rescue" or keep_verified_occurrence_excerpt(detail, slots)
+            (preserved := keep_verified_occurrence_excerpt(detail, slots))
+            or str(detail.get("selection_reason") or "").strip().lower() == "comparison_source_block_rescue"
         ):
             # This strict, quantitative block was recovered because the
             # original plan contained only broad theory snippets. Rebinding it
             # to one of those snippets would keep the locator but replace the
             # PSNR/SSIM evidence with an unrelated mechanism sentence.
-            out.append(detail)
+            out.append(preserved or detail)
             continue
         source_key = _render_primary_source_identity(detail)
         matches = list(slots_by_source.get(source_key) or [])
@@ -15540,12 +15540,12 @@ def _merge_render_packet_contract_meta(
                     contracts_changed = True
     existing_packet = dict(contracts.get("render_packet") or {}) if isinstance(contracts.get("render_packet"), dict) else {}
     existing_cite_details = [
-        compose_citation_card(item, locale=render_locale)
+        compose_source_citation_card(item, list((_message_citation_plan(rec) or {}).get('slots') or []), render_locale=render_locale)
         for item in list(existing_packet.get("cite_details") or [])
         if isinstance(item, dict)
     ]
     current_cite_details = [
-        compose_citation_card(item, locale=render_locale)
+        compose_source_citation_card(item, list((_message_citation_plan(rec) or {}).get('slots') or []), render_locale=render_locale)
         for item in list(rec.get("cite_details") or [])
         if isinstance(item, dict)
     ]
@@ -15688,7 +15688,7 @@ def _merge_render_packet_contract_meta(
         rendered_body, selected_cite_details,
         _message_citation_plan(rec),
     )
-    rendered_body, selected_cite_details, _ = remap_system_a_citations_for_display(rendered_body, selected_cite_details)
+    rendered_body, selected_cite_details, _ = remap_system_a_citations_for_display(rendered_body, selected_cite_details, citation_plan=_message_citation_plan(rec))
     rendered_full = (
         f"{notice}\n\n{rendered_body}"
         if notice and rendered_body
@@ -16771,7 +16771,7 @@ def _strip_message_local_evidence_actions(message: dict) -> dict:
     rec["meta"] = meta
     return reconcile_blocked_message(rec)
 
-
+@with_render_computation_cache
 def enrich_messages_with_reference_render(
     messages: list[dict],
     refs_by_user: dict[int, dict],
@@ -17181,7 +17181,7 @@ def enrich_messages_with_reference_render(
             )
             rendered_body, cite_details, _citation_registry = remap_system_a_citations_for_display(
                 rendered_body,
-                cite_details,
+                cite_details, citation_plan=citation_plan,
             )
             rendered_body = _collapse_adjacent_same_citation_links(rendered_body)
             rendered_body = _strip_trailing_citation_markers_from_display_math(
@@ -17251,7 +17251,7 @@ def enrich_messages_with_reference_render(
                 )
                 rendered_body, cite_details, _citation_registry = remap_system_a_citations_for_display(
                     rendered_body,
-                    cite_details,
+                    cite_details, citation_plan=citation_plan,
                 )
                 rendered_body = _collapse_adjacent_same_citation_links(rendered_body)
                 rendered_body = _strip_trailing_citation_markers_from_display_math(

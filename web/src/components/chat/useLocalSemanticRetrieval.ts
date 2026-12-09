@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   retrievalApi,
   type LocalSemanticComponentResponse,
+  type LocalSemanticControlStatus,
 } from '../../api/retrieval'
 
 export type LocalRetrievalMode = 'bm25' | 'hybrid_local'
@@ -27,7 +28,7 @@ function writePreference(mode: LocalRetrievalMode) {
 }
 
 export function useLocalSemanticRetrieval() {
-  const [status, setStatus] = useState<LocalSemanticComponentResponse | null>(null)
+  const [status, setStatus] = useState<LocalSemanticControlStatus | null>(null)
   const [preferredMode, setPreferredModeState] = useState<LocalRetrievalMode>(readPreference)
   const [busy, setBusy] = useState(false)
 
@@ -44,7 +45,14 @@ export function useLocalSemanticRetrieval() {
 
   useEffect(() => {
     let active = true
-    void retrievalApi.getLocalSemanticComponent()
+    // BM25 reading does not need to initialize the optional embedding runtime.
+    // Explicitly retained hybrid preference still takes the verified path.
+    const request = readPreference() === 'hybrid_local'
+      ? retrievalApi.getLocalSemanticComponent()
+      : retrievalApi.getLocalSemanticComponentDiscovery().catch(() => null).then<LocalSemanticControlStatus>((next) => (
+        !next || next.requires_status ? retrievalApi.getLocalSemanticComponent() : next
+      ))
+    void request
       .then((next) => {
         if (active) setStatus(next)
       })
@@ -103,7 +111,7 @@ export function useLocalSemanticRetrieval() {
     return run(retrievalApi.resumeLocalSemanticComponent)
   }, [run, setPreferredMode])
   const cancel = useCallback(async () => {
-    const taskId = String(status?.hybrid_local.task_id || '')
+    const taskId = String(status?.hybrid_local?.task_id || '')
     if (!taskId) return status
     setPreferredMode('bm25')
     return run(() => retrievalApi.cancelLocalSemanticComponent(taskId))

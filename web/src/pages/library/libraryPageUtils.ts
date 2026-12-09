@@ -170,6 +170,10 @@ export type UploadDraft = {
   suggestionBasisDetail?: string
   suggestionMatchMethod?: string
   suggestionYearSource?: string
+  layoutComplexityLevel?: string
+  recommendVisionLlm?: boolean
+  layoutComplexityReasons?: string[]
+  visionConfigured?: boolean
 }
 
 export type UploadDraftFilter = 'all' | 'todo' | 'error' | 'dup_error' | 'saved'

@@ -1,17 +1,19 @@
 from __future__ import annotations
 
 import re
+from functools import lru_cache
 
 
 _CATEGORIES = {
-    'clean': re.compile(r'(?<![非不])干净(?:训练)?(?:目标|标签|参照|图像|数据)|\bclean\s+(?:(?:training|target|reference|ground[- ]truth)\s+)?(?:images?|examples?|targets?|labels?|data)', re.I),
+    'clean': re.compile(r'(?<![非不])干净(?:[/／]配对)?(?:训练)?(?:目标|标签|参照|图像|数据)|\bclean\s+(?:(?:training|target|reference|ground[- ]truth)\s+)?(?:images?|examples?|targets?|labels?|data)', re.I),
     'noisy_pairs': re.compile(r'(?<![非未不])(?:配对|成对)(?:的)?(?:含噪|带噪|噪声)(?:图像|数据)|(?:含噪|带噪|噪声)(?:图像)?对|\bpaired\s+noisy\s+(?:training\s+)?(?:images?|examples?|data)|\bnoisy\s+image\s+pairs|\bpairs\s+of\s+noisy\s+images', re.I),
 }
-_WAIVER = re.compile(r"(?:does?\s+not|don't|doesn't|not)\s+(?:require\w*|need\w*)\b|(?:require\w*|need\w*)\s+(?:neither|no)\b|不(?:再)?(?:需要|要求)|无需|无须|不必|不用|免除|省去|\b(?:dispose\s+of|dispense\s+with)\s+(?:the\s+)?|\bwithout\s+(?:(?:observing|using|needing)\s+)?", re.I)
+_WAIVER = re.compile(r"\b(?:remove\w*|eliminat\w*|waiv\w*)\s+(?:the\s+)?(?:requirement|need)\s+(?:of|for)\s+|(?:does?\s+not|don't|doesn't|not)\s+(?:require\w*|need\w*)\b|(?:require\w*|need\w*)\s+(?:neither|no)\b|不(?:再)?(?:需要|要求)|无需|无须|不必|不用|免除|省去|省掉|\b(?:dispose\s+of|dispense\s+with)\s+(?:the\s+)?|\bwithout\s+(?:(?:observing|using|needing)\s+)?", re.I)
 _NEW_REQUIREMENT = re.compile(r'\b(?:but|whereas|however|while|require\w*|need\w*)\b|但|而|不过|(?<!不)(?:需要|要求)', re.I)
 
 
-def _waived_categories(text: str) -> set[str]:
+@lru_cache(maxsize=512)
+def _waived_categories(text: str) -> frozenset[str]:
     result: set[str] = set()
     for sentence in re.split(r'[.;。!?！？；\n]', text):
         for waiver in _WAIVER.finditer(sentence):
@@ -29,13 +31,13 @@ def _waived_categories(text: str) -> set[str]:
             objects = re.split(r',|\b(?:but|whereas|however|while)\b|但|而|不过', objects, flags=re.I)[-1]
             objects = re.split(r'\b(?:is|are)\s+(?:needed|required|necessary)\b', objects, flags=re.I)[-1]
             result.update(name for name, pattern in _CATEGORIES.items() if pattern.search(objects))
-    return result
+    return frozenset(result)
 
 
 def waived_data_requirements_covered(claim: str, evidence: str) -> bool:
     """A noise-model premise cannot establish waived data requirements."""
     requested = _waived_categories(claim)
-    covered = _waived_categories(evidence)
+    covered = set(_waived_categories(evidence))
     # Choosing a denoiser by the self-supervised objective is a different
     # operation from collecting clean training targets. Require the complete
     # source loss relation and restricted minimization result, not a title.
