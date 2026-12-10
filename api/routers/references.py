@@ -6116,7 +6116,11 @@ def _match_citation_meta_to_library(meta: dict | None, *, records: list[dict] | 
 
 def _attach_library_match_contract(meta: dict | None, *, records: list[dict] | None = None) -> dict:
     data = dict(meta or {})
-    match = _match_citation_meta_to_library(data, records=records)
+    match = (
+        _match_citation_meta_to_library(data, records=records)
+        if records is not None
+        else _match_citation_meta_to_library(data)
+    )
     data["library_match"] = match
     data["library_match_status"] = match.get("status") or ""
     data["library_match_confidence"] = match.get("confidence") or 0

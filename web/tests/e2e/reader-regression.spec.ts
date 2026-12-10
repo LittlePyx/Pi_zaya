@@ -789,18 +789,7 @@ test('reader hovers inline references to preview local-library status and opens 
   await expect(popover.locator('.kb-cite-pop-action-primary')).toBeVisible()
 
   await openHarness(page, 'strict-quote')
-  const targetPara = page.locator('[data-testid="reader-content"] p').first()
-  await targetPara.evaluate((el) => {
-    const textNode = el.firstChild
-    if (!textNode) return
-    const range = document.createRange()
-    range.setStart(textNode, 0)
-    range.setEnd(textNode, Math.min(48, (textNode.textContent || '').length))
-    const sel = window.getSelection()
-    sel?.removeAllRanges()
-    sel?.addRange(range)
-    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
-  })
+  await selectText(page, 'Our method exploits neural radiance fields (NeRF) for snapshot compressed imaging.')
 
   const openPdfBtn = page.getByTestId('reader-selection-open-pdf')
   await expect(openPdfBtn).toBeVisible()

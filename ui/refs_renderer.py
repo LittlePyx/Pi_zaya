@@ -117,9 +117,30 @@ def _is_temp_source_path(source_path: str) -> bool:
         return True
     p = Path(s)
     parts = [str(x).strip().lower() for x in p.parts]
-    sys_tmp = [str(x).strip().lower() for x in Path(tempfile.gettempdir()).parts]
-    if sys_tmp and parts[: len(sys_tmp)] == sys_tmp:
-        parts = parts[len(sys_tmp) :]
+    tmp_roots: list[list[str]] = []
+    raw_tmp = Path(tempfile.gettempdir())
+    tmp_roots.append([str(x).strip().lower() for x in raw_tmp.parts])
+    try:
+        resolved_tmp = [str(x).strip().lower() for x in raw_tmp.resolve(strict=False).parts]
+        if resolved_tmp not in tmp_roots:
+            tmp_roots.append(resolved_tmp)
+    except Exception:
+        pass
+    matched_tmp = False
+    for sys_tmp in tmp_roots:
+        if sys_tmp and parts[: len(sys_tmp)] == sys_tmp:
+            parts = parts[len(sys_tmp) :]
+            matched_tmp = True
+            break
+    if not matched_tmp:
+        try:
+            res_parts = [str(x).strip().lower() for x in p.resolve(strict=False).parts]
+            for sys_tmp in tmp_roots:
+                if sys_tmp and res_parts[: len(sys_tmp)] == sys_tmp:
+                    parts = res_parts[len(sys_tmp) :]
+                    break
+        except Exception:
+            pass
     name = p.name.lower()
     stem = p.stem.lower()
     if any(x in {"temp", "__pycache__"} for x in parts):
