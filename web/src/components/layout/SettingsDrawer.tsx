@@ -1,5 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
-import { ApiOutlined, GlobalOutlined, LockOutlined, ReloadOutlined } from '@ant-design/icons'
+import { ApiOutlined, DownloadOutlined, GlobalOutlined, LockOutlined, ReloadOutlined } from '@ant-design/icons'
 import { Alert, AutoComplete, Button, Drawer, Input, Popconfirm, Select, Segmented, Slider, Space, Switch, Typography, message } from 'antd'
 import { useSettingsStore } from '../../stores/settingsStore'
 import {
@@ -238,6 +238,7 @@ export function SettingsDrawer({
   const [autoBackupSaving, setAutoBackupSaving] = useState(false)
   const [restoreReviewAcking, setRestoreReviewAcking] = useState(false)
   const [diagnosticsExporting, setDiagnosticsExporting] = useState(false)
+  const [workspaceBackupExporting, setWorkspaceBackupExporting] = useState(false)
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null)
   const [authLocking, setAuthLocking] = useState(false)
   const [managementToken, setManagementToken] = useState('')
@@ -1541,6 +1542,31 @@ export function SettingsDrawer({
                 />
               </>
             ) : null}
+            <SettingsRow
+              title={S.settings_workspace_backup_title || 'Workspace safe backup'}
+              description={S.settings_workspace_backup_desc || 'Export conversations, research notes, evidence matrices, and library metadata as a portable ZIP (API keys and DPAPI secrets are automatically stripped).'}
+            >
+              <Button
+                icon={<DownloadOutlined />}
+                loading={workspaceBackupExporting}
+                data-testid="settings-export-workspace-backup"
+                onClick={() => {
+                  setWorkspaceBackupExporting(true)
+                  void settingsApi.exportWorkspaceBackup()
+                    .then(() => {
+                      message.success(S.settings_workspace_backup_done || 'Workspace backup exported')
+                    })
+                    .catch((err) => {
+                      message.error(err instanceof Error ? err.message : (S.settings_workspace_backup_failed || 'Failed to export workspace backup'))
+                    })
+                    .finally(() => {
+                      setWorkspaceBackupExporting(false)
+                    })
+                }}
+              >
+                {S.settings_workspace_backup_btn || 'Export Backup (.zip)'}
+              </Button>
+            </SettingsRow>
             <SettingsRow title={`${S.top_k}: ${s.topK}`} description={S.settings_top_k_desc}>
               <Slider min={2} max={20} value={s.topK} onChange={(v) => { savePreference({ topK: v }) }} />
             </SettingsRow>

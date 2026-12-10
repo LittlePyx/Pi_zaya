@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from kb.evidence_matrix import build_project_evidence_matrix
+from kb.evidence_matrix import _parse_objective_column_focus, build_project_evidence_matrix
 from kb.research_brief import _matrix_generation_prompt
 
 
@@ -87,3 +87,44 @@ def test_matrix_generation_prompt_uses_chinese_section_headings_for_zh_prompt() 
         [{"citation": 1, "source_name": "OE-2017", "field": "method", "evidence": "Hadamard versus Fourier"}],
     )
     assert "Executive findings; Methods and experimental comparison" in en_prompt
+
+
+def test_parse_objective_column_focus_steers_per_column_extraction(tmp_path: Path) -> None:
+    clean_obj, focus = _parse_objective_column_focus(
+        "对比两套装置\n[维度焦点 | dataset_or_experiment: 1550 nm InGaAs | limitation: phototoxicity]"
+    )
+    assert clean_obj == "对比两套装置"
+    assert focus["dataset_or_experiment"] == "1550 nm InGaAs"
+    assert focus["limitation"] == "phototoxicity"
+
+    md_path = tmp_path / "SWIR-SPI.en.md"
+    md_path.write_text("# SWIR SPI\n", encoding="utf-8")
+    chunks = [
+        {
+            "id": "s1",
+            "text": "We evaluate our framework on standard synthetic images in simulation.",
+            "meta": {"source_path": str(md_path), "heading_path": "Experiments", "page_start": 3},
+        },
+        {
+            "id": "s2",
+            "text": "In our hardware experimental setup, a 1550 nm SWIR laser and an InGaAs photodiode detector are used.",
+            "meta": {"source_path": str(md_path), "heading_path": "Experimental setup", "page_start": 4},
+        },
+    ]
+    rows, _, _ = build_project_evidence_matrix(
+        [
+            {
+                "key": "k_swir",
+                "title": "SWIR-SPI",
+                "sourceName": "SWIR-SPI.pdf",
+                "sourcePath": str(md_path),
+                "shelfItemKind": "citation",
+                "citationRoute": "system_a",
+            }
+        ],
+        objective="Compare systems\n[Dimension Focus | dataset_or_experiment: 1550 nm InGaAs detector]",
+        db_dir=tmp_path,
+        corpus_chunks=chunks,
+    )
+    assert "1550 nm" in rows[0]["cells"]["dataset_or_experiment"]["value"]
+

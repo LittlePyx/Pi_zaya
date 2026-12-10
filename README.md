@@ -18,14 +18,14 @@ entry.
 
 ## Downloadable Windows beta
 
-The current Windows beta is [`v0.1.0-beta.14`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.14).
+The current Windows beta is [`v0.1.0-beta.15`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.15).
 
 ### Choose the right download
 
 | Release file | Who should use it | How to use it |
 |---|---|---|
-| [`Pi_zaya-v0.1.0-beta.14-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.14/Pi_zaya-v0.1.0-beta.14-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
-| [`Pi_zaya-v0.1.0-beta.14-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.14/Pi_zaya-v0.1.0-beta.14-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
+| [`Pi_zaya-v0.1.0-beta.15-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.15/Pi_zaya-v0.1.0-beta.15-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
+| [`Pi_zaya-v0.1.0-beta.15-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.15/Pi_zaya-v0.1.0-beta.15-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
 | `*.sha256` | Anyone verifying a download | This is a text checksum file, not an application. Compare it with `Get-FileHash <download> -Algorithm SHA256`. |
 | `*.manifest.json` | Auditors and advanced users | This is machine-readable build provenance, commit, license, package type, and signing status. It is not an application. |
 | GitHub-generated “Source code” archives | Developers only | These contain repository source and are not ready-to-run Windows packages. Use the installer or portable ZIP unless you intend to build from source. |
@@ -75,7 +75,7 @@ web context.
 | Anchored PDF conversion | Converts PDFs to Markdown while preserving page markers, sections, figures, formulas, and source anchors. |
 | Restart-safe conversion | Persists queued and active conversion jobs, offers explicit recovery after restart, and reuses completed page-cache artifacts without automatically spending model credits. |
 | Evidence-based QA | Searches the indexed library, builds a RAG prompt from retrieved snippets, and returns grounded answers. |
-| Optional local semantic retrieval | After explicit consent, installs a separately verified local component and combines BM25 with local dense retrieval for the current paper or selected basket. The local beta.14 portable candidate bundles the archive for offline installation. BM25 remains the default and the full-library path. |
+| Optional local semantic retrieval | After explicit consent, installs a separately verified local component and combines BM25 with local dense retrieval for the current paper or selected basket. The local beta.15 portable candidate bundles the archive for offline installation. BM25 remains the default and the full-library path. |
 | Citation tracing | Surfaces answer evidence, source cards, reference context, and reader locate targets. |
 | Literature basket | Lets users collect papers and excerpts, keep local research context, and export citations. |
 | Research notes workspace | Saves exact source-backed text, table, equation, and figure captures with paper links, comments, tags, search, pinning, archiving, and return-to-source navigation. Markdown and Word exports are backups for continued reading and evidence review, not submission-ready documents. |

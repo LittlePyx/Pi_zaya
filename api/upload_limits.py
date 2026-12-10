@@ -6,6 +6,7 @@ from pathlib import Path
 from fastapi import HTTPException, UploadFile
 
 from kb.path_safety import is_probably_pdf_bytes
+from kb.pdf_guard import inspect_pdf_ingestability
 
 
 DEFAULT_MAX_PDF_UPLOAD_BYTES = 80 * 1024 * 1024
@@ -78,8 +79,9 @@ def ensure_pdf_upload(data: bytes, *, file_name: str = "", content_type: str = "
     claimed_pdf = suffix == ".pdf" or mime == "application/pdf"
     if not claimed_pdf:
         raise HTTPException(400, "upload must be a PDF")
-    if not is_probably_pdf(data):
-        raise HTTPException(400, "invalid PDF file")
+    ok, _code, detail = inspect_pdf_ingestability(data)
+    if not ok:
+        raise HTTPException(400, detail or "invalid PDF file")
 
 
 async def read_upload_limited(

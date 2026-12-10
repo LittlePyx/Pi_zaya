@@ -2,6 +2,32 @@
 
 All notable user-facing changes are recorded here. Pi_zaya follows Semantic Versioning for release identifiers.
 
+## [0.1.0-beta.15] - 2026-12-10
+
+### Added
+
+- Overlay PyMuPDF-computed amber geometric highlight boxes (`highlight_boxes`) on **Original PDF Page** previews (`160 / 240 DPI`), and add text-selection / highlight floating buttons to jump straight to the exact PDF page highlight.
+- Add a sticky **Pin to top** dock (`ReaderPinnedBlockDock`) in the Reader so figures, tables, and equations stay visible while scrolling prose.
+- Support hover-intent bibliography popovers on in-paper `[12]` citations in the Reader, displaying local-library match badges (`In local library`) and one-click navigation into matched local papers.
+- Add Reader TOC section citation-heat badges, a live physical PDF page (`P{N}/{M}`) toolbar indicator with quick page jump, and one-click **Locate excerpt** navigation on review-needed claims in source verification diagnostics.
+- Precompute deterministic Python min/max/runner-up/delta summaries for retrieved comparison tables and extract source-backed equation symbol legends (`$symbol$`, meaning, page locator) into RAG grounding context (`kb/table_math_grounding.py`).
+- Build a corpus-derived acronym glossary (`kb/acronym_glossary.py`) for bidirectional RRF query expansion, joint table header+caption indexing with repeated headers across split table chunks, and parent-child context window aggregation.
+- Add numeric-unit and experimental-condition claim verification (`numeric_value_mismatch`, `numeric_condition_mismatch`) plus cross-paper evidence asymmetry disclosure guards (`kb/numeric_condition_guard.py`).
+- Add a side-by-side **Original PDF Problem Page vs. Extracted Markdown** visual verification modal (`LibraryQualityPageCompareModal`) in the Library Quality Center with one-click targeted page repair.
+- Add discipline comparison dimension templates (`General`, `Optics & Imaging`, `ML / CV`, `Biomedical`, plus saved custom templates) and cell-level Original PDF Page geometric highlight inspection in internal Evidence Matrix builds (kept hidden in ordinary downloads).
+- Add one-click **Workspace Safe Backup (`.zip`)** in Settings using WAL-safe online SQLite snapshots with automatic stripping of all API keys and Windows DPAPI ciphertext blobs.
+
+### Changed
+
+- Modularize `index.css`, `citeShelf.css`, and `library.css` into cascade-preserving style modules (`evidenceWorkspaces.css`, `citeShelfItems.css`, `settingsAndLibraryResponsive.css`, `readerToolbarSync.css`, `evidenceMatrixEnhancements.css`) and upgrade GitHub Actions artifact uploads to `actions/upload-artifact@v7` (Node 24).
+- Encrypt local API keys at rest on Windows using zero-dependency `Crypt32` DPAPI (`dpapi:v1:*`) with transparent migration from legacy plaintext preferences.
+
+### Fixed
+
+- Stitch headerless cross-page continued tables (`Continued Table`) and block cross-page table caption theft across `<!-- kb_page: N -->` boundaries while preserving all page markers.
+- Stabilize unclosed display (`$$`, `\[`) and inline (`$`, `\(`) KaTeX math delimiters during live LLM token streaming to eliminate raw parse-error flicker.
+- Intercept user-password-encrypted (`encrypted_pdf`) and truncated/corrupted (`corrupted_pdf`) PDFs in milliseconds before background conversion queueing while preserving compatibility with publisher owner-permission PDFs.
+
 ## [0.1.0-beta.14] - 2026-12-09
 
 ### Added

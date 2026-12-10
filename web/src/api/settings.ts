@@ -1,4 +1,4 @@
-import { api } from './client'
+import { api, authFetch, responseError } from './client'
 
 export interface ConnectionProviderStatus {
   has_api_key: boolean
@@ -292,4 +292,26 @@ export const settingsApi = {
   authStatus: () => api.get<AuthStatusPayload>('/api/auth/status'),
   authLogin: (token: string) => api.post<{ ok: boolean } & AuthStatusPayload>('/api/auth/login', { token }),
   authLogout: () => api.post<{ ok: boolean }>('/api/auth/logout'),
+  exportWorkspaceBackup: async () => {
+    const res = await authFetch('/api/settings/workspace-backup', { method: 'GET' })
+    if (!res.ok) {
+      throw await responseError(res)
+    }
+    const blob = await res.blob()
+    const disp = String(res.headers.get('content-disposition') || '')
+    const match = disp.match(/filename="?([^";]+)"?/i)
+    const filename = match?.[1] || 'Pi_zaya-workspace-backup.zip'
+    const href = URL.createObjectURL(blob)
+    try {
+      const a = document.createElement('a')
+      a.href = href
+      a.download = filename
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+    } finally {
+      window.setTimeout(() => URL.revokeObjectURL(href), 2000)
+    }
+    return { filename }
+  },
 }

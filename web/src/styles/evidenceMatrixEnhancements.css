@@ -1,0 +1,74 @@
+.kb-evidence-matrix-template-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin: 8px 0 4px;
+}
+
+.kb-evidence-matrix-template-bar .ant-select {
+  min-width: 280px;
+}
+
+.kb-evidence-matrix-custom-cols {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 8px;
+  padding: 10px 12px;
+  margin-bottom: 8px;
+  border: 1px solid var(--border, #e5e7eb);
+  border-radius: 10px;
+  background: var(--panel, #f8fafc);
+}
+
+@media (max-width: 1024px) {
+  .kb-evidence-matrix-custom-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.kb-evidence-matrix-custom-col-item {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.kb-evidence-matrix-custom-col-item > span {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--muted-text, #64748b);
+}
+
+.kb-evidence-matrix-cell-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  margin-top: 4px;
+}
+
+.kb-evidence-matrix-cell-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.kb-evidence-matrix-pdf-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  border: 1px solid rgba(217, 119, 6, 0.32);
+  background: rgba(254, 243, 199, 0.45);
+  color: #b45309;
+  border-radius: 6px;
+  padding: 1px 6px;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease;
+}
+
+.kb-evidence-matrix-pdf-btn:hover {
+  background: rgba(253, 230, 138, 0.85);
+}

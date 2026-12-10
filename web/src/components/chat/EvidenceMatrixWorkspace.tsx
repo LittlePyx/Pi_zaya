@@ -17,6 +17,7 @@ import {
   DeleteOutlined,
   DownloadOutlined,
   FileAddOutlined,
+  FilePdfOutlined,
   FileTextOutlined,
   ReloadOutlined,
   SaveOutlined,
@@ -38,7 +39,21 @@ import {
   type ProjectEvidenceMatrixRow,
 } from '../../api/chat'
 import { useT } from '../../i18n'
+import { useSettingsStore } from '../../stores/settingsStore'
 import type { CiteShelfItem } from './citationState'
+import {
+  BUILTIN_MATRIX_TEMPLATES,
+  applyTemplateFocusToObjective,
+  loadCustomMatrixTemplates,
+  saveCustomMatrixTemplates,
+  type EvidenceMatrixDimensionTemplate,
+} from './evidenceMatrixTemplates'
+import {
+  ReaderBlockInspectorModal,
+  type ReaderInspectableBlock,
+} from './reader/ReaderBlockInspectorModal'
+import '../../styles/readerPagePreview.css'
+import '../../styles/evidenceMatrixEnhancements.css'
 
 
 interface Props {
@@ -208,6 +223,15 @@ export function EvidenceMatrixWorkspace({
   const [candidateConfirmationSignatures, setCandidateConfirmationSignatures] = useState<string[]>([])
   const [candidateScanDetail, setCandidateScanDetail] = useState<{ pairs: number; observations: number; ms: number } | null>(null)
   const [lastCandidateAudit, setLastCandidateAudit] = useState<EvidenceComparisonCandidateAuditResult | null>(null)
+  const uiLocale = useSettingsStore((s) => s.uiLocale)
+  const isZhLocale = String(uiLocale || 'zh').toLowerCase().startsWith('zh')
+  const [customTemplates, setCustomTemplates] = useState<EvidenceMatrixDimensionTemplate[]>(() => loadCustomMatrixTemplates())
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>('general')
+  const [customizingColumns, setCustomizingColumns] = useState(false)
+  const [customTemplateName, setCustomTemplateName] = useState('')
+  const [customColLabels, setCustomColLabels] = useState<Partial<Record<EvidenceMatrixCellField, string>>>({})
+  const [customColFocus, setCustomColFocus] = useState<Partial<Record<EvidenceMatrixCellField, string>>>({})
+  const [pdfInspectTarget, setPdfInspectTarget] = useState<ReaderInspectableBlock | null>(null)
 
   const applyRecord = useCallback((record: EvidenceMatrixRecord | null) => {
     setActive(record)
@@ -669,7 +693,7 @@ export function EvidenceMatrixWorkspace({
     }
   }
 
-  const evidence = active?.evidence || []
+  const evidence = useMemo(() => active?.evidence || [], [active?.evidence])
   const quality = active?.quality || {}
   const comparisonFlags = active?.comparison_flags || []
   const comparisonAudits = active?.comparison_audits || []
@@ -716,12 +740,105 @@ export function EvidenceMatrixWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [activeCandidate, auditingCandidateId, open, selectRelativeCandidate, tab])
 
-  const fieldLabels: Record<EvidenceMatrixCellField, string> = {
+  const defaultFieldLabels: Record<EvidenceMatrixCellField, string> = useMemo(() => ({
     method: S.evidence_matrix_col_method,
     dataset_or_experiment: S.evidence_matrix_col_experiment,
     metric: S.evidence_matrix_col_metric,
     key_result: S.evidence_matrix_col_result,
     limitation: S.evidence_matrix_col_limitation,
+  }), [
+    S.evidence_matrix_col_experiment,
+    S.evidence_matrix_col_limitation,
+    S.evidence_matrix_col_method,
+    S.evidence_matrix_col_metric,
+    S.evidence_matrix_col_result,
+  ])
+  const allTemplates = useMemo(
+    () => [...BUILTIN_MATRIX_TEMPLATES, ...customTemplates],
+    [customTemplates],
+  )
+  const activeTemplate = useMemo(
+    () => allTemplates.find((tpl) => tpl.id === selectedTemplateId) || BUILTIN_MATRIX_TEMPLATES[0],
+    [allTemplates, selectedTemplateId],
+  )
+  const fieldLabels: Record<EvidenceMatrixCellField, string> = useMemo(() => {
+    const base = selectedTemplateId === 'general'
+      ? defaultFieldLabels
+      : (isZhLocale ? activeTemplate.labelsZh : activeTemplate.labelsEn)
+    return {
+      method: String(customColLabels.method || '').trim() || base.method,
+      dataset_or_experiment: String(customColLabels.dataset_or_experiment || '').trim() || base.dataset_or_experiment,
+      metric: String(customColLabels.metric || '').trim() || base.metric,
+      key_result: String(customColLabels.key_result || '').trim() || base.key_result,
+      limitation: String(customColLabels.limitation || '').trim() || base.limitation,
+    }
+  }, [
+    activeTemplate,
+    customColLabels,
+    defaultFieldLabels,
+    isZhLocale,
+    selectedTemplateId,
+  ])
+
+  const handleSelectTemplate = (templateId: string) => {
+    setSelectedTemplateId(templateId)
+    const found = allTemplates.find((tpl) => tpl.id === templateId)
+    if (!found) return
+    setCustomColLabels({})
+    setCustomColFocus(found.focus || {})
+    setObjective((prev) => applyTemplateFocusToObjective(prev, found.focus || {}, isZhLocale))
+  }
+
+  const handleSaveCustomTemplate = () => {
+    const cleanName = customTemplateName.trim() || `Custom ${customTemplates.length + 1}`
+    const nextLabels: Record<EvidenceMatrixCellField, string> = { ...fieldLabels }
+    const newTpl: EvidenceMatrixDimensionTemplate = {
+      id: `custom_${Date.now().toString(36)}`,
+      nameZh: cleanName,
+      nameEn: cleanName,
+      isCustom: true,
+      labelsZh: nextLabels,
+      labelsEn: nextLabels,
+      focus: { ...customColFocus },
+    }
+    const updated = [...customTemplates, newTpl]
+    setCustomTemplates(updated)
+    saveCustomMatrixTemplates(updated)
+    setSelectedTemplateId(newTpl.id)
+    setCustomTemplateName('')
+    setObjective((prev) => applyTemplateFocusToObjective(prev, customColFocus, isZhLocale))
+    message.success(S.evidence_matrix_template_saved || 'Custom dimension template saved')
+  }
+
+  const evidenceById = useMemo(() => {
+    const map = new Map<string, Record<string, unknown>>()
+    for (const ev of evidence) {
+      const id = String((ev as Record<string, unknown>).id || '').trim()
+      if (id) map.set(id, ev as Record<string, unknown>)
+    }
+    return map
+  }, [evidence])
+
+  const openMatrixCellPdfHighlight = (row: ProjectEvidenceMatrixRow, field: EvidenceMatrixCellField) => {
+    const cell = row.cells?.[field]
+    const firstEvId = String(cell?.evidence_ids?.[0] || '').trim()
+    const ev = firstEvId ? evidenceById.get(firstEvId) : undefined
+    const srcPath = String(ev?.source_path || row.source_path || '').trim()
+    if (!srcPath) return
+    const pageNum = Math.max(1, Number(ev?.page_start || ev?.page_end || 1) || 1)
+    const snippet = String(ev?.evidence_quote || cell?.value || '').trim()
+    setPdfInspectTarget({
+      mode: 'pdf',
+      sourcePath: srcPath,
+      sourceName: String(row.paper || row.source_name || ''),
+      kind: 'page',
+      blockId: String(ev?.block_id || '').trim() || undefined,
+      anchorId: String(ev?.anchor_id || '').trim() || undefined,
+      page: pageNum,
+      headingPath: String(ev?.heading_path || '').trim() || undefined,
+      snippet: snippet || undefined,
+      followupPrompt: '',
+    })
   }
   const comparisonDimensionLabels: Record<EvidenceComparisonDimensionName, string> = {
     task: S.evidence_matrix_comparison_dimension_task,
@@ -793,6 +910,69 @@ export function EvidenceMatrixWorkspace({
             </div>
 
             <Input value={title} onChange={(event) => setTitle(event.target.value)} placeholder={S.evidence_matrix_title_placeholder} data-testid="evidence-matrix-title" />
+            <div className="kb-evidence-matrix-template-bar" data-testid="evidence-matrix-template-bar">
+              <Select
+                size="small"
+                value={selectedTemplateId}
+                onChange={handleSelectTemplate}
+                data-testid="evidence-matrix-template-select"
+                options={allTemplates.map((tpl) => ({
+                  value: tpl.id,
+                  label: isZhLocale ? tpl.nameZh : tpl.nameEn,
+                }))}
+              />
+              <Button
+                size="small"
+                onClick={() => setCustomizingColumns((prev) => !prev)}
+                data-testid="evidence-matrix-customize-toggle"
+              >
+                {S.evidence_matrix_customize_cols || 'Customize columns'}
+              </Button>
+            </div>
+            {customizingColumns ? (
+              <div className="kb-evidence-matrix-custom-cols" data-testid="evidence-matrix-custom-cols">
+                {CELL_FIELDS.map((field) => (
+                  <div key={`custom-${field}`} className="kb-evidence-matrix-custom-col-item">
+                    <span>{defaultFieldLabels[field]}</span>
+                    <Input
+                      size="small"
+                      value={customColLabels[field] ?? fieldLabels[field]}
+                      data-testid={`evidence-matrix-custom-label-${field}`}
+                      onChange={(e) => setCustomColLabels((prev) => ({ ...prev, [field]: e.target.value }))}
+                    />
+                    <Input
+                      size="small"
+                      value={customColFocus[field] ?? ''}
+                      placeholder={S.evidence_matrix_custom_focus_placeholder || 'Focus keywords'}
+                      data-testid={`evidence-matrix-custom-focus-${field}`}
+                      onChange={(e) => {
+                        const nextFocus = { ...customColFocus, [field]: e.target.value }
+                        setCustomColFocus(nextFocus)
+                        setObjective((prev) => applyTemplateFocusToObjective(prev, nextFocus, isZhLocale))
+                      }}
+                    />
+                  </div>
+                ))}
+                <div className="kb-evidence-matrix-custom-col-item">
+                  <span>{S.evidence_matrix_template_label || 'Template'}</span>
+                  <Input
+                    size="small"
+                    value={customTemplateName}
+                    placeholder={S.evidence_matrix_custom_name_placeholder || 'Custom template name'}
+                    data-testid="evidence-matrix-custom-template-name"
+                    onChange={(e) => setCustomTemplateName(e.target.value)}
+                  />
+                  <Button
+                    size="small"
+                    type="primary"
+                    onClick={handleSaveCustomTemplate}
+                    data-testid="evidence-matrix-save-template"
+                  >
+                    {S.evidence_matrix_save_template || 'Save template'}
+                  </Button>
+                </div>
+              </div>
+            ) : null}
             <Input.TextArea
               value={objective}
               onChange={(event) => setObjective(event.target.value)}
@@ -923,6 +1103,11 @@ export function EvidenceMatrixWorkspace({
                                 </td>
                                 {CELL_FIELDS.map((field) => {
                                   const cell = row.cells?.[field]
+                                  const cellEvId = String(cell?.evidence_ids?.[0] || '').trim()
+                                  const canOpenCellPdf = Boolean(
+                                    cellValue(row, field).trim()
+                                    && (row.source_path || (cellEvId && evidenceById.get(cellEvId)?.source_path)),
+                                  )
                                   return (
                                     <td key={field} className={!cellValue(row, field).trim() ? 'is-missing' : cell?.manual_override ? 'needs-review' : ''}>
                                       <Input.TextArea
@@ -931,7 +1116,23 @@ export function EvidenceMatrixWorkspace({
                                         autoSize={{ minRows: 3, maxRows: 8 }}
                                         placeholder={S.evidence_matrix_cell_missing}
                                       />
-                                      <small>{cell?.support_status || 'missing'}</small>
+                                      <div className="kb-evidence-matrix-cell-meta">
+                                        <small>{cell?.support_status || 'missing'}</small>
+                                        {canOpenCellPdf ? (
+                                          <span className="kb-evidence-matrix-cell-actions">
+                                            <button
+                                              type="button"
+                                              className="kb-evidence-matrix-pdf-btn"
+                                              title={S.evidence_matrix_cell_open_pdf_title || 'Verify on original PDF page'}
+                                              data-testid="evidence-matrix-cell-open-pdf"
+                                              onClick={() => openMatrixCellPdfHighlight(row, field)}
+                                            >
+                                              <FilePdfOutlined />
+                                              <span>{S.evidence_matrix_cell_open_pdf || 'PDF'}</span>
+                                            </button>
+                                          </span>
+                                        ) : null}
+                                      </div>
                                     </td>
                                   )
                                 })}
@@ -1380,6 +1581,10 @@ export function EvidenceMatrixWorkspace({
           </section>
         </div>
       </Spin>
+      <ReaderBlockInspectorModal
+        target={pdfInspectTarget}
+        onClose={() => setPdfInspectTarget(null)}
+      />
     </Modal>
   )
 }

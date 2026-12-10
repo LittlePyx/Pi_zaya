@@ -9,7 +9,9 @@ import { PaperGuideReaderShell } from './reader/PaperGuideReaderShell'
 import { useReaderSelectionInteractions } from './reader/useReaderSelectionInteractions'
 import { useReaderLocateEngine } from './reader/useReaderLocateEngine'
 import { useReaderSessionHighlightLayer } from './reader/useReaderSessionHighlightLayer'
-import { useReaderOutline } from './reader/useReaderOutline'
+import { useReaderOutline, type ReaderOutlineEvidenceTarget } from './reader/useReaderOutline'
+import { useReaderPageSync } from './reader/useReaderPageSync'
+import { useReaderInlineCitationHover } from './reader/useReaderInlineCitationHover'
 import type { ReaderDocResponse } from '../../api/references'
 import {
   type CiteDetail,
@@ -96,6 +98,7 @@ interface Props {
   onAddSelectionToShelf?: (payload: ReaderSelectionShelfPayload) => void
   onAddCitationToShelf?: (detail: CiteDetail) => void
   onOpenCitationShelf?: () => void
+  onNavigateSource?: (payload: ReaderOpenPayload) => void
   documentOverride?: ReaderDocResponse | null
 }
 
@@ -126,6 +129,7 @@ export function PaperGuideReaderDrawer({
   onAddSelectionToShelf,
   onAddCitationToShelf,
   onOpenCitationShelf,
+  onNavigateSource,
   documentOverride,
 }: Props) {
   const S = useT()
@@ -135,6 +139,7 @@ export function PaperGuideReaderDrawer({
   const [researchNoteCapture, setResearchNoteCapture] = useState<ReaderResearchNoteCapture | null>(null)
   const [inspectorTarget, setInspectorTarget] = useState<ReaderInspectableBlock | null>(null)
   const [pinnedBlock, setPinnedBlock] = useState<ReaderPinnedBlock | null>(null)
+  const [navigatedPayload, setNavigatedPayload] = useState<ReaderOpenPayload | null>(null)
   const {
     close: closeReaderCitationPopover,
     detail: citationPopoverDetail,
@@ -149,7 +154,13 @@ export function PaperGuideReaderDrawer({
   const isInlinePresentation = presentation === 'inline'
   const isPageSurface = isInlinePresentation && surface === 'page'
 
-  const openPayloadViewModel = useMemo(() => buildReaderOpenPayloadViewModel(payload), [payload])
+  useEffect(() => {
+    setNavigatedPayload(null)
+  }, [payload])
+
+  const effectivePayload = navigatedPayload ?? payload
+  const effectiveDocumentOverride = navigatedPayload ? null : documentOverride
+  const openPayloadViewModel = useMemo(() => buildReaderOpenPayloadViewModel(effectivePayload), [effectivePayload])
   const {
     activeHitLevel,
     alternatives,
@@ -223,7 +234,7 @@ export function PaperGuideReaderDrawer({
     open,
     sourcePath,
     sourceName,
-    documentOverride,
+    documentOverride: effectiveDocumentOverride,
     locator: readerLocatorRequest,
   })
 
@@ -483,10 +494,26 @@ export function PaperGuideReaderDrawer({
     return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1
   }, [activeAnchorId, activeBlockId, readerBlocks])
 
+  const {
+    currentPage: currentPdfPage,
+    maxPage: maxPdfPage,
+    hasMultiPage: hasMultiPdfPage,
+    jumpToPdfPage,
+  } = useReaderPageSync({
+    open,
+    sourcePath,
+    locateRequestId,
+    markdown,
+    readerBlocks,
+    activeLocatedPage,
+    contentRef,
+  })
+
   const openCurrentPdfPagePreview = useCallback(() => {
     if (!sourcePath) return
     const isZh = String(uiLocale || 'zh').toLowerCase().startsWith('zh')
     const snippet = String(activeHighlightSnippet || activeFocusSnippet || '').trim()
+    const targetPage = currentPdfPage > 0 ? currentPdfPage : activeLocatedPage
     setInspectorTarget({
       mode: 'pdf',
       sourcePath,
@@ -494,12 +521,12 @@ export function PaperGuideReaderDrawer({
       kind: 'page',
       blockId: activeBlockId || undefined,
       anchorId: activeAnchorId || undefined,
-      page: activeLocatedPage,
+      page: targetPage,
       headingPath: activeHeadingPath || undefined,
       snippet: snippet || undefined,
       followupPrompt: buildReaderBlockFollowupPrompt({
         kind: 'page',
-        page: activeLocatedPage,
+        page: targetPage,
         headingPath: activeHeadingPath || undefined,
         sourceName: title,
         snippet: snippet || activeHeadingPath || title,
@@ -513,17 +540,39 @@ export function PaperGuideReaderDrawer({
     activeHeadingPath,
     activeHighlightSnippet,
     activeLocatedPage,
+    currentPdfPage,
     sourcePath,
     title,
     uiLocale,
   ])
+
+  const {
+    cancelHoverClose: cancelCitationHoverClose,
+    scheduleHoverClose: scheduleCitationHoverClose,
+    markPinnedByClick: markCitationPinnedByClick,
+  } = useReaderInlineCitationHover({
+    open,
+    contentRef,
+    citeDetails,
+    markdown,
+    showCitation: showReaderCitation,
+    closeCitation: closeReaderCitationPopover,
+  })
+
+  const handleReaderCitationClick = useCallback((
+    detail: CiteDetail,
+    event: Parameters<typeof showReaderCitation>[1],
+  ) => {
+    markCitationPinnedByClick()
+    showReaderCitation(detail, event)
+  }, [markCitationPinnedByClick, showReaderCitation])
 
   const readerMarkdownNode = useMemo(() => (
     <MarkdownRenderer
       content={markdown}
       variant="reader"
       citeDetails={citeDetails}
-      onCitationClick={showReaderCitation}
+      onCitationClick={handleReaderCitationClick}
       onCitationAddToShelf={addReaderCitationToShelf}
       onReaderBlockAddToShelf={canAddReaderBlockToShelf ? addReaderBlockToShelf : undefined}
       onReaderBlockAddToResearchNote={canAddReaderBlockToResearchNote ? addReaderBlockToResearchNote : undefined}
@@ -537,10 +586,10 @@ export function PaperGuideReaderDrawer({
     citeDetails,
     canAddReaderBlockToShelf,
     canAddReaderBlockToResearchNote,
+    handleReaderCitationClick,
     markdown,
     readerAnchors,
     readerBlocks,
-    showReaderCitation,
   ])
 
   const sourceLabel = buildReaderSourceLabel(title, activeHeadingPath)
@@ -583,6 +632,38 @@ export function PaperGuideReaderDrawer({
     title,
   })
 
+  const outlineEvidenceTargets = useMemo<ReaderOutlineEvidenceTarget[]>(() => {
+    const targets: ReaderOutlineEvidenceTarget[] = []
+    const baseCandidates = evidenceAlternatives.length > 0
+      ? evidenceAlternatives
+      : (validatedLocateCandidates.alternatives.length > 0
+        ? validatedLocateCandidates.alternatives
+        : [validatedLocateCandidates.primaryCandidate])
+    for (const cand of baseCandidates) {
+      if (!cand) continue
+      const headingPath = String(cand.headingPath || '').trim()
+      const bId = String(cand.blockId || '').trim()
+      const aId = String(cand.anchorId || '').trim()
+      const snippet = String(cand.highlightSnippet || cand.snippet || '').trim()
+      if (headingPath || bId || aId) {
+        targets.push({ headingPath, blockId: bId, anchorId: aId, snippet })
+      }
+    }
+    const normSrc = String(sourcePath || '').replace(/\\/g, '/').toLowerCase()
+    for (const hl of sessionHighlights || []) {
+      const hlSrc = String(hl.sourcePath || '').replace(/\\/g, '/').toLowerCase()
+      if (normSrc && hlSrc && hlSrc !== normSrc) continue
+      const headingPath = String(hl.headingPath || '').trim()
+      const bId = String(hl.blockId || '').trim()
+      const aId = String(hl.anchorId || '').trim()
+      const snippet = String(hl.text || '').trim()
+      if (headingPath || bId || aId) {
+        targets.push({ headingPath, blockId: bId, anchorId: aId, snippet })
+      }
+    }
+    return targets
+  }, [evidenceAlternatives, sessionHighlights, sourcePath, validatedLocateCandidates])
+
   const {
     outlineItems,
     outlineOpen,
@@ -597,6 +678,7 @@ export function PaperGuideReaderDrawer({
     defaultOutlineOpen: false,
     contentRef,
     readerBlocks,
+    evidenceTargets: outlineEvidenceTargets,
   })
   const {
     selection,
@@ -641,6 +723,124 @@ export function PaperGuideReaderDrawer({
     sourceName: title,
     sourcePath,
   })
+
+  const resolveReaderBlockPage = useCallback((candBlockId?: string, candAnchorId?: string): number => {
+    const matched = (readerBlocks || []).find((blk) => (
+      (candBlockId && blk.block_id === candBlockId)
+      || (candAnchorId && blk.anchor_id === candAnchorId)
+    ))
+    const p = Number(matched?.page_start || matched?.page_end || 0)
+    return Number.isFinite(p) && p > 0 ? Math.floor(p) : activeLocatedPage
+  }, [activeLocatedPage, readerBlocks])
+
+  const openSelectionPdfPreview = useCallback(() => {
+    if (!sourcePath) return
+    const text = String(selectionBubble?.text || selection || '').trim()
+    if (!text) return
+    const bId = selectionBubble?.blockId || activeBlockId || undefined
+    const aId = selectionBubble?.anchorId || activeAnchorId || undefined
+    const page = resolveReaderBlockPage(bId, aId)
+    const isZh = String(uiLocale || 'zh').toLowerCase().startsWith('zh')
+    setInspectorTarget({
+      mode: 'pdf',
+      sourcePath,
+      sourceName: title,
+      kind: 'page',
+      blockId: bId,
+      anchorId: aId,
+      page,
+      headingPath: activeHeadingPath || undefined,
+      snippet: text,
+      followupPrompt: buildReaderBlockFollowupPrompt({
+        kind: 'page',
+        page,
+        headingPath: activeHeadingPath || undefined,
+        sourceName: title,
+        snippet: text,
+        isZh,
+      }),
+    })
+    clearSelectionState(true)
+  }, [
+    activeAnchorId,
+    activeBlockId,
+    activeHeadingPath,
+    clearSelectionState,
+    resolveReaderBlockPage,
+    selection,
+    selectionBubble,
+    sourcePath,
+    title,
+    uiLocale,
+  ])
+
+  const openActiveHighlightPdfPreview = useCallback(() => {
+    if (!sourcePath || !activeHighlightAction) return
+    const text = String(activeHighlightAction.text || '').trim()
+    if (!text) return
+    const bId = activeHighlightAction.blockId || activeBlockId || undefined
+    const aId = activeHighlightAction.anchorId || activeAnchorId || undefined
+    const page = resolveReaderBlockPage(bId, aId)
+    const isZh = String(uiLocale || 'zh').toLowerCase().startsWith('zh')
+    setInspectorTarget({
+      mode: 'pdf',
+      sourcePath,
+      sourceName: title,
+      kind: 'page',
+      blockId: bId,
+      anchorId: aId,
+      page,
+      headingPath: activeHighlightAction.headingPath || activeHeadingPath || undefined,
+      snippet: text,
+      followupPrompt: buildReaderBlockFollowupPrompt({
+        kind: 'page',
+        page,
+        headingPath: activeHighlightAction.headingPath || activeHeadingPath || undefined,
+        sourceName: title,
+        snippet: text,
+        isZh,
+      }),
+    })
+    closeHighlightBubble()
+  }, [
+    activeAnchorId,
+    activeBlockId,
+    activeHeadingPath,
+    activeHighlightAction,
+    closeHighlightBubble,
+    resolveReaderBlockPage,
+    sourcePath,
+    title,
+    uiLocale,
+  ])
+
+  const matchedCitationLibraryPath = useMemo(() => {
+    if (!citationPopoverDetail) return ''
+    const st = String(citationPopoverDetail.libraryMatchStatus || '').trim().toLowerCase()
+    const mPath = String(citationPopoverDetail.libraryMatchPath || '').trim()
+    if (st !== 'in_library' || !mPath) return ''
+    if (sourcePath && mPath.replace(/\\/g, '/').toLowerCase() === sourcePath.replace(/\\/g, '/').toLowerCase()) {
+      return ''
+    }
+    return mPath
+  }, [citationPopoverDetail, sourcePath])
+
+  const handleOpenMatchedLibraryReference = useCallback((detail: CiteDetail) => {
+    const mPath = String(detail.libraryMatchPath || '').trim()
+    if (!mPath) return
+    const mTitle = String(detail.libraryMatchTitle || detail.title || basenameFromSourcePath(mPath) || '').trim()
+    const nextPayload: ReaderOpenPayload = {
+      sourcePath: mPath,
+      sourceName: mTitle || undefined,
+      locateRequestId: Date.now(),
+    }
+    closeReaderCitationPopover()
+    if (onNavigateSource) {
+      onNavigateSource(nextPayload)
+    } else {
+      setNavigatedPayload(nextPayload)
+    }
+  }, [closeReaderCitationPopover, onNavigateSource])
 
   const handleHighlightMenuClick = useCallback((
     event: Parameters<typeof openHighlightMenuFromClick>[0],
@@ -769,11 +969,14 @@ export function PaperGuideReaderDrawer({
       returnToEvidenceTitle={S.reader_return_to_evidence_title || 'Return to the located evidence'}
       onOpenPdfPage={sourcePath ? openCurrentPdfPagePreview : undefined}
       openPdfPageLabel={
-        activeLocatedPage > 0
-          ? `${S.reader_open_pdf_page || 'PDF Page'} · p.${activeLocatedPage}`
+        currentPdfPage > 0
+          ? `${S.reader_open_pdf_page || 'PDF Page'} · p.${currentPdfPage}`
           : (S.reader_open_pdf_page || 'PDF Page')
       }
       openPdfPageTitle={S.reader_open_pdf_page_title || 'Compare against the original PDF page'}
+      currentPdfPage={currentPdfPage}
+      maxPdfPage={maxPdfPage}
+      onJumpToPdfPage={hasMultiPdfPage ? jumpToPdfPage : undefined}
       pinnedBlock={pinnedBlock}
       onJumpToPinnedBlock={handleJumpToPinnedBlock}
       onOpenPinnedPdf={setInspectorTarget}
@@ -787,9 +990,11 @@ export function PaperGuideReaderDrawer({
       onToggleSelectionHighlight={toggleSelectionHighlight}
       onAddSelectionToShelf={canAddSelectionToShelf ? addSelectionToShelf : undefined}
       onAddSelectionToResearchNote={canAddSelectionToResearchNote ? addSelectionToResearchNote : undefined}
+      onOpenSelectionPdf={sourcePath ? openSelectionPdfPreview : undefined}
       onRemoveActiveHighlight={removeActiveHighlight}
       onAddActiveHighlightToShelf={addActiveHighlightToShelf}
       onAddActiveHighlightToResearchNote={addActiveHighlightToResearchNote}
+      onOpenActiveHighlightPdf={sourcePath ? openActiveHighlightPdfPreview : undefined}
       onSetActiveHighlightFeedback={onUpdateSessionHighlight ? setActiveHighlightFeedback : undefined}
       onAskActiveHighlight={appendActiveHighlight}
       onAskSelection={appendSelection}
@@ -831,9 +1036,11 @@ export function PaperGuideReaderDrawer({
         onClose={closeReaderCitationPopover}
         onAddToShelf={addReaderCitationToShelf}
         onOpenShelf={() => onOpenCitationShelf?.()}
-        onOpenReader={() => {}}
+        onOpenReader={handleOpenMatchedLibraryReference}
         onStartGuide={() => {}}
-        showOpenReaderAction={false}
+        onMouseEnter={cancelCitationHoverClose}
+        onMouseLeave={scheduleCitationHoverClose}
+        showOpenReaderAction={Boolean(matchedCitationLibraryPath)}
         showStartGuideAction={false}
       />
       <ReaderResearchNoteCaptureModal

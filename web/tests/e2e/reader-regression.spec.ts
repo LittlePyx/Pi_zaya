@@ -743,3 +743,93 @@ test('reader structured blocks can be pinned to a sticky top dock while scrollin
   await page.getByTestId('reader-pinned-close').click()
   await expect(pinnedDock).toHaveCount(0)
 })
+
+test('reader hovers inline references to preview local-library status and opens PDF highlight from selected text', async ({ page }) => {
+  await page.route('**/api/references/bibliometrics', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ bibliometrics_checked: true }) })
+  })
+  await page.route('**/api/references/citation-card-polish', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ citation_card_polish_status: 'disabled', citation_card_polish_checked: true }),
+    })
+  })
+  const onePixelPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9l9i8AAAAASUVORK5CYII=',
+    'base64',
+  )
+  await page.route('**/api/figures/page-info**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        available: true,
+        page: 1,
+        page_count: 4,
+        pdf_name: 'Fixture Paper.pdf',
+        image_url: '/api/figures/page-render?page=1',
+        highlight_matched: true,
+        highlight_boxes: [{ x: 0.14, y: 0.22, w: 0.68, h: 0.05 }],
+      }),
+    })
+  })
+  await page.route('**/api/figures/page-render**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'image/png', body: onePixelPng })
+  })
+
+  await openHarness(page, 'citation-links')
+  const cite2 = page.locator('[data-testid="reader-content"] .kb-cite-chip-sysb').nth(1)
+  await expect(cite2).toHaveText('[2]')
+  await cite2.hover()
+
+  const popover = page.getByTestId('citation-popover')
+  await expect(popover).toBeVisible()
+  await expect(popover).toContainText('Single-pixel imaging via compressive sampling')
+  await expect(popover.locator('.kb-cite-pop-action-primary')).toBeVisible()
+
+  await openHarness(page, 'strict-quote')
+  const targetPara = page.locator('[data-testid="reader-content"] p').first()
+  await targetPara.evaluate((el) => {
+    const textNode = el.firstChild
+    if (!textNode) return
+    const range = document.createRange()
+    range.setStart(textNode, 0)
+    range.setEnd(textNode, Math.min(48, (textNode.textContent || '').length))
+    const sel = window.getSelection()
+    sel?.removeAllRanges()
+    sel?.addRange(range)
+    el.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }))
+  })
+
+  const openPdfBtn = page.getByTestId('reader-selection-open-pdf')
+  await expect(openPdfBtn).toBeVisible()
+  await openPdfBtn.click()
+
+  await expect(page.getByTestId('reader-block-inspector-modal')).toBeVisible()
+  await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(1)
+})
+
+test('reader outline displays citation heat badges and toolbar syncs physical PDF page with quick jump', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 })
+  await openHarness(page, 'evidence-nav')
+
+  await page.getByTestId('reader-outline-toggle').click()
+  await expect(page.getByTestId('reader-outline-panel')).toBeVisible()
+  const heatBadges = page.getByTestId('reader-outline-citation-heat')
+  await expect(heatBadges.first()).toBeVisible()
+  expect(await heatBadges.count()).toBeGreaterThanOrEqual(2)
+
+  const pageIndicator = page.getByTestId('reader-page-indicator')
+  await expect(pageIndicator).toHaveText('P1 / 4')
+
+  await pageIndicator.click()
+  const jumpInput = page.getByTestId('reader-page-jump-input')
+  await expect(jumpInput).toBeVisible()
+  await jumpInput.fill('4')
+  await page.getByTestId('reader-page-jump-go').click()
+
+  await expect(pageIndicator).toHaveText('P4 / 4')
+  const reader = page.getByTestId('reader-content')
+  await expect.poll(async () => reader.evaluate((node) => (node as HTMLDivElement).scrollTop)).toBeGreaterThan(120)
+})

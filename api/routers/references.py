@@ -6018,7 +6018,7 @@ def _library_match_unique_records(matches: list[dict]) -> list[dict]:
     return out
 
 
-def _match_citation_meta_to_library(meta: dict | None) -> dict:
+def _match_citation_meta_to_library(meta: dict | None, *, records: list[dict] | None = None) -> dict:
     data = dict(meta or {})
     query_doi = _library_match_first_doi(data)
     title_candidates = _library_match_title_candidates(data)
@@ -6027,15 +6027,16 @@ def _match_citation_meta_to_library(meta: dict | None) -> dict:
     if not query_doi and not title_candidates:
         return _library_match_payload(status="unknown", reason="insufficient_metadata")
 
-    try:
-        records = _lib_store().list_citation_records(limit=8000)
-    except Exception:
-        return _library_match_payload(
-            status="unknown",
-            reason="library_unavailable",
-            query_doi=query_doi,
-            query_title=query_title,
-        )
+    if records is None:
+        try:
+            records = _lib_store().list_citation_records(limit=8000)
+        except Exception:
+            return _library_match_payload(
+                status="unknown",
+                reason="library_unavailable",
+                query_doi=query_doi,
+                query_title=query_title,
+            )
     if not records:
         return _library_match_payload(
             status="not_in_library",
@@ -6113,9 +6114,9 @@ def _match_citation_meta_to_library(meta: dict | None) -> dict:
     )
 
 
-def _attach_library_match_contract(meta: dict | None) -> dict:
+def _attach_library_match_contract(meta: dict | None, *, records: list[dict] | None = None) -> dict:
     data = dict(meta or {})
-    match = _match_citation_meta_to_library(data)
+    match = _match_citation_meta_to_library(data, records=records)
     data["library_match"] = match
     data["library_match_status"] = match.get("status") or ""
     data["library_match_confidence"] = match.get("confidence") or 0
@@ -7287,6 +7288,10 @@ def _reader_reference_cite_details(
     known_ref_nums = set(int(n) for n in ref_map.keys() if int(n) > 0)
     cited_nums = set(_reader_body_cited_reference_numbers(md_text, known_ref_nums=known_ref_nums))
     all_nums = sorted(known_ref_nums | (cited_nums - known_ref_nums))
+    try:
+        library_records: list[dict] | None = _lib_store().list_citation_records(limit=8000)
+    except Exception:
+        library_records = None
     for ref_num in all_nums[:600]:
         resolved = _resolve_reader_reference_entry(
             index_data,
@@ -7351,6 +7356,7 @@ def _reader_reference_cite_details(
             rec["title"] = f"Reference [{ref_num}]"
             out.append(_compose_missing_reader_reference_card(rec, ref_num=ref_num, note=missing_note))
         else:
+            rec = _attach_library_match_contract(rec, records=library_records)
             out.append(compose_citation_card(rec, locale=str(rec.get("render_locale") or "")))
     return out
 

@@ -12,6 +12,7 @@ import './styles/library.css'
 import './styles/settingsAndLibraryResponsive.css'
 import './styles/auth.css'
 import './styles/researchNotes.css'
+import './styles/readerToolbarSync.css'
 
 installUserIssueReporter()
 

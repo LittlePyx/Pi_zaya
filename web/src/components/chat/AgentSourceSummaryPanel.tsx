@@ -34,7 +34,13 @@ export function AgentSourceSummaryPanel({
         subtaskCount={showInternalDetails ? subtaskCount : 0}
       />
       {showInternalDetails ? (
-        <AgentUnsupportedClaims labels={labels} claims={unsupportedClaimRows} />
+        <AgentUnsupportedClaims
+          labels={labels}
+          claims={unsupportedClaimRows}
+          references={references}
+          evidenceMatrix={evidenceMatrix}
+          onOpenReference={onOpenReference}
+        />
       ) : null}
       <AgentTraceReferenceSection
         labels={labels}

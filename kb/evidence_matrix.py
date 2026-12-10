@@ -630,16 +630,50 @@ def _candidate_score(
     return score
 
 
+_COLUMN_FOCUS_BLOCK_RE = re.compile(
+    r"\[(?:维度焦点|Dimension\s+Focus)\s*\|\s*([^\]]+)\]",
+    flags=re.IGNORECASE,
+)
+
+
+def _parse_objective_column_focus(
+    objective: str,
+    column_focus: dict[str, str] | None = None,
+) -> tuple[str, dict[str, str]]:
+    raw = str(objective or "")
+    parsed: dict[str, str] = {}
+    for m in _COLUMN_FOCUS_BLOCK_RE.finditer(raw):
+        body = str(m.group(1) or "")
+        for part in body.split("|"):
+            if ":" not in part:
+                continue
+            k, v = part.split(":", 1)
+            fk = k.strip().lower()
+            fv = v.strip()
+            if fk in MATRIX_CELL_FIELDS and fv:
+                parsed[fk] = fv
+    for fk, fv in dict(column_focus or {}).items():
+        key = str(fk or "").strip().lower()
+        val = str(fv or "").strip()
+        if key in MATRIX_CELL_FIELDS and val:
+            parsed[key] = val
+    clean_obj = _COLUMN_FOCUS_BLOCK_RE.sub(" ", raw).strip()
+    return clean_obj, parsed
+
+
 def _best_cell_hit(
     chunks: list[dict[str, Any]],
     *,
     field: str,
     objective: str,
+    column_focus: dict[str, str] | None = None,
     retriever: BM25Retriever | None = None,
     excluded_quotes: set[str] | None = None,
 ) -> tuple[dict[str, Any], str] | None:
     if not chunks:
         return None
+    clean_objective, focus_by_field = _parse_objective_column_focus(objective, column_focus)
+    field_focus = focus_by_field.get(field, "").strip()
     query_terms, pattern = _FIELD_SPECS[field]
     query = query_terms
     active_retriever = retriever or BM25Retriever(chunks)
@@ -657,9 +691,19 @@ def _best_cell_hit(
         if identity not in seen_ranked:
             ranked.append(item)
             seen_ranked.add(identity)
-    if field == "method" and objective:
+    if field_focus:
+        field_contextual = active_retriever.search(
+            f"{field_focus} {query_terms}",
+            top_k=min(28, max(8, len(chunks))),
+        )
+        for item in field_contextual:
+            identity = str(item.get("id") or _meta(item).get("chunk_id") or id(item))
+            if identity not in seen_ranked:
+                ranked.append(item)
+                seen_ranked.add(identity)
+    if field == "method" and clean_objective:
         contextual = active_retriever.search(
-            f"{objective} {query_terms}",
+            f"{clean_objective} {query_terms}",
             top_k=min(32, max(8, len(chunks))),
         )
         for item in contextual:
@@ -669,9 +713,10 @@ def _best_cell_hit(
                 seen_ranked.add(identity)
     if not ranked:
         ranked = chunks[:10]
+    token_seed = f"{clean_objective} {field_focus}".strip()
     objective_tokens = {
         str(token).lower()
-        for token in tokenize(objective)
+        for token in tokenize(token_seed)
         if len(str(token).strip()) >= 2
     }
     best: tuple[float, dict[str, Any], str] | None = None

@@ -11,6 +11,8 @@ from typing import Literal
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi.responses import FileResponse
+from starlette.background import BackgroundTask
 from openai import OpenAI
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -34,6 +36,7 @@ from kb.model_catalog import (
 )
 from kb.user_issue_store import UserIssueStore
 from kb.version import read_app_version
+from kb.workspace_backup import create_safe_workspace_backup_zip
 
 router = APIRouter(prefix="/api", tags=["settings"])
 _PATH_PREF_KEYS = {"pdf_dir", "md_dir"}
@@ -1161,6 +1164,19 @@ def test_llm(body: ConnectionTestBody | None = None):
         }
         remember_connection_check(target, _LLM_TEST_RESULTS[target])
         return {"ok": False, "error": error_text, "error_type": error_type, "checked_at": checked_at}
+
+
+@router.get("/settings/workspace-backup", dependencies=[Depends(require_management_api)])
+def export_workspace_backup():
+    s = get_settings()
+    zip_path, download_name = create_safe_workspace_backup_zip(s)
+    return FileResponse(
+        str(zip_path),
+        media_type="application/zip",
+        filename=download_name,
+        headers={"Access-Control-Expose-Headers": "Content-Disposition"},
+        background=BackgroundTask(lambda p=zip_path: p.unlink(missing_ok=True)),
+    )
 
 
 @router.get("/health")

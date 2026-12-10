@@ -14,6 +14,7 @@ import {
   splitLeadingAssistantSourceNotice,
 } from './messageRenderPacket'
 import { ResearchTracePanel } from './ResearchTracePanel'
+import { stabilizeStreamingMarkdownMath } from './streamingMathStabilizer'
 
 const { Text } = Typography
 
@@ -50,7 +51,8 @@ export function AssistantStreamingMessage({
 }: AssistantStreamingMessageProps) {
   const cleanPartial = cleanAssistantAnswerPresentationText(partial)
   const sourceNotice = splitLeadingAssistantSourceNotice(cleanPartial)
-  const visiblePartial = sourceNotice.notice ? sourceNotice.body : cleanPartial
+  const rawVisiblePartial = sourceNotice.notice ? sourceNotice.body : cleanPartial
+  const visiblePartial = rawVisiblePartial ? stabilizeStreamingMarkdownMath(rawVisiblePartial) : ''
   const contractSourceSummary = sourceSummaryFromAnswerContract(answerContract)
   const effectiveSourceSummary = contractSourceSummary || agentSourceSummary
   const hasAnswerContract = Boolean(answerContract && Object.keys(answerContract).length > 0)

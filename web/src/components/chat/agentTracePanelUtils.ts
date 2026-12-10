@@ -61,6 +61,8 @@ export function unsupportedReasonText(value: unknown, labels?: Partial<StringMap
   if (reason === 'unbound_citation') return tx(labels, 'agent_trace_unbound_citation', 'Citation marker is not bound to a local evidence slot')
   if (reason === 'citation_index_out_of_range') return tx(labels, 'agent_trace_citation_index_out_of_range', 'Citation number is outside the retrieved evidence list')
   if (reason === 'citation_evidence_mismatch') return tx(labels, 'agent_trace_citation_evidence_mismatch', 'Citation points to evidence that does not support this claim')
+  if (reason === 'numeric_value_mismatch') return tx(labels, 'agent_trace_numeric_value_mismatch', 'Numeric value or unit does not match the cited excerpt')
+  if (reason === 'numeric_condition_mismatch') return tx(labels, 'agent_trace_numeric_condition_mismatch', 'Experimental dataset or condition mismatched with cited value')
   return tx(labels, 'agent_trace_unsupported', 'Unsupported')
 }
 

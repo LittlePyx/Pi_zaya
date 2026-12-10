@@ -21,7 +21,7 @@ export interface ReaderInspectableBlock {
 interface Props {
   target: ReaderInspectableBlock | null
   onClose: () => void
-  onSendToChat: (prompt: string) => void
+  onSendToChat?: (prompt: string) => void
 }
 
 export function ReaderBlockInspectorModal({
@@ -278,18 +278,20 @@ export function ReaderBlockInspectorModal({
                 </Button>
               ) : null}
             </Space>
-            <Button
-              size="small"
-              type="primary"
-              icon={<MessageOutlined />}
-              onClick={() => {
-                onSendToChat(target.followupPrompt)
-                onClose()
-              }}
-              data-testid="reader-inspector-send-chat"
-            >
-              {S.reader_send_followup_chat || 'Ask in Chat'}
-            </Button>
+            {onSendToChat && target.followupPrompt ? (
+              <Button
+                size="small"
+                type="primary"
+                icon={<MessageOutlined />}
+                onClick={() => {
+                  onSendToChat(target.followupPrompt || '')
+                  onClose()
+                }}
+                data-testid="reader-inspector-send-chat"
+              >
+                {S.reader_send_followup_chat || 'Ask in Chat'}
+              </Button>
+            ) : null}
           </div>
 
           <div className="kb-reader-inspector-grid">

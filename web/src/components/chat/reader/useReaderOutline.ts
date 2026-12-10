@@ -17,6 +17,14 @@ export interface ReaderOutlineItem {
   blockId: string
   anchorId: string
   order: number
+  citationHits?: number
+}
+
+export interface ReaderOutlineEvidenceTarget {
+  headingPath?: string
+  blockId?: string
+  anchorId?: string
+  snippet?: string
 }
 
 interface UseReaderOutlineArgs {
@@ -26,6 +34,7 @@ interface UseReaderOutlineArgs {
   defaultOutlineOpen?: boolean
   contentRef: RefObject<HTMLDivElement | null>
   readerBlocks: ReaderDocBlock[]
+  evidenceTargets?: ReaderOutlineEvidenceTarget[]
 }
 
 interface UseReaderOutlineResult {
@@ -178,14 +187,99 @@ function scrollOutlineHeadingIntoView(root: HTMLElement, target: HTMLElement) {
   })
 }
 
+function attachOutlineCitationHits(
+  baseItems: ReaderOutlineItem[],
+  readerBlocks: ReaderDocBlock[],
+  evidenceTargets?: ReaderOutlineEvidenceTarget[],
+): ReaderOutlineItem[] {
+  if (baseItems.length <= 0 || !Array.isArray(evidenceTargets) || evidenceTargets.length <= 0) {
+    return baseItems
+  }
+  const blockById = new Map<string, ReaderDocBlock>()
+  const blockByAnchor = new Map<string, ReaderDocBlock>()
+  for (const blk of readerBlocks || []) {
+    const bId = String(blk.block_id || '').trim()
+    const aId = String(blk.anchor_id || '').trim()
+    if (bId) blockById.set(bId, blk)
+    if (aId) blockByAnchor.set(aId, blk)
+  }
+
+  const counts = new Map<string, number>()
+  const seenTargets = new Set<string>()
+
+  for (const rawTarget of evidenceTargets) {
+    const bId = String(rawTarget.blockId || '').trim()
+    const aId = String(rawTarget.anchorId || '').trim()
+    const matchedBlock = (bId ? blockById.get(bId) : undefined) || (aId ? blockByAnchor.get(aId) : undefined)
+    const headingPath = String(rawTarget.headingPath || matchedBlock?.heading_path || '').trim()
+    const snippetKey = String(rawTarget.snippet || '').trim().slice(0, 80)
+    if (!bId && !aId && !headingPath) continue
+    const dedupeKey = `${bId}::${aId}::${headingPath}::${snippetKey}`
+    if (seenTargets.has(dedupeKey)) continue
+    seenTargets.add(dedupeKey)
+
+    let bestItem: ReaderOutlineItem | null = null
+    if (headingPath) {
+      const normTarget = headingPath.toLowerCase()
+      let bestLen = -1
+      for (const item of baseItems) {
+        const normItem = item.headingPath.toLowerCase()
+        if (normTarget === normItem || normTarget.startsWith(`${normItem} / `)) {
+          if (normItem.length > bestLen) {
+            bestLen = normItem.length
+            bestItem = item
+          }
+        }
+      }
+      if (!bestItem) {
+        const targetLeaf = normalizeHeadingPath(headingPath).pop()?.toLowerCase() || ''
+        if (targetLeaf) {
+          bestItem = baseItems.find((item) => (
+            item.label.trim().toLowerCase() === targetLeaf
+            || (normalizeHeadingPath(item.headingPath).pop()?.toLowerCase() || '') === targetLeaf
+          )) || null
+        }
+      }
+    }
+
+    if (!bestItem && matchedBlock) {
+      const targetOrder = Number(matchedBlock.order_index ?? matchedBlock.line_start ?? -1)
+      if (Number.isFinite(targetOrder) && targetOrder >= 0) {
+        for (const item of baseItems) {
+          if (item.order <= targetOrder) {
+            bestItem = item
+          } else {
+            break
+          }
+        }
+      }
+    }
+
+    if (bestItem) {
+      counts.set(bestItem.id, (counts.get(bestItem.id) || 0) + 1)
+    }
+  }
+
+  if (counts.size <= 0) return baseItems
+  return baseItems.map((item) => {
+    const hits = counts.get(item.id) || 0
+    return hits > 0 ? { ...item, citationHits: hits } : item
+  })
+}
+
 export function useReaderOutline({
   open,
   sourcePath,
   defaultOutlineOpen,
   contentRef,
   readerBlocks,
+  evidenceTargets,
 }: UseReaderOutlineArgs): UseReaderOutlineResult {
-  const outlineItems = useMemo(() => deriveOutlineItems(readerBlocks), [readerBlocks])
+  const baseOutlineItems = useMemo(() => deriveOutlineItems(readerBlocks), [readerBlocks])
+  const outlineItems = useMemo(
+    () => attachOutlineCitationHits(baseOutlineItems, readerBlocks, evidenceTargets),
+    [baseOutlineItems, evidenceTargets, readerBlocks],
+  )
   const initialOutlineOpen = defaultOutlineOpen ?? false
   const [outlineOpen, setOutlineOpen] = useState(() => initialOutlineOpen)
   const [activeOutlineId, setActiveOutlineId] = useState('')

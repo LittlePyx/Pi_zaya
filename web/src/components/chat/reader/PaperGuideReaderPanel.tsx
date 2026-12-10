@@ -4,6 +4,7 @@ import { Empty, Spin } from 'antd'
 import { ReaderOutlinePanel } from './ReaderOutlinePanel'
 import { ReaderHighlightsPanel } from './ReaderHighlightsPanel'
 import { ReaderEvidenceNav } from './ReaderEvidenceNav'
+import { ReaderPageSyncWidget } from './ReaderPageSyncWidget'
 import { ReaderPinnedBlockDock, type ReaderPinnedBlock } from './ReaderPinnedBlockDock'
 import type { ReaderInspectableBlock } from './ReaderBlockInspectorModal'
 import type { ReaderSessionHighlight } from './readerTypes'
@@ -87,6 +88,9 @@ interface PaperGuideReaderPanelProps {
   onOpenPdfPage?: () => void
   openPdfPageLabel?: string
   openPdfPageTitle?: string
+  currentPdfPage?: number
+  maxPdfPage?: number
+  onJumpToPdfPage?: (targetPage: number) => void
   pinnedBlock?: ReaderPinnedBlock | null
   onJumpToPinnedBlock?: (pinned: ReaderPinnedBlock) => void
   onOpenPinnedPdf?: (target: ReaderInspectableBlock) => void
@@ -100,9 +104,11 @@ interface PaperGuideReaderPanelProps {
   onToggleSelectionHighlight: () => void
   onAddSelectionToShelf?: () => void
   onAddSelectionToResearchNote?: () => void
+  onOpenSelectionPdf?: () => void
   onRemoveActiveHighlight: () => void
   onAddActiveHighlightToShelf?: () => void
   onAddActiveHighlightToResearchNote?: () => void
+  onOpenActiveHighlightPdf?: () => void
   onSetActiveHighlightFeedback?: (feedback: 'useful' | 'needs_check') => void
   onAskActiveHighlight: () => void
   onAskSelection: () => void
@@ -161,6 +167,9 @@ export function PaperGuideReaderPanel({
   onOpenPdfPage,
   openPdfPageLabel,
   openPdfPageTitle,
+  currentPdfPage,
+  maxPdfPage,
+  onJumpToPdfPage,
   pinnedBlock,
   onJumpToPinnedBlock,
   onOpenPinnedPdf,
@@ -174,9 +183,11 @@ export function PaperGuideReaderPanel({
   onToggleSelectionHighlight,
   onAddSelectionToShelf,
   onAddSelectionToResearchNote,
+  onOpenSelectionPdf,
   onRemoveActiveHighlight,
   onAddActiveHighlightToShelf,
   onAddActiveHighlightToResearchNote,
+  onOpenActiveHighlightPdf,
   onSetActiveHighlightFeedback,
   onAskActiveHighlight,
   onAskSelection,
@@ -245,6 +256,15 @@ export function PaperGuideReaderPanel({
                 <FilePdfOutlined />
                 <span>{openPdfPageLabel || 'PDF Page'}</span>
               </button>
+            ) : null}
+            {onJumpToPdfPage && Number(maxPdfPage || 0) > 1 ? (
+              <ReaderPageSyncWidget
+                currentPage={Math.max(1, Number(currentPdfPage || 1))}
+                maxPage={Math.max(1, Number(maxPdfPage || 1))}
+                onJumpToPage={onJumpToPdfPage}
+                indicatorTitle={S.reader_page_sync_title || `PDF Page ${currentPdfPage || 1} / ${maxPdfPage || 1}`}
+                jumpGoLabel={S.reader_page_jump_go || 'Go'}
+              />
             ) : null}
             {hasOutline ? (
               <button
@@ -375,6 +395,7 @@ export function PaperGuideReaderPanel({
                     activeItemId={activeOutlineId}
                     onSelectItem={onSelectOutline}
                     titleLabel={S.reader_sections || 'Sections'}
+                    citationHeatTooltip={S.reader_outline_citation_heat_title || '{n} cited excerpt(s) in this section'}
                   />
                 ) : null}
                 {highlightsOpen && hasHighlights ? (
@@ -435,6 +456,17 @@ export function PaperGuideReaderPanel({
                     data-testid="reader-selection-note"
                   >
                     {S.reader_add_to_note || 'Note'}
+                  </button>
+                ) : null}
+                {onOpenSelectionPdf ? (
+                  <button
+                    type="button"
+                    className="kb-reader-selection-action"
+                    onClick={onOpenSelectionPdf}
+                    title={S.reader_selection_open_pdf_title || 'Verify and highlight this selection on the original PDF page'}
+                    data-testid="reader-selection-open-pdf"
+                  >
+                    {S.reader_selection_open_pdf || 'PDF Page'}
                   </button>
                 ) : null}
                 <button
@@ -509,6 +541,17 @@ export function PaperGuideReaderPanel({
                     data-testid="reader-highlight-menu-note"
                   >
                     {S.reader_add_to_note || 'Note'}
+                  </button>
+                ) : null}
+                {onOpenActiveHighlightPdf ? (
+                  <button
+                    type="button"
+                    className="kb-reader-selection-action"
+                    onClick={onOpenActiveHighlightPdf}
+                    title={S.reader_selection_open_pdf_title || 'Verify and highlight this selection on the original PDF page'}
+                    data-testid="reader-highlight-menu-open-pdf"
+                  >
+                    {S.reader_selection_open_pdf || 'PDF Page'}
                   </button>
                 ) : null}
                 <button

@@ -723,3 +723,49 @@ test('comparison review groups datasets and reuses only an exact in-group mappin
   await expect(page.getByTestId('evidence-comparison-candidate')).toContainText('PSNR')
   await expect(page.getByTestId('evidence-comparison-candidate').locator('input[type="checkbox"]')).toBeChecked()
 })
+
+test('evidence matrix supports discipline dimension templates and cell-level PDF page geometric highlight', async ({ page }) => {
+  await installBackend(page)
+  const onePixelPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9l9i8AAAAASUVORK5CYII=',
+    'base64',
+  )
+  await page.route('**/api/figures/page-info**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        available: true,
+        page: 3,
+        page_count: 8,
+        pdf_name: 'Paper A.pdf',
+        image_url: '/api/figures/page-render?page=3',
+        highlight_matched: true,
+        highlight_boxes: [{ x: 0.12, y: 0.34, w: 0.72, h: 0.06 }],
+      }),
+    })
+  })
+  await page.route('**/api/figures/page-render**', async (route) => {
+    await route.fulfill({ status: 200, contentType: 'image/png', body: onePixelPng })
+  })
+
+  await page.goto(`/?conversation=${CONVERSATION.id}`)
+  await openEvidenceMatrixWorkspace(page)
+  await page.getByRole('button', { name: 'New matrix' }).click()
+
+  await page.getByTestId('evidence-matrix-template-select').click()
+  await page.locator('.ant-select-item-option').filter({ hasText: /Optical|光学/ }).first().click()
+  await expect(page.getByTestId('evidence-matrix-objective')).toHaveValue(/Dimension Focus|维度焦点/)
+  await expect(page.getByTestId('project-evidence-matrix')).toContainText(/Optical Setup|光路装置/)
+
+  await page.getByTestId('evidence-matrix-title').fill('Optical comparison matrix')
+  await page.getByTestId('evidence-matrix-generate').click()
+  await expect(page.getByTestId('project-evidence-matrix-row')).toHaveCount(2)
+
+  const cellPdfBtn = page.getByTestId('evidence-matrix-cell-open-pdf').first()
+  await expect(cellPdfBtn).toBeVisible()
+  await cellPdfBtn.click()
+
+  await expect(page.getByTestId('reader-block-inspector-modal')).toBeVisible()
+  await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(1)
+})

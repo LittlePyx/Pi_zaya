@@ -1,6 +1,6 @@
 import { App, Button, Upload, Typography } from 'antd'
 import { BookOutlined, UploadOutlined } from '@ant-design/icons'
-import { isValidLibraryPdf } from './uploadPdfValidation'
+import { validateLibraryPdfFile } from './uploadPdfValidation'
 import './LibraryUploadIntake.css'
 
 const { Dragger } = Upload
@@ -46,8 +46,13 @@ export function LibraryUploadIntake({
         showUploadList={false}
         className={`kb-lib-upload-dropzone${uploadLocked ? ' is-locked' : ''}`}
         beforeUpload={async (file) => {
-          if (!(await isValidLibraryPdf(file as File))) {
-            message.warning(S.lib_upload_invalid_pdf.replace('{name}', String(file.name || '')))
+          const check = await validateLibraryPdfFile(file as File)
+          if (!check.ok) {
+            const fname = String(file.name || '')
+            const template = check.reason === 'corrupted_pdf'
+              ? (S.lib_upload_corrupted_pdf || S.lib_upload_invalid_pdf)
+              : S.lib_upload_invalid_pdf
+            message.warning(template.replace('{name}', fname))
             return Upload.LIST_IGNORE
           }
           onAddDrafts([file as File])

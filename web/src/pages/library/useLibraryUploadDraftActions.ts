@@ -189,6 +189,16 @@ export function useLibraryUploadDraftActions({
       return { ok: !res.duplicate, duplicate: Boolean(res.duplicate), suggestedStem }
     } catch (err) {
       const rawError = err instanceof Error ? err.message : ''
+      if (/encrypted_pdf|password-protected/i.test(rawError)) {
+        setUploadDrafts((cur) => cur.filter((x) => x.key !== key))
+        message.warning((S.lib_upload_encrypted_pdf || S.lib_upload_invalid_pdf).replace('{name}', target.name))
+        return { ok: false, duplicate: false, suggestedStem: '' }
+      }
+      if (/corrupted_pdf|corrupted or truncated|zero readable pages/i.test(rawError)) {
+        setUploadDrafts((cur) => cur.filter((x) => x.key !== key))
+        message.warning((S.lib_upload_corrupted_pdf || S.lib_upload_invalid_pdf).replace('{name}', target.name))
+        return { ok: false, duplicate: false, suggestedStem: '' }
+      }
       if (/upload must be a pdf|invalid pdf|not a pdf|pdf file expected/i.test(rawError)) {
         setUploadDrafts((cur) => cur.filter((x) => x.key !== key))
         message.warning(S.lib_upload_invalid_pdf.replace('{name}', target.name))

@@ -183,8 +183,20 @@ export function buildCitationPopoverFrameModel({
         })),
       ].filter(Boolean) as CompactMetaItem[])
     : []
+  const libraryMatchStatus = compact(detail.libraryMatchStatus).toLowerCase()
   const systemBCompactMetaItems = isSystemB
     ? ([
+        libraryMatchStatus === 'in_library' ? {
+          key: 'library-match',
+          label: '',
+          value: S.cite_in_local_library || 'In local library',
+          tone: 'metric',
+        } : libraryMatchStatus === 'not_in_library' ? {
+          key: 'library-match',
+          label: '',
+          value: S.cite_not_in_local_library || 'Not in local library',
+          tone: 'muted',
+        } : null,
         display.authors ? {
           key: 'authors',
           label: '',
