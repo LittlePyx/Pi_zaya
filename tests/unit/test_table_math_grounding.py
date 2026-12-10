@@ -94,3 +94,72 @@ def test_equation_symbol_legend_extracts_from_snippets_and_adjacent_markdown(tmp
 
     msgs = build_messages(prompt, [], hits)
     assert "SOURCE-BACKED EQUATION SYMBOL LEGEND:" in msgs[-1]["content"]
+
+
+def test_deterministic_table_stats_groups_tied_winners_and_reports_distinct_runner_up() -> None:
+    hits = [
+        {
+            "text": (
+                "Table 6. Image Denoising Results on SIDD. SIDD PSNR (higher is better): "
+                "MPRNet [37] = 39.71; Uformer [36] = 39.77; Restormer [41] = 40.02; "
+                "MAXIM [32] = 39.96; Baseline (ours) = 40.30; NAFNet (ours) = 40.30"
+            ),
+            "meta": {
+                "source_path": "lib/nafnet.md",
+                "structured_kind": "table_metric",
+                "table_number": 6,
+                "table_metric_label": "SIDD PSNR",
+                "table_metric_direction": "↑",
+            },
+        },
+        {
+            "text": "\n".join(
+                [
+                    "| Method | RMSE ↓ |",
+                    "| --- | --- |",
+                    "| ModelA | 0.120 |",
+                    "| ModelB | 0.120 |",
+                    "| ModelC | 0.150 |",
+                ]
+            ),
+            "meta": {"source_path": "lib/err.md", "table_number": 3},
+        },
+    ]
+
+    block = build_deterministic_table_stats_block(hits)
+    assert "Tied 1st = Baseline (ours) & NAFNet (ours) (40.30)" in block
+    assert "next-highest (runner-up) = Restormer [41] (40.02, Δ = +0.28 / +0.70%)" in block
+    assert "lowest = MPRNet [37] (39.71, total span = +0.59)" in block
+    assert "Tied 1st (lowest) = ModelA & ModelB (0.120), next-lowest (runner-up) = ModelC (0.150, Δ = -0.03 / -20.00%)" in block
+
+
+def test_equation_symbol_legend_isolates_named_target_paper_and_keeps_inline_math() -> None:
+    hits = [
+        {
+            "score": 57.0,
+            "text": (
+                "$$\n\\mathbf{Y} = \\sum_{i=1}^{N} \\mathbf{X}_i \\odot \\mathbf{M}_i + \\mathbf{Z}\n$$\n"
+                "where $Y, X_i \\in \\mathbb{R}^{H \\times W}$ are the captured compressed image and the $i^{th}$ virtual image "
+                "within exposure time, respectively; $N$ is the temporal CR, and $Z \\in \\mathbb{R}^{H \\times W}$ is the measurement noise."
+            ),
+            "meta": {
+                "source_path": "lib/CVPR-2024-SCINeRF.en.md",
+                "page_start": 4,
+            },
+        },
+        {
+            "score": 1.8,
+            "text": "where $Y^p$ denotes the uncoded panchromatic measurement and $\\Phi^p$ is the grayscale forward operator.",
+            "meta": {
+                "source_path": "lib/ICCV-2019-Computational-Hyperspectral-Imaging.en.md",
+                "page_start": 4,
+            },
+        },
+    ]
+
+    legend = build_equation_symbol_legend_block("SCINeRF 的 SCI 前向成像公式与变量物理含义是什么？", hits)
+    assert "`$Y, X_i \\in \\mathbb{R}^{H \\times W}$`: captured compressed image and the $i^{th}$ virtual image within exposure time [1, p.4]" in legend
+    assert "`$N$`: temporal CR [1, p.4]" in legend
+    assert "`$Z \\in \\mathbb{R}^{H \\times W}$`: measurement noise [1, p.4]" in legend
+    assert "Y^p" not in legend
+    assert "Phi^p" not in legend

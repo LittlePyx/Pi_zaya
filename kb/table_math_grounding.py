@@ -33,11 +33,11 @@ _EQUATION_QUERY_RE = re.compile(
     flags=re.I,
 )
 
-# `$sym$ denotes/represents/is ...`
+# `$sym$ denotes/represents/is ...` (allows inline math like `$i^{th}$` inside meaning while stopping before `, $next$ is/denotes`)
 _EN_SYM_DEF_RE = re.compile(
     r"\$([^$\n]{1,44})\$\s*(?:,\s*)?"
-    r"(?:denotes?|represents?|is\s+defined\s+as|stands\s+for|indicates?|refers?\s+to|is\s+the|are\s+the|be\s+the)\s+"
-    r"([^.;\n$]{4,120})",
+    r"(?:denotes?|represents?|is\s+defined\s+as|stands\s+for|indicates?|refers?\s+to|is\s+the|is\s+a|is\s+an|are\s+the|be\s+the|is(?=\s+[a-z]{3,}))\s+"
+    r"((?:(?![.;\n]|,\s*(?:and\s+)?\$[^$\n]{1,44}\$\s*(?:,\s*)?(?:denotes?|represents?|is\b|are\b|stands\s+for|indicates?|refers?\s+to)).){4,140})",
     flags=re.I,
 )
 # `where/with <meaning> $sym$`
@@ -124,29 +124,61 @@ def _summarize_metric_entries(
 
     if direction == "higher":
         ranked = sorted(deduped, key=lambda x: x[1], reverse=True)
-        best_lbl, best_v, best_s = ranked[0]
-        sec_lbl, sec_v, sec_s = ranked[1]
-        worst_lbl, worst_v, worst_s = ranked[-1]
+        _best_lbl, best_v, best_s = ranked[0]
+        top_tied = [item for item in ranked if abs(item[1] - best_v) <= 1e-9]
+        top_names = " & ".join(item[0] for item in top_tied)
+        remaining = [item for item in ranked if abs(item[1] - best_v) > 1e-9]
+        if not remaining:
+            return f"{prefix} (↑ higher is better, n={n}): All tied 1st = {top_names} ({best_s}, Δ = 0)."
+        _sec_lbl, sec_v, sec_s = remaining[0]
+        sec_tied = [item for item in remaining if abs(item[1] - sec_v) <= 1e-9]
+        sec_names = " & ".join(item[0] for item in sec_tied)
+        _worst_lbl, worst_v, worst_s = ranked[-1]
+        worst_tied = [item for item in ranked if abs(item[1] - worst_v) <= 1e-9]
+        worst_names = " & ".join(item[0] for item in worst_tied)
         delta = best_v - sec_v
         pct_note = f" / +{delta / abs(sec_v) * 100.0:.2f}%" if sec_v > 0 and not best_s.endswith("%") else ""
         span = best_v - worst_v
+        first_clause = f"Tied 1st = {top_names} ({best_s})" if len(top_tied) > 1 else f"1st = {top_names} ({best_s})"
+        if len(top_tied) > 1:
+            second_label = "next-highest (runner-up, tied)" if len(sec_tied) > 1 else "next-highest (runner-up)"
+        else:
+            second_label = "2nd (tied)" if len(sec_tied) > 1 else "2nd"
         return (
             f"{prefix} (↑ higher is better, n={n}): "
-            f"1st = {best_lbl} ({best_s}), 2nd = {sec_lbl} ({sec_s}, Δ = +{_fmt_num(delta)}{pct_note}), "
-            f"lowest = {worst_lbl} ({worst_s}, total span = +{_fmt_num(span)})."
+            f"{first_clause}, {second_label} = {sec_names} ({sec_s}, Δ = +{_fmt_num(delta)}{pct_note}), "
+            f"lowest = {worst_names} ({worst_s}, total span = +{_fmt_num(span)})."
         )
 
     if direction == "lower":
         ranked = sorted(deduped, key=lambda x: x[1])
-        best_lbl, best_v, best_s = ranked[0]
-        sec_lbl, sec_v, sec_s = ranked[1]
-        worst_lbl, worst_v, worst_s = ranked[-1]
+        _best_lbl, best_v, best_s = ranked[0]
+        top_tied = [item for item in ranked if abs(item[1] - best_v) <= 1e-9]
+        top_names = " & ".join(item[0] for item in top_tied)
+        remaining = [item for item in ranked if abs(item[1] - best_v) > 1e-9]
+        if not remaining:
+            return f"{prefix} (↓ lower is better, n={n}): All tied 1st (lowest) = {top_names} ({best_s}, Δ = 0)."
+        _sec_lbl, sec_v, sec_s = remaining[0]
+        sec_tied = [item for item in remaining if abs(item[1] - sec_v) <= 1e-9]
+        sec_names = " & ".join(item[0] for item in sec_tied)
+        _worst_lbl, worst_v, worst_s = ranked[-1]
+        worst_tied = [item for item in ranked if abs(item[1] - worst_v) <= 1e-9]
+        worst_names = " & ".join(item[0] for item in worst_tied)
         diff = sec_v - best_v
         pct_note = f" / -{diff / abs(sec_v) * 100.0:.2f}%" if sec_v > 0 and not best_s.endswith("%") else ""
+        first_clause = (
+            f"Tied 1st (lowest) = {top_names} ({best_s})"
+            if len(top_tied) > 1
+            else f"1st (lowest) = {top_names} ({best_s})"
+        )
+        if len(top_tied) > 1:
+            second_label = "next-lowest (runner-up, tied)" if len(sec_tied) > 1 else "next-lowest (runner-up)"
+        else:
+            second_label = "2nd (tied)" if len(sec_tied) > 1 else "2nd"
         return (
             f"{prefix} (↓ lower is better, n={n}): "
-            f"1st (lowest) = {best_lbl} ({best_s}), 2nd = {sec_lbl} ({sec_s}, Δ = -{_fmt_num(diff)}{pct_note}), "
-            f"highest = {worst_lbl} ({worst_s})."
+            f"{first_clause}, {second_label} = {sec_names} ({sec_s}, Δ = -{_fmt_num(diff)}{pct_note}), "
+            f"highest = {worst_names} ({worst_s})."
         )
 
     ranked_desc = sorted(deduped, key=lambda x: x[1], reverse=True)
@@ -326,14 +358,54 @@ def _adjacent_markdown_equation_context(meta: dict[str, Any]) -> str:
     return "\n".join(window)
 
 
+def _select_indexed_hits_for_symbol_legend(
+    prompt: str,
+    hits: list[dict[str, Any]],
+) -> list[tuple[int, dict[str, Any]]]:
+    if not hits:
+        return []
+    indexed = [(idx, h) for idx, h in enumerate(hits, start=1)]
+    scores = [float(h.get("score", 0.0) or 0.0) for _, h in indexed]
+    top_score = max(scores, default=0.0)
+    if top_score > 0.0:
+        # Drop low-score tail papers (e.g. score 1.5 vs top 56) so unrelated formulas never pollute the legend.
+        filtered = [(idx, h) for idx, h in indexed if float(h.get("score", 0.0) or 0.0) >= 0.18 * top_score]
+        if filtered:
+            indexed = filtered
+
+    # If the user prompt explicitly names a paper/method (via explicit_doc_match_score or distinctive identifier in stem),
+    # restrict symbol extraction to the matched target paper(s).
+    q = str(prompt or "").strip()
+    distinctive_ids = {
+        tok.lower()
+        for tok in re.findall(r"(?<![A-Za-z0-9_-])[A-Za-z][A-Za-z0-9_-]{3,32}(?![A-Za-z0-9_-])", q)
+        if (tok.isupper() or any(ch.isupper() for ch in tok[1:]) or any(ch.isdigit() for ch in tok))
+        and tok.lower() not in {"sci", "spi", "nerf", "3dgs", "ieee", "cvpr", "iccv", "eccv", "psnr", "ssim"}
+    }
+    explicit_matches: list[tuple[int, dict[str, Any]]] = []
+    for idx, h in indexed:
+        meta = h.get("meta") if isinstance(h.get("meta"), dict) else {}
+        if float(meta.get("explicit_doc_match_score") or 0.0) >= 5.0:
+            explicit_matches.append((idx, h))
+            continue
+        src_stem = Path(str(meta.get("source_path") or "")).stem.lower()
+        if src_stem and any(ident in src_stem for ident in distinctive_ids):
+            explicit_matches.append((idx, h))
+    return explicit_matches if explicit_matches else indexed
+
+
 def extract_symbol_definitions_from_hits(
     answer_hits: list[dict[str, Any]] | None,
     *,
     max_symbols: int = 12,
     scan_adjacent_md: bool = True,
+    indexed_hits: list[tuple[int, dict[str, Any]]] | None = None,
 ) -> list[dict[str, Any]]:
     """Extract source-backed `(symbol, meaning, cite_idx, page)` tuples from retrieved passages."""
-    hits = [h for h in list(answer_hits or []) if isinstance(h, dict)]
+    if indexed_hits is not None:
+        pairs = [(int(idx), h) for idx, h in indexed_hits if isinstance(h, dict)]
+    else:
+        pairs = [(idx, h) for idx, h in enumerate(list(answer_hits or []), start=1) if isinstance(h, dict)]
     found: list[dict[str, Any]] = []
     seen_keys: set[str] = set()
 
@@ -361,7 +433,7 @@ def extract_symbol_definitions_from_hits(
             }
         )
 
-    for cite_idx, hit in enumerate(hits, start=1):
+    for cite_idx, hit in pairs:
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
         page = int(meta.get("page_start") or meta.get("page") or 0)
         blobs: list[str] = [
@@ -409,7 +481,8 @@ def build_equation_symbol_legend_block(
     if not has_equation_query and not has_display_math_hit:
         return ""
 
-    defs = extract_symbol_definitions_from_hits(hits)
+    selected_pairs = _select_indexed_hits_for_symbol_legend(q, hits)
+    defs = extract_symbol_definitions_from_hits(hits, indexed_hits=selected_pairs)
     min_required = 1 if has_equation_query else 2
     if len(defs) < min_required:
         return ""

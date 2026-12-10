@@ -2522,4 +2522,10 @@ export const S = {
   settings_workspace_backup_btn: 'Export Backup (.zip)',
   settings_workspace_backup_done: 'Workspace safe backup exported',
   settings_workspace_backup_failed: 'Failed to export workspace backup',
+  settings_cache_slim_title: 'Compact local database cache',
+  settings_cache_slim_desc: 'Strip reconstructible UI render caches from historical messages and run SQLite VACUUM (preserves all conversations, citations, and notes).',
+  settings_cache_slim_status: 'Current database size: {total}, estimated reclaimable cache & pages: {reclaimable}.',
+  settings_cache_slim_btn: 'Compact Cache',
+  settings_cache_slim_done: 'Database cache compacted, reclaimed {size}',
+  settings_cache_slim_failed: 'Failed to compact database cache',
 } as const

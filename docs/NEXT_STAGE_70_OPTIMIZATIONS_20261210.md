@@ -98,8 +98,8 @@
 
 61. **[已完成 · 第十一批 #46] 本地 API Key 的 Windows DPAPI 加密存储**：新增 `kb/dpapi_secrets.py` 并在 `kb/prefs.py` 接入 Windows 系统级 `CryptProtectData`（`dpapi:v1:<base64>`），对 `user_prefs.json` 落盘凭据自动加密、读取透明解密并无感兼容旧版明文与 Linux CI。
 62. **[已完成 · 第十一批 #46] GitHub Actions 工件上传升级至 Node 24 原生版本**：将 `.github/workflows/ci.yml` 与 `.github/workflows/release-windows.yml` 中的 `actions/upload-artifact` 升级至 `@v7`（Node 24 运行时），消除 Runner Node 20 弃用警告。
-63. **[已完成 · 第十二批 #51] 一键本地工作区备份与迁移包（Backup & Restore）**：新增 `kb/workspace_backup.py` 与 `/api/settings/workspace-backup` 并在设置抽屉开放“导出安全备份 (.zip)”，采用 SQLite 在线备份 API 安全快照 `chat.sqlite3` / `library.sqlite3` 并 100% 剔除 API Key 与本机 DPAPI 密文。
-64. **SQLite WAL 定期检查点与空间回收维护**：长期高频使用后在后台空闲时自动执行轻量 `wal_checkpoint(TRUNCATE)`，防止 `.sqlite3-wal` 膨胀。
+63. **[已完成 · 第十二批 #51 / 第十三批 #56] 一键本地工作区备份与迁移包（Backup & Restore）**：新增 `kb/workspace_backup.py` 与 `/api/settings/workspace-backup` 并在设置抽屉开放“导出安全备份 (.zip)”，采用 SQLite 在线备份 API 安全快照 `chat.sqlite3` / `library.sqlite3`、默认在临时快照剥离可重建 UI 渲染缓存并 `VACUUM` 瘦身，同时 100% 剔除 API Key 与本机 DPAPI 密文。
+64. **[已完成 · 第十三批 #56] SQLite WAL 检查点、渲染缓存清理与空间回收维护**：升级 `kb/sqlite_maintenance.py` 并开放 `/api/settings/storage-stats` 与 `/api/settings/storage-compact` 及设置抽屉一键“清理缓存并瘦身”，支持剥离 `message_refs.rendered_payload_json` 与 `messages.meta_json$.render_cache` 后执行 `wal_checkpoint(TRUNCATE)` + `VACUUM`，并为对话历史读取补充跳过大字段的 `include_meta=False` 轻量通道。
 65. **Windows 启动器托盘菜单增强**：在 `Pi_zaya.exe` 托盘右键菜单增加“打开日志目录”“打开本地数据目录”“复制诊断环境摘要”快捷项。
 66. **多模态读图与重排 Token / 耗时精细遥测**：在本地 `AgentTrace` 中清晰记录本轮“检索耗时 / 重排耗时 / 读图耗时 / 主生成耗时”，便于性能调优。
 67. **[已完成 · 第十二批 #51] 损坏/加密 PDF 入库前置友好拦截**：新增 `kb/pdf_guard.py` 并升级 `api/upload_limits.py` 与前端 `uploadPdfValidation.ts`，毫秒级拦截用户密码加密（放行出版商仅权限限制 PDF）或截断损坏无可读页的 PDF，防止占满转换队列。

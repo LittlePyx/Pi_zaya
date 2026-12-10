@@ -4,10 +4,8 @@ from kb.citation_marker_context import numeric_marker_is_content, strip_citation
 from kb.source_passage_evidence import bind_source_passage_primary, citation_plan_locator_quote
 from kb.direct_question_evidence import attach_direct_source_evidence, scope_training_observation_answer, normalize_verified_source_terms, scope_explicit_source_facts, ensure_requested_source_premises
 from kb.refusal_context_excerpt import append_refusal_context_excerpt
-from kb.denoising_quality_boundary import (
-    complete_denoising_quality_boundary,
-    complete_n2n_corruption_model_boundary,
-)
+from kb.answer_constraint_guard import enforce_user_answer_constraints
+from kb.denoising_quality_boundary import complete_denoising_quality_boundary, complete_n2n_corruption_model_boundary
 
 import os
 import re
@@ -10562,6 +10560,7 @@ def _finalize_generation_answer(
     answer = _collapse_adjacent_duplicate_numeric_citations(answer)
     answer = _sanitize_empty_markdown_label_fragments(answer)
     answer = _collapse_single_item_numbered_blocks(answer)
+    answer = enforce_user_answer_constraints(answer, prompt=prompt_for_user or prompt)
     final_claim_evidence_meta["final_gate_applied"] = True
     final_claim_evidence_meta["unsupported_claim_drop_enabled"] = bool(
         final_gate_has_grounded_system_a

@@ -34,6 +34,7 @@ from kb.model_catalog import (
     provider_supports_target,
     recommended_model,
 )
+from kb.sqlite_maintenance import compact_sqlite_databases, inspect_sqlite_storage
 from kb.user_issue_store import UserIssueStore
 from kb.version import read_app_version
 from kb.workspace_backup import create_safe_workspace_backup_zip
@@ -1166,10 +1167,33 @@ def test_llm(body: ConnectionTestBody | None = None):
         return {"ok": False, "error": error_text, "error_type": error_type, "checked_at": checked_at}
 
 
+class SettingsStorageCompactBody(BaseModel):
+    prune_render_cache: bool = True
+    dry_run: bool = False
+
+
+@router.get("/settings/storage-stats", dependencies=[Depends(require_management_api)])
+def get_settings_storage_stats():
+    return inspect_sqlite_storage(get_settings())
+
+
+@router.post("/settings/storage-compact", dependencies=[Depends(require_management_api)])
+def compact_settings_storage(body: SettingsStorageCompactBody | None = None):
+    result = compact_sqlite_databases(
+        get_settings(),
+        targets=["chat", "library"],
+        dry_run=bool(body.dry_run) if body else False,
+        prune_render_cache=bool(body.prune_render_cache) if body else True,
+    )
+    if result.get("status") == "blocked":
+        raise HTTPException(status_code=409, detail=result)
+    return result
+
+
 @router.get("/settings/workspace-backup", dependencies=[Depends(require_management_api)])
-def export_workspace_backup():
+def export_workspace_backup(prune_caches: bool = True):
     s = get_settings()
-    zip_path, download_name = create_safe_workspace_backup_zip(s)
+    zip_path, download_name = create_safe_workspace_backup_zip(s, prune_ephemeral_caches=bool(prune_caches))
     return FileResponse(
         str(zip_path),
         media_type="application/zip",

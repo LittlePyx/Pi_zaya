@@ -37,6 +37,38 @@ _TABLE_VARIANT_QUERY_RE = re.compile(
     r"消融|块数|层数|深度|宽度|变体|设置|配置|组件|激活|采样率",
     flags=re.I,
 )
+_EXPLICIT_METRIC_EXCLUSION_RE = re.compile(
+    r"(?:(?:不展开|不谈|不讲|不讨论|不要讨论|不要展开|不要涉及|排除|忽略|略去|无需展开)[^。；;\n]{0,24}?(?:性能|指标|实验|跑分|定量|数值|结果)"
+    r"|\b(?:without|exclude|excluding|ignore|ignoring|omit|do\s+not\s+discuss|don't\s+discuss)\b[^.;\n]{0,36}?\b(?:metrics?|performance|quantitative|benchmarks?|experimental\s+results?)\b)",
+    flags=re.I,
+)
+_POSITIVE_TABLE_OR_METRIC_RE = re.compile(
+    r"(?:\b(?:table|tabular|highest|lowest|best|worst|maximum|minimum|runner-up|second-best|"
+    r"PSNR|SSIM|LPIPS|RMSE|NMSE|MSE|MAE|SNR|FID|mAP|F1|AUC|IoU|Dice|FPS|FLOPs|GFLOPs|MACs|Params?|"
+    r"Latency|Runtime|Throughput|Bandwidth|WER|CER|BLEU|ROUGE|dB)\b|"
+    r"表格|表中|表内|最高|次高|最低|最好|最差|最大|最小|参数量|算力|吞吐|帧率|信噪比|峰值信噪比|耗时|延迟)",
+    flags=re.I,
+)
+_CONCEPTUAL_NON_TABLE_QUERY_RE = re.compile(
+    r"(?:场景表示|三维表示|表示方式|表示名称|前向成像|成像公式|前向模型|公式|方程|推导|变量|符号|物理含义|物理意义|核心原理|工作原理|基本原理|基本区别|机制|架构设计"
+    r"|\b(?:scene\s+representations?|forward\s+(?:imaging|model)|image\s+formation|equations?|formulae?|variables?|symbols?|notation|physical\s+meaning|mechanism|principle)\b)",
+    flags=re.I,
+)
+
+
+def query_excludes_table_metrics(query: object) -> bool:
+    return bool(_EXPLICIT_METRIC_EXCLUSION_RE.search(str(query or "")))
+
+
+def query_prefers_prose_over_table_metrics(query: object) -> bool:
+    q_str = str(query or "").strip()
+    if not q_str:
+        return False
+    if query_excludes_table_metrics(q_str):
+        return True
+    if _POSITIVE_TABLE_OR_METRIC_RE.search(q_str):
+        return False
+    return bool(_CONCEPTUAL_NON_TABLE_QUERY_RE.search(q_str))
 
 _TABLE_FIELD_RE = re.compile(
     r"(?<![A-Za-z0-9])(?:LPIPS|PSNR|SSIM|RMSE|NMSE|MSE|MAE|SNR|FID|"
@@ -127,7 +159,23 @@ class BM25Retriever:
             if meta.get("evidence_ready") is False:
                 adjusted_scores[idx] = float("-inf")
         query_tokens = {str(token or "").lower() for token in q if str(token or "").strip()}
-        if _TABLE_QUERY_RE.search(str(query or "")):
+        excludes_metrics = query_excludes_table_metrics(query)
+        prefers_prose = query_prefers_prose_over_table_metrics(query)
+        if prefers_prose:
+            metric_damp = 0.28 if excludes_metrics else 0.45
+            row_damp = 0.38 if excludes_metrics else 0.60
+            for idx, chunk in enumerate(self._chunks):
+                if adjusted_scores[idx] <= 0.0:
+                    continue
+                meta = chunk.get("meta") or {}
+                if meta.get("evidence_ready") is False:
+                    continue
+                kind = str(meta.get("structured_kind") or "").strip().lower()
+                if kind == "table_metric":
+                    adjusted_scores[idx] *= metric_damp
+                elif kind == "table_row":
+                    adjusted_scores[idx] *= row_damp
+        elif _TABLE_QUERY_RE.search(str(query or "")):
             comparison_intent = bool(_TABLE_COMPARISON_RE.search(str(query or "")))
             method_intent = bool(_TABLE_METHOD_QUERY_RE.search(str(query or "")))
             benchmark_intent = bool(_TABLE_BENCHMARK_QUERY_RE.search(str(query or "")))
@@ -196,7 +244,7 @@ class BM25Retriever:
                         if _query_names_table_row(query, meta.get("table_row_label") or ""):
                             adjusted_scores[idx] += 2.0
         # Domain-agnostic exact row + column-header joint lookup across all scientific tables
-        for idx, chunk in enumerate(self._chunks):
+        for idx, chunk in enumerate(self._chunks if not excludes_metrics else ()):
             if adjusted_scores[idx] <= 0.0:
                 continue
             meta = chunk.get("meta") or {}

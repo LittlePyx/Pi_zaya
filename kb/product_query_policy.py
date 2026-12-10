@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 
 from .candidate_retriever import CandidateRetriever
+from .retriever import query_excludes_table_metrics, query_prefers_prose_over_table_metrics
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .runtime_cache import cache_get, cache_set
 from .source_filters import is_temporary_source_path
@@ -709,11 +710,12 @@ def deterministic_query_variants(prompt_text: str) -> list[str]:
             "multiplication measurement noise synthesize compressed image "
             "differentiable with respect to NeRF and poses"
         )
-    if wants_sci_lineage or has_any("scinerf", "scigs"):
+    if wants_sci_lineage or has_any("scinerf"):
         add(
             "SCINeRF neural radiance fields snapshot compressive image "
             "physical imaging process SCI training NeRF 3D scene"
         )
+    if wants_sci_lineage or has_any("scigs"):
         add(
             "SCIGS 3D Gaussian Splatting snapshot compressive image "
             "single compressed image dynamic 3D scenes"
@@ -985,6 +987,40 @@ def merge_expanded_results(
     return merged_hits, merged_scores
 
 
+def _rebalance_non_table_structured_hits(
+    query: str,
+    hits: list[dict],
+    scores: list[float],
+) -> tuple[list[dict], list[float]]:
+    if not hits or not query_prefers_prose_over_table_metrics(query):
+        return hits, scores
+    excludes_metrics = query_excludes_table_metrics(query)
+    has_prose = any(
+        str(((h.get("meta") or {}).get("structured_kind") or "")).strip().lower()
+        not in {"table_metric", "table_row"}
+        for h in hits
+    )
+    if not has_prose:
+        return hits, scores
+    metric_factor = 0.25 if excludes_metrics else 0.45
+    row_factor = 0.35 if excludes_metrics else 0.60
+    reweighted: list[tuple[float, int, dict]] = []
+    for idx, h in enumerate(hits):
+        h_copy = dict(h)
+        sc = float(scores[idx] if idx < len(scores) else (h_copy.get("score", 0.0) or 0.0))
+        kind = str(((h_copy.get("meta") or {}).get("structured_kind") or "")).strip().lower()
+        if kind == "table_metric":
+            sc *= metric_factor
+        elif kind == "table_row":
+            sc *= row_factor
+        h_copy["score"] = sc
+        reweighted.append((sc, idx, h_copy))
+    reweighted.sort(key=lambda item: (-item[0], item[1]))
+    new_hits = [item[2] for item in reweighted]
+    new_scores = [float(item[0]) for item in reweighted]
+    return new_hits, new_scores
+
+
 def search_hits_with_fallback(
     prompt_text: str,
     retriever: CandidateRetriever,
@@ -1132,6 +1168,7 @@ def search_hits_with_fallback(
             if _expansion_variants:
                 for _h in merged_hits:
                     _h["_expansion_variants"] = list(_expansion_variants)
+            merged_hits, merged_scores = _rebalance_non_table_structured_hits(q1, merged_hits, merged_scores)
             return merged_hits, merged_scores, q1, used_trans, query_variants
 
     # Last-resort fallback: if all queries returned empty, try a broad search
@@ -1141,6 +1178,8 @@ def search_hits_with_fallback(
         hits_fb = [h for h in (hits_fb or []) if not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
         if hits_fb:
             scores_fb = [float(h.get("score", 0.0) or 0.0) for h in hits_fb]
+            hits_fb, scores_fb = _rebalance_non_table_structured_hits(q1, hits_fb, scores_fb)
             return hits_fb, scores_fb, q1, used_trans, query_variants
 
+    hits1, scores1 = _rebalance_non_table_structured_hits(q1, hits1, scores1)
     return hits1, scores1, q1, used_trans, query_variants

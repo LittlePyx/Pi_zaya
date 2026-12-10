@@ -2523,4 +2523,10 @@ export const S = {
   settings_workspace_backup_btn: '导出安全备份 (.zip)',
   settings_workspace_backup_done: '工作区安全备份包已导出',
   settings_workspace_backup_failed: '导出工作区安全备份失败',
+  settings_cache_slim_title: '本地数据库缓存瘦身',
+  settings_cache_slim_desc: '清理历史消息中可随时按需重建的 UI 渲染缓存并执行 SQLite VACUUM 紧凑化（不删除任何会话正文、引用证据或笔记）。',
+  settings_cache_slim_status: '当前数据库共 {total}，可释放渲染缓存与碎片约 {reclaimable}。',
+  settings_cache_slim_btn: '清理缓存并瘦身',
+  settings_cache_slim_done: '已完成数据库缓存瘦身，释放 {size}',
+  settings_cache_slim_failed: '数据库缓存瘦身失败',
 } as const

@@ -11,7 +11,9 @@ import pytest
 from fastapi import HTTPException
 
 from api.upload_limits import ensure_pdf_upload
+from kb.chat_store import ChatStore
 from kb.pdf_guard import inspect_pdf_ingestability
+from kb.sqlite_maintenance import compact_sqlite_databases, inspect_sqlite_storage
 from kb.workspace_backup import (
     create_safe_workspace_backup_zip,
     sanitize_user_prefs_for_backup,
@@ -176,3 +178,110 @@ def test_workspace_backup_snapshots_wal_sqlite_and_strips_all_secrets(tmp_path: 
     finally:
         chat_conn.close()
         lib_conn.close()
+
+
+def test_sqlite_render_cache_compaction_slim_backup_and_lightweight_history_reads(tmp_path: Path):
+    db_dir = tmp_path / "db"
+    db_dir.mkdir(parents=True)
+    chat_db = tmp_path / "chat.sqlite3"
+    lib_db = tmp_path / "library.sqlite3"
+    sqlite3.connect(str(lib_db)).close()
+
+    store = ChatStore(chat_db)
+    conv_id = store.create_conversation("Storage Compaction Audit")
+    heavy_meta = {
+        "provenance": {"segments": [{"id": "s1", "source": "SCINeRF.pdf", "page": 4}]},
+        "render_cache": {"packet_blob": "R" * 180_000},
+    }
+    user_mid = store.append_message(conv_id, "user", "Explain SCINeRF forward imaging equation.")
+    asst_mid = store.append_message(conv_id, "assistant", "SCINeRF models coded mask accumulation [1].", meta=heavy_meta)
+    assert user_mid > 0 and asst_mid > 0
+
+    conn = sqlite3.connect(str(chat_db))
+    try:
+        conn.execute(
+            """
+            INSERT OR REPLACE INTO message_refs
+                (user_msg_id, conv_id, prompt, prompt_sig, hits_json, scores_json, used_query, used_translation, created_at, updated_at, rendered_payload_json, render_status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1.0, 1.0, ?, 'ready')
+            """,
+            (
+                user_mid,
+                conv_id,
+                "Explain SCINeRF forward imaging equation.",
+                "sig1",
+                json.dumps([{"text": "Eq. (1) forward model", "meta": {"source_path": "SCINeRF.en.md"}}]),
+                json.dumps([42.0]),
+                "SCINeRF forward model",
+                0,
+                json.dumps({"rendered": "P" * 200_000}),
+            ),
+        )
+        conn.commit()
+    finally:
+        conn.close()
+
+    # 1. Lightweight prompt-history read skips heavy `meta_json` while full read preserves it
+    light_msgs = store.get_messages(conv_id, include_meta=False)
+    full_msgs = store.get_messages(conv_id, include_meta=True)
+    assert len(light_msgs) == 2
+    assert light_msgs[1]["content"] == "SCINeRF models coded mask accumulation [1]."
+    assert light_msgs[1]["meta"] == {}
+    assert "render_cache" in full_msgs[1]["meta"]
+    assert full_msgs[1]["meta"]["provenance"]["segments"][0]["page"] == 4
+
+    fake_settings = SimpleNamespace(
+        db_dir=db_dir,
+        chat_db_path=chat_db,
+        library_db_path=lib_db,
+    )
+
+    # 2. Storage inspection detects ephemeral cache bytes (>= 360 KB)
+    stats_before = inspect_sqlite_storage(fake_settings)  # type: ignore[arg-type]
+    assert int(stats_before["total_ephemeral_cache_bytes"]) >= 360_000
+    live_size_before = chat_db.stat().st_size
+
+    # 3. Slim workspace backup prunes ephemeral caches inside the snapshot without mutating live `chat.sqlite3`
+    zip_path, _ = create_safe_workspace_backup_zip(
+        fake_settings,  # type: ignore[arg-type]
+        prefs_path=tmp_path / "prefs.json",
+        output_dir=tmp_path / "exports",
+        prune_ephemeral_caches=True,
+    )
+    assert chat_db.stat().st_size == live_size_before
+    assert "render_cache" in store.get_messages(conv_id, include_meta=True)[1]["meta"]
+
+    with zipfile.ZipFile(zip_path, "r") as zf:
+        manifest = json.loads(zf.read("backup_manifest.json").decode("utf-8"))
+        assert manifest["ephemeral_caches_pruned"] is True
+        slim_chat_bytes = zf.read("databases/chat.sqlite3")
+        assert len(slim_chat_bytes) < live_size_before - 250_000
+
+    # 4. Live compaction with `prune_render_cache=True` reclaims disk space while preserving messages, provenance & hits_json
+    compact_res = compact_sqlite_databases(
+        fake_settings,  # type: ignore[arg-type]
+        targets=["chat"],
+        prune_render_cache=True,
+        force=True,
+    )
+    assert compact_res["ok"] is True
+    assert int(compact_res["reclaimed_bytes"]) >= 250_000
+
+    stats_after = inspect_sqlite_storage(fake_settings)  # type: ignore[arg-type]
+    assert int(stats_after["total_ephemeral_cache_bytes"]) == 0
+
+    after_msgs = store.get_messages(conv_id, include_meta=True)
+    assert after_msgs[1]["content"] == "SCINeRF models coded mask accumulation [1]."
+    assert "render_cache" not in after_msgs[1]["meta"]
+    assert after_msgs[1]["meta"]["provenance"]["segments"][0]["source"] == "SCINeRF.pdf"
+
+    check_conn = sqlite3.connect(str(chat_db))
+    try:
+        hits_raw, rendered_raw = check_conn.execute(
+            "SELECT hits_json, rendered_payload_json FROM message_refs WHERE user_msg_id = ?",
+            (user_mid,),
+        ).fetchone()
+        assert "Eq. (1) forward model" in hits_raw
+        assert rendered_raw == ""
+    finally:
+        check_conn.close()

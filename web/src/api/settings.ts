@@ -260,6 +260,36 @@ function toServerPatch(patch: SettingsPatch) {
   return out
 }
 
+export interface SettingsStorageStatsPayload {
+  total_disk_bytes: number
+  total_reclaimable_bytes: number
+  total_ephemeral_cache_bytes?: number
+  databases: Record<string, {
+    name: string
+    exists: boolean
+    total_disk_bytes: number
+    reclaimable_bytes: number
+    ephemeral_cache_bytes?: number
+  }>
+}
+
+export interface SettingsStorageCompactPayload {
+  ok: boolean
+  status: string
+  reclaimed_bytes: number
+  items: Array<{
+    name: string
+    status: string
+    before_bytes: number
+    after_bytes: number
+    reclaimed_bytes: number
+    pruned_render_cache?: {
+      cleared_message_refs: number
+      pruned_message_metas: number
+    }
+  }>
+}
+
 export const settingsApi = {
   get: () => api.get<SettingsPayload>('/api/settings'),
   update: (patch: SettingsPatch) =>
@@ -292,6 +322,12 @@ export const settingsApi = {
   authStatus: () => api.get<AuthStatusPayload>('/api/auth/status'),
   authLogin: (token: string) => api.post<{ ok: boolean } & AuthStatusPayload>('/api/auth/login', { token }),
   authLogout: () => api.post<{ ok: boolean }>('/api/auth/logout'),
+  storageStats: () => api.get<SettingsStorageStatsPayload>('/api/settings/storage-stats'),
+  compactStorage: (pruneRenderCache = true) =>
+    api.post<SettingsStorageCompactPayload>('/api/settings/storage-compact', {
+      prune_render_cache: pruneRenderCache,
+      dry_run: false,
+    }),
   exportWorkspaceBackup: async () => {
     const res = await authFetch('/api/settings/workspace-backup', { method: 'GET' })
     if (!res.ok) {

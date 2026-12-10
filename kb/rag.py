@@ -3,7 +3,9 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 from typing import Any
 
+from kb.answer_constraint_guard import build_prompt_constraint_guard_block
 from kb.numeric_condition_guard import build_cross_paper_evidence_asymmetry_block
+from kb.retriever import query_excludes_table_metrics
 from kb.table_math_grounding import (
     build_deterministic_table_stats_block,
     build_equation_symbol_legend_block,
@@ -248,12 +250,17 @@ def build_messages(
     asymmetry_block = build_cross_paper_evidence_asymmetry_block(user_query, hits)
     if asymmetry_block:
         user = f"{user.rstrip()}\n\n{asymmetry_block}\n"
-    table_stats_block = build_deterministic_table_stats_block(hits)
+    table_stats_block = (
+        "" if query_excludes_table_metrics(user_query) else build_deterministic_table_stats_block(hits)
+    )
     if table_stats_block:
         user = f"{user.rstrip()}\n\n{table_stats_block}\n"
     symbol_legend_block = build_equation_symbol_legend_block(user_query, hits)
     if symbol_legend_block:
         user = f"{user.rstrip()}\n\n{symbol_legend_block}\n"
+    constraint_guard_block = build_prompt_constraint_guard_block(user_query)
+    if constraint_guard_block:
+        user = f"{user.rstrip()}\n\n{constraint_guard_block}\n"
 
     # Only keep user/assistant roles in history.
     trimmed = [m for m in history if m.get("role") in ("user", "assistant")]

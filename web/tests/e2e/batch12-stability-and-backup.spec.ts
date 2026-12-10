@@ -19,7 +19,44 @@ test('streaming math stabilizer prevents unclosed KaTeX flicker and workspace sa
   })
 
   let backupRequested = false
-  await page.route('**/api/settings/workspace-backup', async (route) => {
+  let compactRequested = false
+  let compacted = false
+  await page.route('**/api/settings/storage-stats', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify(
+        compacted
+          ? {
+              total_disk_bytes: 420 * 1024 * 1024,
+              total_reclaimable_bytes: 0,
+              total_ephemeral_cache_bytes: 0,
+              databases: {},
+            }
+          : {
+              total_disk_bytes: 1028 * 1024 * 1024,
+              total_reclaimable_bytes: 4 * 1024 * 1024,
+              total_ephemeral_cache_bytes: 412 * 1024 * 1024,
+              databases: {},
+            },
+      ),
+    })
+  })
+  await page.route('**/api/settings/storage-compact', async (route) => {
+    compactRequested = true
+    compacted = true
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        ok: true,
+        status: 'compacted',
+        reclaimed_bytes: 416 * 1024 * 1024,
+        items: [],
+      }),
+    })
+  })
+  await page.route('**/api/settings/workspace-backup*', async (route) => {
     backupRequested = true
     await route.fulfill({
       status: 200,
@@ -73,9 +110,14 @@ test('streaming math stabilizer prevents unclosed KaTeX flicker and workspace sa
   expect(runtimeChecks.truncatedCheck).toEqual({ ok: false, reason: 'corrupted_pdf' })
   expect(runtimeChecks.nonPdfCheck).toEqual({ ok: false, reason: 'not_pdf' })
 
-  // 2. Verify 1-click workspace safe backup export in SettingsDrawer
+  // 2. Verify 1-click storage cache compaction & workspace safe backup export in SettingsDrawer
   await page.getByLabel(/Open settings|打开设置/i).click()
   await page.locator('details.kb-settings-advanced > summary').click()
+  const compactBtn = page.getByTestId('settings-compact-storage-cache')
+  await expect(compactBtn).toBeVisible()
+  await compactBtn.click()
+  await expect.poll(() => compactRequested).toBe(true)
+
   const exportBtn = page.getByTestId('settings-export-workspace-backup')
   await expect(exportBtn).toBeVisible()
 

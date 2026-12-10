@@ -59,8 +59,10 @@ from kb.answer_quality import (
     _gen_answer_quality_summary,
     _gen_record_answer_quality,
 )
+from kb.answer_constraint_guard import build_prompt_constraint_guard_block
 from kb.citation_plan import _system_b_opportunity_is_grounded
 from kb.numeric_condition_guard import build_cross_paper_evidence_asymmetry_block
+from kb.retriever import query_excludes_table_metrics
 from kb.table_math_grounding import (
     build_deterministic_table_stats_block,
     build_equation_symbol_legend_block,
@@ -6635,7 +6637,11 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         if asymmetry_guard_block:
             user = f"{user.rstrip()}\n\n{asymmetry_guard_block}".strip()
             _trace_event("cross_paper_asymmetry_guard", elapsed_s=0.0, used=True)
-        table_stats_block = build_deterministic_table_stats_block(list(answer_hits or []))
+        table_stats_block = (
+            ""
+            if query_excludes_table_metrics(prompt)
+            else build_deterministic_table_stats_block(list(answer_hits or []))
+        )
         if table_stats_block:
             user = f"{user.rstrip()}\n\n{table_stats_block}".strip()
             _trace_event("deterministic_table_stats", elapsed_s=0.0, used=True)
@@ -6643,8 +6649,15 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         if symbol_legend_block:
             user = f"{user.rstrip()}\n\n{symbol_legend_block}".strip()
             _trace_event("equation_symbol_legend", elapsed_s=0.0, used=True)
+        constraint_guard_block = build_prompt_constraint_guard_block(prompt_for_user or prompt)
+        if constraint_guard_block:
+            user = f"{user.rstrip()}\n\n{constraint_guard_block}".strip()
+            _trace_event("prompt_constraint_guard", elapsed_s=0.0, used=True)
         t_history0 = time.perf_counter()
-        history = chat_store.get_messages(conv_id)
+        try:
+            history = chat_store.get_messages(conv_id, include_meta=False)
+        except TypeError:
+            history = chat_store.get_messages(conv_id)
         _trace_event(
             "history_load",
             elapsed_s=time.perf_counter() - t_history0,

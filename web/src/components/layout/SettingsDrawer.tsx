@@ -10,6 +10,7 @@ import {
   type ModelDiscoveryStatus,
   type ModelProviderId,
   type SettingsPatch,
+  type SettingsStorageStatsPayload,
 } from '../../api/settings'
 import { userIssuesApi, type UserIssueRemoteStatus } from '../../api/userIssues'
 import { authGateBuildEnabled } from '../../api/authGate'
@@ -179,6 +180,14 @@ function formatCheckedAt(ts: number | undefined) {
   }
 }
 
+function formatByteSize(bytes: number | undefined): string {
+  const value = Number(bytes || 0)
+  if (!Number.isFinite(value) || value <= 0) return '0 MB'
+  if (value >= 1024 * 1024 * 1024) return `${(value / (1024 * 1024 * 1024)).toFixed(2)} GB`
+  if (value >= 1024 * 1024) return `${(value / (1024 * 1024)).toFixed(1)} MB`
+  return `${Math.max(1, Math.round(value / 1024))} KB`
+}
+
 function isNoCachedUpdate(payload: { status?: string; error?: string } | null | undefined) {
   return Boolean(
     payload
@@ -239,6 +248,8 @@ export function SettingsDrawer({
   const [restoreReviewAcking, setRestoreReviewAcking] = useState(false)
   const [diagnosticsExporting, setDiagnosticsExporting] = useState(false)
   const [workspaceBackupExporting, setWorkspaceBackupExporting] = useState(false)
+  const [storageStats, setStorageStats] = useState<SettingsStorageStatsPayload | null>(null)
+  const [storageCompacting, setStorageCompacting] = useState(false)
   const [authStatus, setAuthStatus] = useState<AuthStatusPayload | null>(null)
   const [authLocking, setAuthLocking] = useState(false)
   const [managementToken, setManagementToken] = useState('')
@@ -370,6 +381,7 @@ export function SettingsDrawer({
       void refreshQualityCollectorStatus()
     }
     settingsApi.authStatus().then(setAuthStatus).catch(() => setAuthStatus(null))
+    settingsApi.storageStats().then(setStorageStats).catch(() => setStorageStats(null))
   }, [
     open,
     refreshAppReadiness,
@@ -1542,6 +1554,41 @@ export function SettingsDrawer({
                 />
               </>
             ) : null}
+            <SettingsRow
+              title={S.settings_cache_slim_title || 'Compact local database cache'}
+              description={
+                storageStats
+                  ? `${S.settings_cache_slim_desc || ''} ${(S.settings_cache_slim_status || 'Current: {total}, reclaimable: {reclaimable}.')
+                      .replace('{total}', formatByteSize(storageStats.total_disk_bytes))
+                      .replace('{reclaimable}', formatByteSize((storageStats.total_reclaimable_bytes || 0) + (storageStats.total_ephemeral_cache_bytes || 0)))}`
+                  : (S.settings_cache_slim_desc || 'Strip reconstructible UI render caches from historical messages and run SQLite VACUUM.')
+              }
+            >
+              <Button
+                icon={<ReloadOutlined />}
+                loading={storageCompacting}
+                data-testid="settings-compact-storage-cache"
+                onClick={() => {
+                  setStorageCompacting(true)
+                  void settingsApi.compactStorage(true)
+                    .then((res) => {
+                      message.success(
+                        (S.settings_cache_slim_done || 'Database cache compacted, reclaimed {size}')
+                          .replace('{size}', formatByteSize(res.reclaimed_bytes)),
+                      )
+                      return settingsApi.storageStats().then(setStorageStats).catch(() => {})
+                    })
+                    .catch((err) => {
+                      message.error(err instanceof Error ? err.message : (S.settings_cache_slim_failed || 'Failed to compact database cache'))
+                    })
+                    .finally(() => {
+                      setStorageCompacting(false)
+                    })
+                }}
+              >
+                {S.settings_cache_slim_btn || 'Compact Cache'}
+              </Button>
+            </SettingsRow>
             <SettingsRow
               title={S.settings_workspace_backup_title || 'Workspace safe backup'}
               description={S.settings_workspace_backup_desc || 'Export conversations, research notes, evidence matrices, and library metadata as a portable ZIP (API keys and DPAPI secrets are automatically stripped).'}

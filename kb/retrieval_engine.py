@@ -34,7 +34,11 @@ from .retrieval_heuristics import (
     _query_term_profile,
     _score_tokens,
 )
-from .retriever import BM25Retriever
+from .retriever import (
+    BM25Retriever,
+    query_excludes_table_metrics,
+    query_prefers_prose_over_table_metrics,
+)
 from .retrieval_query_terms import (
     DIRECT_PROMPT_STOP_TOKENS as _DIRECT_PROMPT_STOP_TOKENS,
     DOC_HINT_STOP_TOKENS as _DOC_HINT_STOP_TOKENS,
@@ -1325,6 +1329,20 @@ _HEADING_DISCUSSION_RE = re.compile(
     r"\b(discussion|conclusion|limitations?|future\s+work)\b|(讨论|结论|局限|未来工作)",
     flags=re.I,
 )
+_UNNAMED_EQUATION_QUERY_RE = re.compile(
+    r"(?:公式|方程|推导|符号|变量|物理意义|物理含义|数学表达|表达式|前向成像|成像模型"
+    r"|\beq(?:uation)?s?\b|\bformulae?\b|\bderivation\b|\bsymbols?\b|\bvariables?\b|\bnotation\b)",
+    flags=re.I,
+)
+_DISPLAY_EQUATION_BODY_RE = re.compile(
+    r"(?:\$\$[\s\S]{4,}?\$\$|\\begin\{(?:equation|align|gather)\*?\}|\\tag\{\s*\d+[A-Za-z]?\s*\})",
+    flags=re.I,
+)
+_SYMBOL_EXPLANATION_BODY_RE = re.compile(
+    r"(?:\$[^$\n]{1,44}\$\s*(?:,\s*)?(?:denotes?|represents?|is\s+(?:the|defined\s+as)|are\s+the|stands\s+for|表示|代表|定义为|记为)"
+    r"|\bwhere\s+[^.\n]{0,90}\$[^$\n]{1,40}\$)",
+    flags=re.I,
+)
 
 
 def _question_intent_flags(question: str) -> dict[str, bool]:
@@ -1718,6 +1736,8 @@ def _group_hits_by_doc_for_refs(
 
     docs: list[dict] = []
     nav_question = (prompt_text or deep_query or "").strip()
+    prefers_prose_doc = query_prefers_prose_over_table_metrics(nav_question)
+    excludes_metrics_doc = query_excludes_table_metrics(nav_question)
     # Normalize BM25 scores across all candidate docs (0-1 range).
     _bm25_global_max = max(_bm25_scores) if _bm25_scores else 1.0
     if _bm25_global_max <= 0:
@@ -1729,6 +1749,35 @@ def _group_hits_by_doc_for_refs(
     for _best, src in doc_order[:max_docs_consider]:
         hs = by_doc.get(src) or []
         hs2 = sorted(hs, key=lambda x: float(x.get("score", 0.0) or 0.0), reverse=True)
+        hs2_prose: list[dict] = []
+        if prefers_prose_doc:
+            def _is_result_section_hit(hit_item: dict) -> bool:
+                m_item = hit_item.get("meta") if isinstance(hit_item.get("meta"), dict) else {}
+                hp_item = str(m_item.get("heading_path") or m_item.get("top_heading") or "").strip()
+                txt_head = str(hit_item.get("text") or "").lstrip()[:90]
+                surface = f"{hp_item}\n{txt_head}"
+                return bool(_HEADING_RESULT_RE.search(surface)) and not bool(
+                    _HEADING_METHOD_RE.search(hp_item) or _HEADING_BG_RE.search(hp_item)
+                )
+
+            hs2_prose = [
+                h
+                for h in hs2
+                if str(((h.get("meta") or {}).get("structured_kind") or "")).strip().lower()
+                not in {"table_metric", "table_row"}
+            ]
+            if excludes_metrics_doc and hs2_prose:
+                non_res = [h for h in hs2_prose if not _is_result_section_hit(h)]
+                res_only = [h for h in hs2_prose if _is_result_section_hit(h)]
+                hs2_prose = non_res + res_only
+            hs2_table = [
+                h
+                for h in hs2
+                if str(((h.get("meta") or {}).get("structured_kind") or "")).strip().lower()
+                in {"table_metric", "table_row"}
+            ]
+            if hs2_prose:
+                hs2 = hs2_prose + hs2_table
         expansion_variants = list(
             dict.fromkeys(
                 str(variant or "").strip()
@@ -1746,15 +1795,20 @@ def _group_hits_by_doc_for_refs(
             ]
             if part
         ).strip()
-        primary_table_hit = next(
-            (
-                h
-                for h in hs2[:1]
-                if str(((h.get("meta") or {}).get("structured_kind") or "")).strip().lower()
-                in {"table_metric", "table_row"}
-                and str(h.get("text") or "").strip()
-            ),
-            None,
+        allow_table_lock = (not prefers_prose_doc) or (not hs2_prose and not Path(src).is_file())
+        primary_table_hit = (
+            next(
+                (
+                    h
+                    for h in hs2[:1]
+                    if str(((h.get("meta") or {}).get("structured_kind") or "")).strip().lower()
+                    in {"table_metric", "table_row"}
+                    and str(h.get("text") or "").strip()
+                ),
+                None,
+            )
+            if allow_table_lock
+            else None
         )
         if primary_table_hit is not None:
             pt_meta = primary_table_hit.get("meta") if isinstance(primary_table_hit.get("meta"), dict) else {}
@@ -1795,11 +1849,15 @@ def _group_hits_by_doc_for_refs(
         # Candidate headings: (score, top_heading)
         cand: list[tuple[float, str]] = []
         snippets: list[str] = []
+        table_structured_snippets: set[str] = set()
         snippet_anchor_bonus: dict[str, float] = {}
         locs_full: list[dict] = []
         for h in hs2[:6]:
             meta = h.get("meta", {}) or {}
+            is_table_structured_hit = str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}
             sc_h = float(h.get("score", 0.0) or 0.0)
+            if prefers_prose_doc and is_table_structured_hit:
+                sc_h *= 0.25 if excludes_metrics_doc else 0.45
             top = (meta.get("top_heading") or _top_heading(meta.get("heading_path", "")) or "").strip()
             anchor_bonus = 0.0
             if force_anchor_focus:
@@ -1848,6 +1906,8 @@ def _group_hits_by_doc_for_refs(
                 ) and not (force_anchor_focus and anchor_bonus > 0.0):
                     t = ""
             if t:
+                if is_table_structured_hit:
+                    table_structured_snippets.add(t)
                 if force_anchor_focus and anchor_bonus > 0.0:
                     snippet_anchor_bonus[t] = max(float(snippet_anchor_bonus.get(t, 0.0) or 0.0), float(anchor_bonus))
                 if t not in snippets:
@@ -1855,12 +1915,13 @@ def _group_hits_by_doc_for_refs(
 
         # Optional deep-read for better section targeting + aspects + ranking.
         deep_best = 0.0
+        wants_equation_focus = bool(_UNNAMED_EQUATION_QUERY_RE.search(nav_question)) and not force_anchor_focus
         use_expansion_deep_read = bool(expansion_focus_query and doc_hint_score >= 6.0)
         expansion_augmented_query = " ".join(
             part
             for part in [
                 str(prompt_text or deep_query or "").strip(),
-                expansion_focus_query if use_expansion_deep_read else "",
+                expansion_focus_query if (use_expansion_deep_read or wants_equation_focus) else "",
             ]
             if part
         ).strip()
@@ -1868,6 +1929,7 @@ def _group_hits_by_doc_for_refs(
             (deep_read and deep_query and (len(docs) < deep_expand_docs))
             or force_anchor_focus
             or use_expansion_deep_read
+            or (wants_equation_focus and (doc_hint_score >= 2.5 or direct_score >= 2.5 or len(docs) < max(2, int(top_k_docs))))
         )
         if do_deep_read:
             read_query = (
@@ -1892,8 +1954,8 @@ def _group_hits_by_doc_for_refs(
                 deep_extra = _deep_read_md_for_context(
                     Path(src),
                     read_query,
-                    max_snippets=(5 if force_anchor_focus else 3),
-                    snippet_chars=1600,
+                    max_snippets=(5 if (force_anchor_focus or wants_equation_focus) else 3),
+                    snippet_chars=(1800 if wants_equation_focus else 1600),
                 )
             except Exception:
                 deep_extra = []
@@ -1933,8 +1995,12 @@ def _group_hits_by_doc_for_refs(
                     source_path=src,
                 )
                 top2 = _top_heading(hp2 or hp2_raw)
+                tx_raw_ex = str(ex.get("text") or "").strip()
+                eq_loc_bonus = 0.0
+                if wants_equation_focus and _DISPLAY_EQUATION_BODY_RE.search(tx_raw_ex):
+                    eq_loc_bonus = 18.0 + (6.0 if _SYMBOL_EXPLANATION_BODY_RE.search(tx_raw_ex) else 0.0)
                 if top2 and (not _is_non_navigational_heading(top2, question=nav_question, source_path=src)):
-                    sc2_raw = sc_ex + 0.2 + (0.35 * anchor_bonus_ex)
+                    sc2_raw = sc_ex + 0.2 + (0.35 * anchor_bonus_ex) + eq_loc_bonus
                     sc2_adj = sc2_raw + _heading_intent_bonus_for_question(hp2 or top2, nav_question)
                     cand.append((sc2_adj, top2))
                     if hp2:
@@ -2025,6 +2091,28 @@ def _group_hits_by_doc_for_refs(
             overview_snips = _collect_doc_overview_snippets(Path(src), max_n=3, snippet_chars=360)
         except Exception:
             overview_snips = []
+        if prefers_prose_doc and (table_structured_snippets or excludes_metrics_doc):
+            def _is_result_prose_snip(snip_text: str) -> bool:
+                if not excludes_metrics_doc:
+                    return False
+                first_line = str(snip_text or "").lstrip().splitlines()[0][:100] if str(snip_text or "").strip() else ""
+                return bool(first_line.startswith("#") and _HEADING_RESULT_RE.search(first_line))
+
+            prose_snips = [
+                s
+                for s in snippets
+                if s not in table_structured_snippets and not _is_result_prose_snip(s)
+            ]
+            result_prose_snips = [
+                s
+                for s in snippets
+                if s not in table_structured_snippets and _is_result_prose_snip(s)
+            ]
+            if not prose_snips and overview_snips:
+                prose_snips = [str(s).strip() for s in overview_snips if str(s or "").strip()]
+            if prose_snips:
+                table_tail = [] if excludes_metrics_doc else [s for s in snippets if s in table_structured_snippets]
+                snippets = prose_snips + result_prose_snips + table_tail
         if not overview_snips:
             overview_snips = [
                 _clean_snippet_for_display(s, max_chars=360)
@@ -2055,6 +2143,9 @@ def _group_hits_by_doc_for_refs(
                 sc = 0.0
             if force_anchor_focus:
                 sc += anchor_snip_bonus
+            has_eq_body = bool(wants_equation_focus and _DISPLAY_EQUATION_BODY_RE.search(s2))
+            if has_eq_body:
+                sc += 28.0 + (12.0 if _SYMBOL_EXPLANATION_BODY_RE.search(s2) else 0.0)
             # Prefer snippets that literally contain key phrases for single-shot/single-pixel disambiguation.
             low = _norm_text_for_match(s2)
             if profile.get("wants_single_shot") and any(k in low for k in ["single-shot", "single shot", "single exposure", "snapshot"]):
@@ -2062,9 +2153,14 @@ def _group_hits_by_doc_for_refs(
             if profile.get("wants_single_shot") and any(k in low for k in ["single-pixel", "single pixel"]):
                 sc -= 3.0
             scored_snips.append((float(sc), s2))
-        if not expansion_focus_query:
+        if wants_equation_focus:
+            scored_snips.sort(
+                key=lambda x: (1 if _DISPLAY_EQUATION_BODY_RE.search(x[1]) else 0, x[0]),
+                reverse=True,
+            )
+        elif not expansion_focus_query:
             scored_snips.sort(key=lambda x: x[0], reverse=True)
-        snippet_display_limit = 1200 if expansion_focus_query else 900
+        snippet_display_limit = 1500 if wants_equation_focus else (1200 if expansion_focus_query else 900)
         show_snips = [
             _clean_snippet_for_display(s, max_chars=snippet_display_limit)
             for _, s in scored_snips[:2]
@@ -2547,23 +2643,56 @@ def _deep_read_md_for_context(md_path: Path, query: str, *, max_snippets: int = 
             return []
 
     chunks = chunk_markdown(text, source_path=str(md_path), chunk_size=900, overlap=0)
-    scored: list[tuple[float, dict]] = []
-    for c in chunks:
-        body = (c.get("text") or "").strip()
-        if len(body) < 80:
+    prefers_prose = query_prefers_prose_over_table_metrics(query)
+    wants_eq = bool(_UNNAMED_EQUATION_QUERY_RE.search(query or ""))
+    scored: list[tuple[float, int, dict, str]] = []
+    for idx_c, c in enumerate(chunks):
+        meta_c = c.get("meta") if isinstance(c.get("meta"), dict) else {}
+        kind_c = str(meta_c.get("structured_kind") or "").strip().lower()
+        if prefers_prose and kind_c in {"table_metric", "table_row"}:
             continue
-        s = _score_tokens(body, q_tokens)
+        body = (c.get("text") or "").strip()
+        if len(body) < 80 and not (wants_eq and _DISPLAY_EQUATION_BODY_RE.search(body)):
+            continue
+        merged_body = body
+        if wants_eq and _DISPLAY_EQUATION_BODY_RE.search(body) and (idx_c + 1) < len(chunks):
+            next_c = chunks[idx_c + 1]
+            next_meta = next_c.get("meta") if isinstance(next_c.get("meta"), dict) else {}
+            next_body = str(next_c.get("text") or "").strip()
+            if (
+                str(next_meta.get("structured_kind") or "").strip().lower() not in {"table_metric", "table_row"}
+                and next_body
+                and (
+                    _SYMBOL_EXPLANATION_BODY_RE.search(next_body)
+                    or bool(re.match(r"^(?:where|here|其中|式中)\b", next_body, flags=re.I))
+                )
+            ):
+                budget_next = max(520, int(snippet_chars) + 320 - len(body))
+                trimmed_next = next_body[:budget_next].rstrip()
+                merged_body = f"{body}\n{trimmed_next}"
+        s = _score_tokens(merged_body, q_tokens)
+        hp_c = str(meta_c.get("heading_path") or "").lower()
+        if wants_eq:
+            if _HEADING_RESULT_RE.search(hp_c) and not _DISPLAY_EQUATION_BODY_RE.search(merged_body):
+                s -= 12.0
+            if _DISPLAY_EQUATION_BODY_RE.search(merged_body) and not _is_reference_heading_like(hp_c):
+                s += 24.0
+                if _SYMBOL_EXPLANATION_BODY_RE.search(merged_body):
+                    s += 12.0
+                if _HEADING_METHOD_RE.search(hp_c) or any(k in hp_c for k in ("preliminar", "formation", "formulation")):
+                    s += 6.0
+                s += 2.5 * _score_tokens(hp_c, q_tokens)
         if s <= 0.0:
             continue
-        scored.append((s, c))
+        scored.append((s, idx_c, c, merged_body))
 
     scored.sort(key=lambda x: x[0], reverse=True)
     out: list[dict] = []
-    for rank, (s, c) in enumerate(scored[: max(1, int(max_snippets))], start=1):
+    for rank, (s, _idx_c, c, merged_body) in enumerate(scored[: max(1, int(max_snippets))], start=1):
         meta = dict((c.get("meta") or {}))
         meta.setdefault("source_path", str(md_path))
         meta["deep_read"] = True
-        body = (c.get("text") or "").strip()
+        body = merged_body
         if len(body) > snippet_chars:
             body = body[:snippet_chars].rstrip() + "..."
         out.append({"score": float(s), "id": f"deep:{hashlib.sha1((str(md_path)+'|'+str(rank)).encode('utf-8','ignore')).hexdigest()[:12]}", "text": body, "meta": meta})

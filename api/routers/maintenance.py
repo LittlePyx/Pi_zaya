@@ -50,6 +50,7 @@ class CompactDatabasesBody(BaseModel):
     dry_run: bool = False
     create_backup: bool = False
     force: bool = False
+    prune_render_cache: bool = False
 
 
 @router.get("/diagnostics/export")
@@ -82,6 +83,7 @@ def compact_databases(body: CompactDatabasesBody | None = None):
             dry_run=bool(body.dry_run) if body else False,
             create_backup=bool(body.create_backup) if body else False,
             force=bool(body.force) if body else False,
+            prune_render_cache=bool(body.prune_render_cache) if body else False,
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

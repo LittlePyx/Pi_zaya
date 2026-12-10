@@ -3893,8 +3893,15 @@ class ChatStore:
             project_id=resolved_project_id,
         )
 
-    def get_messages(self, conv_id: str, limit: int | None = None) -> list[dict]:
-        sql = "SELECT id, role, content, attachments_json, meta_json, created_at FROM messages WHERE conv_id = ? ORDER BY id ASC"
+    def get_messages(
+        self,
+        conv_id: str,
+        limit: int | None = None,
+        *,
+        include_meta: bool = True,
+    ) -> list[dict]:
+        meta_col = "meta_json" if include_meta else "'{}' AS meta_json"
+        sql = f"SELECT id, role, content, attachments_json, {meta_col}, created_at FROM messages WHERE conv_id = ? ORDER BY id ASC"
         params: tuple = (conv_id,)
         if limit is not None:
             sql += " LIMIT ?"

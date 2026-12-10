@@ -15,6 +15,7 @@ from urllib.request import pathname2url
 from kb.config import Settings
 from kb.dpapi_secrets import DPAPI_PREFIX, SECRET_PREF_KEYS
 from kb.prefs import PREFS_LOCK, resolve_prefs_path
+from kb.sqlite_maintenance import prune_chat_sqlite_render_caches
 from kb.version import read_app_version
 
 _SENSITIVE_KEY_RE = re.compile(
@@ -67,19 +68,52 @@ def sanitize_user_prefs_for_backup(raw_prefs: Mapping[str, Any] | None) -> dict[
     return clean
 
 
-def _snapshot_sqlite_bytes(src_path: Path) -> bytes | None:
+def _sha256_file(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(1024 * 1024)
+            if not chunk:
+                break
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def _write_sqlite_snapshot_to_zip(
+    zf: zipfile.ZipFile,
+    *,
+    src_path: Path,
+    arc_name: str,
+    prune_chat_caches: bool = False,
+) -> dict[str, Any] | None:
     if not src_path.exists() or not src_path.is_file():
         return None
     with tempfile.TemporaryDirectory(prefix="pizaya_sqlsnap_") as tmp_dir:
         snap_path = Path(tmp_dir) / src_path.name
-        src_conn = sqlite3.connect(_readonly_sqlite_uri(src_path), uri=True, timeout=10.0)
-        dst_conn = sqlite3.connect(str(snap_path), timeout=10.0)
+        src_conn = sqlite3.connect(_readonly_sqlite_uri(src_path), uri=True, timeout=15.0)
+        dst_conn = sqlite3.connect(str(snap_path), timeout=30.0)
         try:
             src_conn.backup(dst_conn)
         finally:
             dst_conn.close()
             src_conn.close()
-        return snap_path.read_bytes()
+        if prune_chat_caches:
+            compact_conn = sqlite3.connect(str(snap_path), timeout=30.0, isolation_level=None)
+            try:
+                prune_chat_sqlite_render_caches(compact_conn)
+                compact_conn.execute("VACUUM;")
+            except sqlite3.Error:
+                pass
+            finally:
+                compact_conn.close()
+        size_bytes = int(snap_path.stat().st_size)
+        sha256 = _sha256_file(snap_path)
+        zf.write(snap_path, arcname=arc_name)
+        return {
+            "archive_path": arc_name,
+            "size_bytes": size_bytes,
+            "sha256": sha256,
+        }
 
 
 def create_safe_workspace_backup_zip(
@@ -87,6 +121,7 @@ def create_safe_workspace_backup_zip(
     *,
     prefs_path: Path | None = None,
     output_dir: Path | None = None,
+    prune_ephemeral_caches: bool = True,
 ) -> tuple[Path, str]:
     """
     Build a WAL-consistent, secret-stripped `.zip` backup containing:
@@ -134,20 +169,18 @@ def create_safe_workspace_backup_zip(
 
     try:
         with zipfile.ZipFile(zip_path, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for arc_name, db_file in (
-                ("databases/chat.sqlite3", chat_path),
-                ("databases/library.sqlite3", library_path),
+            for arc_name, db_file, is_chat_db in (
+                ("databases/chat.sqlite3", chat_path, True),
+                ("databases/library.sqlite3", library_path, False),
             ):
-                snap = _snapshot_sqlite_bytes(db_file)
-                if snap is not None:
-                    zf.writestr(arc_name, snap)
-                    manifest_files.append(
-                        {
-                            "archive_path": arc_name,
-                            "size_bytes": len(snap),
-                            "sha256": _sha256_bytes(snap),
-                        }
-                    )
+                entry = _write_sqlite_snapshot_to_zip(
+                    zf,
+                    src_path=db_file,
+                    arc_name=arc_name,
+                    prune_chat_caches=bool(prune_ephemeral_caches and is_chat_db),
+                )
+                if entry is not None:
+                    manifest_files.append(entry)
 
             zf.writestr("config/user_prefs.sanitized.json", prefs_bytes)
             manifest_files.append(
@@ -183,6 +216,7 @@ def create_safe_workspace_backup_zip(
                 "created_at": time.time(),
                 "created_at_iso": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                 "secrets_stripped": True,
+                "ephemeral_caches_pruned": bool(prune_ephemeral_caches),
                 "files": manifest_files,
             }
             zf.writestr(
