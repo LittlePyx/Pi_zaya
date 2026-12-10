@@ -3,6 +3,8 @@ from __future__ import annotations
 from pathlib import PurePath, PureWindowsPath
 from typing import Any
 
+from kb.numeric_condition_guard import build_cross_paper_evidence_asymmetry_block
+
 
 def _top_heading(heading_path: str) -> str:
     hp = (heading_path or "").strip()
@@ -239,6 +241,9 @@ def build_messages(
         f"{labels['snippets']}:\n"
         f"{ctx if ctx else labels['no_refs']}\n"
     )
+    asymmetry_block = build_cross_paper_evidence_asymmetry_block(user_query, hits)
+    if asymmetry_block:
+        user = f"{user.rstrip()}\n\n{asymmetry_block}\n"
 
     # Only keep user/assistant roles in history.
     trimmed = [m for m in history if m.get("role") in ("user", "assistant")]

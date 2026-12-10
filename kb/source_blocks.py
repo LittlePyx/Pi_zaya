@@ -447,6 +447,7 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
             captions.append(
                 {
                     "line": int(block.get("line_start") or 0) + int(offset),
+                    "page": int(block.get("page_start") or 0),
                     "number": int(match.group(1)),
                     "text": (full_caption_text if len(matched_lines) == 1 else line_text)[:1200],
                 }
@@ -477,7 +478,10 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
             caption = payload if isinstance(payload, dict) else {}
             last_id = str((last_table or {}).get("block_id") or (id(last_table) if last_table else ""))
             gap = int(line_no - int((last_table or {}).get("line_end") or 0)) if last_table else 10_000
-            if last_table is not None and last_id not in bound_table_ids and 0 <= gap <= 4:
+            last_page = int((last_table or {}).get("page_start") or 0)
+            cap_page = int(caption.get("page") or 0)
+            same_page = last_page <= 0 or cap_page <= 0 or last_page == cap_page
+            if last_table is not None and last_id not in bound_table_ids and 0 <= gap <= 4 and same_page:
                 bind(last_table, caption)
                 continue
             pending.append(caption)
@@ -706,7 +710,7 @@ def build_source_blocks(
                     prev = str(lines[before]).strip()
                     if not prev:
                         continue
-                    if _MD_TABLE_RE.match(prev) or _MD_HEADING_RE.match(prev):
+                    if _MD_TABLE_RE.match(prev) or _MD_HEADING_RE.match(prev) or _PAGE_MARKER_RE.match(prev):
                         break
                     previous.append(prev)
                     if len(previous) >= 2:
@@ -718,8 +722,11 @@ def build_source_blocks(
             try:
                 for ahead in range(end_line, min(end_line + 4, len(lines))):
                     candidate = str(lines[ahead] if ahead < len(lines) else "").strip()
-                    if candidate:
-                        candidates.append(candidate)
+                    if not candidate:
+                        continue
+                    if _MD_TABLE_RE.match(candidate) or _MD_HEADING_RE.match(candidate) or _PAGE_MARKER_RE.match(candidate):
+                        break
+                    candidates.append(candidate)
             except Exception:
                 pass
             for candidate in candidates:

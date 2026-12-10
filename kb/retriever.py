@@ -7,13 +7,15 @@ import re
 
 from rank_bm25 import BM25Okapi
 
+from .acronym_glossary import build_corpus_acronym_glossary, expand_query_with_acronym_glossary
 from .tokenize import tokenize
 
 
 _TABLE_QUERY_RE = re.compile(
     r"(?:\b(?:table|tabular|highest|lowest|best|worst|maximum|minimum|compare|comparison|"
-    r"PSNR|SSIM|LPIPS|RMSE|NMSE|MSE|MAE|SNR|FID|mAP|F1|AUC|IoU|FPS|Latency|Time|Speed)\b|"
-    r"表格|表中|最高|最低|最好|最差|最大|最小|比较|对比)",
+    r"PSNR|SSIM|LPIPS|RMSE|NMSE|MSE|MAE|SNR|FID|mAP|F1|AUC|IoU|Dice|FPS|FLOPs|GFLOPs|MACs|Params?|"
+    r"Latency|Time|Speed|Throughput|Bandwidth|WER|CER|BLEU|ROUGE)\b|"
+    r"表格|表中|最高|最低|最好|最差|最大|最小|比较|对比|参数量|算力|吞吐)",
     flags=re.I,
 )
 _TABLE_COMPARISON_RE = re.compile(
@@ -39,7 +41,8 @@ _TABLE_VARIANT_QUERY_RE = re.compile(
 _TABLE_FIELD_RE = re.compile(
     r"(?<![A-Za-z0-9])(?:LPIPS|PSNR|SSIM|RMSE|NMSE|MSE|MAE|SNR|FID|"
     r"mAP(?:@[.\d:]+)?|AP(?:50|75)?|F1|AUC|IoU|Dice|Accuracy|Precision|Recall|"
-    r"FPS|FLOPs|Params?|Latency|Time|CPU|GPU|Speed|Sampling\s+Ratio|CS\s+Ratio|SR)"
+    r"FPS|FLOPs|GFLOPs|MACs|Params?|Latency|Time|CPU|GPU|Speed|Throughput|Bandwidth|"
+    r"Resolution|Wavelength|Threshold|Contrast|WER|CER|BLEU|ROUGE|Sampling\s+Ratio|CS\s+Ratio|SR)"
     r"(?![A-Za-z0-9])",
     flags=re.I,
 )
@@ -87,6 +90,7 @@ class BM25Retriever:
         self._chunks = list(chunks or [])
         self._corpus_tokens = [tokenize(c.get("text", "")) for c in self._chunks]
         self._bm25 = BM25Okapi(self._corpus_tokens) if self._corpus_tokens else None
+        self._acronym_glossary: dict | None = None
         if self._bm25 is not None and float(getattr(self._bm25, "average_idf", 0.0) or 0.0) <= 0.0:
             corpus_size = len(self._corpus_tokens)
             doc_freqs = getattr(self._bm25, "doc_freqs", [])
@@ -103,6 +107,13 @@ class BM25Retriever:
     def is_empty(self) -> bool:
         return not self._chunks
 
+    def expand_query_acronyms(self, query: str, *, max_variants: int = 2) -> list[str]:
+        if not self._chunks or not str(query or "").strip():
+            return []
+        if self._acronym_glossary is None:
+            self._acronym_glossary = build_corpus_acronym_glossary(self._chunks)
+        return expand_query_with_acronym_glossary(query, self._acronym_glossary, max_variants=max_variants)
+
     def search(self, query: str, top_k: int = 6) -> list[dict]:
         if self._bm25 is None:
             return []
@@ -115,12 +126,12 @@ class BM25Retriever:
             meta = chunk.get("meta") or {}
             if meta.get("evidence_ready") is False:
                 adjusted_scores[idx] = float("-inf")
+        query_tokens = {str(token or "").lower() for token in q if str(token or "").strip()}
         if _TABLE_QUERY_RE.search(str(query or "")):
             comparison_intent = bool(_TABLE_COMPARISON_RE.search(str(query or "")))
             method_intent = bool(_TABLE_METHOD_QUERY_RE.search(str(query or "")))
             benchmark_intent = bool(_TABLE_BENCHMARK_QUERY_RE.search(str(query or "")))
             variant_intent = bool(_TABLE_VARIANT_QUERY_RE.search(str(query or "")))
-            query_tokens = {str(token or "").lower() for token in q if str(token or "").strip()}
             for idx, chunk in enumerate(self._chunks):
                 meta = chunk.get("meta") or {}
                 if meta.get("evidence_ready") is False:
@@ -184,6 +195,36 @@ class BM25Retriever:
                         adjusted_scores[idx] += 3.0 + (1.15 * min(4, len(row_field_overlap)))
                         if _query_names_table_row(query, meta.get("table_row_label") or ""):
                             adjusted_scores[idx] += 2.0
+        # Domain-agnostic exact row + column-header joint lookup across all scientific tables
+        for idx, chunk in enumerate(self._chunks):
+            if adjusted_scores[idx] <= 0.0:
+                continue
+            meta = chunk.get("meta") or {}
+            if meta.get("evidence_ready") is False or str(meta.get("structured_kind") or "").strip().lower() != "table_row":
+                continue
+            row_label = str(meta.get("table_row_label") or "").strip()
+            table_headers = list(meta.get("table_headers") or [])
+            if not row_label or len(table_headers) < 2 or not _query_names_table_row(query, row_label):
+                continue
+            header_boost = 0.0
+            for hdr in table_headers[1:]:
+                hdr_toks = {
+                    str(t).lower()
+                    for t in tokenize(str(hdr or ""))
+                    if len(str(t)) >= 3 and str(t).lower() not in {"and", "for", "the", "with", "per"}
+                }
+                if not hdr_toks:
+                    continue
+                inter = hdr_toks.intersection(query_tokens)
+                if not inter:
+                    continue
+                ratio = len(inter) / len(hdr_toks)
+                if ratio >= 0.999:
+                    header_boost += 3.6 + 1.1 * min(3, len(hdr_toks))
+                elif ratio >= 0.5:
+                    header_boost += 2.0 * ratio
+            if header_boost > 0.0:
+                adjusted_scores[idx] = adjusted_scores[idx] * 1.15 + min(11.0, header_boost)
         try:
             best = float(max(adjusted_scores)) if adjusted_scores else 0.0
         except Exception:

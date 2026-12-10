@@ -65,6 +65,14 @@ const QUALITY_GATE_CODE_LABELS: Record<string, [string, string]> = {
     'agent_trace_citation_evidence_mismatch',
     'Citation points to evidence that does not support this claim',
   ],
+  numeric_value_mismatch: [
+    'agent_trace_numeric_value_mismatch',
+    'Numeric value or unit does not match the cited excerpt',
+  ],
+  numeric_condition_mismatch: [
+    'agent_trace_numeric_condition_mismatch',
+    'Experimental dataset or condition mismatched with cited value',
+  ],
 }
 
 export function formatAgentTraceQualityGateCode(

@@ -35,6 +35,7 @@ type LibraryFileQualityLineProps = {
   onRepairQuality: () => void
   onReindex: () => void
   onConfirmQualityOverride: () => void
+  onComparePages?: () => void
   qualityOverrideConfirming: boolean
 }
 
@@ -100,6 +101,7 @@ export function LibraryFileQualityLine({
   onRepairQuality,
   onReindex,
   onConfirmQualityOverride,
+  onComparePages,
   qualityOverrideConfirming,
 }: LibraryFileQualityLineProps) {
   const { quality, qualityReport, qualityCenter, sourceQuality } = sourceQualityContext(item)
@@ -151,6 +153,16 @@ export function LibraryFileQualityLine({
             >
               {qualityRepairButtonLabel}
             </Button>
+            {onComparePages && item.md_exists ? (
+              <Button
+                size="small"
+                className="kb-lib-quality-repair-btn"
+                data-testid="library-quality-compare-pages"
+                onClick={onComparePages}
+              >
+                {S.lib_btn_compare_pages}
+              </Button>
+            ) : null}
           </div>
         ) : null}
         {finalRepairResult ? (
@@ -340,6 +352,16 @@ export function LibraryFileQualityLine({
               onClick={onConfirmQualityOverride}
             >
               {S.lib_btn_confirm_markdown_index}
+            </Button>
+          ) : null}
+          {onComparePages && item.md_exists && (targetedRepairPages.length > 0 || !sourceReadiness.qaReady || sourceQualityHasActionableIssues) ? (
+            <Button
+              size="small"
+              className="kb-lib-quality-repair-btn"
+              data-testid="library-quality-compare-pages"
+              onClick={onComparePages}
+            >
+              {S.lib_btn_compare_pages}
             </Button>
           ) : null}
         </div>

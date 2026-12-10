@@ -280,13 +280,65 @@ def _merge_blocks_into_chunks(
     return chunks
 
 
+_MD_TABLE_SEP_LINE_RE = re.compile(r"^\s*\|?(?:\s*:?-{3,}:?\s*\|)+\s*:?-{3,}:?\s*\|?\s*$")
+
+
+def _split_oversized_table_blocks(blocks: list[Block], chunk_size: int) -> list[Block]:
+    """Split oversized raw Markdown tables by row batches while repeating the 2-line column header."""
+    if chunk_size <= 0:
+        return blocks
+    out: list[Block] = []
+    for blk in blocks:
+        if blk.kind != "text" or len(blk.text) <= chunk_size or "|" not in blk.text:
+            out.append(blk)
+            continue
+        lines = [ln for ln in blk.text.splitlines() if ln.strip()]
+        if len(lines) < 4 or not lines[0].lstrip().startswith("|") or not _MD_TABLE_SEP_LINE_RE.match(lines[1]):
+            out.append(blk)
+            continue
+        header_prefix = f"{lines[0]}\n{lines[1]}"
+        budget = max(240, chunk_size - len(header_prefix) - 2)
+        cur_rows: list[str] = []
+        cur_chars = 0
+        for row_ln in lines[2:]:
+            if cur_rows and cur_chars + len(row_ln) + 1 > budget:
+                out.append(
+                    Block(
+                        kind="text",
+                        text=f"{header_prefix}\n" + "\n".join(cur_rows),
+                        heading_path=blk.heading_path,
+                        page=blk.page,
+                        conversion_fallback_kind=blk.conversion_fallback_kind,
+                        equation_number=blk.equation_number,
+                        asset_name=blk.asset_name,
+                    )
+                )
+                cur_rows = []
+                cur_chars = 0
+            cur_rows.append(row_ln)
+            cur_chars += len(row_ln) + 1
+        if cur_rows:
+            out.append(
+                Block(
+                    kind="text",
+                    text=f"{header_prefix}\n" + "\n".join(cur_rows),
+                    heading_path=blk.heading_path,
+                    page=blk.page,
+                    conversion_fallback_kind=blk.conversion_fallback_kind,
+                    equation_number=blk.equation_number,
+                    asset_name=blk.asset_name,
+                )
+            )
+    return out
+
+
 def chunk_markdown(
     md: str,
     source_path: str,
     chunk_size: int = 1400,
     overlap: int = 200,
 ) -> list[dict]:
-    blocks = _parse_blocks(md)
+    blocks = _split_oversized_table_blocks(_parse_blocks(md), chunk_size)
     chunks = _merge_blocks_into_chunks(
         blocks=blocks,
         source_path=source_path,

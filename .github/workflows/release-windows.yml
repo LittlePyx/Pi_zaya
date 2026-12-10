@@ -232,7 +232,7 @@ jobs:
 
       - name: Retain frontend E2E failure diagnostics
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Pi_zaya-frontend-e2e-failure-${{ github.run_id }}
           path: web/test-results/
@@ -385,7 +385,7 @@ jobs:
           if ([bool]$installerManifest.signed -ne $expectedSigned) { throw "Installer signing declaration does not match the workflow mode." }
 
       - name: Retain verified release artifacts
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Pi_zaya-windows-x64-${{ github.run_id }}
           path: |

@@ -1052,11 +1052,26 @@ def search_hits_with_fallback(
             used_trans = True
 
     # LLM-based query expansion to improve recall for synonym-variant queries.
-    deterministic_variants = [
-        v
-        for v in deterministic_query_variants(q1)
-        if v and v.lower() != q1.lower() and (not q2 or v.lower() != q2.lower())
-    ]
+    raw_det_variants = list(deterministic_query_variants(q1))
+    expand_acronyms_fn = getattr(retriever, "expand_query_acronyms", None)
+    if callable(expand_acronyms_fn):
+        try:
+            for q_src in ([q1, q2] if q2 else [q1]):
+                for acr_v in expand_acronyms_fn(str(q_src or ""), max_variants=2):
+                    if acr_v and len(raw_det_variants) < 6:
+                        raw_det_variants.append(acr_v)
+        except Exception:
+            pass
+    seen_det: set[str] = set()
+    deterministic_variants: list[str] = []
+    for v in raw_det_variants:
+        v_low = str(v or "").strip().lower()
+        if not v_low or v_low in seen_det:
+            continue
+        if v_low == q1.lower() or (q2 and v_low == q2.lower()):
+            continue
+        seen_det.add(v_low)
+        deterministic_variants.append(str(v).strip())
     if deterministic_variants:
         all_results: list[tuple[list[dict], list[float], str]] = [(hits1, scores1, q1)]
         for variant in deterministic_variants:

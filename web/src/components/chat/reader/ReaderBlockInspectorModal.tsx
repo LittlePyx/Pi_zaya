@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Empty, Modal, Space, Spin, Tag } from 'antd'
-import { EyeOutlined, FilePdfOutlined, LeftOutlined, MessageOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
+import { AimOutlined, EyeOutlined, FilePdfOutlined, LeftOutlined, MessageOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
 import { figuresApi, type InspectedCitationFigure, type SourcePdfPageInfo } from '../../../api/figures'
 import { useT } from '../../../i18n'
 
@@ -32,7 +32,9 @@ export function ReaderBlockInspectorModal({
   const S = useT()
   const [activeMode, setActiveMode] = useState<'pdf' | 'vision'>('pdf')
   const [currentPage, setCurrentPage] = useState(1)
+  const [anchorPage, setAnchorPage] = useState(1)
   const [hdZoom, setHdZoom] = useState(false)
+  const [showHighlightBoxes, setShowHighlightBoxes] = useState(true)
   const [pageInfo, setPageInfo] = useState<SourcePdfPageInfo | null>(null)
   const [pageLoading, setPageLoading] = useState(false)
   const [pageBlobUrl, setPageBlobUrl] = useState('')
@@ -44,9 +46,12 @@ export function ReaderBlockInspectorModal({
 
   useEffect(() => {
     if (!target) return
+    const initialPage = Math.max(1, Math.floor(target.page || 1))
     setActiveMode(target.mode)
-    setCurrentPage(Math.max(1, Math.floor(target.page || 1)))
+    setCurrentPage(initialPage)
+    setAnchorPage(initialPage)
     setHdZoom(false)
+    setShowHighlightBoxes(true)
     setPageInfo(null)
     setPageError('')
     setVisionResult(null)
@@ -60,10 +65,14 @@ export function ReaderBlockInspectorModal({
     setPageLoading(true)
     setPageError('')
 
+    const highlightQuery = currentPage === anchorPage ? String(target.snippet || '').trim() : ''
+
     const run = async () => {
       const info = await figuresApi.pageInfo({
         source_path: target.sourcePath,
         page: currentPage,
+        highlight_text: highlightQuery || undefined,
+        include_markdown: true,
       })
       if (cancelled) return
       setPageInfo(info)
@@ -104,7 +113,7 @@ export function ReaderBlockInspectorModal({
       cancelled = true
       controller.abort()
     }
-  }, [activeMode, currentPage, hdZoom, target])
+  }, [activeMode, anchorPage, currentPage, hdZoom, target])
 
   useEffect(() => {
     return () => {
@@ -128,6 +137,7 @@ export function ReaderBlockInspectorModal({
       setVisionResult(res)
       if (res.page && res.page > 0 && (!target.page || target.page <= 1)) {
         setCurrentPage(res.page)
+        setAnchorPage(res.page)
       }
     } catch (err) {
       setVisionError(err instanceof Error ? err.message : String(err || 'Figure inspection failed'))
@@ -157,6 +167,7 @@ export function ReaderBlockInspectorModal({
 
   const open = Boolean(target)
   const pageCount = Number(pageInfo?.page_count || 0)
+  const highlightBoxes = pageInfo?.highlight_boxes || []
   const modalTitle = activeMode === 'vision'
     ? (S.reader_vision_modal_title || 'Multimodal Figure Inspection')
     : (S.reader_pdf_modal_title || 'Original PDF Page Comparison')
@@ -173,18 +184,31 @@ export function ReaderBlockInspectorModal({
     )
     : ''
 
+  const displayedMarkdownSnippet = target
+    ? (
+      currentPage === anchorPage && target.snippet
+        ? target.snippet
+        : (pageInfo?.markdown_page_text || target.snippet || '')
+    )
+    : ''
+
   return (
     <Modal
       open={open}
       onCancel={onClose}
       footer={null}
-      width={980}
+      width={1020}
       destroyOnHidden
       title={(
         <Space size={8} wrap>
           <span>{modalTitle}</span>
           {badgeLabel ? <Tag color="blue">{badgeLabel}</Tag> : null}
           {currentPage > 0 ? <Tag>{`p. ${currentPage}${pageCount > 0 ? ` / ${pageCount}` : ''}`}</Tag> : null}
+          {activeMode === 'pdf' && highlightBoxes.length > 0 ? (
+            <Tag color="gold" data-testid="reader-pdf-highlight-badge">
+              {(S.reader_pdf_highlight_matched || 'Located on page ({n})').replace('{n}', String(highlightBoxes.length))}
+            </Tag>
+          ) : null}
         </Space>
       )}
     >
@@ -225,6 +249,20 @@ export function ReaderBlockInspectorModal({
                       ? (S.reader_pdf_standard_zoom || 'Standard 160 DPI')
                       : (S.reader_pdf_hd_zoom || 'HD 240 DPI')}
                   </Button>
+                  {highlightBoxes.length > 0 ? (
+                    <Button
+                      size="small"
+                      type={showHighlightBoxes ? 'primary' : 'default'}
+                      ghost={showHighlightBoxes}
+                      icon={<AimOutlined />}
+                      onClick={() => setShowHighlightBoxes((v) => !v)}
+                      data-testid="reader-pdf-highlight-toggle"
+                    >
+                      {showHighlightBoxes
+                        ? (S.reader_pdf_hide_highlight || 'Hide Highlight')
+                        : (S.reader_pdf_show_highlight || 'Show Highlight')}
+                    </Button>
+                  ) : null}
                 </>
               ) : null}
               {target.kind === 'figure' ? (
@@ -257,15 +295,17 @@ export function ReaderBlockInspectorModal({
           <div className="kb-reader-inspector-grid">
             <div className="kb-reader-inspector-context">
               <div className="kb-reader-inspector-context-head">
-                {S.reader_pdf_extracted_context || 'Extracted block context'}
+                {currentPage === anchorPage && target.snippet
+                  ? (S.reader_pdf_extracted_context || 'Extracted block context')
+                  : `${S.reader_pdf_page_markdown || 'Extracted page Markdown'} · p.${currentPage}`}
               </div>
               <div className="kb-reader-inspector-context-meta">
                 {target.sourceName}
-                {target.headingPath ? ` · ${target.headingPath}` : ''}
+                {target.headingPath && currentPage === anchorPage ? ` · ${target.headingPath}` : ''}
               </div>
-              {target.snippet ? (
+              {displayedMarkdownSnippet ? (
                 <div className="kb-reader-inspector-context-snippet">
-                  {target.snippet}
+                  {displayedMarkdownSnippet}
                 </div>
               ) : null}
             </div>
@@ -281,12 +321,34 @@ export function ReaderBlockInspectorModal({
                 ) : pageInfo && !pageInfo.available ? (
                   <Empty description={S.reader_pdf_unavailable || 'No local source PDF file was found.'} />
                 ) : pageBlobUrl ? (
-                  <img
-                    src={pageBlobUrl}
-                    alt={`${target.sourceName} p.${currentPage}`}
-                    className={`kb-reader-pdf-page-img ${hdZoom ? 'is-hd' : ''}`}
-                    data-testid="reader-pdf-page-image"
-                  />
+                  <div className={`kb-reader-pdf-canvas-wrap ${hdZoom ? 'is-hd' : ''}`}>
+                    <img
+                      src={pageBlobUrl}
+                      alt={`${target.sourceName} p.${currentPage}`}
+                      className="kb-reader-pdf-page-img"
+                      data-testid="reader-pdf-page-image"
+                    />
+                    {showHighlightBoxes && highlightBoxes.length > 0 ? (
+                      <div
+                        className="kb-reader-pdf-highlight-layer"
+                        data-testid="reader-pdf-highlight-layer"
+                      >
+                        {highlightBoxes.map((box, idx) => (
+                          <div
+                            key={`${idx}:${box.x}:${box.y}`}
+                            className="kb-reader-pdf-highlight-box"
+                            style={{
+                              left: `${Math.max(0, Math.min(100, box.x * 100))}%`,
+                              top: `${Math.max(0, Math.min(100, box.y * 100))}%`,
+                              width: `${Math.max(0.5, Math.min(100, box.w * 100))}%`,
+                              height: `${Math.max(0.5, Math.min(100, box.h * 100))}%`,
+                            }}
+                            data-testid="reader-pdf-highlight-box"
+                          />
+                        ))}
+                      </div>
+                    ) : null}
+                  </div>
                 ) : null
               ) : visionLoading ? (
                 <div className="flex h-64 items-center justify-center">

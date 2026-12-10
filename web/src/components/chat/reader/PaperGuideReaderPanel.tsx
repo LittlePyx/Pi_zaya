@@ -4,6 +4,8 @@ import { Empty, Spin } from 'antd'
 import { ReaderOutlinePanel } from './ReaderOutlinePanel'
 import { ReaderHighlightsPanel } from './ReaderHighlightsPanel'
 import { ReaderEvidenceNav } from './ReaderEvidenceNav'
+import { ReaderPinnedBlockDock, type ReaderPinnedBlock } from './ReaderPinnedBlockDock'
+import type { ReaderInspectableBlock } from './ReaderBlockInspectorModal'
 import type { ReaderSessionHighlight } from './readerTypes'
 import type { ReaderOutlineItem } from './useReaderOutline'
 import { useT } from '../../../i18n'
@@ -85,6 +87,10 @@ interface PaperGuideReaderPanelProps {
   onOpenPdfPage?: () => void
   openPdfPageLabel?: string
   openPdfPageTitle?: string
+  pinnedBlock?: ReaderPinnedBlock | null
+  onJumpToPinnedBlock?: (pinned: ReaderPinnedBlock) => void
+  onOpenPinnedPdf?: (target: ReaderInspectableBlock) => void
+  onUnpinBlock?: () => void
   loading: boolean
   error: string
   hasMarkdown: boolean
@@ -155,6 +161,10 @@ export function PaperGuideReaderPanel({
   onOpenPdfPage,
   openPdfPageLabel,
   openPdfPageTitle,
+  pinnedBlock,
+  onJumpToPinnedBlock,
+  onOpenPinnedPdf,
+  onUnpinBlock,
   loading,
   error,
   hasMarkdown,
@@ -511,6 +521,14 @@ export function PaperGuideReaderPanel({
                   {S.reader_ask_selection || 'Ask'}
                 </button>
               </div>
+            ) : null}
+            {pinnedBlock && onJumpToPinnedBlock && onOpenPinnedPdf && onUnpinBlock ? (
+              <ReaderPinnedBlockDock
+                pinned={pinnedBlock}
+                onJumpToBlock={onJumpToPinnedBlock}
+                onOpenPdf={onOpenPinnedPdf}
+                onClose={onUnpinBlock}
+              />
             ) : null}
             <div
               ref={contentRef}

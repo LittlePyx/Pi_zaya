@@ -912,9 +912,144 @@ def dedupe_nearby_markdown_tables(md: str) -> str:
     return fixed
 
 
+_CROSS_PAGE_MARKER_LINE_RE = re.compile(r"^\s*<!--\s*kb_page:\s*\d{1,5}\s*-->\s*$", flags=re.IGNORECASE)
+_CONTINUED_TABLE_CAPTION_LINE_RE = re.compile(
+    r"^\s*\*{0,2}\s*(?:table|tab\.?|表)\s*(?:s?\d+|[ivx]+)?\b.*(?:\bcontinued\b|\bcont\.?\b|（续）|\(续\)).*$",
+    flags=re.IGNORECASE,
+)
+
+
+def _header_row_has_descriptive_label(header_row: list[str]) -> bool:
+    if len(header_row) < 2:
+        return False
+    return any(
+        bool(str(cell or "").strip()) and not _looks_numeric_table_cell(cell)
+        for cell in header_row[1:]
+    )
+
+
+def repair_cross_page_continued_tables_document(md: str) -> str:
+    """Restore parent table headers on headless cross-page continuation tables while preserving `<!-- kb_page: N -->`."""
+    text = str(md or "")
+    if "<!--" not in text or "|" not in text:
+        return text
+    trailing_newline = text.endswith("\n")
+    lines = text.splitlines()
+    spans = _markdown_table_spans(lines)
+    if len(spans) < 2:
+        return text
+
+    replacements: dict[int, list[str]] = {}
+    active_parent_headers: list[list[str]] | None = None
+    active_parent_num_cols: set[int] = set()
+    active_parent_width = 0
+    prev_end: int | None = None
+
+    for span_idx, (start, end) in enumerate(spans):
+        block_lines = lines[start:end]
+        parsed_all = [_split_md_table_cells(ln) for ln in block_lines]
+        has_sep = any(
+            cells and all(_looks_separator_cell(c) or not c for c in cells)
+            for cells in parsed_all
+        )
+        non_sep_rows = [
+            cells
+            for cells in parsed_all
+            if cells and not all(_looks_separator_cell(c) or not c for c in cells)
+        ]
+
+        can_continue = False
+        if prev_end is not None and active_parent_headers and active_parent_width >= 2:
+            gap_lines = [ln for ln in lines[prev_end:start] if str(ln or "").strip()]
+            has_page_marker = any(_CROSS_PAGE_MARKER_LINE_RE.match(ln) for ln in gap_lines)
+            only_page_or_cont = all(
+                _CROSS_PAGE_MARKER_LINE_RE.match(ln) or _CONTINUED_TABLE_CAPTION_LINE_RE.match(ln)
+                for ln in gap_lines
+            )
+            can_continue = bool(has_page_marker and only_page_or_cont)
+
+        repaired_here = False
+        if (
+            can_continue
+            and active_parent_headers
+            and non_sep_rows
+            and all(len(r) == active_parent_width for r in non_sep_rows)
+        ):
+            first_row = non_sep_rows[0]
+            parent_h0 = active_parent_headers[0]
+            same_header = [c.strip().lower() for c in first_row] == [c.strip().lower() for c in parent_h0]
+            if same_header:
+                if not has_sep:
+                    replacements[span_idx] = _render_markdown_table([*active_parent_headers, *non_sep_rows[1:]]).splitlines()
+                repaired_here = True
+            elif active_parent_num_cols:
+                num_hits = sum(
+                    1
+                    for col_i in active_parent_num_cols
+                    if col_i < len(first_row)
+                    and (_looks_numeric_table_cell(first_row[col_i]) or bool(_TABLE_NUMBER_RE.search(first_row[col_i])))
+                )
+                pure_num_in_tail = sum(1 for c in first_row[1:] if _looks_numeric_table_cell(c))
+                if (
+                    num_hits >= max(1, (len(active_parent_num_cols) + 1) // 2)
+                    and pure_num_in_tail >= max(1, len(active_parent_num_cols) // 2)
+                ):
+                    replacements[span_idx] = _render_markdown_table([*active_parent_headers, *non_sep_rows]).splitlines()
+                    repaired_here = True
+
+        if not repaired_here:
+            if (
+                has_sep
+                and len(non_sep_rows) >= 2
+                and len(non_sep_rows[0]) >= 2
+                and all(len(r) == len(non_sep_rows[0]) for r in non_sep_rows)
+                and _header_row_has_descriptive_label(non_sep_rows[0])
+            ):
+                width = len(non_sep_rows[0])
+                sample_data_row = non_sep_rows[-1]
+                num_cols = {
+                    col_i
+                    for col_i in range(1, width)
+                    if _looks_numeric_table_cell(sample_data_row[col_i])
+                    or bool(_TABLE_NUMBER_RE.search(sample_data_row[col_i]))
+                }
+                if num_cols:
+                    active_parent_headers = [non_sep_rows[0]]
+                    active_parent_width = width
+                    active_parent_num_cols = num_cols
+                else:
+                    active_parent_headers = None
+                    active_parent_width = 0
+                    active_parent_num_cols = set()
+            else:
+                active_parent_headers = None
+                active_parent_width = 0
+                active_parent_num_cols = set()
+        prev_end = end
+
+    if not replacements:
+        return text
+
+    out: list[str] = []
+    cursor = 0
+    for span_idx, (start, end) in enumerate(spans):
+        out.extend(lines[cursor:start])
+        if span_idx in replacements:
+            out.extend(replacements[span_idx])
+        else:
+            out.extend(lines[start:end])
+        cursor = end
+    out.extend(lines[cursor:])
+    fixed = "\n".join(out)
+    if trailing_newline:
+        fixed += "\n"
+    return fixed
+
+
 def normalize_markdown_tables_document(md: str) -> str:
     normalized = _normalize_markdown_table_blocks_document(md)
-    return dedupe_nearby_markdown_tables(normalized)
+    deduped = dedupe_nearby_markdown_tables(normalized)
+    return repair_cross_page_continued_tables_document(deduped)
 
 
 def markdown_table_issue_counts(md: str) -> dict[str, int]:

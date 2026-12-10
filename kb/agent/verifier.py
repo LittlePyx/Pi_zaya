@@ -6,6 +6,7 @@ from typing import Any
 import unicodedata
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
+from kb.numeric_condition_guard import check_claim_numeric_and_condition_support
 from .citation_structure import has_citation_marker, inspect_citation_structure
 from .types import AgentVerification, EvidenceStatus
 
@@ -44,12 +45,20 @@ _GENERAL_BACKGROUND_RE = re.compile(
 _RETRIEVAL_BOUNDARY_RE = re.compile(
     r"^(?:limits?|limitations?|evidence\s+gaps?)\s*[:\uff1a].{0,180}"
     r"(?:retrieved|provided|available|current|local|selected).{0,120}"
-    r"(?:evidence|snippets?|sources?).{0,120}"
-    r"(?:cannot|can\s+not|does\s+not|do\s+not|insufficient|missing|absent|unavailable|not\s+provide)"
+    r"(?:evidence|snippets?|sources?|excerpts?).{0,120}"
+    r"(?:cannot|can\s+not|does\s+not|do\s+not|insufficient|missing|absent|unavailable|not\s+provide|not\s+report)"
     r"|^(?:\u9650\u5236|\u8bc1\u636e\u7f3a\u53e3)\s*[:\uff1a].{0,180}"
     r"(?:\u68c0\u7d22|\u5f53\u524d|\u73b0\u6709|\u6240\u9009|\u672c\u5730).{0,120}"
     r"(?:\u8bc1\u636e|\u7247\u6bb5|\u6765\u6e90).{0,120}"
-    r"(?:\u4e0d\u8db3|\u7f3a\u5931|\u65e0\u6cd5|\u672a\u80fd|\u4e0d\u80fd|\u6ca1\u6709)",
+    r"(?:\u4e0d\u8db3|\u7f3a\u5931|\u65e0\u6cd5|\u672a\u80fd|\u4e0d\u80fd|\u6ca1\u6709|\u672a\u62a5\u544a|\u672a\u63d0\u53ca)",
+    flags=re.IGNORECASE,
+)
+_UNPREFIXED_RETRIEVAL_GAP_RE = re.compile(
+    r"^(?:the\s+)?(?:current\s+|present\s+)?(?:retrieved|provided|available|selected)\s+"
+    r"(?:excerpts?|snippets?|evidence|passages?)\b.{0,140}"
+    r"\b(?:do\s+not|does\s+not|cannot|can\s+not)\s+(?:report|mention|provide|contain|specify|establish)\b"
+    r"|^(?:\u5f53\u524d|\u73b0\u6709|\u672c\u6b21|\u6240\u9009)?(?:\u68c0\u7d22|\u68c0\u51fa)(?:\u5230\u7684)?(?:\u7247\u6bb5|\u8bc1\u636e|\u539f\u6587).{0,100}"
+    r"(?:\u672a\u62a5\u544a|\u672a\u63d0\u53ca|\u672a\u63d0\u4f9b|\u672a\u5305\u542b|\u672a\u7ed9\u51fa|\u65e0\u6cd5\u786e\u8ba4|\u7f3a\u4e4f)",
     flags=re.IGNORECASE,
 )
 _PROCEDURAL_NEXT_STEP_RE = re.compile(
@@ -139,7 +148,9 @@ def classify_answer_claims(answer: str, *, answer_mode: str = "") -> list[Classi
     for part in _candidate_answer_parts(answer):
         if _SOURCE_NOTICE_RE.search(part):
             classified.append(ClassifiedAnswerClaim(text=part, kind="source_notice", reason="source_disclosure"))
-        elif _RETRIEVAL_BOUNDARY_RE.search(part):
+        elif _RETRIEVAL_BOUNDARY_RE.search(part) or (
+            not has_citation_marker(part) and _UNPREFIXED_RETRIEVAL_GAP_RE.search(part)
+        ):
             classified.append(ClassifiedAnswerClaim(text=part, kind="source_notice", reason="retrieval_evidence_boundary"))
         elif _PROCEDURAL_NEXT_STEP_RE.search(part):
             classified.append(ClassifiedAnswerClaim(text=part, kind="source_notice", reason="procedural_followup"))
@@ -211,6 +222,27 @@ def _source_summary(hit: dict[str, Any], *, overlap_terms: int) -> dict[str, Any
     }
 
 
+def _hit_verification_text(hit: dict[str, Any]) -> str:
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    deep_snippets = " ".join(
+        str(item or "").strip()
+        for key in ("ref_show_snippets", "ref_snippets", "source_passages")
+        for item in list(meta.get(key) or hit.get(key) or [])
+        if str(item or "").strip()
+    )
+    return " ".join(
+        part
+        for part in (
+            str(hit.get("text") or ""),
+            str(meta.get("citation_plan_evidence_quote") or ""),
+            str(meta.get("parent_context_passage") or ""),
+            deep_snippets,
+            str(meta.get("heading_path") or meta.get("top_heading") or ""),
+        )
+        if part
+    )
+
+
 def _matched_cited_evidence_sources(
     claim: str,
     evidence_hits: list[dict[str, Any]],
@@ -227,23 +259,7 @@ def _matched_cited_evidence_sources(
         hit = evidence_hits[hit_index]
         if not isinstance(hit, dict):
             continue
-        meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
-        deep_snippets = " ".join(
-            str(item or "").strip()
-            for key in ("ref_show_snippets", "ref_snippets")
-            for item in list(meta.get(key) or [])
-            if str(item or "").strip()
-        )
-        text = " ".join(
-            part
-            for part in (
-                str(hit.get("text") or ""),
-                str(meta.get("citation_plan_evidence_quote") or ""),
-                deep_snippets,
-                str(meta.get("heading_path") or meta.get("top_heading") or ""),
-            )
-            if part
-        )
+        text = _hit_verification_text(hit)
         hit_terms = _claim_terms(text)
         overlap = len(claim_terms & hit_terms)
         if overlap >= 2:
@@ -364,7 +380,18 @@ def verify_answer_citations(
             and not unresolved_citation_numbers
             and matched_evidence_count > 0
         )
-        if structure.binding == "bound" and matched_evidence_count > 0:
+        numeric_condition_reason = ""
+        if is_supported and bound_citation_numbers:
+            cited_texts = [
+                _hit_verification_text(hits[c_num - 1])
+                for c_num in bound_citation_numbers
+                if 0 <= (c_num - 1) < len(hits) and isinstance(hits[c_num - 1], dict)
+            ]
+            num_ok, num_reason = check_claim_numeric_and_condition_support(claim, cited_texts)
+            if not num_ok:
+                is_supported = False
+                numeric_condition_reason = num_reason
+        if structure.binding == "bound" and matched_evidence_count > 0 and not numeric_condition_reason:
             citation_binding = "bound"
         elif structure.binding == "bound":
             citation_binding = "mismatch"
@@ -372,12 +399,15 @@ def verify_answer_citations(
             citation_binding = "unresolved"
         else:
             citation_binding = structure.binding
-        unsupported_reason = "" if is_supported else _unsupported_reason(
-            citation_present=citation_present,
-            citation_numbers=citation_numbers,
-            bound_citation_count=len(bound_citation_numbers),
-            matched_evidence_count=matched_evidence_count,
-            hit_count=len(hits),
+        unsupported_reason = "" if is_supported else (
+            numeric_condition_reason
+            or _unsupported_reason(
+                citation_present=citation_present,
+                citation_numbers=citation_numbers,
+                bound_citation_count=len(bound_citation_numbers),
+                matched_evidence_count=matched_evidence_count,
+                hit_count=len(hits),
+            )
         )
         if is_supported:
             supported += 1

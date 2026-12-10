@@ -200,3 +200,88 @@ test('ordinary user build ignores stray quality diagnostics session flag', async
   await expect(page.getByText('Internal quality issue summary')).toHaveCount(0)
   await expect(page.getByText('Internal QA question')).toHaveCount(0)
 })
+
+test('library quality compare workbench inspects flagged PDF page alongside extracted Markdown', async ({ page }) => {
+  await installLibraryBackend(page)
+  const itemWithTargetPages = {
+    ...libraryItem,
+    conversion_quality: {
+      ...libraryItem.conversion_quality,
+      conversion_report: {
+        needs_reconvert: true,
+        repair_plan: {
+          action: 'reconvert',
+          scope: 'pages',
+          retry_pages: [7, 8],
+          reason: 'Page 7 lost body text',
+        },
+      },
+    },
+  }
+  await page.route('**/api/library/files**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        items: [itemWithTargetPages],
+        counts: {
+          total_view: 1,
+          total_all: 1,
+          pending: 0,
+          converted: 1,
+          queued: 0,
+          running: 0,
+          reconverting: 0,
+          quality_review: 1,
+          quality_ready: 0,
+          index_quality_blocked: 1,
+        },
+        truncated: false,
+        scope: '200',
+        queue: { running: false, active_count: 0, active_tasks: [], current: '', done: 0, total: 0 },
+      }),
+    })
+  })
+  await page.route('**/api/figures/page-info**', async (route) => {
+    const reqUrl = new URL(route.request().url())
+    const pg = Number(reqUrl.searchParams.get('page') || '7')
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        available: true,
+        page: pg,
+        page_count: 12,
+        pdf_name: 'User visible paper.pdf',
+        image_url: `/api/figures/page-render?page=${pg}`,
+        markdown_page_text: `## Section ${pg}\n\nExtracted Markdown slice for page ${pg}.`,
+      }),
+    })
+  })
+  const onePixelPng = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Y9l9i8AAAAASUVORK5CYII=',
+    'base64',
+  )
+  await page.route('**/api/figures/page-render**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'image/png',
+      body: onePixelPng,
+    })
+  })
+
+  await page.goto('/library')
+  const compareBtn = page.getByTestId('library-quality-compare-pages')
+  await expect(compareBtn).toBeVisible()
+  await compareBtn.click()
+
+  await expect(page.getByTestId('library-quality-compare-modal')).toBeVisible()
+  await expect(page.getByTestId('library-compare-page-indicator')).toContainText('P7 / 12')
+  await expect(page.getByTestId('library-compare-problem-chip')).toHaveCount(2)
+  await expect(page.getByTestId('library-compare-md-text')).toContainText('Extracted Markdown slice for page 7.')
+  await expect(page.getByTestId('library-compare-pdf-img')).toBeVisible()
+
+  await page.getByTestId('library-compare-problem-chip').nth(1).click()
+  await expect(page.getByTestId('library-compare-page-indicator')).toContainText('P8 / 12')
+  await expect(page.getByTestId('library-compare-md-text')).toContainText('Extracted Markdown slice for page 8.')
+})

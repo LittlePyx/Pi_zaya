@@ -184,6 +184,128 @@ def _focus_explicitly_named_library_hits(hits: list[dict[str, Any]], prompt: str
     return hits
 
 
+_ANAPHORIC_CHILD_START_RE = re.compile(
+    r"(?i)^\s*(?:where\b|here\b|in\s+this\s+(?:setup|experiment|configuration|regime|case|section)\b|"
+    r"under\s+(?:this|these)\b|with\s+(?:this|these)\b|as\s+shown\s+in\b|therefore\b|thus\b|consequently\b)"
+)
+
+
+def _enrich_table_hit_with_section_context(
+    hit: dict[str, Any],
+    *,
+    blocks: list[dict[str, Any]],
+    excluded_pages: set[int],
+    q_tokens: set[str],
+) -> dict[str, Any]:
+    meta = dict(hit.get("meta") or {})
+    table_num = int(meta.get("table_number") or 0)
+    table_blk_id = str(meta.get("table_block_id") or meta.get("block_id") or "").strip()
+    target_h_norm = normalize_match_text(str(meta.get("heading_path") or ""))
+    table_pos = next(
+        (i for i, b in enumerate(blocks) if str(b.get("block_id") or "").strip() == table_blk_id),
+        -1,
+    )
+    table_ref_re = re.compile(rf"(?i)\btable\s*{table_num}\b") if table_num > 0 else None
+
+    best_txt = ""
+    best_sc = 0.0
+    for idx, blk in enumerate(blocks):
+        if not isinstance(blk, dict):
+            continue
+        if _block_overlaps_excluded_pages(blk, excluded_pages):
+            continue
+        if str(blk.get("kind") or "").strip().lower() not in {"paragraph", "list_item"}:
+            continue
+        raw_txt = str(blk.get("raw_text") or blk.get("text") or "").strip()
+        if len(raw_txt) < 65 or len(raw_txt) > 1250:
+            continue
+        if re.match(r"^\s*\*{0,2}\s*(?:fig(?:ure)?\.?|table)\s*\d+\b[:.]", raw_txt, flags=re.I):
+            continue
+        h_norm = normalize_match_text(str(blk.get("heading_path") or ""))
+        if _BACKMATTER_SKIP_RE.search(h_norm):
+            continue
+        sc = 0.0
+        if table_ref_re is not None and table_ref_re.search(raw_txt):
+            sc += 14.0
+        if table_pos >= 0 and abs(idx - table_pos) <= 2 and (not target_h_norm or h_norm == target_h_norm):
+            sc += 9.5 - abs(idx - table_pos)
+        if sc <= 0.0:
+            continue
+        blk_toks = {t.lower() for t in tokenize(raw_txt[:500]) if len(t) >= 3}
+        sc += min(6.0, 1.2 * len(q_tokens & blk_toks))
+        if sc > best_sc:
+            best_sc = sc
+            best_txt = raw_txt
+
+    if not best_txt or best_sc < 7.5:
+        return hit
+    cur_txt = str(hit.get("text") or "").strip()
+    snippets = [s for s in [cur_txt, best_txt] if s]
+    meta["parent_context_passage"] = best_txt
+    meta["ref_show_snippets"] = snippets
+    meta["ref_snippets"] = snippets
+    return {**hit, "meta": meta}
+
+
+def _find_parent_or_definition_neighbor(
+    *,
+    primary_blk: dict[str, Any],
+    blocks: list[dict[str, Any]],
+    excluded_pages: set[int],
+) -> dict[str, Any] | None:
+    primary_id = str(primary_blk.get("block_id") or "").strip()
+    primary_idx = next(
+        (i for i, b in enumerate(blocks) if str(b.get("block_id") or "").strip() == primary_id),
+        -1,
+    )
+    if primary_idx < 0:
+        return None
+    primary_kind = str(primary_blk.get("kind") or "").strip().lower()
+    primary_raw = str(primary_blk.get("raw_text") or primary_blk.get("text") or "").strip()
+    is_math_child = primary_kind == "equation" or "$$" in primary_raw
+    needs_parent = (
+        is_math_child
+        or primary_kind in {"figure", "table"}
+        or len(primary_raw) < 360
+        or bool(_ANAPHORIC_CHILD_START_RE.search(primary_raw))
+    )
+    if not needs_parent:
+        return None
+
+    primary_h_norm = normalize_match_text(str(primary_blk.get("heading_path") or ""))
+    candidate_offsets = (1, -1, -2) if is_math_child else (-1, 1, -2)
+    best_nb: dict[str, Any] | None = None
+    best_sc = 0.0
+    for offset in candidate_offsets:
+        nb_idx = primary_idx + offset
+        if nb_idx < 0 or nb_idx >= len(blocks):
+            continue
+        nb = blocks[nb_idx]
+        if not isinstance(nb, dict) or not nb.get("block_id") or not nb.get("anchor_id"):
+            continue
+        if int(nb.get("page_start") or 0) <= 0 or _block_overlaps_excluded_pages(nb, excluded_pages):
+            continue
+        if str(nb.get("kind") or "").strip().lower() not in {"paragraph", "list_item"}:
+            continue
+        nb_h_norm = normalize_match_text(str(nb.get("heading_path") or ""))
+        if _BACKMATTER_SKIP_RE.search(nb_h_norm):
+            continue
+        if primary_h_norm and nb_h_norm and nb_h_norm != primary_h_norm:
+            continue
+        nb_raw = str(nb.get("raw_text") or nb.get("text") or "").strip()
+        if len(nb_raw) < 55 or len(nb_raw) > 1350:
+            continue
+        sc = 10.0 - abs(offset) * 1.5
+        if is_math_child and offset == 1 and re.match(r"(?i)^\s*(?:where|here|with|denotes?)\b", nb_raw):
+            sc += 6.0
+        elif not is_math_child and offset == -1:
+            sc += 3.0
+        if sc > best_sc:
+            best_sc = sc
+            best_nb = nb
+    return best_nb
+
+
 def enrich_library_hits_with_complementary_passages(
     answer_hits: list[dict[str, Any]],
     *,
@@ -191,7 +313,7 @@ def enrich_library_hits_with_complementary_passages(
     query_variants: list[str] | None = None,
     max_docs: int = 3,
 ) -> list[dict[str, Any]]:
-    """Bundle a verified complementary section block for compound open-library questions."""
+    """Bundle verified complementary or parent-child context blocks for open-library hits."""
     hits = [dict(h) for h in list(answer_hits or []) if isinstance(h, dict)]
     if not hits:
         return hits
@@ -200,8 +322,6 @@ def enrich_library_hits_with_complementary_passages(
     wants_limits = bool(_LIMITS_FACET_RE.search(q))
     wants_both_pros_and_cons = bool(_PROS_AND_CONS_BOTH_RE.search(q))
     wants_quant_or_setup = bool(_CONCEPT_FACET_RE.search(q) and _QUANT_OR_SETUP_FACET_RE.search(q))
-    if not (wants_limits or wants_quant_or_setup):
-        return hits
 
     query_surface = " ".join([q, *(str(v or "") for v in (query_variants or [])[:4])])
     q_tokens = {
@@ -219,9 +339,6 @@ def enrich_library_hits_with_complementary_passages(
         if meta.get("same_source_evidence_bundle"):
             out.append(hit)
             continue
-        if str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}:
-            out.append(hit)
-            continue
         src_raw = str(meta.get("source_path") or "").strip()
         src = Path(src_raw) if src_raw else None
         if src is None or not src.is_file():
@@ -237,8 +354,48 @@ def enrich_library_hits_with_complementary_passages(
             out.append(hit)
             continue
 
+        if str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}:
+            out.append(
+                _enrich_table_hit_with_section_context(
+                    hit,
+                    blocks=blocks,
+                    excluded_pages=excluded_pages,
+                    q_tokens=q_tokens,
+                )
+            )
+            continue
+
         primary_blk = _match_primary_block(hit, blocks, excluded_pages)
         if primary_blk is None or not all(primary_blk.get(k) for k in ("block_id", "anchor_id", "page_start")):
+            out.append(hit)
+            continue
+
+        if not (wants_limits or wants_quant_or_setup):
+            parent_nb = _find_parent_or_definition_neighbor(
+                primary_blk=primary_blk,
+                blocks=blocks,
+                excluded_pages=excluded_pages,
+            )
+            if parent_nb is not None:
+                base_score = float(hit.get("score") or 1.0)
+                p_hit = _block_to_hit(hit, primary_blk, score=base_score)
+                nb_hit = _block_to_hit(hit, parent_nb, score=max(0.1, base_score * 0.90))
+                bundled_pc = _merge_same_source_answer_hits([p_hit, nb_hit], max_passages=2, passage_char_limit=1150)
+                if bundled_pc:
+                    m_hit = dict(bundled_pc[0])
+                    m_meta = dict(m_hit.get("meta") or {})
+                    p_texts = [
+                        str(p.get("text") or "").strip()
+                        for p in (m_meta.get("source_passages") or [])
+                        if isinstance(p, dict) and str(p.get("text") or "").strip()
+                    ][:2]
+                    if len(p_texts) >= 2:
+                        m_meta["ref_show_snippets"] = p_texts
+                        m_meta["ref_snippets"] = p_texts
+                        m_meta["parent_child_context_bundled"] = True
+                        m_hit["meta"] = m_meta
+                    out.append(m_hit)
+                    continue
             out.append(hit)
             continue
 

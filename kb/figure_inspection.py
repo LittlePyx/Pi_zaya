@@ -7,6 +7,7 @@ from pathlib import Path
 import re
 import threading
 from typing import Any
+import unicodedata
 from urllib.parse import quote
 
 from kb.config import Settings
@@ -534,61 +535,338 @@ def _resolve_source_pdf_for_source_path(
     return md_path, pdf_path
 
 
+_MD_COMMENT_RE = re.compile(r"<!--.*?-->", flags=re.S)
+_MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\([^)]+\)")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_TABLE_SEP_RE = re.compile(r"^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$", flags=re.M)
+_LATEX_TEXT_WRAP_RE = re.compile(r"\\(?:text|mathrm|mathbf|mathit|mathsf)\{([^{}]+)\}")
+_LATEX_CMD_RE = re.compile(r"\\[A-Za-z]+")
+_STRUCT_LABEL_RE = re.compile(
+    r"(?i)\b(?:fig(?:ure)?\.?\s*s?\d+[a-z]?|table\s*s?\d+|algorithm\s*\d+|eq(?:uation)?\.?\s*\(?\d+\)?)"
+)
+
+
+def _normalize_pdf_match_text(raw: str) -> str:
+    txt = unicodedata.normalize("NFKC", str(raw or ""))
+    txt = re.sub(r"[\u2010-\u2015\u2212]", "-", txt)
+    txt = _MD_COMMENT_RE.sub(" ", txt)
+    txt = _MD_IMAGE_RE.sub(r" \1 ", txt)
+    txt = _MD_LINK_RE.sub(r" \1 ", txt)
+    txt = _MD_TABLE_SEP_RE.sub(" ", txt)
+    for _ in range(2):
+        txt = _LATEX_TEXT_WRAP_RE.sub(r" \1 ", txt)
+    txt = txt.replace("$$", " ").replace("$", " ")
+    txt = _LATEX_CMD_RE.sub(" ", txt)
+    txt = re.sub(r"[*_`#|{}~^]", " ", txt)
+    txt = re.sub(r"\s+", " ", txt).strip()
+    return txt
+
+
+def _build_pdf_highlight_queries(raw_text: str) -> tuple[list[str], list[str], str]:
+    raw_norm = unicodedata.normalize("NFKC", str(raw_text or ""))
+    struct_labels: list[str] = []
+    for m in _STRUCT_LABEL_RE.finditer(raw_norm):
+        lbl = re.sub(r"\s+", " ", m.group(0)).strip()
+        if lbl and lbl.lower() not in {x.lower() for x in struct_labels}:
+            struct_labels.append(lbl)
+            if lbl.lower().startswith("fig."):
+                alt = re.sub(r"(?i)^fig\.\s*", "Figure ", lbl)
+                struct_labels.append(alt)
+            elif lbl.lower().startswith("figure "):
+                alt = re.sub(r"(?i)^figure\s+", "Fig. ", lbl)
+                struct_labels.append(alt)
+
+    cleaned = _normalize_pdf_match_text(raw_text)
+    if not cleaned:
+        return [], struct_labels, ""
+
+    phrases: list[str] = []
+    seen_lower: set[str] = set()
+
+    def _add_phrase(cand: str) -> None:
+        c = re.sub(r"\s+", " ", cand).strip(" ,;:.-")
+        if len(c) < 6:
+            return
+        low = c.lower()
+        if low in seen_lower:
+            return
+        seen_lower.add(low)
+        phrases.append(c)
+
+    if len(cleaned) <= 130:
+        _add_phrase(cleaned)
+
+    clauses = re.split(r"(?<=[.;:!?])\s+|\s+[—–]\s+", cleaned)
+    for clause in clauses:
+        words = clause.split()
+        if 3 <= len(words) <= 14:
+            _add_phrase(" ".join(words))
+        elif len(words) > 14:
+            for start in range(0, min(len(words) - 5, 28), 7):
+                _add_phrase(" ".join(words[start : start + 8]))
+        if len(phrases) >= 8:
+            break
+
+    if not phrases:
+        words = cleaned.split()
+        if len(words) >= 2:
+            _add_phrase(" ".join(words[: min(10, len(words))]))
+
+    return phrases[:8], struct_labels[:4], cleaned
+
+
+def _merge_and_normalize_pdf_rects(
+    rects: list[tuple[float, float, float, float]],
+    *,
+    page_width: float,
+    page_height: float,
+    max_boxes: int = 16,
+) -> list[dict[str, float]]:
+    if not rects or page_width <= 1.0 or page_height <= 1.0:
+        return []
+    valid: list[list[float]] = []
+    for x0, y0, x1, y1 in rects:
+        if x1 <= x0 or y1 <= y0:
+            continue
+        # Reject full-page background/artifact rects
+        if (x1 - x0) > page_width * 0.96 and (y1 - y0) > page_height * 0.88:
+            continue
+        valid.append([float(x0), float(y0), float(x1), float(y1)])
+    if not valid:
+        return []
+
+    valid.sort(key=lambda r: (round(r[1], 1), r[0]))
+    merged: list[list[float]] = []
+    for r in valid:
+        if not merged:
+            merged.append(r)
+            continue
+        prev = merged[-1]
+        prev_h = max(1.0, prev[3] - prev[1])
+        cur_h = max(1.0, r[3] - r[1])
+        prev_cy = 0.5 * (prev[1] + prev[3])
+        cur_cy = 0.5 * (r[1] + r[3])
+        same_line = abs(prev_cy - cur_cy) <= max(prev_h, cur_h) * 0.58
+        horiz_close = r[0] <= prev[2] + 26.0 and r[2] >= prev[0] - 8.0
+        if same_line and horiz_close:
+            prev[0] = min(prev[0], r[0])
+            prev[1] = min(prev[1], r[1])
+            prev[2] = max(prev[2], r[2])
+            prev[3] = max(prev[3], r[3])
+        else:
+            merged.append(r)
+
+    pad = 1.6
+    out: list[dict[str, float]] = []
+    for x0, y0, x1, y1 in merged[:max_boxes]:
+        bx0 = max(0.0, x0 - pad)
+        by0 = max(0.0, y0 - pad)
+        bx1 = min(page_width, x1 + pad)
+        by1 = min(page_height, y1 + pad)
+        out.append(
+            {
+                "x": round(bx0 / page_width, 4),
+                "y": round(by0 / page_height, 4),
+                "w": round(max(0.004, (bx1 - bx0) / page_width), 4),
+                "h": round(max(0.004, (by1 - by0) / page_height), 4),
+            }
+        )
+    return out
+
+
+def locate_pdf_page_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[dict[str, float]]:
+    raw = str(highlight_text or "").strip()
+    if not raw:
+        return []
+    rect = getattr(pdf_page, "rect", None)
+    if rect is None:
+        return []
+    pw = float(getattr(rect, "width", 0.0) or 0.0)
+    ph = float(getattr(rect, "height", 0.0) or 0.0)
+    if pw <= 1.0 or ph <= 1.0:
+        return []
+
+    phrases, struct_labels, cleaned = _build_pdf_highlight_queries(raw)
+    raw_rects: list[tuple[float, float, float, float]] = []
+
+    for phrase in phrases:
+        try:
+            hits = pdf_page.search_for(phrase)
+        except Exception:
+            hits = []
+        for h in hits[:6]:
+            raw_rects.append((float(h.x0), float(h.y0), float(h.x1), float(h.y1)))
+
+    if not raw_rects and cleaned:
+        # Word-sequence fallback for wrapped columns, tables, and equations
+        q_tokens = [
+            tok
+            for tok in re.findall(r"[a-z0-9]{2,}", cleaned.lower())
+            if tok not in {"the", "and", "for", "with", "from", "that", "this", "are", "was", "were"}
+        ]
+        if q_tokens:
+            q_set = set(q_tokens[:24])
+            try:
+                words = list(pdf_page.get_text("words") or [])
+            except Exception:
+                words = []
+            by_block: dict[int, list[tuple[float, float, float, float, str]]] = {}
+            for item in words:
+                if len(item) < 6:
+                    continue
+                x0, y0, x1, y1, w_txt, blk_no = item[:6]
+                norm_w = unicodedata.normalize("NFKC", str(w_txt or "")).lower()
+                by_block.setdefault(int(blk_no), []).append((float(x0), float(y0), float(x1), float(y1), norm_w))
+
+            best_blk_rects: list[tuple[float, float, float, float]] = []
+            best_overlap = 0
+            min_needed = 1 if len(q_set) == 1 else (2 if len(q_set) <= 3 else 3)
+            for blk_words in by_block.values():
+                matched_tokens: set[str] = set()
+                cand_rects: list[tuple[float, float, float, float]] = []
+                for x0, y0, x1, y1, norm_w in blk_words:
+                    sub_toks = re.findall(r"[a-z0-9]{2,}", norm_w)
+                    hit_sub = [t for t in sub_toks if t in q_set]
+                    if hit_sub:
+                        matched_tokens.update(hit_sub)
+                        cand_rects.append((x0, y0, x1, y1))
+                if len(matched_tokens) >= min_needed and len(matched_tokens) > best_overlap:
+                    best_overlap = len(matched_tokens)
+                    best_blk_rects = cand_rects
+            if best_blk_rects:
+                raw_rects.extend(best_blk_rects[:24])
+
+    if not raw_rects and struct_labels:
+        for lbl in struct_labels:
+            try:
+                hits = pdf_page.search_for(lbl)
+            except Exception:
+                hits = []
+            for h in hits[:4]:
+                raw_rects.append((float(h.x0), float(h.y0), float(h.x1), float(h.y1)))
+            if raw_rects:
+                break
+
+    return _merge_and_normalize_pdf_rects(raw_rects, page_width=pw, page_height=ph)
+
+
+_KB_PAGE_MARKER_SPLIT_RE = re.compile(r"<!--\s*kb_page:\s*(\d+)\s*-->", flags=re.I)
+
+
+def extract_markdown_page_slice(md_path: Path, page: int) -> str:
+    try:
+        raw = md_path.read_text(encoding="utf-8", errors="replace")
+    except Exception:
+        return ""
+    target_page = max(1, int(page or 1))
+    matches = list(_KB_PAGE_MARKER_SPLIT_RE.finditer(raw))
+    if not matches:
+        return raw.strip()[:6000] if target_page == 1 else ""
+    chunks: list[str] = []
+    for idx, m in enumerate(matches):
+        try:
+            marker_page = int(m.group(1))
+        except Exception:
+            continue
+        if marker_page != target_page:
+            continue
+        start = m.end()
+        end = matches[idx + 1].start() if idx + 1 < len(matches) else len(raw)
+        seg = raw[start:end].strip()
+        if seg:
+            chunks.append(seg)
+    return "\n\n".join(chunks)[:8000]
+
+
 def resolve_source_pdf_page_info(
     *,
     source_path: str,
     asset_roots: list[Path],
     pdf_root: Path | None = None,
     page: int = 1,
+    highlight_text: str = "",
+    include_markdown: bool = False,
 ) -> dict[str, Any]:
     md_path, pdf_path = _resolve_source_pdf_for_source_path(
         source_path=source_path,
         asset_roots=asset_roots,
         pdf_root=pdf_root,
     )
+    req_page = max(1, int(page or 1))
+    md_slice = extract_markdown_page_slice(md_path, req_page) if (include_markdown and md_path is not None) else ""
     if md_path is None or pdf_path is None:
-        return {
+        res_unavail: dict[str, Any] = {
             "available": False,
-            "page": max(1, int(page or 1)),
+            "page": req_page,
             "page_count": 0,
             "pdf_name": "",
             "image_url": "",
+            "highlight_matched": False,
+            "highlight_boxes": [],
         }
+        if include_markdown:
+            res_unavail["markdown_page_text"] = md_slice
+        return res_unavail
     try:
         import fitz
     except Exception:
-        return {
+        res_nofitz: dict[str, Any] = {
             "available": False,
-            "page": max(1, int(page or 1)),
+            "page": req_page,
             "page_count": 0,
             "pdf_name": pdf_path.name,
             "image_url": "",
+            "highlight_matched": False,
+            "highlight_boxes": [],
         }
+        if include_markdown:
+            res_nofitz["markdown_page_text"] = md_slice
+        return res_nofitz
+    highlight_boxes: list[dict[str, float]] = []
+    clamped_page = 1
     try:
         with fitz.open(pdf_path) as doc:
             page_count = int(doc.page_count or 0)
+            if page_count > 0:
+                clamped_page = max(1, min(page_count, req_page))
+                if str(highlight_text or "").strip():
+                    highlight_boxes = locate_pdf_page_highlight_boxes(
+                        doc[clamped_page - 1],
+                        highlight_text,
+                    )
     except Exception:
         page_count = 0
     if page_count <= 0:
-        return {
+        res_empty: dict[str, Any] = {
             "available": False,
             "page": 1,
             "page_count": 0,
             "pdf_name": pdf_path.name,
             "image_url": "",
+            "highlight_matched": False,
+            "highlight_boxes": [],
         }
-    clamped_page = max(1, min(page_count, int(page or 1)))
+        if include_markdown:
+            res_empty["markdown_page_text"] = md_slice
+        return res_empty
+    if include_markdown and clamped_page != req_page:
+        md_slice = extract_markdown_page_slice(md_path, clamped_page)
     roots = unique_resolved_roots(asset_roots)
     safe_source_id = root_relative_file_id(md_path, roots) or str(source_path or "").strip()
     image_url = f"/api/figures/page-render?source_path={quote(safe_source_id, safe='')}&page={clamped_page}&dpi=160"
-    return {
+    out_info: dict[str, Any] = {
         "available": True,
         "page": clamped_page,
         "page_count": page_count,
         "pdf_name": pdf_path.name,
         "source_id": safe_source_id,
         "image_url": image_url,
+        "highlight_matched": bool(highlight_boxes),
+        "highlight_boxes": highlight_boxes,
     }
+    if include_markdown:
+        out_info["markdown_page_text"] = md_slice
+    return out_info
 
 
 def render_source_pdf_page_png(

@@ -9,6 +9,13 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
 
+from kb.dpapi_secrets import (
+    DPAPI_PREFIX,
+    SECRET_PREF_KEYS,
+    protect_secret_value,
+    unprotect_secret_value,
+)
+
 PREFS_LOCK = threading.RLock()
 _DEFAULT_PREFS_PATH = Path(__file__).resolve().parent.parent / "user_prefs.json"
 
@@ -34,6 +41,24 @@ def _restrict_prefs_file_mode(path: Path) -> None:
         pass
 
 
+def _decrypt_prefs_secrets(raw: Mapping[str, Any]) -> dict[str, Any]:
+    out = dict(raw)
+    for key in SECRET_PREF_KEYS:
+        val = out.get(key)
+        if isinstance(val, str) and val.startswith(DPAPI_PREFIX):
+            out[key] = unprotect_secret_value(val)
+    return out
+
+
+def _encrypt_prefs_secrets(raw: Mapping[str, Any], *, allow_dpapi: bool) -> dict[str, Any]:
+    out = dict(raw)
+    for key in SECRET_PREF_KEYS:
+        val = out.get(key)
+        if isinstance(val, str) and val.strip():
+            out[key] = protect_secret_value(val, allow_dpapi=allow_dpapi)
+    return out
+
+
 def load_prefs(path: Path | None = None) -> dict[str, Any]:
     """Thread-safe local persistence reader for UI settings; non-object JSON returns {}."""
     with PREFS_LOCK:
@@ -44,15 +69,16 @@ def load_prefs(path: Path | None = None) -> dict[str, Any]:
             data = json.loads(p.read_text(encoding="utf-8"))
         except Exception:
             return {}
-        return dict(data) if isinstance(data, Mapping) else {}
+        return _decrypt_prefs_secrets(data) if isinstance(data, Mapping) else {}
 
 
 def atomic_save_prefs(path: Path, prefs: Mapping[str, Any]) -> None:
-    """Atomically replace prefs JSON on disk under PREFS_LOCK with owner-only permissions."""
+    """Atomically replace prefs JSON on disk under PREFS_LOCK with owner-only permissions and Windows DPAPI secret protection."""
     with PREFS_LOCK:
         p = Path(path)
         p.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(dict(prefs), ensure_ascii=False, indent=2)
+        serializable = _encrypt_prefs_secrets(prefs, allow_dpapi=not _is_posix_host())
+        payload = json.dumps(serializable, ensure_ascii=False, indent=2)
         fd, tmp_name = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=str(p.parent))
         tmp_path = Path(tmp_name)
         try:

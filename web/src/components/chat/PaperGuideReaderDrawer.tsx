@@ -30,6 +30,7 @@ import {
   ReaderBlockInspectorModal,
   type ReaderInspectableBlock,
 } from './reader/ReaderBlockInspectorModal'
+import type { ReaderPinnedBlock } from './reader/ReaderPinnedBlockDock'
 import { ReaderResearchNoteCaptureModal } from './ReaderResearchNoteCaptureModal'
 import { useSettingsStore } from '../../stores/settingsStore'
 import '../../styles/readerPagePreview.css'
@@ -133,6 +134,7 @@ export function PaperGuideReaderDrawer({
   const [drawerReady, setDrawerReady] = useState(false)
   const [researchNoteCapture, setResearchNoteCapture] = useState<ReaderResearchNoteCapture | null>(null)
   const [inspectorTarget, setInspectorTarget] = useState<ReaderInspectableBlock | null>(null)
+  const [pinnedBlock, setPinnedBlock] = useState<ReaderPinnedBlock | null>(null)
   const {
     close: closeReaderCitationPopover,
     detail: citationPopoverDetail,
@@ -426,7 +428,24 @@ export function PaperGuideReaderDrawer({
 
   useEffect(() => {
     closeReaderCitationPopover()
+    setPinnedBlock(null)
   }, [closeReaderCitationPopover, open, sourcePath])
+
+  const handleTogglePinBlock = useCallback((nextPinned: ReaderPinnedBlock) => {
+    setPinnedBlock((prev) => (prev && prev.id === nextPinned.id ? null : nextPinned))
+  }, [])
+
+  const handleJumpToPinnedBlock = useCallback((pinned: ReaderPinnedBlock) => {
+    const root = contentRef.current
+    if (!root) return
+    const targetEl = (
+      (pinned.blockId ? root.querySelector<HTMLElement>(`[data-kb-block-id="${CSS.escape(pinned.blockId)}"]`) : null)
+      || (pinned.anchorId ? root.querySelector<HTMLElement>(`[data-kb-anchor-id="${CSS.escape(pinned.anchorId)}"]`) : null)
+    )
+    if (targetEl) {
+      targetEl.scrollIntoView({ behavior: 'smooth', block: 'center' })
+    }
+  }, [])
 
   useReaderEquationShelfActions({
     contentRef,
@@ -446,7 +465,9 @@ export function PaperGuideReaderDrawer({
     markdown,
     onAskBlock: onAppendSelection,
     onOpenInspector: setInspectorTarget,
+    onTogglePinBlock: handleTogglePinBlock,
     open,
+    pinnedBlockId: pinnedBlock?.id || '',
     readerBlocks,
     sourceName: title,
     sourcePath,
@@ -753,6 +774,10 @@ export function PaperGuideReaderDrawer({
           : (S.reader_open_pdf_page || 'PDF Page')
       }
       openPdfPageTitle={S.reader_open_pdf_page_title || 'Compare against the original PDF page'}
+      pinnedBlock={pinnedBlock}
+      onJumpToPinnedBlock={handleJumpToPinnedBlock}
+      onOpenPinnedPdf={setInspectorTarget}
+      onUnpinBlock={() => setPinnedBlock(null)}
       loading={loading}
       error={error}
       hasMarkdown={Boolean(markdown)}

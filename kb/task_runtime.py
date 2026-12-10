@@ -60,6 +60,7 @@ from kb.answer_quality import (
     _gen_record_answer_quality,
 )
 from kb.citation_plan import _system_b_opportunity_is_grounded
+from kb.numeric_condition_guard import build_cross_paper_evidence_asymmetry_block
 from kb.agent.runner import build_agent_trace_for_completed_answer, build_generation_agent_notes
 from kb.agent.tools import generate_grounded_answer as agent_generate_grounded_answer
 from kb.generation_agent_finalize_runtime import (
@@ -6626,6 +6627,10 @@ def _gen_worker(session_id: str, task_id: str) -> None:
             if visual_fig_note:
                 user = f"{user.rstrip()}\n\n{visual_fig_note}".strip()
                 _trace_event("visual_figure_inspection", elapsed_s=0.0, used=True)
+        asymmetry_guard_block = build_cross_paper_evidence_asymmetry_block(prompt, list(answer_hits or []))
+        if asymmetry_guard_block:
+            user = f"{user.rstrip()}\n\n{asymmetry_guard_block}".strip()
+            _trace_event("cross_paper_asymmetry_guard", elapsed_s=0.0, used=True)
         t_history0 = time.perf_counter()
         history = chat_store.get_messages(conv_id)
         _trace_event(

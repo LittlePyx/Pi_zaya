@@ -351,7 +351,7 @@ def _table_subject_kind(label: str) -> str:
     return ""
 
 
-def _build_table_record(block: dict[str, Any], *, table_index: int) -> dict[str, Any] | None:
+def _parse_valid_table_block(block: dict[str, Any]) -> tuple[list[str], list[list[str]]] | None:
     from .converter.tables import markdown_table_block_has_ambiguous_breaks, markdown_table_block_is_fragmented
 
     raw_table = str(block.get("raw_text") or "")
@@ -360,7 +360,16 @@ def _build_table_record(block: dict[str, Any], *, table_index: int) -> dict[str,
     headers, raw_rows = parse_markdown_table(raw_table)
     if not headers or not raw_rows:
         return None
+    return headers, raw_rows
 
+
+def _build_table_record_from_parsed(
+    block: dict[str, Any],
+    *,
+    headers: list[str],
+    raw_rows: list[list[str]],
+    table_index: int,
+) -> dict[str, Any]:
     number = int(block.get("number") or block.get("table_number") or 0)
     table: dict[str, Any] = {
         "table_index": int(table_index),
@@ -490,6 +499,71 @@ def _build_table_record(block: dict[str, Any], *, table_index: int) -> dict[str,
     return table
 
 
+def _build_table_record(block: dict[str, Any], *, table_index: int) -> dict[str, Any] | None:
+    parsed = _parse_valid_table_block(block)
+    if parsed is None:
+        return None
+    headers, raw_rows = parsed
+    return _build_table_record_from_parsed(
+        block,
+        headers=headers,
+        raw_rows=raw_rows,
+        table_index=table_index,
+    )
+
+
+_ADJACENT_TABLE_CAPTION_RE = re.compile(
+    r"^\s*\*{0,2}\s*(?:table|tab\.?|表)\s*(?:s?\d+|[ivx]+)\b[:.\s\-—]*",
+    flags=re.I,
+)
+_CONTINUED_CAPTION_RE = re.compile(
+    r"(?i)\b(?:table|tab\.?|表)\s*(?:s?\d+|[ivx]+)?\b.*(?:\bcontinued\b|\bcont\.?\b|（续）|\(续\))"
+)
+_PURE_NUMERIC_CELL_RE = re.compile(r"^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:%|e[+-]?\d+)?$", flags=re.I)
+
+
+def _is_continued_table_caption_text(text: str) -> bool:
+    clean = normalize_inline_markdown(str(text or "")).strip()
+    return bool(clean and len(clean) <= 320 and _CONTINUED_CAPTION_RE.search(clean))
+
+
+def _row_looks_like_headless_data(candidate_header: list[str], parent_headers: list[str]) -> bool:
+    if len(candidate_header) != len(parent_headers) or len(parent_headers) < 2:
+        return False
+    parent_has_text = any(
+        bool(str(h or "").strip()) and not _PURE_NUMERIC_CELL_RE.match(str(h or "").strip())
+        for h in parent_headers[1:]
+    )
+    if not parent_has_text:
+        return False
+    cand_num = sum(1 for c in candidate_header[1:] if _PURE_NUMERIC_CELL_RE.match(str(c or "").strip()))
+    return cand_num >= max(1, (len(parent_headers) - 1 + 1) // 2)
+
+
+def _infer_adjacent_table_caption(blocks: list[dict[str, Any]], idx: int) -> tuple[str, int]:
+    """Check immediately preceding or following prose block for a Table N caption when unattached."""
+    cur_page = int(blocks[idx].get("page_start") or 0)
+    for neighbor_idx in (idx - 1, idx + 1):
+        if neighbor_idx < 0 or neighbor_idx >= len(blocks):
+            continue
+        nb = blocks[neighbor_idx]
+        if not isinstance(nb, dict):
+            continue
+        if str(nb.get("kind") or "").strip().lower() not in {"paragraph", "caption", "text"}:
+            continue
+        nb_page = int(nb.get("page_start") or 0)
+        if cur_page > 0 and nb_page > 0 and nb_page != cur_page:
+            continue
+        txt = normalize_inline_markdown(str(nb.get("raw_text") or nb.get("text") or "")).strip()
+        if not txt or len(txt) > 420:
+            continue
+        if _ADJACENT_TABLE_CAPTION_RE.match(txt):
+            m_num = re.search(r"(?i)\b(?:table|tab\.?|表)\s*s?(\d+)\b", txt)
+            t_num = int(m_num.group(1)) if m_num else 0
+            return txt, t_num
+    return "", 0
+
+
 def build_table_index_payload(
     md_path: Path | str,
     blocks: list[dict[str, Any]],
@@ -497,13 +571,81 @@ def build_table_index_payload(
     version: int,
 ) -> dict[str, Any]:
     path = Path(str(md_path or "")).expanduser()
-    tables: list[dict[str, Any]] = []
-    for block in blocks:
+    staged: list[dict[str, Any]] = []
+    for idx, block in enumerate(blocks):
         if not isinstance(block, dict) or str(block.get("kind") or "").strip().lower() != "table":
             continue
-        record = _build_table_record(block, table_index=len(tables) + 1)
-        if record is not None:
-            tables.append(record)
+        eff_block = dict(block)
+        if not str(eff_block.get("caption_text") or "").strip():
+            inferred_cap, inferred_num = _infer_adjacent_table_caption(blocks, idx)
+            if inferred_cap:
+                eff_block["caption_text"] = inferred_cap
+                if inferred_num > 0 and not int(eff_block.get("number") or eff_block.get("table_number") or 0):
+                    eff_block["table_number"] = inferred_num
+        parsed = _parse_valid_table_block(eff_block)
+        if parsed is None:
+            continue
+        cur_headers, cur_rows = parsed
+
+        if staged:
+            prev = staged[-1]
+            prev_idx = int(prev["last_block_idx"])
+            gap_blocks = [b for b in blocks[prev_idx + 1 : idx] if isinstance(b, dict)]
+            gap_ok = all(
+                _is_continued_table_caption_text(str(b.get("raw_text") or b.get("text") or ""))
+                for b in gap_blocks
+            )
+            prev_p_end = int(prev["block"].get("page_end") or prev["block"].get("page_start") or 0)
+            cur_p_start = int(eff_block.get("page_start") or 0)
+            cur_p_end = int(eff_block.get("page_end") or cur_p_start or 0)
+            cur_cap = str(eff_block.get("caption_text") or "").strip()
+            cur_is_cont_cap = _is_continued_table_caption_text(cur_cap) or any(
+                _is_continued_table_caption_text(str(b.get("raw_text") or b.get("text") or ""))
+                for b in gap_blocks
+            )
+            crosses_page = bool(prev_p_end > 0 and cur_p_start == prev_p_end + 1)
+            cur_num = int(eff_block.get("number") or eff_block.get("table_number") or 0)
+            prev_num = int(prev["block"].get("number") or prev["block"].get("table_number") or 0)
+            starts_new_distinct_table = bool(
+                (cur_cap and not cur_is_cont_cap)
+                or (cur_num > 0 and prev_num > 0 and cur_num != prev_num)
+            )
+            if gap_ok and (crosses_page or cur_is_cont_cap) and not starts_new_distinct_table:
+                prev_headers: list[str] = prev["headers"]
+                same_headers = [h.strip().lower() for h in cur_headers] == [h.strip().lower() for h in prev_headers]
+                headless_data = (not same_headers) and _row_looks_like_headless_data(cur_headers, prev_headers)
+                if same_headers or headless_data:
+                    if headless_data:
+                        prev["rows"].append(cur_headers)
+                    prev["rows"].extend(cur_rows)
+                    prev["last_block_idx"] = idx
+                    if cur_p_end > prev_p_end:
+                        prev["block"]["page_end"] = cur_p_end
+                    cur_line_end = int(eff_block.get("line_end") or 0)
+                    if cur_line_end > int(prev["block"].get("line_end") or 0):
+                        prev["block"]["line_end"] = cur_line_end
+                    if prev_num <= 0 and cur_num > 0:
+                        prev["block"]["table_number"] = cur_num
+                    continue
+
+        staged.append(
+            {
+                "block": eff_block,
+                "headers": cur_headers,
+                "rows": list(cur_rows),
+                "last_block_idx": idx,
+            }
+        )
+
+    tables: list[dict[str, Any]] = [
+        _build_table_record_from_parsed(
+            entry["block"],
+            headers=entry["headers"],
+            raw_rows=entry["rows"],
+            table_index=t_idx,
+        )
+        for t_idx, entry in enumerate(staged, start=1)
+    ]
     return {
         "version": int(version),
         "doc_id": doc_id_for_path(path),
@@ -519,11 +661,14 @@ def table_index_to_chunks(payload: dict[str, Any], *, source_path: str, schema_v
     for table in list(payload.get("tables") or []):
         if not isinstance(table, dict):
             continue
+        clean_headers = [str(h).strip() for h in list(table.get("headers") or []) if str(h).strip()]
         base_meta: dict[str, Any] = {
             "source_path": source_path,
             "heading_path": str(table.get("heading_path") or "").strip(),
             "table_index": int(table.get("table_index") or 0),
             "table_number": int(table.get("table_number") or 0),
+            "table_caption": str(table.get("caption") or "").strip(),
+            "table_headers": clean_headers,
             "block_id": str(table.get("block_id") or "").strip(),
             "table_block_id": str(table.get("block_id") or "").strip(),
             "anchor_id": str(table.get("anchor_id") or "").strip(),

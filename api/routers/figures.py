@@ -100,12 +100,16 @@ def inspect_figure(body: FigureInspectBody):
 def get_source_pdf_page_info(
     source_path: str = Query(..., max_length=1200),
     page: int = Query(1, ge=1, le=5000),
+    highlight_text: str = Query("", max_length=1600),
+    include_markdown: bool = Query(False),
 ):
     return resolve_source_pdf_page_info(
         source_path=source_path,
         asset_roots=_figure_asset_roots(),
         pdf_root=_figure_pdf_root(),
         page=page,
+        highlight_text=highlight_text,
+        include_markdown=include_markdown,
     )
 
 

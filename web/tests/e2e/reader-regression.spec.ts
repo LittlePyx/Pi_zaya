@@ -655,6 +655,7 @@ test('reader structured blocks expose AI inspection and original PDF page compar
   await page.route('**/api/figures/page-info**', async (route) => {
     const url = new URL(route.request().url())
     const p = Math.max(1, Math.min(4, Number(url.searchParams.get('page') || '1')))
+    const hasHighlight = Boolean((url.searchParams.get('highlight_text') || '').trim())
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -665,6 +666,9 @@ test('reader structured blocks expose AI inspection and original PDF page compar
         pdf_name: 'SCINeRF-2024.pdf',
         source_id: 'rb://0/SCINeRF-2024.en.md',
         image_url: `/api/figures/page-render?page=${p}`,
+        highlight_matched: hasHighlight,
+        highlight_boxes: hasHighlight ? [{ x: 0.12, y: 0.28, w: 0.64, h: 0.04 }] : [],
+        markdown_page_text: `## Page ${p} extracted markdown`,
       }),
     })
   })
@@ -706,7 +710,36 @@ test('reader structured blocks expose AI inspection and original PDF page compar
 
   await page.getByTestId('reader-inspector-switch-mode').click()
   await expect(page.getByTestId('reader-pdf-page-image')).toBeVisible()
+  await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(1)
+  await page.getByTestId('reader-pdf-highlight-toggle').click()
+  await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(0)
+  await page.getByTestId('reader-pdf-highlight-toggle').click()
+  await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(1)
   await expect(page.getByTestId('reader-pdf-page-indicator')).toContainText('/ 4')
   await page.getByTestId('reader-pdf-next-page').click()
   await expect(page.getByTestId('reader-pdf-page-indicator')).toHaveText('3 / 4')
+  await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(0)
+})
+
+test('reader structured blocks can be pinned to a sticky top dock while scrolling the paper', async ({ page }) => {
+  await openHarness(page, 'strict-quote')
+
+  const figureShell = page.locator('.kb-md-figure-shell').first()
+  await figureShell.hover()
+  const pinBtn = figureShell.locator('[data-testid="reader-block-pin"][data-kb-reader-block-kind="figure"]')
+  await expect(pinBtn).toBeVisible()
+  await pinBtn.click()
+
+  const pinnedDock = page.getByTestId('reader-pinned-dock')
+  await expect(pinnedDock).toBeVisible()
+  await expect(page.getByTestId('reader-pinned-body')).toBeVisible()
+
+  await page.getByTestId('reader-pinned-collapse').click()
+  await expect(page.getByTestId('reader-pinned-body')).toHaveCount(0)
+  await page.getByTestId('reader-pinned-collapse').click()
+  await expect(page.getByTestId('reader-pinned-body')).toBeVisible()
+
+  await page.getByTestId('reader-pinned-jump').click()
+  await page.getByTestId('reader-pinned-close').click()
+  await expect(pinnedDock).toHaveCount(0)
 })

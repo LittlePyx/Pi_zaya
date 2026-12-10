@@ -38,6 +38,7 @@ type LibraryFileRowProps = {
   onConfirmQualityOverride: (item: LibraryFileItem) => void
   onOpenPdf: (name: string) => void
   onOpenMarkdown: (name: string) => void
+  onComparePages?: (item: LibraryFileItem) => void
   onDelete: (item: LibraryFileItem) => void
 }
 
@@ -71,6 +72,7 @@ export function LibraryFileRow({
   onConfirmQualityOverride,
   onOpenPdf,
   onOpenMarkdown,
+  onComparePages,
   onDelete,
 }: LibraryFileRowProps) {
   const suggestionCount = (item.suggested_category ? 1 : 0) + (item.suggested_tags || []).length
@@ -119,6 +121,7 @@ export function LibraryFileRow({
           onRepairQuality={() => onRepairQuality(item)}
           onReindex={onReindex}
           onConfirmQualityOverride={() => onConfirmQualityOverride(item)}
+          onComparePages={onComparePages ? () => onComparePages(item) : undefined}
           qualityOverrideConfirming={retrying}
         />
 
@@ -137,6 +140,7 @@ export function LibraryFileRow({
         retrying={retrying}
         onOpenPdf={() => onOpenPdf(item.name)}
         onOpenMarkdown={() => onOpenMarkdown(item.name)}
+        onComparePages={onComparePages ? () => onComparePages(item) : undefined}
         onDelete={() => onDelete(item)}
       />
     </div>

@@ -16,6 +16,7 @@ type LibraryFileActionsProps = {
   retrying: boolean
   onOpenPdf: () => void
   onOpenMarkdown: () => void
+  onComparePages?: () => void
   onDelete: () => void
 }
 
@@ -31,6 +32,7 @@ export function LibraryFileActions({
   retrying,
   onOpenPdf,
   onOpenMarkdown,
+  onComparePages,
   onDelete,
 }: LibraryFileActionsProps) {
   const showPrimaryConvertAction = !item.md_exists
@@ -120,6 +122,9 @@ export function LibraryFileActions({
               ...(recoveryAvailable
                 ? [{ key: 'dismiss-recovery', label: S.lib_btn_dismiss_conversion_recovery, danger: true, icon: <StopOutlined /> }]
                 : []),
+              ...(onComparePages
+                ? [{ key: 'compare-pages', label: S.lib_btn_compare_pages, disabled: !item.md_exists }]
+                : []),
               { key: 'open-md', label: S.lib_btn_open_md, disabled: !item.md_exists },
               { type: 'divider' as const },
               { key: 'delete', label: S.lib_btn_delete, danger: true, disabled: item.task_state !== 'idle', icon: <DeleteOutlined /> },
@@ -127,6 +132,10 @@ export function LibraryFileActions({
             onClick: ({ key }) => {
               if (key === 'reconvert') {
                 onConvert()
+                return
+              }
+              if (key === 'compare-pages') {
+                onComparePages?.()
                 return
               }
               if (key === 'open-md') {

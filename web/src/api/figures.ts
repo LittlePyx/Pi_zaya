@@ -1,5 +1,12 @@
 import { api, authFetch, responseError } from './client'
 
+export interface PdfPageHighlightBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
 export interface SourcePdfPageInfo {
   available: boolean
   page: number
@@ -7,6 +14,9 @@ export interface SourcePdfPageInfo {
   pdf_name: string
   source_id?: string
   image_url: string
+  highlight_matched?: boolean
+  highlight_boxes?: PdfPageHighlightBox[]
+  markdown_page_text?: string
 }
 
 export interface ResolvedCitationFigure {
@@ -87,16 +97,29 @@ export const figuresApi = {
     return req
   },
 
-  pageInfo(params: { source_path: string; page?: number }): Promise<SourcePdfPageInfo> {
+  pageInfo(params: {
+    source_path: string
+    page?: number
+    highlight_text?: string
+    include_markdown?: boolean
+  }): Promise<SourcePdfPageInfo> {
     const q = new URLSearchParams()
     q.set('source_path', params.source_path)
     q.set('page', String(Math.max(1, Math.floor(params.page || 1))))
+    if (params.highlight_text) {
+      q.set('highlight_text', params.highlight_text.slice(0, 1400))
+    }
+    if (params.include_markdown) {
+      q.set('include_markdown', 'true')
+    }
     return api.get<SourcePdfPageInfo>(`/api/figures/page-info?${q.toString()}`).catch(() => ({
       available: false,
       page: Math.max(1, Math.floor(params.page || 1)),
       page_count: 0,
       pdf_name: '',
       image_url: '',
+      highlight_matched: false,
+      highlight_boxes: [],
     }))
   },
 

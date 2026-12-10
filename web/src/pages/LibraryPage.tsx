@@ -50,6 +50,7 @@ import { LibraryQualityHistoryPanel } from './library/LibraryQualityHistoryPanel
 import { LibraryQualityStatusPanels } from './library/LibraryQualityStatusPanels'
 import { LibraryQualityOverviewPanels } from './library/LibraryQualityOverviewPanels'
 import { LibraryQualityCenter } from './library/LibraryQualityCenter'
+import { LibraryQualityPageCompareModal } from './library/LibraryQualityPageCompareModal'
 import { LibraryDirectorySettings } from './library/LibraryDirectorySettings'
 import { LibraryUploadIntake } from './library/LibraryUploadIntake'
 import { LibraryUploadDraftWorkbench } from './library/LibraryUploadDraftWorkbench'
@@ -186,6 +187,7 @@ export default function LibraryPage() {
   const [conversionRetryingName, setConversionRetryingName] = useState('')
   const [conversionResumeAllRunning, setConversionResumeAllRunning] = useState(false)
   const [firstRunAdvancedOpen, setFirstRunAdvancedOpen] = useState(false)
+  const [comparePagesItem, setComparePagesItem] = useState<LibraryFileItem | null>(null)
   const {
     directoriesConfigured,
     dirDirty,
@@ -1417,6 +1419,7 @@ export default function LibraryPage() {
         onResume={(rowItem) => { void handleResumeConversion(rowItem) }}
         onRetry={(rowItem) => { void handleRetryConversion(rowItem) }}
         onConfirmQualityOverride={handleConfirmQualityOverride}
+        onComparePages={(rowItem) => setComparePagesItem(rowItem)}
         retrying={conversionRetryingName === item.name}
         onOpenPdf={(name) => { void store.openFile(name, 'pdf') }}
         onOpenMarkdown={(name) => { void store.openFile(name, 'md') }}
@@ -1991,6 +1994,15 @@ export default function LibraryPage() {
         onDraftChange={setBatchDraft}
         onSave={() => { void saveBatchEditor() }}
         readingStatusLabel={readingStatusLabel}
+      />
+
+      <LibraryQualityPageCompareModal
+        open={Boolean(comparePagesItem)}
+        item={comparePagesItem}
+        repairing={Boolean(comparePagesItem && qualityRepairingNames[comparePagesItem.name])}
+        S={S}
+        onClose={() => setComparePagesItem(null)}
+        onRepairQuality={(targetItem) => { void handleRepairQualityOne(targetItem) }}
       />
     </div>
   )

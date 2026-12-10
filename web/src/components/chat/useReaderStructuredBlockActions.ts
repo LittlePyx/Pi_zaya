@@ -1,12 +1,16 @@
 import { useEffect, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../api/references'
 import type { ReaderInspectableBlock } from './reader/ReaderBlockInspectorModal'
+import type { ReaderPinnedBlock } from './reader/ReaderPinnedBlockDock'
 
 export interface ReaderStructuredActionLabels {
   reader_block_ask?: string
   reader_block_ask_title?: string
   reader_block_pdf?: string
   reader_block_pdf_title?: string
+  reader_block_pin?: string
+  reader_block_pin_title?: string
+  reader_block_unpin?: string
 }
 
 interface UseReaderStructuredBlockActionsOptions {
@@ -15,7 +19,9 @@ interface UseReaderStructuredBlockActionsOptions {
   markdown: string
   onAskBlock: (prompt: string) => void
   onOpenInspector: (target: ReaderInspectableBlock) => void
+  onTogglePinBlock?: (pinned: ReaderPinnedBlock) => void
   open: boolean
+  pinnedBlockId?: string
   readerBlocks: ReaderDocBlock[]
   sourceName: string
   sourcePath: string
@@ -26,6 +32,29 @@ function compactText(raw: unknown, maxChars = 720): string {
   const s = String(raw || '').replace(/\s+/g, ' ').trim()
   if (!s) return ''
   return s.length <= maxChars ? s : `${s.slice(0, maxChars - 1).trimEnd()}…`
+}
+
+function sanitizePinnedPreviewClone(host: HTMLElement): { imageUrl?: string; previewHtml?: string } {
+  const clone = host.cloneNode(true) as HTMLElement
+  clone.querySelectorAll('.kb-md-reader-block-shelf-tail, script, button').forEach((el) => el.remove())
+  const imgEl = clone.querySelector<HTMLImageElement>('img')
+  const imageUrl = String(imgEl?.getAttribute('src') || '').trim() || undefined
+
+  const allNodes = [clone, ...Array.from(clone.querySelectorAll<HTMLElement>('*'))]
+  for (const node of allNodes) {
+    node.removeAttribute('id')
+    node.removeAttribute('data-testid')
+    for (const attr of Array.from(node.attributes)) {
+      if (attr.name.startsWith('data-kb-')) {
+        node.removeAttribute(attr.name)
+      }
+    }
+  }
+  const html = clone.innerHTML.trim()
+  return {
+    imageUrl,
+    previewHtml: html || undefined,
+  }
 }
 
 export function buildReaderBlockFollowupPrompt(opts: {
@@ -69,7 +98,9 @@ export function useReaderStructuredBlockActions({
   markdown,
   onAskBlock,
   onOpenInspector,
+  onTogglePinBlock,
   open,
+  pinnedBlockId = '',
   readerBlocks,
   sourceName,
   sourcePath,
@@ -92,23 +123,26 @@ export function useReaderStructuredBlockActions({
     const askTitle = labels.reader_block_ask_title || askLabel
     const pdfLabel = labels.reader_block_pdf || (isZh ? '原 PDF 页' : 'PDF Page')
     const pdfTitle = labels.reader_block_pdf_title || pdfLabel
+    const pinLabel = labels.reader_block_pin || (isZh ? '钉住对照' : 'Pin')
+    const unpinLabel = labels.reader_block_unpin || (isZh ? '取消钉住' : 'Unpin')
+    const pinTitle = labels.reader_block_pin_title || pinLabel
 
     const tails = Array.from(root.querySelectorAll<HTMLElement>('.kb-md-reader-block-shelf-tail'))
     const cleanup: Array<() => void> = []
 
-    for (const tail of tails) {
-      if (tail.querySelector('[data-kb-structured-extra="1"]')) continue
+    tails.forEach((tail, tailIndex) => {
+      if (tail.querySelector('[data-kb-structured-extra="1"]')) return
       const shelfBtn = tail.querySelector<HTMLElement>('[data-testid="reader-block-shelf"]')
       const rawKind = String(
         shelfBtn?.getAttribute('data-kb-reader-block-kind')
         || tail.parentElement?.getAttribute('data-kb-anchor-kind')
         || '',
       ).trim().toLowerCase()
-      if (rawKind !== 'figure' && rawKind !== 'table' && rawKind !== 'equation') continue
+      if (rawKind !== 'figure' && rawKind !== 'table' && rawKind !== 'equation') return
       const kind = rawKind as 'figure' | 'table' | 'equation'
 
       const host = tail.parentElement as HTMLElement | null
-      if (!host) continue
+      if (!host) return
       const anchoredNode = (
         host.hasAttribute('data-kb-block-id') || host.hasAttribute('data-kb-anchor-id')
           ? host
@@ -130,6 +164,14 @@ export function useReaderStructuredBlockActions({
       )
       const number = Number.isFinite(numberAttr) && numberAttr > 0 ? Math.floor(numberAttr) : undefined
       const headingPath = String(matchedBlock?.heading_path || '').trim() || undefined
+      const pinId = blockId || anchorId || `${kind}-${number || 0}-${page}-${tailIndex}`
+      const isPinned = Boolean(pinnedBlockId && pinnedBlockId === pinId)
+
+      const displayLabel = kind === 'figure'
+        ? `Fig.${number ? ` ${number}` : ''}`
+        : kind === 'table'
+          ? `Table${number ? ` ${number}` : ''}`
+          : `Eq.${number ? ` (${number})` : ''}`
 
       const makeTarget = (mode: 'pdf' | 'vision'): ReaderInspectableBlock => {
         const clone = host.cloneNode(true) as HTMLElement
@@ -160,9 +202,11 @@ export function useReaderStructuredBlockActions({
         }
       }
 
+      const eqClass = kind === 'equation' ? 'kb-md-reader-block-shelf-equation' : ''
+
       const askBtn = document.createElement('button')
       askBtn.type = 'button'
-      askBtn.className = `kb-md-reader-block-shelf kb-md-reader-block-ask ${kind === 'equation' ? 'kb-md-reader-block-shelf-equation' : ''}`.trim()
+      askBtn.className = `kb-md-reader-block-shelf kb-md-reader-block-ask ${eqClass}`.trim()
       askBtn.title = askTitle
       askBtn.setAttribute('aria-label', askTitle)
       askBtn.setAttribute('data-testid', 'reader-block-ask')
@@ -187,7 +231,7 @@ export function useReaderStructuredBlockActions({
 
       const pdfBtn = document.createElement('button')
       pdfBtn.type = 'button'
-      pdfBtn.className = `kb-md-reader-block-shelf kb-md-reader-block-pdf ${kind === 'equation' ? 'kb-md-reader-block-shelf-equation' : ''}`.trim()
+      pdfBtn.className = `kb-md-reader-block-shelf kb-md-reader-block-pdf ${eqClass}`.trim()
       pdfBtn.title = pdfTitle
       pdfBtn.setAttribute('aria-label', pdfTitle)
       pdfBtn.setAttribute('data-testid', 'reader-block-pdf')
@@ -205,13 +249,55 @@ export function useReaderStructuredBlockActions({
       pdfBtn.addEventListener('click', handlePdf)
       tail.appendChild(pdfBtn)
 
+      let pinBtn: HTMLButtonElement | null = null
+      let handlePin: ((event: Event) => void) | null = null
+      if (onTogglePinBlock) {
+        pinBtn = document.createElement('button')
+        pinBtn.type = 'button'
+        pinBtn.className = `kb-md-reader-block-shelf kb-md-reader-block-pin ${isPinned ? 'is-pinned' : ''} ${eqClass}`.trim()
+        pinBtn.title = isPinned ? unpinLabel : pinTitle
+        pinBtn.setAttribute('aria-label', isPinned ? unpinLabel : pinTitle)
+        pinBtn.setAttribute('data-testid', 'reader-block-pin')
+        pinBtn.setAttribute('data-kb-reader-block-kind', kind)
+        pinBtn.setAttribute('data-kb-structured-extra', '1')
+        const pinText = document.createElement('span')
+        pinText.className = 'kb-md-reader-block-shelf-text'
+        pinText.textContent = isPinned ? unpinLabel : pinLabel
+        pinBtn.appendChild(pinText)
+        handlePin = (event: Event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          const inspectorTarget = makeTarget('pdf')
+          const { imageUrl, previewHtml } = sanitizePinnedPreviewClone(host)
+          onTogglePinBlock({
+            id: pinId,
+            kind,
+            label: displayLabel,
+            page: inspectorTarget.page,
+            headingPath,
+            imageUrl,
+            previewHtml,
+            snippet: inspectorTarget.snippet || displayLabel,
+            blockId: blockId || undefined,
+            anchorId: anchorId || undefined,
+            inspectorTarget,
+          })
+        }
+        pinBtn.addEventListener('click', handlePin)
+        tail.appendChild(pinBtn)
+      }
+
       cleanup.push(() => {
         askBtn.removeEventListener('click', handleAsk)
         pdfBtn.removeEventListener('click', handlePdf)
         askBtn.remove()
         pdfBtn.remove()
+        if (pinBtn && handlePin) {
+          pinBtn.removeEventListener('click', handlePin)
+          pinBtn.remove()
+        }
       })
-    }
+    })
 
     return () => {
       cleanup.forEach((fn) => fn())
@@ -222,10 +308,15 @@ export function useReaderStructuredBlockActions({
     labels.reader_block_ask_title,
     labels.reader_block_pdf,
     labels.reader_block_pdf_title,
+    labels.reader_block_pin,
+    labels.reader_block_pin_title,
+    labels.reader_block_unpin,
     markdown,
     onAskBlock,
     onOpenInspector,
+    onTogglePinBlock,
     open,
+    pinnedBlockId,
     readerBlocks,
     sourceName,
     sourcePath,
