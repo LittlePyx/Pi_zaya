@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useState, type RefObject } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
+import { resolveDirectTargetNode } from './readerDomUtils'
 
 export interface UseReaderPageSyncArgs {
   open: boolean
@@ -70,6 +71,12 @@ export function useReaderPageSync({
     key: sessionKey,
     page: 0,
   })
+  const manualJumpLockRef = useRef<{
+    key: string
+    page: number
+    scrollTop: number
+    until: number
+  } | null>(null)
 
   const { orderedBlockPages, blockPageById, anchorPageById, maxPage } = useMemo(() => {
     const { linePages, markerMaxPage } = buildLineToPageMap(markdown)
@@ -83,7 +90,13 @@ export function useReaderPageSync({
       return leftOrder - rightOrder
     })
 
-    const ordered: Array<{ blockId: string; anchorId: string; page: number; pageEnd: number }> = []
+    const ordered: Array<{
+      blockId: string
+      anchorId: string
+      kind: string
+      page: number
+      pageEnd: number
+    }> = []
     let runningPage = 1
 
     for (const blk of sorted) {
@@ -108,11 +121,13 @@ export function useReaderPageSync({
       if (effectiveBlockPage > 0) {
         const blockId = String(blk.block_id || '').trim()
         const anchorId = String(blk.anchor_id || '').trim()
+        const kind = String(blk.kind || '').trim()
         if (blockId) bMap.set(blockId, effectiveBlockPage)
         if (anchorId) aMap.set(anchorId, effectiveBlockPage)
         ordered.push({
           blockId,
           anchorId,
+          kind,
           page: effectiveBlockPage,
           pageEnd: Math.max(effectiveBlockPage, resolvedEnd),
         })
@@ -137,10 +152,25 @@ export function useReaderPageSync({
     let rafId = 0
     const syncCurrentPageFromScroll = () => {
       rafId = 0
+      const lock = manualJumpLockRef.current
+      if (
+        lock
+        && lock.key === sessionKey
+        && performance.now() < lock.until
+        && Math.abs(root.scrollTop - lock.scrollTop) <= 48
+      ) {
+        setScrollState((prev) => (
+          prev.key === sessionKey && prev.page === lock.page
+            ? prev
+            : { key: sessionKey, page: lock.page }
+        ))
+        return
+      }
+
       const blockNodes = Array.from(root.querySelectorAll<HTMLElement>('[data-kb-block-id], [data-kb-anchor-id]'))
       if (blockNodes.length <= 0) return
 
-      const bottomReached = root.scrollTop + root.clientHeight >= root.scrollHeight - 16
+      const bottomReached = root.scrollTop + root.clientHeight >= root.scrollHeight - 20
       if (bottomReached) {
         for (let idx = blockNodes.length - 1; idx >= 0; idx -= 1) {
           const node = blockNodes[idx]!
@@ -195,33 +225,60 @@ export function useReaderPageSync({
     const root = contentRef.current
     if (!root) return false
 
-    const candidate = (
-      orderedBlockPages.find((entry) => entry.page === clamped)
-      || orderedBlockPages.find((entry) => entry.page <= clamped && entry.pageEnd >= clamped)
-      || orderedBlockPages.find((entry) => entry.page >= clamped)
-      || orderedBlockPages[orderedBlockPages.length - 1]
-    )
-    if (!candidate) return false
+    const candidates = [
+      ...orderedBlockPages.filter((entry) => entry.page === clamped),
+      ...orderedBlockPages.filter((entry) => entry.page < clamped && entry.pageEnd >= clamped),
+      ...orderedBlockPages.filter((entry) => entry.page > clamped),
+    ]
+    if (candidates.length <= 0 && orderedBlockPages.length > 0) {
+      candidates.push(orderedBlockPages[orderedBlockPages.length - 1]!)
+    }
 
-    const targetNode = (
-      (candidate.blockId
-        ? root.querySelector<HTMLElement>(`[data-kb-block-id="${CSS.escape(candidate.blockId)}"]`)
-        : null)
-      || (candidate.anchorId
-        ? root.querySelector<HTMLElement>(`[data-kb-anchor-id="${CSS.escape(candidate.anchorId)}"]`)
-        : null)
-    )
-    if (!targetNode) return false
+    let resolvedNode: HTMLElement | null = null
+    let resolvedPage = clamped
+    for (const cand of candidates) {
+      const direct = resolveDirectTargetNode(root, readerBlocks, {
+        blockId: cand.blockId || undefined,
+        anchorId: cand.anchorId || undefined,
+        anchorKind: cand.kind || undefined,
+      }).target
+      const fallback = (
+        (cand.blockId
+          ? root.querySelector<HTMLElement>(`[data-kb-block-id="${CSS.escape(cand.blockId)}"]`)
+          : null)
+        || (cand.anchorId
+          ? root.querySelector<HTMLElement>(`[data-kb-anchor-id="${CSS.escape(cand.anchorId)}"]`)
+          : null)
+      )
+      const hit = direct || fallback
+      if (hit) {
+        resolvedNode = hit
+        resolvedPage = cand.page
+        break
+      }
+    }
+    if (!resolvedNode) return false
+
+    // Signal manual navigation intent so pending initial locate retries do not
+    // bounce scrollTop back to the initial evidence anchor.
+    root.dispatchEvent(new Event('wheel'))
 
     const maxScrollTop = Math.max(0, root.scrollHeight - root.clientHeight)
-    const targetTop = offsetWithinRoot(root, targetNode)
+    const targetTop = offsetWithinRoot(root, resolvedNode)
+    const nextScrollTop = Math.max(0, Math.min(maxScrollTop, targetTop - 28))
+    manualJumpLockRef.current = {
+      key: sessionKey,
+      page: resolvedPage,
+      scrollTop: nextScrollTop,
+      until: performance.now() + 600,
+    }
     root.scrollTo({
-      top: Math.max(0, Math.min(maxScrollTop, targetTop - 28)),
+      top: nextScrollTop,
       behavior: 'auto',
     })
-    setScrollState({ key: sessionKey, page: candidate.page })
+    setScrollState({ key: sessionKey, page: resolvedPage })
     return true
-  }, [contentRef, maxPage, orderedBlockPages, sessionKey])
+  }, [contentRef, maxPage, orderedBlockPages, readerBlocks, sessionKey])
 
   const currentPage = (scrollState.key === sessionKey && scrollState.page > 0)
     ? Math.min(maxPage, scrollState.page)
