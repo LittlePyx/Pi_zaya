@@ -1193,7 +1193,12 @@ def run_research_agent(
                 # Keep the dataclass path authoritative while preserving tool output.
                 pass
     if not context["answer"]:
-        context["answer"] = "Research Agent Mode could not generate an answer. See agent_trace.errors for details."
+        has_cjk = bool(re.search(r"[\u4e00-\u9fff]", str(query or "")))
+        context["answer"] = (
+            "当前未能生成完整回答，请稍后重试或换一种提问方式。"
+            if has_cjk
+            else "Unable to generate a complete answer right now. Please try again shortly."
+        )
     excluded_page_sources = collect_excluded_page_sources(
         db_dir=db_dir,
         scope_context=scope_context,

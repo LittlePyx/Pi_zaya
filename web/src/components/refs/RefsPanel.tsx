@@ -6,7 +6,7 @@ import { referenceSourcePathCacheKey, referencesApi } from '../../api/references
 import { useChatStore } from '../../stores/chatStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { basenameFromSourcePath } from '../../utils/sourcePath'
-import { internalDebugBrowserEnabled } from '../../utils/internalDebug'
+import { internalDebugBrowserEnabled, internalDebugEnvEnabled } from '../../utils/internalDebug'
 import type { ReaderOpenPayload } from '../chat/reader/readerTypes'
 import { buildBasicReaderOpenPayload } from '../chat/reader/readerOpenPayloadUtils'
 import {
@@ -347,7 +347,14 @@ export function RefsPanel({ refs, msgId, onOpenReader, activeSourcePath, activeS
     onOpenReader(payload)
   }
 
-  if (!entry || (!hasPending && visibleHits.length === 0 && !shouldShowGuideFilterNote && !shouldShowNegativeSuppressedNote && !shouldShowEmptyNote)) return null
+  const showEmptyOrSuppressedPanel = internalDebugEnvEnabled() || showInternalRefDiagnostics
+  if (
+    !entry
+    || (!hasPending && visibleHits.length === 0 && (
+      !showEmptyOrSuppressedPanel
+      || (!shouldShowGuideFilterNote && !shouldShowNegativeSuppressedNote && !shouldShowEmptyNote)
+    ))
+  ) return null
 
   return (
     <>

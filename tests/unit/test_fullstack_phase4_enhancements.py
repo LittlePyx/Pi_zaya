@@ -296,6 +296,48 @@ def test_open_library_quarantine_disclosure_ignores_uncited_background_hits(tmp_
     )
     assert trace_cited["context"]["excluded_page_sources"][0]["excluded_pages"] == [8, 9]
 
+    # Persistent Literature Basket items must NOT leak false yellow warnings into full-library queries,
+    # nor should pre-generation candidate hits before citations exist.
+    persistent_basket = {
+        "items": [
+            {
+                "source_path": degraded_path,
+                "source_name": "PaperDegradedBg",
+                "title": "Background Degraded Paper",
+            }
+        ]
+    }
+    pre_answer_disclosed = collect_excluded_page_sources(
+        db_dir=db_dir,
+        scope_context={"query_scope": "library"},
+        selected_research_context=persistent_basket,
+        hits=hits,
+        answer=None,
+    )
+    assert pre_answer_disclosed == []
+
+    trace_library_with_basket = build_agent_trace_for_completed_answer(
+        "What does PaperClean report?",
+        "PaperClean reports clean evidence [1].",
+        evidence_hits=hits,
+        scope_context={"query_scope": "library"},
+        selected_research_context=persistent_basket,
+        db_dir=db_dir,
+    )
+    assert "excluded_page_sources" not in trace_library_with_basket["context"]
+
+    # Explicit basket scope still discloses quarantined pages of active basket items.
+    basket_scoped_disclosed = collect_excluded_page_sources(
+        db_dir=db_dir,
+        scope_context={"query_scope": "selected_sources"},
+        selected_research_context=persistent_basket,
+        hits=[],
+        answer=None,
+    )
+    assert len(basket_scoped_disclosed) == 1
+    assert basket_scoped_disclosed[0]["source_name"] == "PaperDegradedBg"
+    assert basket_scoped_disclosed[0]["excluded_pages"] == [8, 9]
+
 
 def test_ligature_wrapped_words_and_nature_methods_after_references_quality_rules() -> None:
     from kb.converter.quality_repair import _reference_layout, _source_page_wrapped_word_damage

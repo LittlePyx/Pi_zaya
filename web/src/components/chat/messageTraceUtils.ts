@@ -127,5 +127,5 @@ export function contextItemMeta(item: SelectedResearchContextItem): string {
     item.year,
     item.sourceName,
     item.refNum ? `[${item.refNum}]` : '',
-  ].filter(Boolean).join(' 路 ')
+  ].filter(Boolean).join(' · ')
 }

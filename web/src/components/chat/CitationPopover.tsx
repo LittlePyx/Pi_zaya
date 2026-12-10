@@ -16,6 +16,7 @@ import {
 } from './useCitationPopoverPosition'
 
 import { useT } from '../../i18n'
+import { internalDebugBrowserEnabled } from '../../utils/internalDebug'
 
 interface Props {
   detail: CiteDetail | null
@@ -65,6 +66,7 @@ export function CitationPopover({
 
   if (!detail || !position) return null
 
+  const showInternalDiagnostics = internalDebugBrowserEnabled()
   const {
     explainText,
     frame,
@@ -98,17 +100,19 @@ export function CitationPopover({
           onClose={onClose}
         />
 
-        <CitationPopoverFlowStrip
-          explainText={explainText}
-          flowSteps={frame.flowSteps}
-          flowAriaLabel={S.cite_flow_aria}
-        />
+        {showInternalDiagnostics ? (
+          <CitationPopoverFlowStrip
+            explainText={explainText}
+            flowSteps={frame.flowSteps}
+            flowAriaLabel={S.cite_flow_aria}
+          />
+        ) : null}
         <CitationPopoverStatusPanels
-          bindingState={status.bindingState}
-          bindingOverlapText={status.bindingOverlapText}
-          showBindingReason={status.showBindingReason}
+          bindingState={showInternalDiagnostics ? status.bindingState : null}
+          bindingOverlapText={showInternalDiagnostics ? status.bindingOverlapText : ''}
+          showBindingReason={showInternalDiagnostics && status.showBindingReason}
           bindingReason={status.bindingReason}
-          showCardQuality={status.showCardQuality}
+          showCardQuality={showInternalDiagnostics && status.showCardQuality}
           cardQualityFlags={status.cardQualityFlags}
           cardQualityLabel={status.cardQualityLabel}
           cardQualityScore={status.cardQualityScore}

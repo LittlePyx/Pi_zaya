@@ -15,6 +15,7 @@ import {
   extractMessageExcludedPageSources,
   formatPageRangeSummary,
 } from './quarantinedPagesNotice'
+import { internalDebugBrowserEnabled } from '../../utils/internalDebug'
 
 const { Text } = Typography
 
@@ -147,8 +148,18 @@ export function AssistantMessageNotices({
   const sourceNoticeViewModel = viewModel.sourceNoticeViewModel
   const showRetrievalFallback = messageHasAutomaticLocalSemanticFallback(message)
   const excludedPageSources = extractMessageExcludedPageSources(message)
+  const showLowConfidenceNotice = Boolean(
+    viewModel.showLowConfidence && viewModel.lowConfidenceMeta && internalDebugBrowserEnabled(),
+  )
+  const hasVisibleMainNotice = Boolean(
+    sourceNoticeViewModel
+    || viewModel.legacySourceNoticeText
+    || viewModel.plainNoticeText
+    || showLowConfidenceNotice
+    || viewModel.showProvenanceLabel,
+  )
 
-  if (!viewModel.hasVisibleNotice && !showRetrievalFallback && excludedPageSources.length === 0) return null
+  if (!hasVisibleMainNotice && !showRetrievalFallback && excludedPageSources.length === 0) return null
 
   return (
     <>
@@ -171,7 +182,7 @@ export function AssistantMessageNotices({
           {viewModel.plainNoticeText}
         </div>
       ) : null}
-      {viewModel.showLowConfidence && viewModel.lowConfidenceMeta ? (
+      {showLowConfidenceNotice && viewModel.lowConfidenceMeta ? (
         <div className="mb-4 rounded-2xl border border-amber-300/70 bg-amber-50/80 px-4 py-3 text-sm text-amber-900 dark:border-amber-300/50 dark:bg-amber-300/10 dark:text-amber-100">
           <div className="font-medium">
             {viewModel.lowConfidenceMeta.isZh ? S.msg_retrieval_low_confidence : 'Lower retrieval confidence'}

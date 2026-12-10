@@ -10,6 +10,7 @@ import type { ReaderInspectableBlock } from './ReaderBlockInspectorModal'
 import type { ReaderSessionHighlight } from './readerTypes'
 import type { ReaderOutlineItem } from './useReaderOutline'
 import { useT } from '../../../i18n'
+import { internalDebugBrowserEnabled, internalDebugEnvEnabled } from '../../../utils/internalDebug'
 import { readerLocateBadgesHaveReturnTarget } from '../readerLocateStatusViewModel'
 
 interface ReaderCandidateOption {
@@ -210,9 +211,12 @@ export function PaperGuideReaderPanel({
     || hasDistinctAlternatives
     || readerLocateBadgesHaveReturnTarget(locateBadges),
   )
-  const visibleLocateBadges = isPageSurface
-    ? locateBadges.filter((badge) => badge.key !== 'mode')
-    : locateBadges
+  const showLocateDiagnostics = internalDebugEnvEnabled() || internalDebugBrowserEnabled()
+  const visibleLocateBadges = showLocateDiagnostics
+    ? (isPageSurface ? locateBadges.filter((badge) => badge.key !== 'mode') : locateBadges)
+    : []
+  const visibleStatusTextCompact = showLocateDiagnostics ? statusTextCompact : ''
+  const visibleDecisionText = showLocateDiagnostics ? decisionText : ''
 
   return (
     <>
@@ -231,7 +235,16 @@ export function PaperGuideReaderPanel({
             <strong>{evidenceFocusText}</strong>
           </div>
         ) : null}
-        {hasOutline || Boolean(onOpenPdfPage) || visibleLocateBadges.length > 0 || statusTextCompact || selectionText || hasDistinctAlternatives ? (
+        {hasOutline
+          || hasHighlights
+          || hasEvidenceNav
+          || canReturnToEvidence
+          || Boolean(onOpenPdfPage)
+          || Boolean(onJumpToPdfPage && Number(maxPdfPage || 0) > 1)
+          || visibleLocateBadges.length > 0
+          || visibleStatusTextCompact
+          || (showLocateDiagnostics && selectionText)
+          || hasDistinctAlternatives ? (
           <div className="kb-reader-meta-side">
             {canReturnToEvidence ? (
               <button
@@ -314,16 +327,16 @@ export function PaperGuideReaderPanel({
                 {badge.label}
               </span>
             ))}
-            {statusTextCompact ? (
+            {visibleStatusTextCompact ? (
               <span
                 className="kb-reader-meta-pill"
                 title={statusTextFull}
                 data-testid="reader-locate-status"
               >
-                {statusTextCompact}
+                {visibleStatusTextCompact}
               </span>
             ) : null}
-            {selectionText ? (
+            {showLocateDiagnostics && selectionText ? (
               <span className="kb-reader-meta-pill">
                 {(S.reader_selection_chars || '{n} chars').replace('{n}', String(selectionText.length))}
               </span>
@@ -368,13 +381,13 @@ export function PaperGuideReaderPanel({
             })}
           </div>
         ) : null}
-        {decisionText ? (
+        {visibleDecisionText ? (
           <div
             className="kb-reader-locate-note"
-            title={decisionTitle || decisionText}
+            title={decisionTitle || visibleDecisionText}
             data-testid="reader-locate-decision"
           >
-            {decisionText}
+            {visibleDecisionText}
           </div>
         ) : null}
       </div>

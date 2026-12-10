@@ -9,6 +9,8 @@ import type {
   MessageUnlinkedReferenceCandidate,
 } from '../../api/chat'
 
+import { cleanUserFacingAssistantText } from './userFacingAnswerClean'
+
 export interface MessageRenderPacketLite {
   answerMarkdown: string
   notice: string
@@ -113,8 +115,8 @@ export function cleanAssistantAnswerPresentationText(value: unknown): string {
   const normalized = text.replace(/\r\n?/g, '\n')
   const lines = normalized.split('\n')
   const boundary = findAgentTraceBoundary(normalized)
-  if (boundary < 0) return text
-  return lines.slice(0, boundary).join('\n').trimEnd()
+  const trimmedTrace = boundary < 0 ? normalized : lines.slice(0, boundary).join('\n').trimEnd()
+  return cleanUserFacingAssistantText(trimmedTrace)
 }
 
 function cleanMessagePresentationText(message: Pick<Message, 'role'>, value: unknown): string {

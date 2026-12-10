@@ -661,3 +661,154 @@ test('ordinary-user build excludes internal regression routes despite debug stor
   await expect(page.getByTestId('message-list-test-scenario')).toHaveCount(0)
   await expect(page.getByTestId('chat-perf-panel')).toHaveCount(0)
 })
+
+test('ordinary-user chat strips machine-stitched tails, hides suppressed empty refs, and declutters reader/popover diagnostics', async ({ page }) => {
+  const cleanConv = {
+    ...conversation,
+    id: 'public-surface-noise-clean',
+    title: 'Public noise cleanup fixture',
+  }
+  const noisyAssistantBody = [
+    '论文摘要的核心主张是：SCIGS 是面向 SCI 的 3DGS 变体，可从单张压缩图像重建动态 3D 场景 [1](#kb-cite-scigs-1 "source: ICIP-2025-SCIGS.pdf | ref 1 | Abstract")。',
+    'SCIGS 是面向 SCI 的 3DGS 变体 [1](#kb-cite-scigs-1 "source: ICIP-2025-SCIGS.pdf | ref 1 | Abstract")。',
+    '该方法将 SCI 的物理成像过程作为 NeRF 训练的一部分 [2](#kb-cite-scinerf-2 "source: CVPR-2024-SCINeRF.pdf | ref 2 | Abstract")。',
+    '两条要点如下：\n\n- **SCINeRF：** 将 SCI 的物理成像过程纳入神经辐射场（NeRF）训练目标 [2](#kb-cite-scinerf-2 "source: CVPR-2024-SCINeRF.pdf | ref 2 | Abstract")。\n- **SCIGS：** 提出面向 SCI 的 3DGS 变体以从单张压缩图像重建动态 3D 场景。',
+    '**Limits：** 当前证据仅覆盖摘要层面的表示选择 [[CITE:s7f6b9404:3]] <!-- kb_page: 4 -->。',
+    '---',
+    '已核对的原文要点：Finally, SCIGS extends 3D Gaussian Splatting to dynamic 3D scenes from a single compressed image [1](#kb-cite-scigs-1 "source: ICIP-2025-SCIGS.pdf | ref 1 | Abstract").',
+  ].join('\n\n')
+
+  const citeScigs = {
+    ...citationMeta,
+    num: 1,
+    anchor: 'kb-cite-scigs-1',
+    source_name: 'ICIP-2025-SCIGS.pdf',
+    source_path: 'F:\\private\\research\\ICIP-2025-SCIGS.en.md',
+    title: 'SCIGS: 3D Gaussians Splatting from A Snapshot Compressive Image',
+    card_flow: ['Answer point', 'Original evidence', 'Open to verify'],
+    binding_status: 'candidate',
+    binding_reason: 'internal binding overlap diagnostic',
+    binding_overlap_terms: ['scigs', '3dgs'],
+    card_quality_flags: ['candidate_only'],
+    card_quality_score: 0.72,
+  }
+  const citeScinerf = {
+    ...citationMeta,
+    num: 2,
+    anchor: 'kb-cite-scinerf-2',
+    source_name: 'CVPR-2024-SCINeRF.pdf',
+    source_path: 'F:\\private\\research\\CVPR-2024-SCINeRF.en.md',
+    title: 'SCINeRF: Neural Radiance Fields from a Snapshot Compressive Image',
+  }
+
+  const cleanMessages = [
+    {
+      id: 201,
+      conversation_id: cleanConv.id,
+      role: 'user',
+      content: '对比 SCINeRF 和 SCIGS 的核心场景表示',
+      created_at: 1_780_000_100,
+      meta: {
+        selected_research_context: {
+          items: [
+            {
+              title: 'SCINeRF',
+              authors: 'Li et al.',
+              year: '2024',
+              sourceName: 'CVPR-2024-SCINeRF',
+            },
+          ],
+        },
+      },
+    },
+    {
+      id: 202,
+      conversation_id: cleanConv.id,
+      role: 'assistant',
+      content: noisyAssistantBody,
+      rendered_body: noisyAssistantBody,
+      rendered_content: noisyAssistantBody,
+      cite_details: [citeScigs, citeScinerf],
+      created_at: 1_780_000_105,
+      meta: {
+        low_confidence: {
+          low_confidence: true,
+          reasons: ['top_hit_score_below_threshold'],
+          candidate_refs: [1, 2],
+        },
+      },
+    },
+  ]
+
+  await injectAllDebugFlags(page)
+  await installAppShellMocks(page, { rootConversations: [cleanConv] })
+  await installSettingsMock(page)
+  await installIdleReferenceMocks(page)
+  await installEmptyCitationShelfMock(page, {
+    scopeId: '__default__',
+    projectId: null,
+  })
+  await page.route(/\/api\/conversations(?:\?.*)?$/, async (route) => fulfillJson(route, [cleanConv]))
+  await page.route(`**/api/conversations/${cleanConv.id}`, async (route) => fulfillJson(route, cleanConv))
+  await page.route(`**/api/conversations/${cleanConv.id}/research-state`, async (route) => fulfillJson(route, { ok: true, state: null }))
+  await page.route(new RegExp(`/api/conversations/${cleanConv.id}/messages(?:\\?.*)?$`), async (route) => fulfillJson(route, cleanMessages))
+  await page.route(`**/api/conversations/${cleanConv.id}/messages_page*`, async (route) => fulfillJson(route, {
+    messages: cleanMessages,
+    has_more_before: false,
+    oldest_loaded_id: 201,
+    newest_loaded_id: 202,
+  }))
+  await page.route(`**/api/references/conversation/${cleanConv.id}`, async (route) => fulfillJson(route, {
+    '201': {
+      display_state: 'suppressed',
+      suppression_reason: 'focus_filter_removed_all',
+      pending: false,
+      hits: [],
+    },
+  }))
+  await page.route('**/api/references/citation-meta', async (route) => fulfillJson(route, citeScigs))
+  await page.route('**/api/references/citation-card-polish', async (route) => fulfillJson(route, citeScigs))
+  await page.route('**/api/references/bibliometrics', async (route) => fulfillJson(route, citeScigs))
+  await page.route('**/api/references/reader/doc', async (route) => fulfillJson(route, {
+    source_name: 'ICIP-2025-SCIGS.pdf',
+    markdown: '# Abstract\n\nFinally, SCIGS extends 3D Gaussian Splatting to dynamic 3D scenes from a single compressed image.',
+    anchors: [],
+    blocks: [],
+    cite_details: [],
+  }))
+
+  await page.goto('/?debug=1')
+  await page.locator('.kb-conv-row', { hasText: cleanConv.title }).click()
+
+  await expect(page.getByText('两条要点如下：')).toBeVisible()
+  const bodyText = await page.locator('body').innerText()
+  expect(bodyText).not.toContain('已核对的原文要点')
+  expect(bodyText).not.toContain('论文摘要的核心主张是')
+  expect(bodyText).not.toContain('[[CITE:')
+  expect(bodyText).not.toContain('kb_page:')
+  expect(bodyText).not.toContain('Lower retrieval confidence')
+  expect(bodyText).not.toContain('检索置信度较低')
+  expect(bodyText).not.toContain(' 路 ')
+  expect(bodyText).toContain('证据边界：')
+
+  // Suppressed empty RefsPanel must not render an empty accordion for ordinary users
+  await expect(page.locator('.kb-refs-panel')).toHaveCount(0)
+
+  // Rescued [1] citation from stripped tail remains rendered and interactive
+  const citeChips = page.locator('.kb-cite-chip')
+  await expect(citeChips).toHaveCount(2)
+  await citeChips.first().click()
+
+  const popover = page.getByTestId('citation-popover')
+  await expect(popover).toBeVisible()
+  await expect(popover.getByTestId('citation-popover-flow')).toHaveCount(0)
+  await expect(popover.getByTestId('citation-popover-binding-status')).toHaveCount(0)
+  await expect(popover.getByTestId('citation-popover-card-quality')).toHaveCount(0)
+
+  await popover.locator('.kb-cite-pop-action-primary').click()
+  await expect(page.locator('.kb-reader-shell-title')).toBeVisible()
+  await expect(page.getByTestId('reader-locate-mode')).toHaveCount(0)
+  await expect(page.getByTestId('reader-locate-resolution')).toHaveCount(0)
+  await expect(page.getByTestId('reader-locate-status')).toHaveCount(0)
+  await expect(page.getByTestId('reader-locate-decision')).toHaveCount(0)
+})

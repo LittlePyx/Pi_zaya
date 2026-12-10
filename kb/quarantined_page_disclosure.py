@@ -142,18 +142,34 @@ def _select_disclosable_hits_for_completed_answer(
     if cited_nums:
         return [hit_list[num - 1] for num in sorted(cited_nums)]
     if len(hit_list) == 1:
-        return hit_list
+        meta_single = hit_list[0].get("meta") if isinstance(hit_list[0].get("meta"), dict) else {}
+        try:
+            if float(meta_single.get("explicit_doc_match_score") or 0.0) > 0.0:
+                return hit_list
+        except Exception:
+            pass
+        return []
     explicit_hits: list[dict[str, Any]] = []
     for hit in hit_list:
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
         try:
             explicit_score = float(meta.get("explicit_doc_match_score") or 0.0)
-            direct_score = float(meta.get("direct_prompt_match_score") or 0.0)
         except Exception:
-            explicit_score, direct_score = 0.0, 0.0
-        if explicit_score > 0.0 or direct_score > 0.0:
+            explicit_score = 0.0
+        if explicit_score > 0.0:
             explicit_hits.append(hit)
     return explicit_hits
+
+
+_SINGLE_PAPER_SCOPES = {"current_paper", "paper_guide", "single_paper"}
+_SELECTED_BASKET_SCOPES = {
+    "selected_sources",
+    "selected",
+    "basket",
+    "shelf",
+    "research_basket",
+    "literature_basket",
+}
 
 
 def collect_excluded_page_sources(
@@ -177,11 +193,13 @@ def collect_excluded_page_sources(
     ctx = scope_context if isinstance(scope_context, dict) else {}
     scope = str(ctx.get("query_scope") or "").strip().lower()
 
-    if scope == "current_paper" or ctx.get("current_source_path") or ctx.get("current_source_name"):
+    if scope in _SINGLE_PAPER_SCOPES or (
+        not scope and (ctx.get("current_source_path") or ctx.get("current_source_name"))
+    ):
         explicit_variants.update(_source_variants(ctx.get("current_source_path")))
         explicit_variants.update(_source_variants(ctx.get("current_source_name")))
 
-    if isinstance(selected_research_context, dict):
+    if scope in _SELECTED_BASKET_SCOPES and isinstance(selected_research_context, dict):
         for item in list(selected_research_context.get("items") or []):
             if not isinstance(item, dict):
                 continue
@@ -190,10 +208,12 @@ def collect_excluded_page_sources(
 
     candidate_variants = set(explicit_variants)
     hit_list = [hit for hit in list(hits or []) if isinstance(hit, dict)]
-    if answer is not None and not explicit_variants:
+    if answer is not None:
         effective_hits = _select_disclosable_hits_for_completed_answer(hit_list, answer)
-    else:
+    elif explicit_variants:
         effective_hits = hit_list
+    else:
+        effective_hits = []
 
     for hit in effective_hits:
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}

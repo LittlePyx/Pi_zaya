@@ -151,13 +151,21 @@ export function SidebarConversationSearchPanel({
                 </span>
               </div>
               {hit.bound_source_name ? (
-                <div className="mt-0.5 truncate text-[10px] opacity-65" title={hit.bound_source_name}>
-                  {hit.bound_source_name}
+                <div
+                  className="mt-0.5 truncate text-[10px] opacity-65"
+                  title={hit.bound_source_name.replace(/\.(?:en\.md|md)$/i, '')}
+                >
+                  {hit.bound_source_name.replace(/\.(?:en\.md|md)$/i, '')}
                 </div>
               ) : null}
               {hit.snippet ? (
                 <div className="mt-0.5 line-clamp-2 text-[11px] leading-snug opacity-75">
-                  {hit.snippet}
+                  {hit.snippet
+                    .replace(/<!--\s*kb_[a-z0-9_]+\s*:[^>]*-->/gi, '')
+                    .replace(/\[\[\s*SUPPORT\s*:[^\]]*\]\]/gi, '')
+                    .replace(/\[\[\s*CITE\s*:[^:\]\n]+:(\d{1,3})\s*\]\]/gi, '[$1]')
+                    .replace(/\s*(?:已核对的原文要点|Source-grounded details?)\s*[:：][\s\S]*$/i, '')
+                    .trim()}
                 </div>
               ) : null}
             </button>
