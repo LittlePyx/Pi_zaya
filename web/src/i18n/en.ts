@@ -2541,4 +2541,7 @@ export const S = {
   reader_block_compare_title: 'Pin to Cross-Paper Figure & Table Pinboard',
   compare_board_title: 'Cross-Paper Figure & Table Pinboard',
   lib_btn_metadata_audit: 'Metadata Audit',
+  lib_btn_citation_graph: 'Citation Graph',
+  reader_pdf_eye_care: 'Eye-Care Dark',
+  reader_pdf_eye_care_title: 'Toggle smart dark-mode filter on PDF page (keeps amber highlight boxes clear)',
 } as const

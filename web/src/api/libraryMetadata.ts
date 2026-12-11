@@ -56,7 +56,50 @@ export interface LibraryMetadataSaveResponse {
   summary: LibraryMetadataAuditSummary
 }
 
+export interface LibraryCitationGraphNode {
+  id: string
+  pdf_name: string
+  display_name: string
+  title: string
+  venue: string
+  year: string
+  doi: string
+  md_exists: boolean
+  in_degree: number
+  out_degree: number
+}
+
+export interface LibraryCitationGraphEdge {
+  citing_pdf: string
+  citing_display_name: string
+  citing_title: string
+  citing_year: string
+  citing_venue: string
+  cited_pdf: string
+  cited_display_name: string
+  cited_title: string
+  cited_year: string
+  cited_venue: string
+  ref_num: number
+  match_method: string
+  citing_page: number
+  citing_heading: string
+  citing_snippet: string
+}
+
+export interface LibraryCitationGraphResponse {
+  ok: boolean
+  summary: {
+    total_papers: number
+    connected_papers: number
+    edge_count: number
+  }
+  nodes: LibraryCitationGraphNode[]
+  edges: LibraryCitationGraphEdge[]
+}
+
 export const libraryMetadataApi = {
+  citationGraph: () => api.get<LibraryCitationGraphResponse>('/api/library/metadata/citation-graph'),
   audit: () => api.get<LibraryMetadataAuditResponse>('/api/library/metadata/audit'),
   enrich: (body: {
     pdf_names?: string[]

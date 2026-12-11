@@ -118,6 +118,11 @@
   width: 960px;
 }
 
+.kb-reader-inline-pdf-img.is-dark-inverted,
+.kb-reader-pdf-page-img.is-dark-inverted {
+  filter: invert(0.9) hue-rotate(180deg) contrast(1.04);
+}
+
 .kb-reader-compare-board-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

@@ -2542,4 +2542,7 @@ export const S = {
   reader_block_compare_title: '加入跨论文图表与公式并排比对板',
   compare_board_title: '跨论文图表与公式并排比对板',
   lib_btn_metadata_audit: '元数据巡检',
+  lib_btn_citation_graph: '库内互引图谱',
+  reader_pdf_eye_care: '护眼反色',
+  reader_pdf_eye_care_title: '切换原 PDF 页深色护眼反色（琥珀色几何证据高亮框保持原色）',
 } as const

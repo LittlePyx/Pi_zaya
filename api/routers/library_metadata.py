@@ -6,6 +6,7 @@ from pydantic import BaseModel, Field
 
 from api.deps import get_settings, load_prefs
 from api.internal_access import require_management_api
+from kb.in_library_citation_graph import build_in_library_citation_graph
 from kb.library_metadata_audit import (
     audit_library_citation_metadata,
     enrich_library_citation_metadata,
@@ -39,6 +40,18 @@ class MetadataSaveBody(BaseModel):
     year: str | None = None
     venue: str | None = None
     doi: str | None = None
+
+
+@router.get("/citation-graph")
+def get_library_citation_graph():
+    settings = get_settings()
+    dirs = _resolved_dirs()
+    return build_in_library_citation_graph(
+        lib_store=_lib_store(),
+        db_dir=settings.db_dir,
+        pdf_dir=dirs.pdf_dir,
+        md_dir=dirs.md_dir,
+    )
 
 
 @router.get("/audit")

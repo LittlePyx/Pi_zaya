@@ -160,6 +160,10 @@ from kb.converter.quality_repair import (
 from kb.converter.structured_indices import rebuild_structured_indices_for_markdown
 from kb.research_note_maintenance import enqueue_research_note_source_recovery
 from kb.llm import DeepSeekChat, is_permanent_llm_auth_error
+from kb.followup_and_unit_policy import (
+    needs_conversational_followup_resolution,
+    resolve_conversational_followup_hint,
+)
 from kb.quarantined_page_disclosure import collect_excluded_page_sources
 from kb.dashscope_reranker import maybe_rerank_hits_with_dashscope
 from kb.library_dual_anchor import enrich_library_hits_with_complementary_passages
@@ -2266,6 +2270,8 @@ def _needs_conversational_source_hint(prompt: str) -> bool:
     q = str(prompt or "").strip()
     if not q:
         return False
+    if needs_conversational_followup_resolution(q):
+        return True
     if _EXPLICIT_DOC_RE.search(q):
         return False
     return bool(_DEICTIC_DOC_RE.search(q))
@@ -2289,7 +2295,13 @@ def _conversational_exact_citation_source_hint(
     return source_hint
 
 
-def _pick_recent_source_hint(*, conv_id: str, user_msg_id: int, chat_store: ChatStore) -> str:
+def _pick_recent_source_hint(
+    *,
+    conv_id: str,
+    user_msg_id: int,
+    chat_store: ChatStore,
+    prompt: str = "",
+) -> str:
     cid = str(conv_id or "").strip()
     if not cid:
         return ""
@@ -2306,24 +2318,12 @@ def _pick_recent_source_hint(*, conv_id: str, user_msg_id: int, chat_store: Chat
         key=lambda x: x[0],
         reverse=True,
     )
-    for _mid, rec in items:
-        hits = rec.get("hits") or []
-        if not isinstance(hits, list):
-            continue
-        for h in hits:
-            if not isinstance(h, dict):
-                continue
-            meta = h.get("meta", {}) or {}
-            src = str(meta.get("source_path") or "").strip()
-            if not src:
-                continue
-            p = Path(src)
-            cand0 = re.sub(r"\.en\.md$", ".pdf", p.name, flags=re.I)
-            cand1 = re.sub(r"\.en$", "", p.stem, flags=re.I)
-            for cand in (cand0, cand1, p.name, p.stem):
-                s = str(cand or "").strip()
-                if s:
-                    return s
+    resolved = resolve_conversational_followup_hint(
+        prompt or "这篇文章",
+        [rec for _mid, rec in items],
+    )
+    if resolved:
+        return resolved
     return ""
 
 
@@ -4997,6 +4997,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 conv_id=conv_id,
                 user_msg_id=cur_user_msg_id,
                 chat_store=chat_store,
+                prompt=prompt,
             )
             if inferred_source_hint:
                 retrieval_prompt = _augment_prompt_with_source_hint(retrieval_prompt, inferred_source_hint)

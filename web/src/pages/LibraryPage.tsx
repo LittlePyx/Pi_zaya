@@ -11,6 +11,7 @@ import {
   Alert,
 } from 'antd'
 import {
+  DeploymentUnitOutlined,
   FileSearchOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
@@ -53,6 +54,8 @@ import { LibraryQualityOverviewPanels } from './library/LibraryQualityOverviewPa
 import { LibraryQualityCenter } from './library/LibraryQualityCenter'
 import { LibraryQualityPageCompareModal } from './library/LibraryQualityPageCompareModal'
 import { LibraryMetadataAuditModal } from './library/LibraryMetadataAuditModal'
+import { LibraryCitationGraphModal } from './library/LibraryCitationGraphModal'
+import { LibrarySavedViewsBar } from './library/LibrarySavedViewsBar'
 import { LibraryDirectorySettings } from './library/LibraryDirectorySettings'
 import { LibraryUploadIntake } from './library/LibraryUploadIntake'
 import { LibraryUploadDraftWorkbench } from './library/LibraryUploadDraftWorkbench'
@@ -191,6 +194,7 @@ export default function LibraryPage() {
   const [firstRunAdvancedOpen, setFirstRunAdvancedOpen] = useState(false)
   const [comparePagesItem, setComparePagesItem] = useState<LibraryFileItem | null>(null)
   const [metadataAuditOpen, setMetadataAuditOpen] = useState(false)
+  const [citationGraphOpen, setCitationGraphOpen] = useState(false)
   const {
     directoriesConfigured,
     dirDirty,
@@ -374,6 +378,7 @@ export default function LibraryPage() {
     setFileKeyword,
     setOnlyQualityIssues,
     setOnlySuggested,
+    setOnlyUnclassified,
     setOnlyUnread,
     setPaperCategoryFilter,
     setPaperTagFilter,
@@ -1620,6 +1625,14 @@ export default function LibraryPage() {
         <Space wrap className="kb-lib-head-actions">
           <Button
             className="kb-lib-head-btn"
+            icon={<DeploymentUnitOutlined />}
+            onClick={() => setCitationGraphOpen(true)}
+            data-testid="library-open-citation-graph"
+          >
+            {S.lib_btn_citation_graph || '库内互引图谱'}
+          </Button>
+          <Button
+            className="kb-lib-head-btn"
             icon={<FileSearchOutlined />}
             onClick={() => setMetadataAuditOpen(true)}
             data-testid="library-open-metadata-audit"
@@ -1908,6 +1921,27 @@ export default function LibraryPage() {
         onClearQualityHistoryFocus={() => setQualityHistoryFocusNames([])}
       /> : null}
 
+      {advancedLibraryToolsVisible ? (
+        <LibrarySavedViewsBar
+          fileKeyword={fileKeyword}
+          paperCategoryFilter={paperCategoryFilter}
+          paperTagFilter={paperTagFilter}
+          readingStatusFilter={readingStatusFilter}
+          onlyUnread={onlyUnread}
+          onlyUnclassified={onlyUnclassified}
+          onlySuggested={onlySuggested}
+          onApplyView={(view) => {
+            setFileKeyword(view.fileKeyword)
+            setPaperCategoryFilter(view.paperCategoryFilter)
+            setPaperTagFilter(view.paperTagFilter)
+            setReadingStatusFilter(view.readingStatusFilter)
+            setOnlyUnread(view.onlyUnread)
+            setOnlyUnclassified(view.onlyUnclassified)
+            setOnlySuggested(view.onlySuggested)
+          }}
+        />
+      ) : null}
+
       {advancedLibraryToolsVisible ? <LibraryBatchSelectionBar
         visible={browseMode === 'list'}
         S={S}
@@ -2020,6 +2054,15 @@ export default function LibraryPage() {
         open={metadataAuditOpen}
         onClose={() => setMetadataAuditOpen(false)}
         onSaved={() => { void store.loadFiles(scope) }}
+      />
+
+      <LibraryCitationGraphModal
+        open={citationGraphOpen}
+        onClose={() => setCitationGraphOpen(false)}
+        onOpenPaperByName={(pdfName) => {
+          const found = store.files.find((f) => f.name === pdfName)
+          if (found) void handleStartPaperGuide(found)
+        }}
       />
     </div>
   )

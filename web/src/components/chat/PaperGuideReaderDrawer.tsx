@@ -34,6 +34,7 @@ import {
 } from './reader/ReaderBlockInspectorModal'
 import type { ReaderPinnedBlock } from './reader/ReaderPinnedBlockDock'
 import { ReaderInlinePdfPane, type ReaderContentViewMode } from './reader/ReaderInlinePdfPane'
+import { useReaderKeyboardShortcuts } from './reader/useReaderKeyboardShortcuts'
 import { CrossPaperCompareBoardModal } from './reader/CrossPaperCompareBoardModal'
 import { ReaderResearchNoteCaptureModal } from './ReaderResearchNoteCaptureModal'
 import { type CompareBoardItem, useCompareBoardStore } from '../../stores/compareBoardStore'
@@ -934,6 +935,21 @@ export function PaperGuideReaderDrawer({
       window.clearTimeout(timer)
     }
   }, [open, drawerReady, locateRequestId, sourcePath, isInlinePresentation])
+
+  useReaderKeyboardShortcuts({
+    enabled: open,
+    modalBlocking: Boolean(inspectorTarget || researchNoteCapture || compareBoardOpen),
+    hasSourcePath: Boolean(sourcePath),
+    viewMode,
+    onChangeViewMode: setViewMode,
+    canGoNextEvidence,
+    canGoPrevEvidence,
+    onGoNextEvidence: goNextEvidence,
+    onGoPrevEvidence: goPrevEvidence,
+    hasOutline,
+    onToggleOutline: toggleOutline,
+    onReturnToEvidence: returnToEvidence,
+  })
 
   const panel = (
     <PaperGuideReaderPanel

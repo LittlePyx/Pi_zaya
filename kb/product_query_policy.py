@@ -5,6 +5,7 @@ import re
 from dataclasses import replace
 
 from .candidate_retriever import CandidateRetriever
+from .followup_and_unit_policy import expand_math_and_unit_equivalents
 from .retriever import query_excludes_table_metrics, query_prefers_prose_over_table_metrics
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .runtime_cache import cache_get, cache_set
@@ -868,6 +869,9 @@ def deterministic_query_variants(prompt_text: str) -> list[str]:
             "wavelengths outside FPA technology high frame rates three dimensions "
             "hazardous gas leaks autonomous vehicles camera architecture review"
         )
+
+    for math_unit_variant in expand_math_and_unit_equivalents(q):
+        add(math_unit_variant)
 
     # A mixed-language comparison can name multiple methods while the compact
     # translation fallback keeps only one of them.  When no more specific

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Alert, Button, Empty, Space, Spin, Tag } from 'antd'
-import { AimOutlined, LeftOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
+import { AimOutlined, BulbOutlined, LeftOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
 import { figuresApi, type SourcePdfPageInfo } from '../../../api/figures'
+import { usePdfEyeCareDarkFilter } from './useReaderKeyboardShortcuts'
 import { useT } from '../../../i18n'
 
 export type ReaderContentViewMode = 'markdown' | 'pdf' | 'split'
@@ -27,6 +28,7 @@ export function ReaderInlinePdfPane({
   const [activePage, setActivePage] = useState(() => Math.max(1, Math.floor(page || 1)))
   const [hdZoom, setHdZoom] = useState(false)
   const [showHighlights, setShowHighlights] = useState(true)
+  const [eyeCareDark, toggleEyeCareDark] = usePdfEyeCareDarkFilter()
   const [pageInfo, setPageInfo] = useState<SourcePdfPageInfo | null>(null)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -166,6 +168,17 @@ export function ReaderInlinePdfPane({
           ) : null}
           <Button
             size="small"
+            type={eyeCareDark ? 'primary' : 'default'}
+            ghost={eyeCareDark}
+            icon={<BulbOutlined />}
+            onClick={toggleEyeCareDark}
+            title={S.reader_pdf_eye_care_title || '切换原 PDF 页深色护眼反色（高亮框不失真）'}
+            data-testid="reader-inline-pdf-invert"
+          >
+            {compact ? '' : (S.reader_pdf_eye_care || '护眼反色')}
+          </Button>
+          <Button
+            size="small"
             icon={hdZoom ? <ZoomOutOutlined /> : <ZoomInOutlined />}
             onClick={() => setHdZoom((v) => !v)}
             data-testid="reader-inline-pdf-zoom"
@@ -196,7 +209,7 @@ export function ReaderInlinePdfPane({
             <img
               src={blobUrl}
               alt={`PDF page ${activePage}`}
-              className="kb-reader-inline-pdf-img"
+              className={`kb-reader-inline-pdf-img ${eyeCareDark ? 'is-dark-inverted' : ''}`}
               data-testid="reader-inline-pdf-image"
             />
             {showHighlights && boxes.length > 0 ? (

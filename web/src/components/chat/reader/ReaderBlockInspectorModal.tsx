@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Empty, Modal, Space, Spin, Tag } from 'antd'
-import { AimOutlined, EyeOutlined, FilePdfOutlined, LeftOutlined, MessageOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
+import { AimOutlined, BulbOutlined, EyeOutlined, FilePdfOutlined, LeftOutlined, MessageOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
 import { figuresApi, type InspectedCitationFigure, type SourcePdfPageInfo } from '../../../api/figures'
+import { usePdfEyeCareDarkFilter } from './useReaderKeyboardShortcuts'
 import { useT } from '../../../i18n'
 
 export interface ReaderInspectableBlock {
@@ -35,6 +36,7 @@ export function ReaderBlockInspectorModal({
   const [anchorPage, setAnchorPage] = useState(1)
   const [hdZoom, setHdZoom] = useState(false)
   const [showHighlightBoxes, setShowHighlightBoxes] = useState(true)
+  const [eyeCareDark, toggleEyeCareDark] = usePdfEyeCareDarkFilter()
   const [pageInfo, setPageInfo] = useState<SourcePdfPageInfo | null>(null)
   const [pageLoading, setPageLoading] = useState(false)
   const [pageBlobUrl, setPageBlobUrl] = useState('')
@@ -241,6 +243,16 @@ export function ReaderBlockInspectorModal({
                   </Button>
                   <Button
                     size="small"
+                    type={eyeCareDark ? 'primary' : 'default'}
+                    ghost={eyeCareDark}
+                    icon={<BulbOutlined />}
+                    onClick={toggleEyeCareDark}
+                    data-testid="reader-pdf-invert-toggle"
+                  >
+                    {S.reader_pdf_eye_care || '护眼反色'}
+                  </Button>
+                  <Button
+                    size="small"
                     icon={hdZoom ? <ZoomOutOutlined /> : <ZoomInOutlined />}
                     onClick={() => setHdZoom((z) => !z)}
                     data-testid="reader-pdf-zoom-toggle"
@@ -327,7 +339,7 @@ export function ReaderBlockInspectorModal({
                     <img
                       src={pageBlobUrl}
                       alt={`${target.sourceName} p.${currentPage}`}
-                      className="kb-reader-pdf-page-img"
+                      className={`kb-reader-pdf-page-img ${eyeCareDark ? 'is-dark-inverted' : ''}`}
                       data-testid="reader-pdf-page-image"
                     />
                     {showHighlightBoxes && highlightBoxes.length > 0 ? (
