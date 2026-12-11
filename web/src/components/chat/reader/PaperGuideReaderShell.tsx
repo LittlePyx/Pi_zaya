@@ -5,6 +5,7 @@ import { ExportOutlined } from '@ant-design/icons'
 interface PaperGuideReaderShellProps {
   open: boolean
   isInlinePresentation: boolean
+  isSplitMode?: boolean
   surface?: 'dock' | 'page'
   title: string
   titleTooltip?: string
@@ -21,6 +22,7 @@ interface PaperGuideReaderShellProps {
 export function PaperGuideReaderShell({
   open,
   isInlinePresentation,
+  isSplitMode = false,
   surface = 'dock',
   title,
   titleTooltip,
@@ -81,7 +83,7 @@ export function PaperGuideReaderShell({
   return (
     <Drawer
       open={open}
-      size={560}
+      width={isSplitMode ? 'min(920px, 88vw)' : 560}
       mask={false}
       title={title}
       extra={onOpenStandalone ? (

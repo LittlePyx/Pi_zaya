@@ -22,6 +22,26 @@ _QUANT_OR_SETUP_FACET_RE = re.compile(
     r"(?i)(?:指标|分辨率|景深|帧率|速度|阈值|效率|多少|几倍|提升|型号|探测器|调制器|"
     r"\bresolution\b|\bdepth\s+of\s+field\b|\bframe\s+rate\b|\bfps\b|\bpsnr\b|\bssim\b|\bthreshold\b|\bsetup\b)"
 )
+_EXPERIMENT_CONCLUSION_FACET_RE = re.compile(
+    r"(?i)(?:实验结论|实验结果|什么条件下.{0,16}(?:更推荐|更适合|更优|更好)|何时(?:推荐|选择|更优)|"
+    r"定量对比|实验对比|对比结果|"
+    r"\bexperimental\s+(?:results?|conclusions?|comparison)\b|\bwhen\s+to\s+(?:use|choose|prefer)\b|"
+    r"\bunder\s+what\s+conditions?\b.*\b(?:prefer|recommend|better)\b)"
+)
+_TABLE_QUERY_INTENT_RE = re.compile(
+    r"(?i)(?:\btable\s*\d+\b|实验表|表格|表\s*\d+|\bpsnr\b|\bssim\b|定量对比|定量数值|定量结果)"
+)
+_BEGINNER_OVERVIEW_RE = re.compile(
+    r"(?i)(?:初学者|刚接触|入门|小白|通俗解释|通俗讲|什么是[^，。？?\n]{2,26}[？?]|"
+    r"\bbeginner\b|\bplain\s+language\b|\bintuitive\s+introduction\b)"
+)
+_REVIEW_OR_FOUNDATION_SOURCE_RE = re.compile(
+    r"(?i)(?:\breview\b|\bsurvey\b|principles[-_\s]+and[-_\s]+prospects|12[-_\s]+years[-_\s]+on|"
+    r"advances[-_\s]+and[-_\s]+challenges|via[-_\s]+compressive[-_\s]+sampling)"
+)
+_STANDALONE_TABLE_CAPTION_RE = re.compile(
+    r"(?i)^\s*\*{0,2}\s*table\s*(\d+)\b"
+)
 _BACKMATTER_SKIP_RE = re.compile(
     r"(?i)(?:^|\s)(?:references?|bibliography|works\s+cited|acknowledg(?:e)?ments?|funding|"
     r"author\s+contributions?|competing\s+interests?|data(?:\s+and\s+code)?\s+availability|"
@@ -190,6 +210,85 @@ _ANAPHORIC_CHILD_START_RE = re.compile(
 )
 
 
+def _find_full_table_markdown(
+    *,
+    blocks: list[dict[str, Any]],
+    excluded_pages: set[int],
+    table_blk_id: str = "",
+    table_num: int = 0,
+    q_tokens: set[str] | None = None,
+) -> tuple[dict[str, Any] | None, str]:
+    q_toks = q_tokens or set()
+    chosen_idx = -1
+
+    if table_blk_id:
+        for i, b in enumerate(blocks):
+            if str(b.get("block_id") or "").strip() == table_blk_id and not _block_overlaps_excluded_pages(b, excluded_pages):
+                if str(b.get("kind") or "").strip().lower() == "table" or str(b.get("raw_text") or "").count("|") >= 6:
+                    chosen_idx = i
+                    break
+
+    if chosen_idx < 0 and table_num > 0:
+        cap_re = re.compile(rf"(?i)^\s*\**table\s*{table_num}\b")
+        for i, b in enumerate(blocks):
+            if _block_overlaps_excluded_pages(b, excluded_pages):
+                continue
+            raw = str(b.get("raw_text") or b.get("text") or "").strip()
+            kind = str(b.get("kind") or "").strip().lower()
+            if (kind == "table" or raw.count("|") >= 6) and re.search(rf"(?i)\btable\s*{table_num}\b", raw):
+                chosen_idx = i
+                break
+            if cap_re.search(raw):
+                for nb_off in (1, -1, 2):
+                    j = i + nb_off
+                    if 0 <= j < len(blocks) and not _block_overlaps_excluded_pages(blocks[j], excluded_pages):
+                        nb_raw = str(blocks[j].get("raw_text") or blocks[j].get("text") or "").strip()
+                        if str(blocks[j].get("kind") or "").strip().lower() == "table" or nb_raw.count("|") >= 6:
+                            chosen_idx = j
+                            break
+                if chosen_idx >= 0:
+                    break
+
+    if chosen_idx < 0 and q_toks:
+        best_sc = 0.0
+        for i, b in enumerate(blocks):
+            if _block_overlaps_excluded_pages(b, excluded_pages):
+                continue
+            raw = str(b.get("raw_text") or b.get("text") or "").strip()
+            if (str(b.get("kind") or "").strip().lower() != "table" and raw.count("|") < 6) or len(raw) > 3600:
+                continue
+            neighbor_cap = ""
+            if i > 0:
+                prev_raw = str(blocks[i - 1].get("raw_text") or "").strip()
+                if _STANDALONE_TABLE_CAPTION_RE.match(prev_raw):
+                    neighbor_cap = prev_raw
+            surface = f"{neighbor_cap} {b.get('heading_path') or ''} {raw[:1200]}"
+            toks = {t.lower() for t in tokenize(surface) if len(t) >= 2}
+            sc = 2.0 * len(q_toks & toks)
+            if any(m in surface.lower() for m in ("psnr", "ssim", "average", "mean")):
+                sc += 3.5
+            if sc > best_sc:
+                best_sc = sc
+                chosen_idx = i
+
+    if chosen_idx < 0:
+        return None, ""
+    tbl_blk = blocks[chosen_idx]
+    tbl_raw = str(tbl_blk.get("raw_text") or tbl_blk.get("text") or "").strip()
+    if not tbl_raw or len(tbl_raw) > 3600:
+        return None, ""
+    caption_prefix = ""
+    for off in (-1, 1):
+        j = chosen_idx + off
+        if 0 <= j < len(blocks) and not _block_overlaps_excluded_pages(blocks[j], excluded_pages):
+            c_raw = str(blocks[j].get("raw_text") or blocks[j].get("text") or "").strip()
+            if _STANDALONE_TABLE_CAPTION_RE.match(c_raw) and len(c_raw) <= 360 and c_raw not in tbl_raw:
+                caption_prefix = c_raw
+                break
+    combined = f"{caption_prefix}\n{tbl_raw}".strip() if caption_prefix else tbl_raw
+    return tbl_blk, combined
+
+
 def _enrich_table_hit_with_section_context(
     hit: dict[str, Any],
     *,
@@ -199,6 +298,10 @@ def _enrich_table_hit_with_section_context(
 ) -> dict[str, Any]:
     meta = dict(hit.get("meta") or {})
     table_num = int(meta.get("table_number") or 0)
+    if table_num <= 0:
+        m_num = re.search(r"(?i)\btable\s*(\d+)\b", str(hit.get("text") or ""))
+        if m_num:
+            table_num = int(m_num.group(1))
     table_blk_id = str(meta.get("table_block_id") or meta.get("block_id") or "").strip()
     target_h_norm = normalize_match_text(str(meta.get("heading_path") or ""))
     table_pos = next(
@@ -206,6 +309,14 @@ def _enrich_table_hit_with_section_context(
         -1,
     )
     table_ref_re = re.compile(rf"(?i)\btable\s*{table_num}\b") if table_num > 0 else None
+
+    _tbl_blk, full_tbl_md = _find_full_table_markdown(
+        blocks=blocks,
+        excluded_pages=excluded_pages,
+        table_blk_id=table_blk_id,
+        table_num=table_num,
+        q_tokens=q_tokens,
+    )
 
     best_txt = ""
     best_sc = 0.0
@@ -237,14 +348,23 @@ def _enrich_table_hit_with_section_context(
             best_sc = sc
             best_txt = raw_txt
 
-    if not best_txt or best_sc < 7.5:
-        return hit
     cur_txt = str(hit.get("text") or "").strip()
-    snippets = [s for s in [cur_txt, best_txt] if s]
-    meta["parent_context_passage"] = best_txt
+    has_section_ctx = bool(best_txt and best_sc >= 7.5)
+    has_full_tbl = bool(full_tbl_md and full_tbl_md not in cur_txt)
+    if not has_section_ctx and not has_full_tbl:
+        return hit
+
+    enriched_text = cur_txt
+    if has_full_tbl:
+        enriched_text = f"{cur_txt}\n\n{full_tbl_md}".strip() if cur_txt else full_tbl_md
+        meta["full_table_markdown"] = full_tbl_md
+        meta["whole_table_packed"] = True
+    snippets = [s for s in [cur_txt, full_tbl_md if has_full_tbl else "", best_txt if has_section_ctx else ""] if s]
+    if has_section_ctx:
+        meta["parent_context_passage"] = best_txt
     meta["ref_show_snippets"] = snippets
     meta["ref_snippets"] = snippets
-    return {**hit, "meta": meta}
+    return {**hit, "text": enriched_text, "meta": meta}
 
 
 def _find_parent_or_definition_neighbor(
@@ -306,6 +426,35 @@ def _find_parent_or_definition_neighbor(
     return best_nb
 
 
+def _promote_beginner_overview_hits(hits: list[dict[str, Any]], prompt: str) -> list[dict[str, Any]]:
+    if len(hits) <= 1 or not _BEGINNER_OVERVIEW_RE.search(prompt):
+        return hits
+    if any(
+        float(((h.get("meta") or {}) if isinstance(h.get("meta"), dict) else {}).get("explicit_doc_match_score") or 0.0) >= 7.5
+        for h in hits
+    ):
+        return hits
+
+    def _overview_rank(idx_and_hit: tuple[int, dict[str, Any]]) -> tuple[int, int]:
+        idx, h = idx_and_hit
+        meta = h.get("meta") if isinstance(h.get("meta"), dict) else {}
+        src = str(meta.get("source_path") or meta.get("source_name") or "")
+        hd = str(meta.get("heading_path") or "").lower()
+        is_review = bool(_REVIEW_OR_FOUNDATION_SOURCE_RE.search(src))
+        is_ablation_or_exp = any(k in hd for k in ("ablation", "experiment", "dataset", "4.3", "4.4"))
+        if is_review and not is_ablation_or_exp:
+            bucket = 0
+        elif is_review:
+            bucket = 1
+        elif not is_ablation_or_exp:
+            bucket = 2
+        else:
+            bucket = 3
+        return (bucket, idx)
+
+    return [h for _, h in sorted(enumerate(hits), key=_overview_rank)]
+
+
 def enrich_library_hits_with_complementary_passages(
     answer_hits: list[dict[str, Any]],
     *,
@@ -319,9 +468,14 @@ def enrich_library_hits_with_complementary_passages(
         return hits
     q = str(prompt or "").strip()
     hits = _focus_explicitly_named_library_hits(hits, q)
+    hits = _promote_beginner_overview_hits(hits, q)
     wants_limits = bool(_LIMITS_FACET_RE.search(q))
     wants_both_pros_and_cons = bool(_PROS_AND_CONS_BOTH_RE.search(q))
+    wants_exp_conclusion = bool(_EXPERIMENT_CONCLUSION_FACET_RE.search(q))
+    wants_table_query = bool(_TABLE_QUERY_INTENT_RE.search(q))
     wants_quant_or_setup = bool(_CONCEPT_FACET_RE.search(q) and _QUANT_OR_SETUP_FACET_RE.search(q))
+    explicit_tbl_m = re.search(r"(?i)(?:\btable\s*|表\s*)(\d+)\b", q)
+    explicit_tbl_num = int(explicit_tbl_m.group(1)) if explicit_tbl_m else 0
 
     query_surface = " ".join([q, *(str(v or "") for v in (query_variants or [])[:4])])
     q_tokens = {
@@ -354,23 +508,28 @@ def enrich_library_hits_with_complementary_passages(
             out.append(hit)
             continue
 
-        if str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}:
-            out.append(
-                _enrich_table_hit_with_section_context(
-                    hit,
-                    blocks=blocks,
-                    excluded_pages=excluded_pages,
-                    q_tokens=q_tokens,
-                )
+        cur_txt_raw = str(hit.get("text") or "").strip()
+        cap_m = _STANDALONE_TABLE_CAPTION_RE.match(cur_txt_raw)
+        if str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"} or (
+            (cap_m or wants_table_query) and cur_txt_raw.count("|") < 6
+        ):
+            hint_tbl_num = int(meta.get("table_number") or 0) or (int(cap_m.group(1)) if cap_m else explicit_tbl_num)
+            tbl_enriched = _enrich_table_hit_with_section_context(
+                {**hit, "meta": {**meta, **({"table_number": hint_tbl_num} if hint_tbl_num > 0 else {})}},
+                blocks=blocks,
+                excluded_pages=excluded_pages,
+                q_tokens=q_tokens,
             )
-            continue
+            if (tbl_enriched.get("meta") or {}).get("whole_table_packed") or str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}:
+                out.append(tbl_enriched)
+                continue
 
         primary_blk = _match_primary_block(hit, blocks, excluded_pages)
         if primary_blk is None or not all(primary_blk.get(k) for k in ("block_id", "anchor_id", "page_start")):
             out.append(hit)
             continue
 
-        if not (wants_limits or wants_quant_or_setup):
+        if not (wants_limits or wants_quant_or_setup or wants_exp_conclusion):
             parent_nb = _find_parent_or_definition_neighbor(
                 primary_blk=primary_blk,
                 blocks=blocks,
@@ -418,6 +577,10 @@ def enrich_library_hits_with_complementary_passages(
                     continue
             elif wants_both_pros_and_cons and primary_pros_cues == 0 and primary_limit_cues == 0:
                 replace_neutral_primary_with_pros = True
+        elif wants_exp_conclusion:
+            if any(k in primary_h_norm for k in ("conclusion", "discussion", "experiment", "result", "evaluation")):
+                out.append(hit)
+                continue
         elif wants_quant_or_setup:
             if not any(k in primary_h_norm for k in ("abstract", "introduction")):
                 out.append(hit)
@@ -469,6 +632,20 @@ def enrich_library_hits_with_complementary_passages(
                 sc += min(17.5, 4.0 * cue_hits)
                 if cue_hits == 0 and not any(k in h_norm for k in ("limitation", "challenge", "conclusion")):
                     continue
+            elif wants_exp_conclusion:
+                if any(k in h_norm for k in ("conclusion", "summary", "discussion")):
+                    sc += 14.0
+                elif any(k in h_norm for k in ("experiment", "result", "evaluation", "comparison of experiment")):
+                    sc += 11.5
+                else:
+                    continue
+                exp_cues = len(
+                    re.findall(
+                        r"(?i)\b(?:better|outperform|superior|prefer|suitable|recommend|advantage|noise|sampling|efficiency|quality|robust)\b",
+                        raw_txt,
+                    )
+                )
+                sc += min(12.0, 2.2 * exp_cues)
             else:
                 if any(k in h_norm for k in ("result", "experiment", "evaluation", "performance", "setup", "method", "discussion")):
                     sc += 9.5

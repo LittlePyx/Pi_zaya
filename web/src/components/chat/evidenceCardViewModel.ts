@@ -58,6 +58,7 @@ export function previewEvidenceText(value: string, maxLen = 260): string {
 export function previewClaimText(value: string, maxLen = 140): string {
   const text = cleanCitationDisplayText(value)
     .replace(/\s*\[[Rr]?\d{1,4}]\s*/g, ' ')
+    .replace(/(?<=[\u4e00-\u9fff）)])\s+\d{1,2}(?=\s*[。！？；，]|$)/g, '')
     .replace(/\s+/g, ' ')
     .replace(/^\s*(?:\d{1,3}[.)\u3001\uff0e]|[-*\u2022])\s*/, '')
     .trim()

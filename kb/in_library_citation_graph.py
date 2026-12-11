@@ -7,7 +7,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from kb.citation_meta import _clean_doi, title_similarity
+from kb.citation_meta import _clean_doi, normalize_title_for_match, title_similarity
 from kb.file_ops import _list_pdf_paths_fast, _resolve_md_output_paths
 from kb.library_metadata_audit import infer_local_citation_suggestions
 from kb.library_store import LibraryStore
@@ -256,14 +256,34 @@ def build_in_library_citation_graph(
             if ref_doi and ref_doi in doi_to_stem:
                 cand_stem = doi_to_stem[ref_doi]
                 if cand_stem != citing_stem:
-                    cand_year = nodes_by_stem[cand_stem].get("year_int")
-                    if not (citing_year and cand_year and cand_year > citing_year + 1):
+                    cand_node = nodes_by_stem[cand_stem]
+                    cand_year = cand_node.get("year_int")
+                    year_ok = not (
+                        (citing_year and cand_year and cand_year > citing_year + 1)
+                        or (ref_year and cand_year and abs(ref_year - cand_year) > 1)
+                    )
+                    # Guard against polluted Crossref DOIs stored on an unrelated reference:
+                    # unless the DOI string literally appears in the raw bibliography entry,
+                    # require reasonable title/text similarity with the candidate paper.
+                    doi_in_raw = ref_doi in ref_raw.lower()
+                    title_check_basis = ref_title or ref_raw
+                    title_ok = doi_in_raw or (
+                        bool(title_check_basis)
+                        and max(
+                            title_similarity(ref_title, cand_node["title"]) if ref_title else 0.0,
+                            title_similarity(ref_raw, cand_node["title"]) if ref_raw else 0.0,
+                        )
+                        >= 0.45
+                    )
+                    if year_ok and title_ok:
                         matched_stem = cand_stem
                         match_method = "doi"
 
-            if not matched_stem and ref_title and len(ref_title) >= 12:
+            if not matched_stem and (ref_title or ref_raw):
                 best_sim = 0.0
                 best_stem = ""
+                raw_norm = f" {normalize_title_for_match(ref_raw)} " if ref_raw else ""
+                clean_ref_sub = re.sub(r"^[A-Za-z0-9\-+]{2,14}\s*:\s*", "", ref_title).strip() if ref_title else ""
                 for cand_stem, cand_node in nodes_by_stem.items():
                     if cand_stem == citing_stem:
                         continue
@@ -272,7 +292,19 @@ def build_in_library_citation_graph(
                         continue
                     if ref_year and cand_year and abs(ref_year - cand_year) > 1:
                         continue
-                    sim = title_similarity(ref_title, cand_node["title"])
+                    cand_title = str(cand_node["title"] or "")
+                    cand_sub = re.sub(r"^[A-Za-z0-9\-+]{2,14}\s*:\s*", "", cand_title).strip()
+                    sim = 0.0
+                    if ref_title and len(ref_title) >= 12:
+                        sim = title_similarity(ref_title, cand_title)
+                        if clean_ref_sub and cand_sub and len(cand_sub) >= 18:
+                            sim = max(sim, title_similarity(clean_ref_sub, cand_sub))
+                    # Fallback when Crossref reference_order backfilled the wrong title field,
+                    # while the PDF's literal raw reference text contains the full paper title verbatim.
+                    if sim < 0.90 and raw_norm:
+                        cand_norm = normalize_title_for_match(cand_title)
+                        if len(cand_norm) >= 28 and len(cand_norm.split()) >= 5 and f" {cand_norm} " in raw_norm:
+                            sim = 0.96
                     if sim >= 0.90 and sim > best_sim:
                         best_sim = sim
                         best_stem = cand_stem

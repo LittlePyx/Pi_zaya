@@ -296,7 +296,10 @@ def translate_query_for_search(settings, prompt_text: str) -> str | None:
         ("并列", "tie"),
         ("代表性应用", "representative applications"),
         ("哪些应用", "applications"),
+        ("应用场景", "applications"),
         ("什么场景", "use cases"),
+        ("初学者", "review principles overview"),
+        ("通俗解释", "principles overview"),
         ("综述", "review"),
     ]
     ascii_terms = [

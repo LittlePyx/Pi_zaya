@@ -4,10 +4,84 @@ from functools import lru_cache
 import json
 from pathlib import Path
 import re
+import sqlite3
 from typing import Any, Mapping
 
-from kb.citation_meta import normalize_title_for_match
+from kb.citation_meta import normalize_title_for_match, title_similarity
 from kb.reference_index import CROSSREF_CACHE_FILE_NAME, INDEX_FILE_NAME
+
+_JOURNAL_DOI_PREFIX_RE = re.compile(
+    r"^10\.(?:1038|1126|1364|1002|1016|1021|1039|1063|1088|1103|1073)/",
+    flags=re.IGNORECASE,
+)
+_CORRUPT_VENUE_CITY_PUB_RE = re.compile(
+    r"^[A-Z][A-Za-z .'-]+,\s*[A-Z]{2,}(?:,\s*[A-Z]{2,})?\s*:\s*(?:IEEE|ACM|Springer|SPIE)\b",
+)
+_CORRUPT_AUTHORS_RE = re.compile(
+    r"\b(?:In\s+Proceedings\s+of|Conference\s+on|Journal\s+of|Transactions\s+on|pp\.\s*\d)\b",
+    flags=re.IGNORECASE,
+)
+
+
+def _load_library_db_meta_map(lib_db_path: Path) -> dict[str, dict[str, Any]]:
+    try:
+        st = lib_db_path.stat()
+    except OSError:
+        return {}
+    return _load_library_db_meta_map_cached(str(lib_db_path.resolve()), int(st.st_mtime_ns), int(st.st_size))
+
+
+@lru_cache(maxsize=8)
+def _load_library_db_meta_map_cached(path_str: str, _mtime_ns: int, _size: int) -> dict[str, dict[str, Any]]:
+    out: dict[str, dict[str, Any]] = {}
+    try:
+        conn = sqlite3.connect(path_str)
+        rows = conn.execute("SELECT path, citation_meta FROM pdf_files").fetchall()
+        conn.close()
+    except Exception:
+        return {}
+    for raw_path, raw_meta in rows:
+        key = source_identity_key(raw_path)
+        if not key or not raw_meta:
+            continue
+        try:
+            parsed = json.loads(raw_meta)
+        except Exception:
+            continue
+        if isinstance(parsed, dict) and parsed:
+            out[key] = public_citation_meta(parsed)
+            storage_key = source_identity_key(parsed.get("_kb_storage_filename"))
+            if storage_key:
+                out[storage_key] = out[key]
+            full_key = source_identity_key(parsed.get("_kb_display_full_name"))
+            if full_key:
+                out[full_key] = out[key]
+    return out
+
+
+def _sanitize_cached_source_meta(
+    cached: dict[str, Any],
+    *,
+    expected_title: str,
+    doi: str,
+) -> dict[str, Any]:
+    if not cached:
+        return {}
+    clean = dict(cached)
+    cand_title = str(clean.get("title") or "").strip()
+    if expected_title and len(expected_title) >= 18 and cand_title and "..." not in expected_title:
+        if title_similarity(cand_title, expected_title) < 0.62:
+            # A polluted Crossref cache entry for a bibliography fragment must not
+            # overwrite the source document's own title, authors, or venue.
+            for bad_field in ("title", "authors", "venue", "pages", "volume", "issue"):
+                clean.pop(bad_field, None)
+    authors_val = str(clean.get("authors") or "").strip()
+    if authors_val and _CORRUPT_AUTHORS_RE.search(authors_val):
+        clean.pop("authors", None)
+    venue_val = str(clean.get("venue") or "").strip()
+    if venue_val and _CORRUPT_VENUE_CITY_PUB_RE.match(venue_val) and _JOURNAL_DOI_PREFIX_RE.match(str(doi or "")):
+        clean.pop("venue", None)
+    return clean
 
 
 PUBLIC_CITATION_META_FIELDS = (
@@ -105,11 +179,35 @@ def load_local_source_citation_meta(
     if year_hint:
         inferred["year"] = year_hint
 
+    lib_meta: dict[str, Any] = {}
+    for candidate_db in (root.parent / "library.sqlite3", root / "library.sqlite3"):
+        if candidate_db.is_file():
+            lib_map = _load_library_db_meta_map(candidate_db)
+            for ident in (
+                source_identity_key(source_path),
+                source_identity_key(source_name),
+                source_identity_key(doc.get("name")),
+                source_identity_key(doc.get("path")),
+            ):
+                if ident and ident in lib_map:
+                    lib_meta = dict(lib_map[ident])
+                    break
+            if lib_meta:
+                break
+
+    expected_title = str(lib_meta.get("title") or inferred_title or "").strip()
+    cached = _sanitize_cached_source_meta(
+        cached,
+        expected_title=expected_title,
+        doi=doi or str(lib_meta.get("doi") or ""),
+    )
+
     # Filename/index hints are already the local source's persisted identity.
-    # Keep them as a trustworthy offline fallback while allowing canonical
-    # cache records and explicit source fields to override them.
+    # Keep them as a trustworthy offline fallback while allowing validated
+    # cache records, verified library metadata, and explicit source fields to override them.
     merged = dict(inferred)
     merged.update(cached)
+    merged.update(lib_meta)
     merged.update(direct)
     if doi:
         merged.setdefault("doi", doi)

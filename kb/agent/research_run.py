@@ -18,13 +18,44 @@ from .types import (
 
 
 _LIMITATION_RE = re.compile(
-    r"\b(limitations?|challenges?|weakness(?:es)?|failure|fails?|future\s+work|open\s+problem)\b",
+    r"\b(limitations?|challenges?|weakness(?:es)?|failure|fails?|bottlenecks?|future\s+work|open\s+problem)\b|"
+    r"(?:局限|瓶颈|缺点|不足|挑战|退化|困难|限制)",
     flags=re.IGNORECASE,
 )
 _EXPERIMENT_RE = re.compile(
-    r"\b(experiments?|results?|datasets?|ablation|metrics?|benchmark|evaluation|figure|table)\b",
+    r"\b(experiments?|results?|datasets?|ablation|metrics?|benchmark|evaluation|psnr|ssim|outperform|achieve|figure|table)\b|"
+    r"(?:实验|结果|数据集|指标|对比|优于|提升)",
     flags=re.IGNORECASE,
 )
+_METHOD_RE = re.compile(
+    r"\b(propose|present|introduce|design|develop|formulate|represent|architecture|network|framework|algorithm|model|strategy|paradigm)\b|"
+    r"(?:提出|设计|构建|采用|表示|框架|网络|算法|模型)",
+    flags=re.IGNORECASE,
+)
+_DEGENERATE_LABEL_ONLY_RE = re.compile(
+    r"^(?:table|tab\.|figure|fig\.|equation|eq\.|section|sec\.)\s*[A-Za-z0-9.\-()]+\.?$",
+    flags=re.IGNORECASE,
+)
+
+
+def _sanitize_evidence_text(value: Any) -> str:
+    raw = str(value or "")
+    if not raw:
+        return ""
+    raw = re.sub(r"!\[[^\]]*\]\([^)]*\)", " ", raw)
+    raw = re.sub(r"\[Source\s+passage\s+\d+\s*:[^\]]*\]", " ", raw, flags=re.IGNORECASE)
+    raw = re.sub(r"<!--[^>]*-->", " ", raw)
+    raw = re.sub(r"^\s*\*\*(?:Figure|Fig\.|Table)\s*\d+[.:]?\*\*\s*", "", raw, flags=re.IGNORECASE)
+    return " ".join(raw.split()).strip()
+
+
+def _clean_paper_display_name(raw_name: str) -> str:
+    s = str(raw_name or "").strip()
+    if not s:
+        return ""
+    s = re.sub(r"\.(?:en|zh)\.md$", ".pdf", s, flags=re.IGNORECASE)
+    s = re.sub(r"\.md$", ".pdf", s, flags=re.IGNORECASE)
+    return s
 
 
 def _clip(value: Any, limit: int = 220) -> str:
@@ -85,11 +116,12 @@ def _meta(hit: dict[str, Any]) -> dict[str, Any]:
 def _source_name(hit: dict[str, Any]) -> str:
     meta = _meta(hit)
     source_path = str(meta.get("source_path") or "").strip()
-    return (
-        str(meta.get("source_name") or meta.get("title") or "").strip()
+    raw = (
+        str(meta.get("display_name") or meta.get("source_name") or meta.get("title") or "").strip()
         or Path(source_path).name
         or str(hit.get("id") or "").strip()
     )
+    return _clean_paper_display_name(raw)
 
 
 def _source_path(hit: dict[str, Any]) -> str:
@@ -101,12 +133,26 @@ def _heading(hit: dict[str, Any]) -> str:
     return str(meta.get("heading_path") or meta.get("top_heading") or "").strip()
 
 
+def _meaningful_sentences(value: Any, *, max_len: int = 240) -> list[str]:
+    cleaned = _sanitize_evidence_text(value)
+    if not cleaned:
+        return []
+    out: list[str] = []
+    for part in re.split(r"(?<=[.!?。！？])\s+", cleaned):
+        s = _clip(part, limit=max_len)
+        if not s or _DEGENERATE_LABEL_ONLY_RE.match(s) or len(s) < 10:
+            continue
+        out.append(s)
+    if not out:
+        fallback = _clip(cleaned, limit=max_len)
+        if fallback and not _DEGENERATE_LABEL_ONLY_RE.match(fallback):
+            out.append(fallback)
+    return out
+
+
 def _first_sentence(value: Any, limit: int = 220) -> str:
-    text = _clip(value, limit=600)
-    if not text:
-        return ""
-    match = re.search(r"(.+?[.!?\u3002\uff01\uff1f])(?:\s|$)", text)
-    return _clip(match.group(1) if match else text, limit=limit)
+    sents = _meaningful_sentences(value, max_len=limit)
+    return sents[0] if sents else ""
 
 
 def infer_source_policy(
@@ -161,39 +207,67 @@ def _hit_rows(
     *,
     verification_status: EvidenceStatus,
 ) -> list[EvidenceMatrixRow]:
-    rows: list[EvidenceMatrixRow] = []
-    seen: set[str] = set()
-    for hit in hits[:12]:
+    grouped: list[tuple[str, str, list[dict[str, Any]]]] = []
+    index_by_key: dict[str, int] = {}
+    for hit in hits[:24]:
         if not isinstance(hit, dict):
             continue
         source = _source_name(hit)
         path = _source_path(hit)
-        heading = _heading(hit)
-        key = f"{path}|{source}"
-        if key in seen:
+        key = (path or source).casefold()
+        if not key:
             continue
-        seen.add(key)
-        text = str(hit.get("text") or "")
-        limitation = _first_sentence(text, 160) if _LIMITATION_RE.search(text) else ""
-        experiment = heading if _EXPERIMENT_RE.search(" ".join([heading, text])) else heading
-        quote = _first_sentence(text, 260)
+        if key not in index_by_key:
+            if len(grouped) >= 8:
+                continue
+            index_by_key[key] = len(grouped)
+            grouped.append((source, path, [hit]))
+        else:
+            grouped[index_by_key[key]][2].append(hit)
+
+    rows: list[EvidenceMatrixRow] = []
+    for source, path, paper_hits in grouped:
+        primary_heading = ""
+        experiment_heading = ""
+        all_sents: list[tuple[str, str]] = []
+        for h in paper_hits:
+            hd = _heading(h)
+            if not primary_heading and hd:
+                primary_heading = hd
+            txt = str(h.get("text") or "")
+            if not experiment_heading and hd and _EXPERIMENT_RE.search(f"{hd} {txt}"):
+                experiment_heading = hd
+            for sent in _meaningful_sentences(txt, max_len=240):
+                if all(sent != prev for prev, _ in all_sents):
+                    all_sents.append((sent, hd))
+
+        method_sent = next((s for s, hd in all_sents if _METHOD_RE.search(f"{hd} {s}")), "")
+        result_sent = next(
+            (s for s, hd in all_sents if s != method_sent and _EXPERIMENT_RE.search(f"{hd} {s}")),
+            "",
+        )
+        limitation_sent = next((s for s, _ in all_sents if _LIMITATION_RE.search(s)), "")
+        quote = all_sents[0][0] if all_sents else ""
+        if not method_sent and quote and not result_sent:
+            method_sent = quote
+        if not result_sent:
+            result_sent = next((s for s, _ in all_sents if s != method_sent), "")
+
         rows.append(
             EvidenceMatrixRow(
                 paper=source or "Source",
                 source_name=source,
                 source_path=path,
-                method=quote,
-                dataset_or_experiment=_clip(experiment, 160),
-                key_result=quote,
-                limitation=limitation or "Not identified in retrieved evidence.",
-                evidence_quote=quote,
+                method=_clip(method_sent, 180) if method_sent else "",
+                dataset_or_experiment=_clip(experiment_heading or primary_heading, 160),
+                key_result=_clip(result_sent, 180) if result_sent else "",
+                limitation=_clip(limitation_sent, 160) if limitation_sent else "",
+                evidence_quote=_clip(quote, 260) if quote else "",
                 citation=f"[{len(rows) + 1}]",
-                heading_path=heading,
+                heading_path=primary_heading,
                 support_status=_support_status(bool(quote), verification_status),
             )
         )
-        if len(rows) >= 8:
-            break
     return rows
 
 

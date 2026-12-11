@@ -1107,9 +1107,11 @@ textarea.kb-chat-textarea:focus {
 
 .kb-chat-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  column-gap: 10px;
+  row-gap: 6px;
   min-height: 32px;
   border-top: 1px solid color-mix(in srgb, var(--border) 58%, transparent);
   padding-top: 8px;
@@ -1117,10 +1119,16 @@ textarea.kb-chat-textarea:focus {
 
 .kb-chat-toolbar-left {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 280px;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
+  column-gap: 8px;
+  row-gap: 6px;
+}
+
+.kb-chat-toolbar-left > * {
+  flex-shrink: 0;
 }
 
 .kb-chat-toolbar-right {

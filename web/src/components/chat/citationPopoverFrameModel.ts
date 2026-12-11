@@ -123,12 +123,14 @@ export function buildCitationPopoverFrameModel({
     : ''
   const systemASub = [headingPath, pageLabel].filter(Boolean).join(' · ')
   const rawSystemALocationText = compact(locatorSection?.text || '') || compact(detail.cardLocator) || compact(detail.locationLabel) || systemASub || systemATitle
-  const systemALocationText = stripLocationIdentityPrefix(rawSystemALocationText, [
+  const systemALocationText = (stripLocationIdentityPrefix(rawSystemALocationText, [
     systemATitle,
     sourcePaperText,
     detail.sourceName,
     display.source,
-  ]) || rawSystemALocationText
+  ]) || rawSystemALocationText)
+    .replace(/\s*(?:·|\/)\s*(?:paragraph|sentence|heading|list_item|blockquote|table_row|equation|figure|table)\s*$/i, '')
+    .trim()
   const systemAAnchorText = anchorKindLabel(detail.anchorKind, {
     sentence: S.cite_anchor_sentence,
     paragraph: S.cite_anchor_paragraph,

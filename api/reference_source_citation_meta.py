@@ -35,6 +35,22 @@ def ensure_source_citation_meta(
                 meta = dict(stored)
         except Exception:
             meta = {}
+    elif lib_store is not None and hasattr(lib_store, "list_citation_records"):
+        try:
+            target_stem = re.sub(
+                r"\.(?:en\.md|zh\.md|md|pdf)$",
+                "",
+                Path(clean_source_path.replace("\\", "/")).name,
+                flags=re.I,
+            ).strip().casefold()
+            if target_stem:
+                for rec in lib_store.list_citation_records(limit=5000):  # type: ignore[attr-defined]
+                    rec_name = Path(str(rec.get("path") or "").replace("\\", "/")).stem.strip().casefold()
+                    if rec_name == target_stem and isinstance(rec.get("citation_meta"), dict):
+                        meta = dict(rec["citation_meta"])
+                        break
+        except Exception:
+            meta = {}
 
     if has_metrics_payload(meta):
         return ensure_summary_line(meta, allow_crossref_abstract=False)

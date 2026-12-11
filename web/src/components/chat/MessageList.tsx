@@ -1,8 +1,7 @@
-import { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { message } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
-import { CitationPopover } from './CitationPopover'
 import { CiteShelf } from './CiteShelf'
 import {
   buildCitationPopoverMetadataPlan,
@@ -171,11 +170,7 @@ import {
   isImageOnlyPlaceholder,
 } from './messageTraceUtils'
 import type { AnswerSourceNoticeViewModel } from './answerSourceNoticeViewModel'
-import { EvidenceDrawer } from './EvidenceDrawer'
-const EvidenceMatrixWorkspace = lazy(() => import('./EvidenceMatrixWorkspace').then((m) => ({ default: m.EvidenceMatrixWorkspace })))
-const ResearchBriefWorkspace = lazy(() => import('./ResearchBriefWorkspace').then((m) => ({ default: m.ResearchBriefWorkspace })))
-const ResearchGapWorkspace = lazy(() => import('./ResearchGapWorkspace').then((m) => ({ default: m.ResearchGapWorkspace })))
-const ResearchNoteModal = lazy(() => import('./ResearchNoteModal').then((m) => ({ default: m.ResearchNoteModal })))
+import { MessageListOverlays } from './MessageListOverlays'
 import { researchNoteAnswerEvidenceEligible } from './researchNote'
 import { messageEvidenceActionPolicy } from './messageEvidencePolicy'
 import { ResearchNotesPanel } from './ResearchNotesPanel'
@@ -2625,101 +2620,75 @@ export function MessageList({
           ) : null}
         </div>
       </div>
-      <CitationPopover
-        detail={popoverDetail}
-        position={popoverPos}
-        loading={popoverLoading}
-        guideLoading={popoverGuideLoading}
-        inShelf={Boolean(popoverDetail && (() => {
+      <MessageListOverlays
+        S={S}
+        activeConvId={activeConvId}
+        shelfProjectId={shelfProjectId}
+        messages={messages}
+        shelfItems={shelfItems}
+        researchNotes={researchNotes}
+        popoverDetail={popoverDetail}
+        popoverPos={popoverPos}
+        popoverLoading={popoverLoading}
+        popoverGuideLoading={popoverGuideLoading}
+        popoverInShelf={Boolean(popoverDetail && (() => {
           const popoverItem = toShelfItem(popoverDetail)
           const identity = shelfPaperIdentity(popoverItem)
           return shelfItems.some((item) => item.key === popoverItem.key || shelfPaperIdentity(item) === identity)
         })())}
-        onClose={closeCitationPopover}
+        onCloseCitationPopover={closeCitationPopover}
         onAddToShelf={addToShelf}
-        onOpenShelf={openCitationShelfFromPopover}
-        onOpenReader={openReaderFromDetail}
-        onStartGuide={startPaperGuideFromDetail}
-        onMouseEnter={keepCitationPreviewOpen}
-        onMouseLeave={scheduleCitationPreviewClose}
-      />
-      <EvidenceDrawer
-        open={Boolean(evidenceDrawerSource)}
-        sourceNotice={evidenceDrawerSource}
-        citeDetails={evidenceDrawerCiteDetails}
-        onClose={closeEvidenceDrawer}
-        onOpenReader={onOpenReader ? openReaderFromDetail : undefined}
-        onAddToShelf={addToShelf}
-        S={S}
-      />
-      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && researchBriefOpen ? <Suspense fallback={null}><ResearchBriefWorkspace
-        open={researchBriefOpen}
-        projectId={String(shelfProjectId || '').trim()}
-        activeConvId={activeConvId}
-        seedItems={researchBriefSeedItems}
-        sourceMatrixId={researchBriefSourceMatrixId}
-        initialBriefId={researchBriefInitialId}
-        onClose={() => setResearchBriefOpen(false)}
-        onOpenEvidence={onOpenReader ? openResearchBriefEvidence : undefined}
-      /></Suspense> : null}
-      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && researchGapOpen ? <Suspense fallback={null}><ResearchGapWorkspace
-        open={researchGapOpen}
-        projectId={String(shelfProjectId || '').trim()}
-        onClose={() => setResearchGapOpen(false)}
-        onOpenEvidence={onOpenReader ? openResearchBriefEvidence : undefined}
-        onShelfChanged={applyResearchGapShelf}
-        onOpenBrief={(briefId, matrixId) => {
+        onOpenCitationShelfFromPopover={openCitationShelfFromPopover}
+        onOpenReaderFromDetail={openReaderFromDetail}
+        onStartPaperGuideFromDetail={startPaperGuideFromDetail}
+        onKeepCitationPreviewOpen={keepCitationPreviewOpen}
+        onScheduleCitationPreviewClose={scheduleCitationPreviewClose}
+        evidenceDrawerSource={evidenceDrawerSource}
+        evidenceDrawerCiteDetails={evidenceDrawerCiteDetails}
+        onCloseEvidenceDrawer={closeEvidenceDrawer}
+        hasReaderHandler={Boolean(onOpenReader)}
+        openResearchBriefEvidence={openResearchBriefEvidence}
+        researchBriefOpen={researchBriefOpen}
+        researchBriefSeedItems={researchBriefSeedItems}
+        researchBriefSourceMatrixId={researchBriefSourceMatrixId}
+        researchBriefInitialId={researchBriefInitialId}
+        onCloseResearchBrief={() => setResearchBriefOpen(false)}
+        onOpenBriefFromWorkspace={(briefId, matrixId, seedItems) => {
           setResearchGapOpen(false)
-          setResearchBriefSeedItems(shelfItems)
+          setEvidenceMatrixOpen(false)
+          setResearchBriefSeedItems(seedItems)
           setResearchBriefSourceMatrixId(matrixId)
           setResearchBriefInitialId(briefId)
           setResearchBriefOpen(true)
         }}
-        onOpenMatrix={EVIDENCE_MATRIX_WORKSPACE_ENABLED ? (matrixId) => {
+        researchGapOpen={researchGapOpen}
+        onCloseResearchGap={() => setResearchGapOpen(false)}
+        onApplyResearchGapShelf={applyResearchGapShelf}
+        onOpenMatrixFromGap={(matrixId) => {
           setResearchGapOpen(false)
           setEvidenceMatrixSeedItems(shelfItems)
           setEvidenceMatrixInitialId(matrixId)
           setEvidenceMatrixOpen(true)
-        } : undefined}
-      /></Suspense> : null}
-      {EVIDENCE_MATRIX_WORKSPACE_ENABLED && evidenceMatrixOpen ? <Suspense fallback={null}>
-        <EvidenceMatrixWorkspace
-          open={evidenceMatrixOpen}
-          projectId={String(shelfProjectId || '').trim()}
-          activeConvId={activeConvId}
-          seedItems={evidenceMatrixSeedItems}
-          initialMatrixId={evidenceMatrixInitialId}
-          onClose={() => setEvidenceMatrixOpen(false)}
-          onOpenEvidence={onOpenReader ? openResearchBriefEvidence : undefined}
-          onUseForBrief={(matrix) => {
-            setEvidenceMatrixOpen(false)
-            setResearchBriefSourceMatrixId(matrix.id)
-            setResearchBriefSeedItems(evidenceMatrixSeedItems)
-            setResearchBriefInitialId('')
-            setResearchBriefOpen(true)
-          }}
-          onOpenBrief={(briefId, matrixId) => {
-            setEvidenceMatrixOpen(false)
-            setResearchBriefSeedItems(evidenceMatrixSeedItems)
-            setResearchBriefSourceMatrixId(matrixId)
-            setResearchBriefInitialId(briefId)
-            setResearchBriefOpen(true)
-          }}
-        /></Suspense> : null}
-      {renderedShelfNode}
-      {renderedResearchNotesNode}
-      {researchNoteOpen ? <Suspense fallback={null}><ResearchNoteModal
-        open={researchNoteOpen}
-        initialMessageId={researchNoteInitialMessageId}
-        initialNoteId={researchNoteInitialNoteId}
-        activeConvId={activeConvId}
-        projectId={shelfProjectId}
-        messages={messages}
-        shelfItems={shelfItems}
-        notes={researchNotes}
-        onSaved={upsertResearchNote}
-        onClose={() => setResearchNoteOpen(false)}
-      /></Suspense> : null}
+        }}
+        evidenceMatrixOpen={evidenceMatrixOpen}
+        evidenceMatrixSeedItems={evidenceMatrixSeedItems}
+        evidenceMatrixInitialId={evidenceMatrixInitialId}
+        onCloseEvidenceMatrix={() => setEvidenceMatrixOpen(false)}
+        onUseMatrixForBrief={(matrixId) => {
+          setEvidenceMatrixOpen(false)
+          setResearchBriefSourceMatrixId(matrixId)
+          setResearchBriefSeedItems(evidenceMatrixSeedItems)
+          setResearchBriefInitialId('')
+          setResearchBriefOpen(true)
+        }}
+        renderedShelfNode={renderedShelfNode}
+        renderedResearchNotesNode={renderedResearchNotesNode}
+        researchNoteOpen={researchNoteOpen}
+        researchNoteInitialMessageId={researchNoteInitialMessageId}
+        researchNoteInitialNoteId={researchNoteInitialNoteId}
+        onUpsertResearchNote={upsertResearchNote}
+        onCloseResearchNote={() => setResearchNoteOpen(false)}
+      />
     </>
   )
 }

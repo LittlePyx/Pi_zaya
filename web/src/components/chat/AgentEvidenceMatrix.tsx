@@ -6,6 +6,25 @@ import {
   txFmt,
 } from './agentTracePanelUtils'
 
+function cleanMatrixPaperLabel(value: unknown): string {
+  return String(value || '')
+    .trim()
+    .replace(/\.(?:en|zh)\.md$/i, '.pdf')
+    .replace(/\.md$/i, '.pdf')
+}
+
+function cleanMatrixCellValue(value: unknown, limit: number): string {
+  const raw = String(value || '')
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, ' ')
+    .replace(/\[Source\s+passage\s+\d+\s*:[^\]]*\]/gi, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+  if (!raw) return ''
+  if (/^not identified in (?:the )?retrieved (?:evidence|snippets)\.?$/i.test(raw)) return ''
+  if (/^(?:table|tab\.|figure|fig\.|equation|eq\.)\s*[a-z0-9.\-()]+\.?$/i.test(raw)) return ''
+  return shortText(raw, limit)
+}
+
 export function AgentEvidenceMatrix({
   labels,
   rows,
@@ -43,17 +62,26 @@ export function AgentEvidenceMatrix({
           <tbody>
             {rows.slice(0, 8).map((row, idx) => {
               const supportStatus = evidenceStatusLabel(row.support_status, labels) || shortText(row.support_status, 40)
+              const cleanMethod = cleanMatrixCellValue(row.method, 140)
+              const rawResult = cleanMatrixCellValue(row.key_result, 140)
+              const cleanResult = rawResult && rawResult !== cleanMethod ? rawResult : ''
+              const cleanLimitation = cleanMatrixCellValue(row.limitation, 140)
+              const cleanQuote = cleanMatrixCellValue(row.evidence_quote, 160)
+              const paperLabel = shortText(
+                cleanMatrixPaperLabel(row.paper || row.source_name) || tx(labels, 'agent_trace_source_fallback', 'Source'),
+                90,
+              )
               return (
                 <tr key={`${String(row.source_path || row.source_name || row.paper || 'row')}-${idx}`} data-testid="agent-evidence-matrix-row">
                   <td data-label={columnLabels.paper}>
-                    <strong>{shortText(row.paper || row.source_name || tx(labels, 'agent_trace_source_fallback', 'Source'), 90)}</strong>
+                    <strong>{paperLabel}</strong>
                     {row.heading_path ? <span>{shortText(row.heading_path, 90)}</span> : null}
                   </td>
-                  <td data-label={columnLabels.method}>{shortText(row.method, 140) || tx(labels, 'agent_trace_not_identified', 'Not identified')}</td>
-                  <td data-label={columnLabels.result}>{shortText(row.key_result, 140) || tx(labels, 'agent_trace_not_identified', 'Not identified')}</td>
-                  <td data-label={columnLabels.limitation}>{shortText(row.limitation, 140) || tx(labels, 'agent_trace_not_identified', 'Not identified')}</td>
+                  <td data-label={columnLabels.method}>{cleanMethod || tx(labels, 'agent_trace_not_identified', 'Not identified')}</td>
+                  <td data-label={columnLabels.result}>{cleanResult || tx(labels, 'agent_trace_not_identified', 'Not identified')}</td>
+                  <td data-label={columnLabels.limitation}>{cleanLimitation || tx(labels, 'agent_trace_not_identified', 'Not identified')}</td>
                   <td data-label={columnLabels.evidence}>
-                    <span>{shortText(row.evidence_quote, 160) || tx(labels, 'agent_trace_no_quote', 'No quote')}</span>
+                    <span>{cleanQuote || tx(labels, 'agent_trace_no_quote', 'No quote')}</span>
                     <em>{[row.citation, supportStatus].filter(Boolean).join(' / ')}</em>
                   </td>
                 </tr>

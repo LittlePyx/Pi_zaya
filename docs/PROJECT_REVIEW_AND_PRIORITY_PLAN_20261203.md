@@ -364,6 +364,21 @@
 | **67. 多跳追问序数/角标/年份指代消解与数学量纲等价扩展（路线 #4、#13）** | 多篇文献回答后的追问（如“刚才那篇 2025 综述”“第二篇文献”“上一轮的 `[3]`”）此前仅盲取上一轮第 1 条命中；带 `$l_1$`/`μm`/`nm`/`\lambda` 的问句存在中英量纲词形隔阂 | `kb/followup_and_unit_policy.py`、`kb/product_query_policy.py`、`kb/task_runtime.py` | `resolve_conversational_followup_hint` 按 `[n]` 引用编号、中英序数（第一/二/三篇、前者/后者）、年份与综述/期刊线索精准消解上一轮去重文献列表；`expand_math_and_unit_equivalents` 对 `$l_1$/$l_2$`、`μm/nm/μs`、`\lambda` 按需补充标准英文/符号等价检索变体，同时保持全部冻结 BM25 基线零偏移。 | `test_batch16_citation_graph_and_followup.py`、`test_product_query_policy_boundary.py` 与冻结 BM25 基线门禁全绿。 |
 | **68. 文献库多维组合快捷筛选视图与 `v0.1.0-beta.16` 双语发版（路线 #46）** | 按分类、标签、阅读状态与关键词组合筛选后缺少一键保存复用能力；Batch 13–16 累计成果需打包交付桌面正式版 | `web/src/pages/library/LibrarySavedViewsBar.tsx`、`web/src/pages/LibraryPage.tsx`、`VERSION`、`web/package.json`、`README.md`、`README.zh-CN.md`、`docs/releases/v0.1.0-beta.16.md`、`tests/unit/test_release_foundation.py` | 文献库筛选栏下方新增 `localStorage` 持久化的快捷筛选视图胶囊条（智能预填组合视图名、一键激活切换与删除）；同步升级全仓版本号至 **`0.1.0-beta.16`** 并编写完整中英双语发版说明。 | `test_release_foundation.py`、`batch16-graph-shortcuts-views.spec.ts` 与 `public-surface` 套件全部通过。 |
 
+---
+
+## 二十一、第十七批万行巨石模块拆解 · 多文献角标与题录/互引防污染 · 整表原子召回与意图章节路由 · 同屏对照宽屏布局落地记录（2026-12-11）
+
+针对 4 角色 7 张实况端到端截图暴露的深水区短板与架构预算瓶颈，一次性落地五大核心修复与黄金回归集（《70 条优化路线》累计完成 **33 / 70 项**）：
+
+| 编号 | 落地事项 | 修改/新增文件 | 核心实现与量化效果 | 验证结果 |
+|---|---|---|---|---|
+| **69. 6 个核心巨石文件零依赖叶模块拆解（释放 2,600+ 行架构预算）** | `chat_render.py`、`reference_ui.py`、`generation_answer_finalize_runtime.py`、`citation_plan.py`、`paper_guide_provenance.py` 与 `MessageList.tsx` 仅剩 3–17 行预算余量 | `api/chat_render_leaf_helpers.py`、`api/reference_ui_public_projection.py`、`kb/generation_answer_finalize_leaf.py`、`kb/citation_plan_leaf.py`、`kb/paper_guide_provenance_leaf.py`、`web/src/components/chat/MessageListOverlays.tsx` 及 6 个原模块 | 提取零环形依赖、零单测 `monkeypatch` 破坏的纯叶模块并原名重导出：`chat_render.py` `17367 -> 16757`、`reference_ui.py` `11204 -> 10953`、`generation_answer_finalize_runtime.py` `10704 -> 10046`、`citation_plan.py` `6086 -> 5874`、`paper_guide_provenance.py` `5991 -> 5222`、`MessageList.tsx` `2725 -> 2694`。 | `check_architecture_budgets.py` 全绿。 |
+| **70. 多文献引文角标坍缩、证据地图脏数据、题录缓存污染与互引图谱编号修复** | 多文献综述提问因偶含“演进”误入单篇 `origin_lookup`（`system_a: 1`）导致角标全坍缩为 `[1]`；证据地图暴露 `.en.md`、孤立 `Table 2.` 复制与英文兜底串；`crossref_cache` 脏条目污染 `LSA-2025` 发表期刊；互引图谱被 `reference_order` 错位题录干扰 | `kb/citation_plan.py`、`kb/agent/research_run.py`、`api/reference_local_source_meta.py`、`api/reference_source_citation_meta.py`、`kb/in_library_citation_graph.py`、`web/src/components/chat/AgentEvidenceMatrix.tsx`、`citationPopoverFrameModel.ts`、`evidenceCardViewModel.ts` | 多文献综述/范式归纳自动识别为多源对比并按命中论文数扩容 `system_a` 槽位；证据地图按论文聚合多段提取互异方法/结果/局限并净化 `.en.md`、`[Source passage]` 与英文兜底；离线题录优先读取 `library.sqlite3` 并校验标题相似度与期刊 DOI 前缀；互引图谱拒绝年份/标题失配的污染 DOI 并支持从 `raw` 原文精确子串恢复真实引用（`SCIGS -> SCINeRF` 精准定位至 `[14] · p.2 · 2. Related Work`）。 | `test_batch17_golden_qa_presentation.py`、`test_agent_research_run.py` 与 `batch17` E2E 全绿。 |
+| **71. 整表原子级打包召回与“入门综述 / 实验结论”意图章节路由（路线 #7）** | 表格类提问仅召回单行 `table_metric` 或孤立 `Table 2.` 标题导致漏列；实验推荐条件提问被理论章节占满；初学者通识提问易命中窄领域消融实验块 | `kb/library_dual_anchor.py`、`kb/product_query_policy.py` | 命中任意 `table_metric`/`table_row`/孤立表题或定量表格意图时自动回溯打包完整父级 Markdown 表格（含全部列与基线行）；实验结论/推荐条件意图自动补入同篇 `Conclusion / Discussion / Experiments` 互补段；初学者通识导读自动将权威综述与奠基论文前置。 | 冻结 BM25 用户旅程与 `run_retrieval_eval.py --dry-run --fail-on-quality` 全绿。 |
+| **72. `1280px–1440px` 阅读器“同屏对照”自适应宽屏与输入底栏防挤压（路线 #56）** | 标准分辨率下阅读器固定 `392px` 导致 `同屏对照` 双栏过窄，且底部工具栏 `范围 本文 全库` 被挤压截断 | `web/src/components/chat/useReaderDock.ts`、`PaperGuideReaderDrawer.tsx`、`reader/PaperGuideReaderShell.tsx`、`web/src/styles/chat.css`、`web/src/styles/chatMessages.css` | 切换 `同屏对照` 时右侧阅读器自动平滑扩展至 `52vw`（`1440px` 下约 `749px`，切回单栏自动恢复用户宽度），抽屉模式同步支持宽幅；底部输入工具栏改为弹性多行包裹，彻底消除胶囊截断。 | `batch17-citations-tables-splitlayout.spec.ts` E2E 全绿。 |
+| **73. 多角色呈现质量与检索打包黄金回归集（路线 #68）** | 此前缺少针对多文献角标预算、整表打包、题录防污染、证据地图净化与分屏宽度的端到端回归契约 | `tests/unit/test_batch17_golden_qa_presentation.py`、`web/tests/e2e/batch17-citations-tables-splitlayout.spec.ts` | 新增 5 组后端黄金契约测试与完整前端 Playwright 视觉/交互回归测试，锁死上述全部修复不回退。 | 后端单测与 Playwright E2E 全部通过。 |
+
+
 
 
 

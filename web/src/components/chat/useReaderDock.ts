@@ -4,7 +4,7 @@ import type { ReaderOpenPayload } from './reader/readerTypes'
 const DESKTOP_READER_BREAKPOINT = 1280
 const DESKTOP_DOCK_DEFAULT_WIDTH = 392
 const DESKTOP_DOCK_MIN_WIDTH = 320
-const DESKTOP_DOCK_MAX_WIDTH = 760
+const DESKTOP_DOCK_MAX_WIDTH = 920
 const DESKTOP_DOCK_COLLAPSED_WIDTH = 48
 const DESKTOP_DOCK_WIDTH_TRANSITION = 'width 160ms cubic-bezier(0.2, 0, 0, 1)'
 const RIGHT_DOCK_WIDTH_STORAGE_KEY = 'kb:chat-side-dock-width'
@@ -46,6 +46,10 @@ export function useReaderDock() {
     () => (typeof window !== 'undefined' ? window.innerWidth >= DESKTOP_READER_BREAKPOINT : false),
   )
   const [rightDockResizing, setRightDockResizing] = useState(false)
+  const [readerSplitActive, setReaderSplitActive] = useState(false)
+  const [viewportWidth, setViewportWidth] = useState(
+    () => (typeof window !== 'undefined' ? window.innerWidth : 1440),
+  )
 
   const readerPayloadRef = useRef<ReaderOpenPayload | null>(null)
   const readerOpenRef = useRef(false)
@@ -74,10 +78,17 @@ export function useReaderDock() {
     if (typeof window === 'undefined') return undefined
     const syncLayout = () => {
       setDesktopReaderEligible(window.innerWidth >= DESKTOP_READER_BREAKPOINT)
+      setViewportWidth(window.innerWidth)
+    }
+    const syncSplitView = (event: Event) => {
+      const detail = (event as CustomEvent<{ viewMode?: string }>).detail
+      setReaderSplitActive(detail?.viewMode === 'split')
     }
     window.addEventListener('resize', syncLayout)
+    window.addEventListener('kb:reader-view-mode-change', syncSplitView)
     return () => {
       window.removeEventListener('resize', syncLayout)
+      window.removeEventListener('kb:reader-view-mode-change', syncSplitView)
     }
   }, [])
 
@@ -240,10 +251,23 @@ export function useReaderDock() {
     setRightDockCollapsed((value) => !value)
   }, [])
 
-  const rightDockStyle = useMemo<CSSProperties>(() => ({
-    width: rightDockCollapsed ? `${DESKTOP_DOCK_COLLAPSED_WIDTH}px` : `${rightDockWidth}px`,
-    transition: rightDockResizing ? 'none' : DESKTOP_DOCK_WIDTH_TRANSITION,
-  }), [rightDockCollapsed, rightDockResizing, rightDockWidth])
+  const rightDockStyle = useMemo<CSSProperties>(() => {
+    if (rightDockCollapsed) {
+      return {
+        width: `${DESKTOP_DOCK_COLLAPSED_WIDTH}px`,
+        transition: rightDockResizing ? 'none' : DESKTOP_DOCK_WIDTH_TRANSITION,
+      }
+    }
+    const splitAutoWidth = rightDockPanel === 'reader' && readerSplitActive
+      ? Math.min(880, Math.max(660, Math.round(viewportWidth * 0.52)))
+      : 0
+    const effectiveWidth = Math.max(rightDockWidth, splitAutoWidth)
+    return {
+      width: `${effectiveWidth}px`,
+      ...(splitAutoWidth > 0 ? { maxWidth: 'min(920px, 56vw)' } : {}),
+      transition: rightDockResizing ? 'none' : DESKTOP_DOCK_WIDTH_TRANSITION,
+    }
+  }, [readerSplitActive, rightDockCollapsed, rightDockPanel, rightDockResizing, rightDockWidth, viewportWidth])
 
   return {
     readerOpen,

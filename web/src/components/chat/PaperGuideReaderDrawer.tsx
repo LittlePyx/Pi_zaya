@@ -145,6 +145,14 @@ export function PaperGuideReaderDrawer({
   const [inspectorTarget, setInspectorTarget] = useState<ReaderInspectableBlock | null>(null)
   const [pinnedBlock, setPinnedBlock] = useState<ReaderPinnedBlock | null>(null)
   const [viewMode, setViewMode] = useState<ReaderContentViewMode>('markdown')
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined
+    const effectiveMode: ReaderContentViewMode = open ? viewMode : 'markdown'
+    window.dispatchEvent(new CustomEvent('kb:reader-view-mode-change', { detail: { viewMode: effectiveMode } }))
+    return () => {
+      window.dispatchEvent(new CustomEvent('kb:reader-view-mode-change', { detail: { viewMode: 'markdown' } }))
+    }
+  }, [open, viewMode])
   const [compareBoardOpen, setCompareBoardOpen] = useState(false)
   const compareBoardItems = useCompareBoardStore((s) => s.items)
   const toggleCompareBoardItem = useCompareBoardStore((s) => s.toggleItem)
@@ -1056,6 +1064,7 @@ export function PaperGuideReaderDrawer({
     <PaperGuideReaderShell
       open={open}
       isInlinePresentation={isInlinePresentation}
+      isSplitMode={viewMode === 'split'}
       surface={surface}
       title={title}
       titleTooltip={sourceTitleAttr || title}
