@@ -201,3 +201,85 @@ def expand_math_and_unit_equivalents(query: str) -> list[str]:
         if pattern.search(q):
             out.append(expansion)
     return out[:2]
+
+
+def _scope_identity_keys(raw_path: object) -> set[str]:
+    text = str(raw_path or "").strip().replace("\\", "/")
+    if not text:
+        return set()
+    leaf = text.rstrip("/").rsplit("/", 1)[-1]
+    stem = re.sub(r"(?:\.en)?\.md$", "", leaf, flags=re.IGNORECASE)
+    if stem.lower().endswith(".pdf"):
+        stem = stem[:-4]
+    return {k.casefold() for k in (text, leaf, stem, f"{stem}.pdf", f"{stem}.en.md") if k}
+
+
+def isolate_history_for_active_scope(
+    hist: list[dict[str, Any]],
+    *,
+    active_scope_sources: list[str] | tuple[str, ...] | None,
+    message_refs_by_user_id: dict[Any, Any] | None = None,
+) -> list[dict[str, Any]]:
+    """Drop prior conversation turns grounded exclusively in out-of-scope papers when scope switches mid-chat."""
+    items = [m for m in list(hist or []) if isinstance(m, dict)]
+    if not items or not active_scope_sources:
+        return items
+    allowed_keys: set[str] = set()
+    for src in active_scope_sources:
+        allowed_keys.update(_scope_identity_keys(src))
+    if not allowed_keys:
+        return items
+
+    refs_lookup: dict[int, dict[str, Any]] = {}
+    for k, v in dict(message_refs_by_user_id or {}).items():
+        try:
+            uid = int(k)
+        except (TypeError, ValueError):
+            continue
+        if uid > 0 and isinstance(v, dict):
+            refs_lookup[uid] = v
+
+    def _turn_is_out_of_scope(user_msg: dict[str, Any] | None, assistant_msg: dict[str, Any] | None) -> bool:
+        turn_source_keys: set[str] = set()
+        if isinstance(user_msg, dict):
+            try:
+                uid = int(user_msg.get("id") or 0)
+            except (TypeError, ValueError):
+                uid = 0
+            rec = refs_lookup.get(uid)
+            if isinstance(rec, dict):
+                for hit in list(rec.get("hits") or []):
+                    if not isinstance(hit, dict):
+                        continue
+                    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+                    turn_source_keys.update(_scope_identity_keys(meta.get("source_path") or hit.get("source_path")))
+        if isinstance(assistant_msg, dict):
+            meta = assistant_msg.get("meta") if isinstance(assistant_msg.get("meta"), dict) else {}
+            for p in list(meta.get("canonical_hit_paths") or []):
+                turn_source_keys.update(_scope_identity_keys(p))
+        if not turn_source_keys:
+            return False
+        return len(turn_source_keys & allowed_keys) == 0
+
+    filtered: list[dict[str, Any]] = []
+    idx = 0
+    while idx < len(items):
+        cur = items[idx]
+        role = str(cur.get("role") or "").strip().lower()
+        if (
+            role == "user"
+            and idx + 1 < len(items)
+            and str(items[idx + 1].get("role") or "").strip().lower() == "assistant"
+        ):
+            nxt = items[idx + 1]
+            if not _turn_is_out_of_scope(cur, nxt):
+                filtered.append(cur)
+                filtered.append(nxt)
+            idx += 2
+            continue
+        if role == "assistant" and _turn_is_out_of_scope(None, cur):
+            idx += 1
+            continue
+        filtered.append(cur)
+        idx += 1
+    return filtered

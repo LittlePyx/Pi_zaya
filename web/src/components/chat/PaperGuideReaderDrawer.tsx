@@ -36,7 +36,9 @@ import type { ReaderPinnedBlock } from './reader/ReaderPinnedBlockDock'
 import { ReaderInlinePdfPane, type ReaderContentViewMode } from './reader/ReaderInlinePdfPane'
 import { useReaderKeyboardShortcuts } from './reader/useReaderKeyboardShortcuts'
 import { CrossPaperCompareBoardModal } from './reader/CrossPaperCompareBoardModal'
+import { ReaderBacklinksModal } from './reader/ReaderBacklinksModal'
 import { ReaderResearchNoteCaptureModal } from './ReaderResearchNoteCaptureModal'
+import { fetchPaperBacklinks, type PaperBacklinksResponse } from '../../api/evidenceInsights'
 import { type CompareBoardItem, useCompareBoardStore } from '../../stores/compareBoardStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import '../../styles/readerPagePreview.css'
@@ -877,6 +879,27 @@ export function PaperGuideReaderDrawer({
     clearHighlightUndoStack()
   }, [clearHighlightUndoStack, open, sourcePath])
 
+  const [backlinksData, setBacklinksData] = useState<PaperBacklinksResponse | null>(null)
+  const [backlinksOpen, setBacklinksOpen] = useState(false)
+
+  useEffect(() => {
+    if (!open || !sourcePath) {
+      setBacklinksData(null)
+      return
+    }
+    let cancelled = false
+    fetchPaperBacklinks(sourcePath)
+      .then((res) => {
+        if (!cancelled) setBacklinksData(res)
+      })
+      .catch(() => {
+        if (!cancelled) setBacklinksData(null)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [open, sourcePath, researchNoteCapture])
+
   useReaderHighlightUndoShortcut({
     enabled: open,
     onUndo: undoHighlightAction,
@@ -946,7 +969,7 @@ export function PaperGuideReaderDrawer({
 
   useReaderKeyboardShortcuts({
     enabled: open,
-    modalBlocking: Boolean(inspectorTarget || researchNoteCapture || compareBoardOpen),
+    modalBlocking: Boolean(inspectorTarget || researchNoteCapture || compareBoardOpen || backlinksOpen),
     hasSourcePath: Boolean(sourcePath),
     viewMode,
     onChangeViewMode: setViewMode,
@@ -1030,6 +1053,8 @@ export function PaperGuideReaderDrawer({
       ) : null}
       compareBoardCount={compareBoardItems.length}
       onOpenCompareBoard={() => setCompareBoardOpen(true)}
+      backlinksCount={Number(backlinksData?.total_count || 0)}
+      onOpenBacklinks={() => setBacklinksOpen(true)}
       loading={loading}
       error={error}
       hasMarkdown={Boolean(markdown)}
@@ -1104,6 +1129,12 @@ export function PaperGuideReaderDrawer({
         target={inspectorTarget}
         onClose={() => setInspectorTarget(null)}
         onSendToChat={onAppendSelection}
+      />
+      <ReaderBacklinksModal
+        open={backlinksOpen}
+        data={backlinksData}
+        onClose={() => setBacklinksOpen(false)}
+        onJumpToPage={hasMultiPdfPage ? jumpToPdfPage : undefined}
       />
       <CrossPaperCompareBoardModal
         open={compareBoardOpen}

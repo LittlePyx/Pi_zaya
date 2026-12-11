@@ -361,15 +361,53 @@ class LocalSemanticWindowIndexStore:
                     previous_vectors = []
             if should_cancel():
                 raise LocalSemanticIndexError("cancelled_by_user")
-            try:
-                windows = executor.build_windows(
-                    snapshot.chunks,
-                    should_cancel=should_cancel,
-                )
-            except E5EmbeddingCancelled as exc:
-                raise LocalSemanticIndexError("cancelled_by_user") from exc
-            parent_rows = self._parent_rows(snapshot, windows)
             reusable = self._reusable_vectors(previous_manifest, previous_vectors)
+            unbuilt_chunks: list[dict] = []
+            unbuilt_global_positions: list[int] = []
+            windows_by_global_pos: dict[int, list[E5ParentWindow]] = {}
+            for global_pos, chunk in enumerate(snapshot.chunks):
+                t_sha = snapshot.chunk_records[global_pos]["text_sha256"]
+                cached_vecs = reusable.get(t_sha)
+                if cached_vecs:
+                    cid = str(chunk["id"])
+                    windows_by_global_pos[global_pos] = [
+                        E5ParentWindow(
+                            parent_id=cid,
+                            parent_position=global_pos,
+                            window_ordinal=ordinal,
+                            input_ids=(),
+                        )
+                        for ordinal in range(len(cached_vecs))
+                    ]
+                else:
+                    unbuilt_global_positions.append(global_pos)
+                    unbuilt_chunks.append(chunk)
+            if unbuilt_chunks:
+                try:
+                    raw_built = executor.build_windows(
+                        unbuilt_chunks,
+                        should_cancel=should_cancel,
+                    )
+                except E5EmbeddingCancelled as exc:
+                    raise LocalSemanticIndexError("cancelled_by_user") from exc
+                for w in raw_built:
+                    if w.parent_position < 0 or w.parent_position >= len(unbuilt_global_positions):
+                        raise LocalSemanticIndexError("window_parent_invalid")
+                    g_pos = unbuilt_global_positions[w.parent_position]
+                    windows_by_global_pos.setdefault(g_pos, []).append(
+                        E5ParentWindow(
+                            parent_id=w.parent_id,
+                            parent_position=g_pos,
+                            window_ordinal=w.window_ordinal,
+                            input_ids=w.input_ids,
+                        )
+                    )
+            windows = [
+                w
+                for g_pos in range(len(snapshot.chunks))
+                for w in windows_by_global_pos.get(g_pos, [])
+            ]
+            parent_rows = self._parent_rows(snapshot, windows)
             vectors: list[tuple[float, ...] | None] = [None] * len(windows)
             missing: list[E5ParentWindow] = []
             missing_indices: list[int] = []

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useDeferredValue, useMemo, useState } from 'react'
 import type { LibraryFileItem } from '../../api/library'
 import type { CategoryCardItem, TagCardItem } from './LibraryTaxonomyViews'
 import {
@@ -111,6 +111,31 @@ export function buildLibraryFileTextOptions(files: LibraryFileItem[]) {
   }
 }
 
+const KEYWORD_SURFACE_CACHE = new WeakMap<LibraryFileItem, string>()
+
+function getCachedKeywordSurface(item: LibraryFileItem): string {
+  const hit = KEYWORD_SURFACE_CACHE.get(item)
+  if (hit !== undefined) return hit
+  const built = [
+    item.name,
+    item.paper_category,
+    item.reading_status,
+    item.note,
+    item.suggested_category,
+    item.index_state,
+    item.index_status,
+    item.conversion_quality?.label,
+    item.conversion_quality?.summary,
+    ...(item.conversion_quality?.issues || []).flatMap((issue) => [issue.code, issue.label]),
+    ...(item.user_tags || []),
+    ...(item.suggested_tags || []),
+  ]
+    .map((part) => String(part || '').toLowerCase())
+    .join(' ')
+  KEYWORD_SURFACE_CACHE.set(item, built)
+  return built
+}
+
 export function filterLibraryFiles(
   items: LibraryFileItem[],
   state: Partial<LibraryFileFilterState>,
@@ -123,23 +148,7 @@ export function filterLibraryFiles(
 
   return items.filter((item) => {
     if (qualityHistoryFocusSet.size > 0 && !qualityHistoryFocusSet.has(item.name)) return false
-    const keywordText = [
-      item.name,
-      item.paper_category,
-      item.reading_status,
-      item.note,
-      item.suggested_category,
-      item.index_state,
-      item.index_status,
-      item.conversion_quality?.label,
-      item.conversion_quality?.summary,
-      ...(item.conversion_quality?.issues || []).flatMap((issue) => [issue.code, issue.label]),
-      ...(item.user_tags || []),
-      ...(item.suggested_tags || []),
-    ]
-      .map((part) => String(part || '').toLowerCase())
-      .join(' ')
-    if (!matchesKeyword(keywordText, normalizedKeyword)) return false
+    if (normalizedKeyword && !matchesKeyword(getCachedKeywordSurface(item), normalizedKeyword)) return false
     if (!options.ignoreCategoryFilter && filterState.paperCategoryFilter && String(item.paper_category || '') !== filterState.paperCategoryFilter) return false
     if (!options.ignoreTagFilter && paperTagFilter && !(item.user_tags || []).some((tag) => String(tag || '').toLowerCase() === paperTagFilter)) return false
     if (filterState.readingStatusFilter && String(item.reading_status || '') !== filterState.readingStatusFilter) return false
@@ -337,6 +346,13 @@ export function useLibraryFileFilters({
     qualityHistoryFocusNames,
     readingStatusFilter,
   ])
+  const deferredFileKeyword = useDeferredValue(fileKeyword)
+  const effectiveKeyword = files.length >= 80 ? deferredFileKeyword : fileKeyword
+  const filterCalcState = useMemo<LibraryFileFilterState>(() => ({
+    ...state,
+    fileKeyword: effectiveKeyword,
+  }), [effectiveKeyword, state])
+
   const model = useMemo(
     () => buildLibraryFileFilterModel({
       S,
@@ -344,9 +360,9 @@ export function useLibraryFileFilters({
       pendingFiles,
       convertedFiles,
       tabKey,
-      state,
+      state: filterCalcState,
     }),
-    [S, convertedFiles, files, pendingFiles, state, tabKey],
+    [S, convertedFiles, files, filterCalcState, pendingFiles, tabKey],
   )
 
   const applyPaperCategoryFilter = useCallback((value: string) => {

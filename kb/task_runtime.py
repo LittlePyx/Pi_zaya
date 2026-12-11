@@ -161,6 +161,7 @@ from kb.converter.structured_indices import rebuild_structured_indices_for_markd
 from kb.research_note_maintenance import enqueue_research_note_source_recovery
 from kb.llm import DeepSeekChat, is_permanent_llm_auth_error
 from kb.followup_and_unit_policy import (
+    isolate_history_for_active_scope,
     needs_conversational_followup_resolution,
     resolve_conversational_followup_hint,
 )
@@ -6679,6 +6680,24 @@ def _gen_worker(session_id: str, task_id: str) -> None:
             cur_assistant_msg_id=cur_assistant_msg_id,
             has_current_images=bool(image_attachments),
         )
+        active_scope_sources_for_hist = [
+            s
+            for s in [
+                paper_guide_bound_source_path if (paper_guide_source_scoped or paper_guide_bound_source_path) else "",
+                *list(selected_context_refs_source_paths or []),
+            ]
+            if str(s or "").strip()
+        ]
+        if active_scope_sources_for_hist:
+            try:
+                scope_refs_map = chat_store.list_message_refs(conv_id) or {}
+            except Exception:
+                scope_refs_map = {}
+            hist = isolate_history_for_active_scope(
+                hist,
+                active_scope_sources=active_scope_sources_for_hist,
+                message_refs_by_user_id=scope_refs_map,
+            )
         hist = hist[-10:]
         user_content = _build_multimodal_user_content(
             user,

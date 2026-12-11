@@ -52,6 +52,7 @@ import {
   ReaderBlockInspectorModal,
   type ReaderInspectableBlock,
 } from './reader/ReaderBlockInspectorModal'
+import { extractClientUnitConversions } from '../../api/evidenceInsights'
 import '../../styles/readerPagePreview.css'
 import '../../styles/evidenceMatrixEnhancements.css'
 
@@ -232,6 +233,7 @@ export function EvidenceMatrixWorkspace({
   const [customColLabels, setCustomColLabels] = useState<Partial<Record<EvidenceMatrixCellField, string>>>({})
   const [customColFocus, setCustomColFocus] = useState<Partial<Record<EvidenceMatrixCellField, string>>>({})
   const [pdfInspectTarget, setPdfInspectTarget] = useState<ReaderInspectableBlock | null>(null)
+  const [showUnitReference, setShowUnitReference] = useState(true)
 
   const applyRecord = useCallback((record: EvidenceMatrixRecord | null) => {
     setActive(record)
@@ -1084,6 +1086,13 @@ export function EvidenceMatrixWorkspace({
                             { value: 'incomplete', label: S.evidence_matrix_filter_incomplete },
                           ]}
                         />
+                        <Checkbox
+                          checked={showUnitReference}
+                          onChange={(event) => setShowUnitReference(event.target.checked)}
+                          data-testid="evidence-matrix-unit-toggle"
+                        >
+                          统一量纲参考（保留原值）
+                        </Checkbox>
                       </div>
                       <div className="kb-evidence-matrix-table-wrap">
                         <table data-testid="project-evidence-matrix">
@@ -1103,19 +1112,42 @@ export function EvidenceMatrixWorkspace({
                                 </td>
                                 {CELL_FIELDS.map((field) => {
                                   const cell = row.cells?.[field]
+                                  const rawVal = cellValue(row, field)
                                   const cellEvId = String(cell?.evidence_ids?.[0] || '').trim()
+                                  const serverUnits = active?.unit_conversions_by_row?.[row.id]?.[field]
+                                  const unitHints = cell?.manual_override
+                                    ? extractClientUnitConversions(rawVal)
+                                    : (serverUnits && serverUnits.length > 0 ? serverUnits : extractClientUnitConversions(rawVal))
                                   const canOpenCellPdf = Boolean(
-                                    cellValue(row, field).trim()
+                                    rawVal.trim()
                                     && (row.source_path || (cellEvId && evidenceById.get(cellEvId)?.source_path)),
                                   )
                                   return (
-                                    <td key={field} className={!cellValue(row, field).trim() ? 'is-missing' : cell?.manual_override ? 'needs-review' : ''}>
+                                    <td key={field} className={!rawVal.trim() ? 'is-missing' : cell?.manual_override ? 'needs-review' : ''}>
                                       <Input.TextArea
-                                        value={cellValue(row, field)}
+                                        value={rawVal}
                                         onChange={(event) => updateCell(row.id, field, event.target.value)}
                                         autoSize={{ minRows: 3, maxRows: 8 }}
                                         placeholder={S.evidence_matrix_cell_missing}
                                       />
+                                      {showUnitReference && unitHints.length > 0 ? (
+                                        <div
+                                          className="kb-evidence-matrix-unit-ref"
+                                          data-testid="evidence-matrix-unit-ref"
+                                          style={{ marginTop: 4, display: 'flex', flexWrap: 'wrap', gap: 4 }}
+                                        >
+                                          {unitHints.map((hint, hIdx) => (
+                                            <Tag
+                                              key={`${hint.raw}-${hIdx}`}
+                                              color="cyan"
+                                              style={{ margin: 0, fontSize: 11, lineHeight: '18px' }}
+                                              title={`原文报告值: ${hint.raw} | 统一量纲折算参考: ${hint.canonical}`}
+                                            >
+                                              ≈ {hint.canonical}
+                                            </Tag>
+                                          ))}
+                                        </div>
+                                      ) : null}
                                       <div className="kb-evidence-matrix-cell-meta">
                                         <small>{cell?.support_status || 'missing'}</small>
                                         {canOpenCellPdf ? (
@@ -1567,10 +1599,12 @@ export function EvidenceMatrixWorkspace({
                   loading={Boolean(exporting)}
                   onChange={(format) => { void exportMatrix(format) }}
                   suffixIcon={<DownloadOutlined />}
+                  data-testid="evidence-matrix-export-select"
                   options={[
                     { value: 'markdown', label: 'Markdown' },
-                    { value: 'csv', label: 'CSV' },
+                    { value: 'csv', label: 'CSV (含页码与哈希)' },
                     { value: 'xlsx', label: 'XLSX' },
+                    { value: 'json', label: 'JSON (核验包)' },
                   ]}
                 />
                 <Popconfirm title={S.evidence_matrix_delete_confirm} onConfirm={() => { void remove() }}>

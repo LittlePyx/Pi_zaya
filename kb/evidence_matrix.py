@@ -2461,6 +2461,13 @@ def evidence_matrix_markdown(record: dict[str, Any]) -> str:
 
 
 def evidence_matrix_csv(record: dict[str, Any]) -> bytes:
+    from kb.evidence_organization_insights import row_audit_metadata_summary
+
+    evidence_by_id = {
+        str(item.get("id") or ""): item
+        for item in list(record.get("evidence") or [])
+        if isinstance(item, dict) and str(item.get("id") or "")
+    }
     output = io.StringIO(newline="")
     writer = csv.writer(output)
     writer.writerow(
@@ -2473,20 +2480,37 @@ def evidence_matrix_csv(record: dict[str, Any]) -> bytes:
             "key_result",
             "limitation",
             "notes",
+            "source_pdf",
+            "evidence_pages",
+            "evidence_headings",
+            "evidence_excerpt_sha1",
+            "unit_conversions_ref",
         ]
     )
     for row in list(record.get("rows") or []):
         if not isinstance(row, dict):
             continue
+        audit_meta = row_audit_metadata_summary(row, evidence_by_id)
         writer.writerow(
             [
                 _tabular_value(row.get("paper") or row.get("source_name"), limit=500),
                 _tabular_value(row.get("source_path"), limit=1_200),
                 *[_tabular_value(_cell_value(row, field), limit=_MAX_CELL_VALUE) for field in MATRIX_CELL_FIELDS],
                 _tabular_value(row.get("notes"), limit=4_000),
+                _tabular_value(audit_meta.get("source_pdf"), limit=500),
+                _tabular_value(audit_meta.get("evidence_pages"), limit=400),
+                _tabular_value(audit_meta.get("evidence_headings"), limit=1_200),
+                _tabular_value(audit_meta.get("evidence_excerpt_sha1"), limit=2_000),
+                _tabular_value(audit_meta.get("unit_conversions_ref"), limit=1_200),
             ]
         )
     return ("\ufeff" + output.getvalue()).encode("utf-8")
+
+
+def evidence_matrix_json(record: dict[str, Any]) -> bytes:
+    from kb.evidence_organization_insights import evidence_matrix_audit_json
+
+    return evidence_matrix_audit_json(record)
 
 
 def evidence_matrix_xlsx(record: dict[str, Any]) -> bytes:

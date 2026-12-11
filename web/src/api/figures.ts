@@ -7,6 +7,12 @@ export interface PdfPageHighlightBox {
   h: number
 }
 
+export interface PdfPageSubpanel {
+  label: string
+  description?: string
+  box: PdfPageHighlightBox
+}
+
 export interface SourcePdfPageInfo {
   available: boolean
   page: number
@@ -16,6 +22,7 @@ export interface SourcePdfPageInfo {
   image_url: string
   highlight_matched?: boolean
   highlight_boxes?: PdfPageHighlightBox[]
+  subpanels?: PdfPageSubpanel[]
   markdown_page_text?: string
 }
 

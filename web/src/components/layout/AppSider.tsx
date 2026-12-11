@@ -43,6 +43,7 @@ import { CHAT_MAIN_WINDOW_NAME, READER_SESSION_NAV_CHANNEL } from '../chat/reade
 import { useConversationLocaleRefresh } from '../chat/useConversationLocaleRefresh'
 import { FirstRunApiGuide } from './FirstRunApiGuide'
 import { SidebarConversationSearchPanel } from './SidebarConversationSearchPanel'
+import { UnifiedTaskCapsule } from './UnifiedTaskCapsule'
 
 const SettingsDrawer = lazy(() =>
   import('./SettingsDrawer').then((module) => ({ default: module.SettingsDrawer })),
@@ -1123,6 +1124,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
         <div className={`min-h-0 flex-1 ${loc.pathname === '/' || loc.pathname === '/notes' ? 'overflow-hidden' : 'overflow-auto'}`}>
           {children}
         </div>
+        <UnifiedTaskCapsule />
       </Content>
     </Layout>
   )

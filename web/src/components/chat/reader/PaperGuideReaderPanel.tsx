@@ -1,5 +1,5 @@
 import type { MouseEvent, ReactNode, RefObject, UIEvent } from 'react'
-import { AimOutlined, AppstoreOutlined, FilePdfOutlined } from '@ant-design/icons'
+import { AimOutlined, AppstoreOutlined, FilePdfOutlined, LinkOutlined } from '@ant-design/icons'
 import { Empty, Spin } from 'antd'
 import { ReaderOutlinePanel } from './ReaderOutlinePanel'
 import { ReaderHighlightsPanel } from './ReaderHighlightsPanel'
@@ -102,6 +102,8 @@ interface PaperGuideReaderPanelProps {
   inlinePdfNode?: ReactNode
   compareBoardCount?: number
   onOpenCompareBoard?: () => void
+  backlinksCount?: number
+  onOpenBacklinks?: () => void
   loading: boolean
   error: string
   hasMarkdown: boolean
@@ -186,6 +188,8 @@ export function PaperGuideReaderPanel({
   inlinePdfNode,
   compareBoardCount = 0,
   onOpenCompareBoard,
+  backlinksCount = 0,
+  onOpenBacklinks,
   loading,
   error,
   hasMarkdown,
@@ -252,6 +256,7 @@ export function PaperGuideReaderPanel({
           || canReturnToEvidence
           || Boolean(onChangeViewMode)
           || Boolean(onOpenCompareBoard && compareBoardCount > 0)
+          || Boolean(onOpenBacklinks && backlinksCount > 0)
           || Boolean(onOpenPdfPage)
           || Boolean(onJumpToPdfPage && Number(maxPdfPage || 0) > 1)
           || visibleLocateBadges.length > 0
@@ -314,6 +319,18 @@ export function PaperGuideReaderPanel({
               >
                 <AppstoreOutlined style={{ marginRight: 4 }} />
                 <span>{(S.reader_compare_board_btn || '对比板 ({n})').replace('{n}', String(compareBoardCount))}</span>
+              </button>
+            ) : null}
+            {onOpenBacklinks && backlinksCount > 0 ? (
+              <button
+                type="button"
+                className="kb-reader-candidate-toggle"
+                onClick={onOpenBacklinks}
+                title="查看引用本篇的研究笔记与证据矩阵"
+                data-testid="reader-open-backlinks"
+              >
+                <LinkOutlined style={{ marginRight: 4 }} />
+                <span>反向链接 ({backlinksCount})</span>
               </button>
             ) : null}
             {onOpenPdfPage ? (

@@ -1401,3 +1401,8 @@ textarea.kb-chat-textarea:focus {
     flex: 1 1 auto;
   }
 }
+
+.kb-message-row.is-offscreen-lazy {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 220px;
+}

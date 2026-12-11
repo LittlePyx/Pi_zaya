@@ -1,7 +1,23 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Alert, Button, Empty, Modal, Space, Spin, Tag } from 'antd'
-import { AimOutlined, BulbOutlined, EyeOutlined, FilePdfOutlined, LeftOutlined, MessageOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
-import { figuresApi, type InspectedCitationFigure, type SourcePdfPageInfo } from '../../../api/figures'
+import {
+  AimOutlined,
+  BulbOutlined,
+  ColumnWidthOutlined,
+  EyeOutlined,
+  FilePdfOutlined,
+  LeftOutlined,
+  MessageOutlined,
+  RightOutlined,
+  ZoomInOutlined,
+  ZoomOutOutlined,
+} from '@ant-design/icons'
+import {
+  figuresApi,
+  type InspectedCitationFigure,
+  type PdfPageSubpanel,
+  type SourcePdfPageInfo,
+} from '../../../api/figures'
 import { usePdfEyeCareDarkFilter } from './useReaderKeyboardShortcuts'
 import { useT } from '../../../i18n'
 
@@ -35,11 +51,14 @@ export function ReaderBlockInspectorModal({
   const [currentPage, setCurrentPage] = useState(1)
   const [anchorPage, setAnchorPage] = useState(1)
   const [hdZoom, setHdZoom] = useState(false)
+  const [dualPageSpread, setDualPageSpread] = useState(false)
+  const [activeSubpanel, setActiveSubpanel] = useState<string>('')
   const [showHighlightBoxes, setShowHighlightBoxes] = useState(true)
   const [eyeCareDark, toggleEyeCareDark] = usePdfEyeCareDarkFilter()
   const [pageInfo, setPageInfo] = useState<SourcePdfPageInfo | null>(null)
   const [pageLoading, setPageLoading] = useState(false)
   const [pageBlobUrl, setPageBlobUrl] = useState('')
+  const [companionPageBlobUrl, setCompanionPageBlobUrl] = useState('')
   const [pageError, setPageError] = useState('')
 
   const [visionLoading, setVisionLoading] = useState(false)
@@ -53,12 +72,18 @@ export function ReaderBlockInspectorModal({
     setCurrentPage(initialPage)
     setAnchorPage(initialPage)
     setHdZoom(false)
+    setDualPageSpread(false)
+    setActiveSubpanel('')
     setShowHighlightBoxes(true)
     setPageInfo(null)
     setPageError('')
     setVisionResult(null)
     setVisionError('')
   }, [target])
+
+  useEffect(() => {
+    setActiveSubpanel('')
+  }, [currentPage])
 
   useEffect(() => {
     if (!target || activeMode !== 'pdf') return undefined
@@ -81,16 +106,19 @@ export function ReaderBlockInspectorModal({
       if (!info.available) {
         setPageLoading(false)
         setPageBlobUrl('')
+        setCompanionPageBlobUrl('')
         return
       }
       if (info.page !== currentPage) {
         setCurrentPage(info.page)
       }
       try {
+        const dpi = hdZoom || Boolean(activeSubpanel) ? 240 : 160
+        const srcId = info.source_id || target.sourcePath
         const blobUrl = await figuresApi.fetchPageBlobUrl({
-          source_path: info.source_id || target.sourcePath,
+          source_path: srcId,
           page: info.page,
-          dpi: hdZoom ? 240 : 160,
+          dpi,
           signal: controller.signal,
         })
         if (cancelled) {
@@ -101,6 +129,28 @@ export function ReaderBlockInspectorModal({
           if (prev) URL.revokeObjectURL(prev)
           return blobUrl
         })
+
+        if (dualPageSpread && info.page_count > 1 && info.page < info.page_count) {
+          const nextBlob = await figuresApi.fetchPageBlobUrl({
+            source_path: srcId,
+            page: info.page + 1,
+            dpi: 160,
+            signal: controller.signal,
+          })
+          if (cancelled) {
+            URL.revokeObjectURL(nextBlob)
+            return
+          }
+          setCompanionPageBlobUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev)
+            return nextBlob
+          })
+        } else {
+          setCompanionPageBlobUrl((prev) => {
+            if (prev) URL.revokeObjectURL(prev)
+            return ''
+          })
+        }
       } catch (err) {
         if (!cancelled) {
           setPageError(err instanceof Error ? err.message : String(err || 'Failed to render PDF page'))
@@ -115,13 +165,19 @@ export function ReaderBlockInspectorModal({
       cancelled = true
       controller.abort()
     }
-  }, [activeMode, anchorPage, currentPage, hdZoom, target])
+  }, [activeMode, activeSubpanel, anchorPage, currentPage, dualPageSpread, hdZoom, target])
 
   useEffect(() => {
     return () => {
       if (pageBlobUrl) URL.revokeObjectURL(pageBlobUrl)
     }
   }, [pageBlobUrl])
+
+  useEffect(() => {
+    return () => {
+      if (companionPageBlobUrl) URL.revokeObjectURL(companionPageBlobUrl)
+    }
+  }, [companionPageBlobUrl])
 
   const runVisionInspect = useCallback(async () => {
     if (!target || target.kind !== 'figure') return
@@ -170,6 +226,10 @@ export function ReaderBlockInspectorModal({
   const open = Boolean(target)
   const pageCount = Number(pageInfo?.page_count || 0)
   const highlightBoxes = pageInfo?.highlight_boxes || []
+  const subpanels: PdfPageSubpanel[] = pageInfo?.subpanels || []
+  const selectedPanel = subpanels.find((p) => p.label === activeSubpanel) || null
+  const canShowCompanionSpread = Boolean(dualPageSpread && pageCount > 1 && currentPage < pageCount && companionPageBlobUrl)
+
   const modalTitle = activeMode === 'vision'
     ? (S.reader_vision_modal_title || 'Multimodal Figure Inspection')
     : (S.reader_pdf_modal_title || 'Original PDF Page Comparison')
@@ -199,13 +259,19 @@ export function ReaderBlockInspectorModal({
       open={open}
       onCancel={onClose}
       footer={null}
-      width={1020}
+      width={canShowCompanionSpread ? 1280 : 1040}
       destroyOnHidden
       title={(
         <Space size={8} wrap>
           <span>{modalTitle}</span>
           {badgeLabel ? <Tag color="blue">{badgeLabel}</Tag> : null}
-          {currentPage > 0 ? <Tag>{`p. ${currentPage}${pageCount > 0 ? ` / ${pageCount}` : ''}`}</Tag> : null}
+          {currentPage > 0 ? (
+            <Tag>
+              {canShowCompanionSpread
+                ? `p. ${currentPage}–${currentPage + 1}${pageCount > 0 ? ` / ${pageCount}` : ''}`
+                : `p. ${currentPage}${pageCount > 0 ? ` / ${pageCount}` : ''}`}
+            </Tag>
+          ) : null}
           {activeMode === 'pdf' && highlightBoxes.length > 0 ? (
             <Tag color="gold" data-testid="reader-pdf-highlight-badge">
               {(S.reader_pdf_highlight_matched || 'Located on page ({n})').replace('{n}', String(highlightBoxes.length))}
@@ -240,6 +306,17 @@ export function ReaderBlockInspectorModal({
                     data-testid="reader-pdf-next-page"
                   >
                     {S.reader_pdf_next_page || 'Next'}
+                  </Button>
+                  <Button
+                    size="small"
+                    type={dualPageSpread ? 'primary' : 'default'}
+                    ghost={dualPageSpread}
+                    icon={<ColumnWidthOutlined />}
+                    disabled={pageCount <= 1 || currentPage >= pageCount}
+                    onClick={() => setDualPageSpread((v) => !v)}
+                    data-testid="reader-pdf-dual-page-toggle"
+                  >
+                    双页并排
                   </Button>
                   <Button
                     size="small"
@@ -306,6 +383,49 @@ export function ReaderBlockInspectorModal({
             ) : null}
           </div>
 
+          {activeMode === 'pdf' && subpanels.length > 0 ? (
+            <div
+              className="kb-reader-subpanel-bar"
+              data-testid="reader-pdf-subpanel-bar"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+                marginBottom: 10,
+                padding: '6px 10px',
+                borderRadius: 8,
+                background: 'var(--bg-elevated, rgba(0,0,0,0.03))',
+              }}
+            >
+              <span style={{ fontSize: 12, fontWeight: 600 }}>子图面板聚焦：</span>
+              <Button
+                size="small"
+                type={!activeSubpanel ? 'primary' : 'default'}
+                onClick={() => setActiveSubpanel('')}
+              >
+                整页
+              </Button>
+              {subpanels.map((panel) => (
+                <Button
+                  key={panel.label}
+                  size="small"
+                  type={activeSubpanel === panel.label ? 'primary' : 'default'}
+                  title={panel.description || `聚焦子图 (${panel.label})`}
+                  data-testid={`reader-pdf-subpanel-${panel.label}`}
+                  onClick={() => setActiveSubpanel((cur) => (cur === panel.label ? '' : panel.label))}
+                >
+                  ({panel.label})
+                </Button>
+              ))}
+              {selectedPanel?.description ? (
+                <span style={{ fontSize: 12, opacity: 0.82, marginLeft: 4 }}>
+                  ({selectedPanel.label}) {selectedPanel.description}
+                </span>
+              ) : null}
+            </div>
+          ) : null}
+
           <div className="kb-reader-inspector-grid">
             <div className="kb-reader-inspector-context">
               <div className="kb-reader-inspector-context-head">
@@ -335,33 +455,112 @@ export function ReaderBlockInspectorModal({
                 ) : pageInfo && !pageInfo.available ? (
                   <Empty description={S.reader_pdf_unavailable || 'No local source PDF file was found.'} />
                 ) : pageBlobUrl ? (
-                  <div className={`kb-reader-pdf-canvas-wrap ${hdZoom ? 'is-hd' : ''}`}>
-                    <img
-                      src={pageBlobUrl}
-                      alt={`${target.sourceName} p.${currentPage}`}
-                      className={`kb-reader-pdf-page-img ${eyeCareDark ? 'is-dark-inverted' : ''}`}
-                      data-testid="reader-pdf-page-image"
-                    />
-                    {showHighlightBoxes && highlightBoxes.length > 0 ? (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                    {selectedPanel ? (
                       <div
-                        className="kb-reader-pdf-highlight-layer"
-                        data-testid="reader-pdf-highlight-layer"
+                        data-testid="reader-pdf-subpanel-zoom"
+                        style={{
+                          border: '2px solid #06b6d4',
+                          borderRadius: 10,
+                          padding: 8,
+                          background: 'var(--bg-elevated, rgba(6,182,212,0.04))',
+                          overflow: 'hidden',
+                        }}
                       >
-                        {highlightBoxes.map((box, idx) => (
-                          <div
-                            key={`${idx}:${box.x}:${box.y}`}
-                            className="kb-reader-pdf-highlight-box"
+                        <div style={{ fontSize: 12, fontWeight: 600, marginBottom: 6, color: '#0891b2' }}>
+                          放大检视子图 ({selectedPanel.label})
+                          {selectedPanel.description ? ` · ${selectedPanel.description}` : ''}
+                        </div>
+                        <div
+                          style={{
+                            position: 'relative',
+                            width: '100%',
+                            height: 250,
+                            overflow: 'hidden',
+                            borderRadius: 6,
+                          }}
+                        >
+                          <img
+                            src={pageBlobUrl}
+                            alt={`Subpanel (${selectedPanel.label})`}
+                            className={eyeCareDark ? 'is-dark-inverted' : ''}
                             style={{
-                              left: `${Math.max(0, Math.min(100, box.x * 100))}%`,
-                              top: `${Math.max(0, Math.min(100, box.y * 100))}%`,
-                              width: `${Math.max(0.5, Math.min(100, box.w * 100))}%`,
-                              height: `${Math.max(0.5, Math.min(100, box.h * 100))}%`,
+                              position: 'absolute',
+                              width: `${Math.round(100 / Math.max(0.2, selectedPanel.box.w))}%`,
+                              maxWidth: 'none',
+                              left: `-${Math.round((selectedPanel.box.x / Math.max(0.2, selectedPanel.box.w)) * 100)}%`,
+                              top: `-${Math.round((selectedPanel.box.y / Math.max(0.2, selectedPanel.box.h)) * 250)}px`,
                             }}
-                            data-testid="reader-pdf-highlight-box"
                           />
-                        ))}
+                        </div>
                       </div>
                     ) : null}
+
+                    <div
+                      data-testid={canShowCompanionSpread ? 'reader-pdf-dual-page-spread' : undefined}
+                      style={
+                        canShowCompanionSpread
+                          ? { display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12, alignItems: 'start' }
+                          : undefined
+                      }
+                    >
+                      <div className={`kb-reader-pdf-canvas-wrap ${hdZoom ? 'is-hd' : ''}`}>
+                        <img
+                          src={pageBlobUrl}
+                          alt={`${target.sourceName} p.${currentPage}`}
+                          className={`kb-reader-pdf-page-img ${eyeCareDark ? 'is-dark-inverted' : ''}`}
+                          data-testid="reader-pdf-page-image"
+                        />
+                        {showHighlightBoxes && highlightBoxes.length > 0 ? (
+                          <div
+                            className="kb-reader-pdf-highlight-layer"
+                            data-testid="reader-pdf-highlight-layer"
+                          >
+                            {highlightBoxes.map((box, idx) => (
+                              <div
+                                key={`${idx}:${box.x}:${box.y}`}
+                                className="kb-reader-pdf-highlight-box"
+                                style={{
+                                  left: `${Math.max(0, Math.min(100, box.x * 100))}%`,
+                                  top: `${Math.max(0, Math.min(100, box.y * 100))}%`,
+                                  width: `${Math.max(0.5, Math.min(100, box.w * 100))}%`,
+                                  height: `${Math.max(0.5, Math.min(100, box.h * 100))}%`,
+                                }}
+                                data-testid="reader-pdf-highlight-box"
+                              />
+                            ))}
+                          </div>
+                        ) : null}
+                        {selectedPanel ? (
+                          <div className="kb-reader-pdf-highlight-layer" style={{ pointerEvents: 'none' }}>
+                            <div
+                              data-testid="reader-pdf-subpanel-box"
+                              style={{
+                                position: 'absolute',
+                                left: `${Math.max(0, Math.min(100, selectedPanel.box.x * 100))}%`,
+                                top: `${Math.max(0, Math.min(100, selectedPanel.box.y * 100))}%`,
+                                width: `${Math.max(5, Math.min(100, selectedPanel.box.w * 100))}%`,
+                                height: `${Math.max(5, Math.min(100, selectedPanel.box.h * 100))}%`,
+                                border: '2px solid #06b6d4',
+                                background: 'rgba(6, 182, 212, 0.14)',
+                                borderRadius: 4,
+                              }}
+                            />
+                          </div>
+                        ) : null}
+                      </div>
+
+                      {canShowCompanionSpread ? (
+                        <div className="kb-reader-pdf-canvas-wrap">
+                          <img
+                            src={companionPageBlobUrl}
+                            alt={`${target.sourceName} p.${currentPage + 1}`}
+                            className={`kb-reader-pdf-page-img ${eyeCareDark ? 'is-dark-inverted' : ''}`}
+                            data-testid="reader-pdf-companion-page-image"
+                          />
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null
               ) : visionLoading ? (

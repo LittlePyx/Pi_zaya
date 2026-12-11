@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom'
 import { message } from 'antd'
 import { UserOutlined } from '@ant-design/icons'
 import { CiteShelf } from './CiteShelf'
+import { MessageHistoryFoldBar } from './MessageHistoryFoldBar'
+import { useLongMessageWindow } from './useLongMessageWindow'
 import {
   buildCitationPopoverMetadataPlan,
   loadCitationPopoverMetadata,
@@ -1108,6 +1110,13 @@ export function MessageList({
     activeSourcePath: paperGuideSourcePath,
     activeSourceName: paperGuideSourceName,
   }), [messages, paperGuideSourceName, paperGuideSourcePath, refs])
+  const {
+    hiddenCount: hiddenRowCount,
+    visibleRows,
+    expandMore: expandMoreRows,
+    expandAll: expandAllRows,
+    ensureMessageMounted,
+  } = useLongMessageWindow(rows, activeConvId)
 
   const assistantTraceByMsgId = useMemo(() => buildAssistantTraceByMsgId(messages), [messages])
 
@@ -1809,6 +1818,7 @@ export function MessageList({
     }
     const el = scrollRef.current
     if (!el) return
+    ensureMessageMounted(targetId)
     const target = el.querySelector<HTMLElement>(`[data-msg-id="${targetId}"]`)
     if (!target) {
       message.info(S.shelf_message_not_loaded)
@@ -2302,7 +2312,12 @@ export function MessageList({
     <>
       <div ref={scrollRef} className="kb-message-scroll kb-main-scroll">
         <div className="kb-message-stack">
-          {rows.map((row, index) => {
+          <MessageHistoryFoldBar
+            hiddenCount={hiddenRowCount}
+            onExpandMore={expandMoreRows}
+            onExpandAll={expandAllRows}
+          />
+          {visibleRows.map((row, index) => {
             if (row.kind === 'refs') {
               return (
                 <div key={`refs-${row.userMsgId}-${index}`} className="kb-message-row kb-message-row-refs">
@@ -2531,7 +2546,7 @@ export function MessageList({
               <div
                 key={message.id}
                 data-msg-id={message.id}
-                className={`kb-message-row ${isUser ? 'is-user' : 'is-assistant'} ${shelfMessageFlashId === message.id ? 'is-shelf-jump' : ''}`}
+                className={`kb-message-row ${isUser ? 'is-user' : 'is-assistant'} ${index < visibleRows.length - 8 ? 'is-offscreen-lazy' : ''} ${shelfMessageFlashId === message.id ? 'is-shelf-jump' : ''}`}
               >
                 {!isUser ? <AssistantAvatar /> : null}
                 {isUser ? (

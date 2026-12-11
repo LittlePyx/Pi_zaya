@@ -378,6 +378,20 @@
 | **72. `1280px–1440px` 阅读器“同屏对照”自适应宽屏与输入底栏防挤压（路线 #56）** | 标准分辨率下阅读器固定 `392px` 导致 `同屏对照` 双栏过窄，且底部工具栏 `范围 本文 全库` 被挤压截断 | `web/src/components/chat/useReaderDock.ts`、`PaperGuideReaderDrawer.tsx`、`reader/PaperGuideReaderShell.tsx`、`web/src/styles/chat.css`、`web/src/styles/chatMessages.css` | 切换 `同屏对照` 时右侧阅读器自动平滑扩展至 `52vw`（`1440px` 下约 `749px`，切回单栏自动恢复用户宽度），抽屉模式同步支持宽幅；底部输入工具栏改为弹性多行包裹，彻底消除胶囊截断。 | `batch17-citations-tables-splitlayout.spec.ts` E2E 全绿。 |
 | **73. 多角色呈现质量与检索打包黄金回归集（路线 #68）** | 此前缺少针对多文献角标预算、整表打包、题录防污染、证据地图净化与分屏宽度的端到端回归契约 | `tests/unit/test_batch17_golden_qa_presentation.py`、`web/tests/e2e/batch17-citations-tables-splitlayout.spec.ts` | 新增 5 组后端黄金契约测试与完整前端 Playwright 视觉/交互回归测试，锁死上述全部修复不回退。 | 后端单测与 Playwright E2E 全部通过。 |
 
+---
+
+## 二十二、第十八批（`v0.1.0-beta.17` 正式发版）证据组织深化 · 阅读器子图/双页与视觉标签反哺 · 可选语义增量索引 · 性能与统一任务胶囊落地记录（2026-12-11）
+
+继续对照《[70 条优化路线](NEXT_STAGE_70_OPTIMIZATIONS_20261210.md)》按序推进四大里程碑共 12 项核心能力并正式打包发布 **`v0.1.0-beta.17`**（至此《70 条优化路线》已累计完成 **45 / 70 项**）：
+
+| 编号 | 落地事项 | 修改/新增文件 | 核心实现与量化效果 | 验证结果 |
+|---|---|---|---|---|
+| **74. 证据对比矩阵统一量纲参考、带 SHA-1 核验包导出、研究简报共识/分歧视图与阅读器反向链接（路线 #43、#44、#49、#50）** | 跨文献指标常混用 `s/ms/μs`、`nm/μm`、`Hz/kHz` 增加人工折算负担；CSV 导出缺物理页码与摘录哈希；多篇简报缺少共识/条件差异/直接分歧分栏；阅读单篇时难以反查哪些笔记或矩阵引用了它 | `kb/evidence_organization_insights.py`、`kb/evidence_matrix.py`、`api/routers/evidence_matrices.py`、`api/routers/research_briefs.py`、`api/routers/backlinks.py`、`api/main.py`、`web/src/api/evidenceInsights.ts`、`web/src/api/projectStatusTypes.ts`（将 `web/src/api/chat.ts` 瘦身至 `2090/2199`）、`EvidenceMatrixWorkspace.tsx`、`ResearchBriefWorkspace.tsx`、`ReaderBacklinksModal.tsx`、`PaperGuideReaderPanel.tsx`、`PaperGuideReaderDrawer.tsx` | 顶层非破坏挂载 `unit_conversions_by_row` 与 `evidence_sha1_by_id`（保持 `matrix_contract_fingerprint` 100% 零偏移），在保留原文值前提下提供一键开关的 `≈ ms / μm / kHz / %` 参考胶囊；CSV 补齐 `source_pdf`、物理页码、章节与摘录 SHA-1 并新增 JSON 核验包导出；简报新增“共识证据 / 条件差异与实验边界 / 直接分歧与优劣差距”三栏标签页；阅读器新增 `反向链接 (N)` 浮层并支持一键跳页。 | `test_batch18_evidence_organization.py`、`evidence-matrix-workspace.spec.ts`、`research-brief-workspace.spec.ts` 与 `batch18` E2E 全绿。 |
+| **75. 原 PDF 页子图 `(a)(b)(c)` 面板聚焦、双页并排联读、多模态视觉标签反哺检索与所选范围可选本地语义增量索引（路线 #5、#9、#25、#38）** | 多子图复合插图缺少局部放大聚焦；跨页图表与右侧正文缺乏双页并排视图；多模态读图要素未反哺后续检索；可选本地语义组件重建时未改动块仍重复执行分词计算，且 `kb/embedding_index.py` 接近预算上限 | `kb/figure_subpanels_and_visual_tags.py`、`kb/figure_inspection.py`、`kb/library_dual_anchor.py`、`kb/embedding_corpus_snapshot.py`、`kb/embedding_index.py`（由 `838/840` 瘦身至 `710/840`）、`kb/local_semantic_window_index.py`、`web/src/api/figures.ts`、`ReaderBlockInspectorModal.tsx` | 基于 PyMuPDF 文本层提取 `(a)(b)(c)(d)` 子图局部坐标框与题注分段，在检视器支持一键子面板局部放大；新增 `双页并排`（`P_n \| P_{n+1}`）跨页原稿联读；`qwen4-max` 读图结果自动抽取物理量/器件标签持久化至 `visual_figure_tags.json` 反哺图表检索；可选单篇/文献篮本地语义组件按 `(path, mtime_ns, size)` 缓存文档哈希并对未改动块跳过分词与向量计算（默认与全库始终保持 BM25）。 | `test_local_semantic_window_index.py`、`test_embedding_index.py`、`test_batch18_evidence_organization.py` 与 `batch18` E2E 全绿。 |
+| **76. 会话中途切范围防串染、30+ 轮长对话折叠懒渲染、大规模文献库虚拟列表即时检索与统一后台任务胶囊（路线 #16、#52、#53、#57）** | 同一会话中途切换单篇/文献篮范围时历史轮次易带入范围外论文指标；30+ 轮长对话及百篇级文献库存在 DOM 重绘开销；多类后台任务分散缺少统一轻量入口 | `kb/followup_and_unit_policy.py`、`kb/task_runtime.py`、`web/src/components/chat/useLongMessageWindow.ts`、`MessageHistoryFoldBar.tsx`、`MessageList.tsx`、`chatMessages.css`、`useLibraryFileFilters.ts`、`LibraryFileList.tsx`、`web/src/components/layout/UnifiedTaskCapsule.tsx`、`AppSider.tsx` | `isolate_history_for_active_scope` 在显式单篇/文献篮模式下自动剥离历史轮次中范围外论文的指标上下文；超过 42 行消息流自动折叠早期历史并启用视口外 `content-visibility: auto`；文献库采用 `WeakMap` 检索词面缓存 + `useDeferredValue` + 虚拟列表（`>=60` 篇自动启用）；侧栏新增无打扰统一后台任务状态胶囊聚合转换、题录同步与补全进度。 | `test_batch18_evidence_organization.py` 与 `batch18-workspaces-subpanels-perf-capsule.spec.ts` 全绿。 |
+| **77. 全量架构门禁、黄金基准回归与 `v0.1.0-beta.17` 双语正式发版** | 汇总第十七批实况修复与第十八批 12 项路线成果交付可校验 Windows 安装版与便携版 | `VERSION`、`web/package.json`、`web/package-lock.json`、`README.md`、`README.zh-CN.md`、`docs/releases/v0.1.0-beta.17.md`、`tests/unit/test_release_foundation.py`、`docs/NEXT_STAGE_70_OPTIMIZATIONS_20261210.md` | 24 个受保护模块全部严守行数预算，同步升级全仓版本契约至 `0.1.0-beta.17` 并接入 GitHub Actions CI 与 Windows Release 双流水线。 | `ruff`、架构预算、冻结 BM25 基准、`pytest`、`eslint`、`vite build` 与 Playwright 套件全部通过。 |
+
+
 
 
 

@@ -17,11 +17,13 @@ from kb.evidence_matrix import (
     evidence_comparison_quality,
     evidence_matrix_csv,
     evidence_matrix_comparison_flags,
+    evidence_matrix_json,
     evidence_matrix_markdown,
     evidence_matrix_quality,
     evidence_matrix_xlsx,
     reaudit_evidence_comparisons,
 )
+from kb.evidence_organization_insights import annotate_evidence_matrix_record
 from kb.evidence_watch import (
     ACTIONABLE_KINDS,
     build_evidence_watch_events,
@@ -143,7 +145,7 @@ def _matrix_or_404(matrix_id: str) -> dict:
     record = get_chat_store().get_evidence_matrix(str(matrix_id or "").strip())
     if record is None:
         raise HTTPException(404, "evidence matrix not found")
-    return record
+    return annotate_evidence_matrix_record(record)
 
 
 def _conflict_response(record: dict | None) -> None:
@@ -631,7 +633,7 @@ def generate_evidence_matrix(project_id: str, body: EvidenceMatrixGenerateBody):
             snapshot=watch_snapshot,
         )
         store.resolve_matrix_evidence_watch_events(str(record.get("id") or ""), status="applied")
-        return record
+        return annotate_evidence_matrix_record(record)
     record = store.create_evidence_matrix(
         project_id=project_id,
         source_conv_id=body.source_conv_id,
@@ -653,7 +655,7 @@ def generate_evidence_matrix(project_id: str, body: EvidenceMatrixGenerateBody):
         matrix_revision=int(record.get("revision") or 1),
         snapshot=watch_snapshot,
     )
-    return record
+    return annotate_evidence_matrix_record(record)
 
 
 @router.get("/evidence-matrices/{matrix_id}")
@@ -704,7 +706,7 @@ def update_evidence_matrix(matrix_id: str, body: EvidenceMatrixUpdateBody):
         _conflict_response(record)
     if record is None:
         raise HTTPException(404, "evidence matrix not found")
-    return record
+    return annotate_evidence_matrix_record(record)
 
 
 @router.post("/evidence-matrices/{matrix_id}/comparison-audits")
@@ -749,7 +751,7 @@ def audit_matrix_comparison(matrix_id: str, body: EvidenceComparisonAuditBody):
         _conflict_response(record)
     if record is None:
         raise HTTPException(404, "evidence matrix not found")
-    return record
+    return annotate_evidence_matrix_record(record)
 
 
 @router.delete("/evidence-matrices/{matrix_id}/comparison-audits/{comparison_id}")
@@ -779,7 +781,7 @@ def delete_matrix_comparison(
         _conflict_response(record)
     if record is None:
         raise HTTPException(404, "evidence matrix not found")
-    return record
+    return annotate_evidence_matrix_record(record)
 
 
 @router.get("/evidence-matrices/{matrix_id}/revisions")
@@ -836,7 +838,7 @@ def delete_evidence_matrix(matrix_id: str):
 @router.get("/evidence-matrices/{matrix_id}/export")
 def export_evidence_matrix(
     matrix_id: str,
-    format: Literal["markdown", "csv", "xlsx"] = Query("markdown"),
+    format: Literal["markdown", "csv", "xlsx", "json"] = Query("markdown"),
 ):
     record = _matrix_or_404(matrix_id)
     if format == "xlsx":
@@ -847,6 +849,10 @@ def export_evidence_matrix(
         content = evidence_matrix_csv(record)
         media_type = "text/csv; charset=utf-8"
         suffix = "csv"
+    elif format == "json":
+        content = evidence_matrix_json(record)
+        media_type = "application/json; charset=utf-8"
+        suffix = "json"
     else:
         content = evidence_matrix_markdown(record).encode("utf-8")
         media_type = "text/markdown; charset=utf-8"

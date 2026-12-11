@@ -11,6 +11,13 @@ import unicodedata
 from urllib.parse import quote
 
 from kb.config import Settings
+from kb.figure_subpanels_and_visual_tags import (
+    extract_pdf_page_subpanels,
+    extract_visual_keywords,
+    lookup_visual_figure_hits_for_query,
+    parse_caption_subpanels,
+    record_visual_figure_tags,
+)
 from kb.library_figure_runtime import _collect_doc_figure_assets, _figure_display_label
 from kb.llm import DeepSeekChat
 from kb.paper_guide_structured_index_runtime import (
@@ -450,10 +457,21 @@ def inspect_figure_with_vision(
     ).strip()
 
     public_meta = {k: v for k, v in resolved.items() if not k.startswith("_")}
+    tag_entry = record_visual_figure_tags(
+        getattr(settings, "db_dir", None),
+        source_path=str(public_meta.get("source_path") or source_path),
+        figure_num=int(public_meta.get("figure_num") or figure_num or 0),
+        figure_label=figure_label,
+        page=int(public_meta.get("page") or 0),
+        caption=caption,
+        analysis=analysis,
+    )
     result = {
         **public_meta,
         "analysis": analysis,
         "model": model_used,
+        "visual_keywords": list(tag_entry.get("keywords") or extract_visual_keywords(caption, analysis)),
+        "subpanels": tag_entry.get("subpanels") or parse_caption_subpanels(f"{caption}\n{analysis}"),
     }
     with _VISION_CACHE_LOCK:
         _VISION_CACHE[cache_key] = dict(result)
@@ -476,6 +494,17 @@ def maybe_build_visual_figure_prompt_supplement(
         return ""
     q = str(prompt or "").strip()
     fig_num = extract_explicit_figure_number(q)
+    if fig_num <= 0 and _VISUAL_QUERY_RE.search(q):
+        cached_visual_hits = lookup_visual_figure_hits_for_query(
+            getattr(settings, "db_dir", None),
+            prompt=q,
+            scoped_source_path=bound_source_path,
+        )
+        if cached_visual_hits:
+            top_v = cached_visual_hits[0]
+            fig_num = int(top_v.get("figure_num") or 0)
+            if not bound_source_path and top_v.get("source_path"):
+                bound_source_path = str(top_v["source_path"])
     if fig_num <= 0 or not _VISUAL_QUERY_RE.search(q):
         return ""
     fig_scope = extract_figure_scope_from_text(q, default_main=True)
@@ -823,15 +852,22 @@ def resolve_source_pdf_page_info(
             res_nofitz["markdown_page_text"] = md_slice
         return res_nofitz
     highlight_boxes: list[dict[str, float]] = []
+    subpanels: list[dict[str, Any]] = []
     clamped_page = 1
     try:
         with fitz.open(pdf_path) as doc:
             page_count = int(doc.page_count or 0)
             if page_count > 0:
                 clamped_page = max(1, min(page_count, req_page))
+                pdf_page_obj = doc[clamped_page - 1]
+                page_md_for_panels = md_slice or extract_markdown_page_slice(md_path, clamped_page)
+                subpanels = extract_pdf_page_subpanels(
+                    pdf_page_obj,
+                    f"{highlight_text}\n{page_md_for_panels}",
+                )
                 if str(highlight_text or "").strip():
                     highlight_boxes = locate_pdf_page_highlight_boxes(
-                        doc[clamped_page - 1],
+                        pdf_page_obj,
                         highlight_text,
                     )
     except Exception:
@@ -863,6 +899,7 @@ def resolve_source_pdf_page_info(
         "image_url": image_url,
         "highlight_matched": bool(highlight_boxes),
         "highlight_boxes": highlight_boxes,
+        "subpanels": subpanels,
     }
     if include_markdown:
         out_info["markdown_page_text"] = md_slice

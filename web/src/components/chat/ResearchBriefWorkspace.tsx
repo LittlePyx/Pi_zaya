@@ -729,6 +729,101 @@ export function ResearchBriefWorkspace({
                       </div>
                     ),
                   },
+                  {
+                    key: 'stances',
+                    label: `共识与分歧 (${Number(active?.stance_summary?.total_grouped || 0)})`,
+                    children: (
+                      <div
+                        className="kb-research-brief-stances"
+                        data-testid="research-brief-stances"
+                        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 14 }}
+                      >
+                        {([
+                          {
+                            key: 'consensus',
+                            title: '共识证据',
+                            color: 'green',
+                            items: active?.stance_summary?.consensus || [],
+                          },
+                          {
+                            key: 'conditional_differences',
+                            title: '条件差异与实验边界',
+                            color: 'gold',
+                            items: active?.stance_summary?.conditional_differences || [],
+                          },
+                          {
+                            key: 'direct_divergences',
+                            title: '直接分歧与优劣差距',
+                            color: 'volcano',
+                            items: active?.stance_summary?.direct_divergences || [],
+                          },
+                        ] as const).map((bucket) => (
+                          <section
+                            key={bucket.key}
+                            data-testid={`research-brief-stance-${bucket.key}`}
+                            style={{
+                              border: '1px solid var(--border-subtle, rgba(0,0,0,0.1))',
+                              borderRadius: 10,
+                              padding: 12,
+                              display: 'flex',
+                              flexDirection: 'column',
+                              gap: 10,
+                            }}
+                          >
+                            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+                              <strong>{bucket.title}</strong>
+                              <Tag color={bucket.color}>{bucket.items.length}</Tag>
+                            </div>
+                            {bucket.items.length <= 0 ? (
+                              <small style={{ opacity: 0.65 }}>当前简报暂无归入此类的已支撑证据</small>
+                            ) : (
+                              bucket.items.map((entry, idx) => (
+                                <article
+                                  key={idx}
+                                  style={{
+                                    padding: '8px 10px',
+                                    borderRadius: 8,
+                                    background: 'var(--bg-elevated, rgba(0,0,0,0.025))',
+                                    fontSize: 13,
+                                    lineHeight: 1.5,
+                                  }}
+                                >
+                                  <div>{entry.text}</div>
+                                  {entry.sources && entry.sources.length > 0 ? (
+                                    <div style={{ marginTop: 6, display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                      {entry.sources.map((src) => (
+                                        <button
+                                          key={`${src.citation_number}-${src.source_pdf}`}
+                                          type="button"
+                                          className="kb-research-brief-stance-cite"
+                                          style={{
+                                            fontSize: 11.5,
+                                            padding: '1px 6px',
+                                            borderRadius: 6,
+                                            border: '1px solid var(--border-subtle, rgba(0,0,0,0.15))',
+                                            background: 'transparent',
+                                            cursor: onOpenEvidence ? 'pointer' : 'default',
+                                          }}
+                                          disabled={!onOpenEvidence || !evidence[src.evidence_index]}
+                                          onClick={() => {
+                                            const target = evidence[src.evidence_index]
+                                            if (target) onOpenEvidence?.(target)
+                                          }}
+                                        >
+                                          [{src.citation_number}] {src.source_pdf}
+                                          {src.page_start ? ` · p.${src.page_start}` : ''}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  ) : null}
+                                </article>
+                              ))
+                            )}
+                          </section>
+                        ))}
+                      </div>
+                    ),
+                  },
                 ]}
               />
               <div className="kb-research-brief-footer">

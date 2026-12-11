@@ -24,6 +24,7 @@ from kb.research_brief import (
     research_brief_ris,
     select_research_brief_sources,
 )
+from kb.evidence_organization_insights import build_research_brief_stance_summary
 from kb.research_brief_lineage import (
     matrix_contract_fingerprint,
     research_brief_lineage,
@@ -149,6 +150,11 @@ def _brief_with_lineage(
         include_impact=include_impact,
         summary_only=summary_only,
     )
+    if not summary_only:
+        enriched["stance_summary"] = build_research_brief_stance_summary(
+            enriched,
+            source_matrix=current_matrix,
+        )
     return enriched
 
 

@@ -58,6 +58,7 @@ type Matrix = {
   comparison_audits: Array<Record<string, unknown>>
   quality_status: string
   quality: Record<string, unknown>
+  unit_conversions_by_row?: Record<string, Record<string, Array<Record<string, unknown>>>>
   revision: number
   created_at: number
   updated_at: number
@@ -183,6 +184,11 @@ async function installBackend(page: Page, options: { groupedCandidates?: boolean
         comparison_audits: [],
         quality_status: 'verified',
         quality: { supported_cell_count: 3, populated_cell_count: 3, missing_cell_count: 2, reasons: [] },
+        unit_conversions_by_row: {
+          'row-a': {
+            key_result: [{ raw: '0.033 s', canonical: '33 ms', dimension: 'time' }],
+          },
+        },
         revision: 1,
         created_at: 10,
         updated_at: 10,
@@ -761,6 +767,15 @@ test('evidence matrix supports discipline dimension templates and cell-level PDF
   await page.getByTestId('evidence-matrix-title').fill('Optical comparison matrix')
   await page.getByTestId('evidence-matrix-generate').click()
   await expect(page.getByTestId('project-evidence-matrix-row')).toHaveCount(2)
+
+  await expect(page.getByTestId('evidence-matrix-unit-ref').first()).toContainText('≈ 33 ms')
+  await page.getByTestId('evidence-matrix-unit-toggle').click()
+  await expect(page.getByTestId('evidence-matrix-unit-ref')).toHaveCount(0)
+  await page.getByTestId('evidence-matrix-unit-toggle').click()
+  await expect(page.getByTestId('evidence-matrix-unit-ref')).toHaveCount(1)
+  await page.getByTestId('evidence-matrix-export-select').click()
+  await expect(page.locator('.ant-select-item-option').filter({ hasText: 'JSON (核验包)' })).toBeVisible()
+  await page.keyboard.press('Escape')
 
   const cellPdfBtn = page.getByTestId('evidence-matrix-cell-open-pdf').first()
   await expect(cellPdfBtn).toBeVisible()

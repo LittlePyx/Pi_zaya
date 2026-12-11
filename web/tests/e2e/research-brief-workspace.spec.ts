@@ -74,6 +74,7 @@ type Brief = {
   agent_trace: Record<string, unknown>
   quality_status: string
   quality: Record<string, unknown>
+  stance_summary?: Record<string, unknown>
   lineage?: Record<string, unknown>
   revision: number
   created_at: number
@@ -228,6 +229,22 @@ async function installBackend(page: Page) {
           source_matrix_title: VERIFIED_MATRIX.title,
           source_matrix_revision: VERIFIED_MATRIX.revision,
           source_matrix_quality_status: 'verified',
+        },
+        stance_summary: {
+          total_grouped: 2,
+          consensus: [{
+            text: 'Both methods preserve structural details [1].',
+            citation_numbers: [1],
+            sources: [{ citation_number: 1, source_pdf: 'Sparse3D.pdf', source_path: 'db/Library/Sparse3D.en.md', evidence_index: 0 }],
+            origin: 'brief_claim',
+          }],
+          conditional_differences: [],
+          direct_divergences: [{
+            text: 'Transform-domain filtering achieves lower runtime than spatial baseline [1].',
+            citation_numbers: [1],
+            sources: [{ citation_number: 1, source_pdf: 'Sparse3D.pdf', source_path: 'db/Library/Sparse3D.en.md', evidence_index: 0 }],
+            origin: 'matrix_audit',
+          }],
         },
         lineage: {
           contract_version: 1,
@@ -491,6 +508,11 @@ test('project basket becomes a versioned, audited, exportable research brief', a
   await page.getByRole('tab', { name: /Evidence/ }).click()
   await expect(page.getByTestId('research-brief-evidence')).toContainText('Method / Transform-domain filtering')
   await expect(page.getByTestId('research-brief-evidence')).toContainText('groups similar image fragments')
+
+  await page.getByRole('tab', { name: /共识与分歧/ }).click()
+  await expect(page.getByTestId('research-brief-stances')).toBeVisible()
+  await expect(page.getByTestId('research-brief-stance-consensus')).toContainText('Both methods preserve structural details')
+  await expect(page.getByTestId('research-brief-stance-direct_divergences')).toContainText('lower runtime than spatial baseline')
 
   await page.getByRole('tab', { name: 'Edit' }).click()
   await page.getByTestId('research-brief-content').fill('# Revised findings\n\nA human-edited comparison [1].')

@@ -39,7 +39,7 @@ export function LibraryFileList({
   }
 
   return (
-    <div className="kb-lib-file-virtual-shell">
+    <div className="kb-lib-file-virtual-shell" data-testid="library-virtual-list">
       <div className="kb-lib-file-virtual-tip">
         <Text type="secondary" className="text-xs">{virtualScrollHint.replace('{n}', String(items.length))}</Text>
       </div>

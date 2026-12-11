@@ -10,7 +10,6 @@ import tempfile
 import time
 import uuid
 from array import array
-from collections import defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -19,9 +18,15 @@ from typing import Any
 
 from .chunking import CHUNK_SCHEMA_VERSION
 from .dense_retriever import DenseRetriever
+from .embedding_corpus_snapshot import (
+    CorpusSnapshot as _CorpusSnapshot,
+    build_corpus_snapshot,
+)
 from .embedding_provider import EmbeddingProvider, EmbeddingProviderDescriptor
 from .embedding_vectors import normalize_embedding_batch
-from .store import atomic_write_json, db_write_lock, load_all_chunks
+from .store import atomic_write_json, db_write_lock, load_all_chunks as _default_load_all_chunks
+
+load_all_chunks = _default_load_all_chunks
 
 
 EMBEDDING_INDEX_SCHEMA_VERSION = 1
@@ -29,14 +34,6 @@ _VECTOR_FORMAT = "float32-le-l2"
 _CURRENT_FILE = "current.json"
 _BUILD_STATUS_FILE = "last_build.json"
 _BUILD_ID_RE = re.compile(r"^[0-9a-f]{32}$")
-_PATH_META_KEYS = {
-    "path",
-    "source_path",
-    "pdf_path",
-    "md_path",
-    "markdown_path",
-    "asset_path",
-}
 
 
 class EmbeddingIndexError(RuntimeError):
@@ -103,23 +100,6 @@ class LoadedEmbeddingIndex:
         )
 
 
-@dataclass(frozen=True)
-class _DocumentSpec:
-    token: str
-    positions: tuple[int, ...]
-    signature: str
-    embedding_signature: str
-
-
-@dataclass(frozen=True)
-class _CorpusSnapshot:
-    chunks: list[dict]
-    committed_docs_sha256: str
-    corpus_fingerprint: str
-    chunk_records: list[dict[str, str]]
-    documents: tuple[_DocumentSpec, ...]
-
-
 def _utc_now() -> str:
     return datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
 
@@ -179,120 +159,12 @@ def _fsync_directory(path: Path) -> None:
         pass
 
 
-def _path_independent_meta(value: object) -> object:
-    if isinstance(value, dict):
-        return {
-            str(key): _path_independent_meta(item)
-            for key, item in sorted(value.items(), key=lambda pair: str(pair[0]))
-            if str(key).lower() not in _PATH_META_KEYS
-            and not str(key).lower().endswith("_path")
-        }
-    if isinstance(value, (list, tuple)):
-        return [_path_independent_meta(item) for item in value]
-    if value is None or isinstance(value, (bool, int, float, str)):
-        return value
-    return str(value)
-
-
-def _source_document_id(chunk: dict, position: int) -> str:
-    chunk_id = str(chunk.get("id") or "").strip()
-    if not chunk_id:
-        raise EmbeddingIndexBuildError(
-            "invalid_chunk",
-            f"chunk at position {position} has no stable id",
-        )
-    if ":" not in chunk_id:
-        raise EmbeddingIndexBuildError(
-            "invalid_chunk",
-            f"chunk id {chunk_id!r} does not contain a document prefix",
-        )
-    return chunk_id.split(":", 1)[0]
-
-
 def _snapshot_from_db(db_dir: Path) -> _CorpusSnapshot:
-    docs_path = db_dir / "docs.json"
-    docs_bytes = docs_path.read_bytes() if docs_path.exists() else b""
-    chunks = load_all_chunks(db_dir)
-    seen_chunk_ids: set[str] = set()
-    grouped_positions: dict[str, list[int]] = defaultdict(list)
-    chunk_records: list[dict[str, str]] = []
-
-    for position, chunk in enumerate(chunks):
-        if not isinstance(chunk, dict):
-            raise EmbeddingIndexBuildError(
-                "invalid_chunk",
-                f"chunk at position {position} is not an object",
-            )
-        chunk_id = str(chunk.get("id") or "").strip()
-        if chunk_id in seen_chunk_ids:
-            raise EmbeddingIndexBuildError(
-                "duplicate_chunk_id",
-                f"duplicate chunk id: {chunk_id}",
-            )
-        seen_chunk_ids.add(chunk_id)
-        document_id = _source_document_id(chunk, position)
-        grouped_positions[document_id].append(position)
-        text_sha256 = _sha256_bytes(str(chunk.get("text") or "").encode("utf-8"))
-        meta = chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {}
-        metadata_sha256 = _sha256_bytes(_canonical_json(_path_independent_meta(meta)))
-        chunk_records.append(
-            {
-                "chunk_id": chunk_id,
-                "text_sha256": text_sha256,
-                "metadata_sha256": metadata_sha256,
-            }
-        )
-
-    pending_documents: list[tuple[str, tuple[int, ...], str, str]] = []
-    for source_document_id, raw_positions in grouped_positions.items():
-        positions = tuple(raw_positions)
-        text_hashes = [chunk_records[position]["text_sha256"] for position in positions]
-        content_rows = [
-            {
-                "text_sha256": chunk_records[position]["text_sha256"],
-                "metadata_sha256": chunk_records[position]["metadata_sha256"],
-            }
-            for position in positions
-        ]
-        embedding_signature = _sha256_bytes(_canonical_json(text_hashes))
-        signature = _sha256_bytes(_canonical_json(content_rows))
-        pending_documents.append(
-            (source_document_id, positions, signature, embedding_signature)
-        )
-
-    occurrences: dict[str, int] = defaultdict(int)
-    documents: list[_DocumentSpec] = []
-    for _source_id, positions, signature, embedding_signature in sorted(
-        pending_documents,
-        key=lambda item: (item[2], item[3], item[0]),
-    ):
-        occurrence = occurrences[signature]
-        occurrences[signature] += 1
-        documents.append(
-            _DocumentSpec(
-                token=f"{signature[:20]}-{occurrence}",
-                positions=positions,
-                signature=signature,
-                embedding_signature=embedding_signature,
-            )
-        )
-
-    corpus_fingerprint = _sha256_bytes(
-        _canonical_json(
-            {
-                "chunk_schema_version": CHUNK_SCHEMA_VERSION,
-                "document_signatures": sorted(
-                    document.signature for document in documents
-                ),
-            }
-        )
-    )
-    return _CorpusSnapshot(
-        chunks=chunks,
-        committed_docs_sha256=_sha256_bytes(docs_bytes),
-        corpus_fingerprint=corpus_fingerprint,
-        chunk_records=chunk_records,
-        documents=tuple(documents),
+    return build_corpus_snapshot(
+        db_dir,
+        load_chunks_fn=load_all_chunks,
+        use_file_stat_cache=(load_all_chunks is _default_load_all_chunks),
+        error_cls=EmbeddingIndexBuildError,
     )
 def _provider_descriptor(provider: EmbeddingProvider) -> EmbeddingProviderDescriptor:
     descriptor = getattr(provider, "descriptor", None)

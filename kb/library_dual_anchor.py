@@ -470,6 +470,50 @@ def _promote_beginner_overview_hits(hits: list[dict[str, Any]], prompt: str) -> 
     return [h for _, h in sorted(enumerate(hits), key=_overview_rank)]
 
 
+def _inject_cached_visual_figure_anchors(hits: list[dict[str, Any]], prompt: str) -> list[dict[str, Any]]:
+    if not hits or not re.search(
+        r"(?i)(?:图\s*\d+|子图|面板|光路|横轴|纵轴|\bfig(?:ure)?\.?\s*\d+|\bpanel\s+[a-f]\b|\bsubpanel\b|\baxes\b|\baxis\b)",
+        prompt,
+    ):
+        return hits
+    first_src = str(((hits[0].get("meta") or {}) if isinstance(hits[0].get("meta"), dict) else {}).get("source_path") or "").strip()
+    if not first_src:
+        return hits
+    p_obj = Path(first_src)
+    db_cand = p_obj.parent.parent if p_obj.parent.is_dir() else None
+    if db_cand is None or not (db_cand / "visual_figure_tags.json").is_file():
+        return hits
+    from kb.figure_subpanels_and_visual_tags import lookup_visual_figure_hits_for_query
+
+    visual_matches = lookup_visual_figure_hits_for_query(db_cand, prompt=prompt)
+    if not visual_matches:
+        return hits
+    top_fig = visual_matches[0]
+    fig_caption = str(top_fig.get("caption") or "").strip()
+    fig_src = str(top_fig.get("source_path") or "").strip()
+    if not fig_caption or not fig_src:
+        return hits
+    already_present = any(
+        fig_caption[:60].lower() in str(h.get("text") or "").lower()
+        for h in hits[:3]
+    )
+    if already_present:
+        return hits
+    top_score = float(hits[0].get("score") or 5.0)
+    synthetic = {
+        "text": fig_caption,
+        "score": top_score + 0.25,
+        "meta": {
+            "source_path": fig_src,
+            "page_start": int(top_fig.get("page") or 1),
+            "heading_path": str(top_fig.get("figure_label") or f"Figure {top_fig.get('figure_num')}"),
+            "visual_tag_matched": True,
+            "visual_keywords": list(top_fig.get("keywords") or []),
+        },
+    }
+    return [synthetic, *hits]
+
+
 def enrich_library_hits_with_complementary_passages(
     answer_hits: list[dict[str, Any]],
     *,
@@ -484,6 +528,7 @@ def enrich_library_hits_with_complementary_passages(
     q = str(prompt or "").strip()
     hits = _focus_explicitly_named_library_hits(hits, q)
     hits = _promote_beginner_overview_hits(hits, q)
+    hits = _inject_cached_visual_figure_anchors(hits, q)
     wants_limits = bool(_LIMITS_FACET_RE.search(q))
     wants_both_pros_and_cons = bool(_PROS_AND_CONS_BOTH_RE.search(q))
     wants_exp_conclusion = bool(_EXPERIMENT_CONCLUSION_FACET_RE.search(q))
