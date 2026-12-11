@@ -243,6 +243,12 @@ def test_whole_table_atomic_packing_beginner_promotion_and_exp_conclusion_routin
         "| --- | --- | --- | --- |\n"
         "| SCINeRF | 33.23 | 33.61 | 33.42 |\n"
         "| SCIGS | 33.78 | 35.12 | 34.45 |\n\n"
+        "**Table 2.** Quantitative comparisons on dynamic scenes.\n\n"
+        "| Method | Bear | Roundabout |\n"
+        "| --- | --- | --- |\n"
+        "| EfficientSCI | 28.41 | 27.15 |\n"
+        "| SCINeRF | 25.10 | 24.08 |\n"
+        "| SCIGS | 31.02 | 29.88 |\n\n"
         "<!-- kb_page: 9 -->\n# 4. Conclusion\n"
         "Experimental comparisons demonstrate that Fourier single-pixel imaging is more efficient and robust at very low sampling ratios, "
         "whereas Hadamard single-pixel imaging achieves higher binary refresh efficiency when high-speed DMD modulation is available.\n",
@@ -263,11 +269,13 @@ def test_whole_table_atomic_packing_beginner_promotion_and_exp_conclusion_routin
     ]
     packed_tbl = enrich_library_hits_with_complementary_passages(
         tbl_hits,
-        prompt="Table 1 中 Cozy2room、Tanabata 和 Average 的 PSNR 分别是多少？",
+        prompt="对比 Table 1 中 Cozy2room、Tanabata、Average 与 Table 2 中 Bear 动态场景的 PSNR 数值分别是多少？",
     )
     assert packed_tbl[0]["meta"].get("whole_table_packed") is True
     assert "| Average |" in packed_tbl[0]["text"]
     assert "34.45" in packed_tbl[0]["text"]
+    assert "| Bear |" in packed_tbl[0]["text"]
+    assert "31.02" in packed_tbl[0]["text"]
 
     # 2. Theory hit on an experimental-conclusion prompt bundles the Section 4 Conclusion passage
     theory_hits = [
@@ -312,3 +320,85 @@ def test_whole_table_atomic_packing_beginner_promotion_and_exp_conclusion_routin
         prompt="我是刚接触单像素成像的初学者，请通俗解释什么是单像素成像？",
     )
     assert "NatPhoton-2019" in promoted[0]["meta"]["source_path"]
+
+
+def test_multi_paper_synthesis_prevents_single_paper_support_and_bundle_monopoly() -> None:
+    prompt = (
+        "站在领域演进与系统落地的高度，基于深度学习的单像素成像通常划分为哪几类技术范式"
+        "（如数据驱动、物理模型驱动或混合驱动）？它们在仿真到真实退化泛化以及高分辨率实时重建上"
+        "仍面临哪些核心瓶颈？请结合库内多篇文献给出有据可查的归纳。"
+    )
+    lpr_path = "db/LPR-2025-Advances and Challenges of Single-Pixel Imaging Based on Deep Learning.en.md"
+    lsa_path = "db/LSA-2025-Generalizing single-pixel imaging in real-world degradations.en.md"
+    scirep_path = "db/SciRep-2018-High-speed real-time single-pixel video.en.md"
+    cvpr_path = "db/CVPR-2024-Dual-Scale Transformer for Large-Scale Single-Pixel Imaging.en.md"
+
+    support_slots = [
+        {
+            "source_path": lpr_path,
+            "heading_path": "Abstract",
+            "evidence_quote": "Deep learning SPI strategies are categorized into data-driven, model-driven, and hybrid-driven paradigms.",
+        },
+        {
+            "source_path": lpr_path,
+            "heading_path": "4.1. Strategy",
+            "evidence_quote": "Model-driven networks integrate physical forward operators with deep priors.",
+        },
+        {
+            "source_path": lpr_path,
+            "heading_path": "5. Challenges",
+            "evidence_quote": "High-resolution real-time SPI requires thousands of patterns, increasing acquisition latency.",
+        },
+    ]
+    answer_hits = [
+        {
+            "text": "Deep learning SPI strategies are categorized into data-driven, model-driven, and hybrid-driven paradigms.",
+            "meta": {
+                "source_path": lpr_path,
+                "heading_path": "Abstract",
+                "same_source_evidence_bundle": True,
+                "source_passages": [
+                    {
+                        "heading_path": "Abstract",
+                        "text": "Deep learning SPI strategies are categorized into data-driven, model-driven, and hybrid-driven paradigms.",
+                    },
+                    {
+                        "heading_path": "5. Challenges",
+                        "text": "High-resolution real-time SPI requires thousands of patterns, increasing acquisition latency.",
+                    },
+                ],
+            },
+        },
+        {
+            "text": "A comprehensive physical degradation model guides deep-blind training for real-world SPI generalization.",
+            "meta": {
+                "source_path": lsa_path,
+                "heading_path": "Introduction",
+            },
+        },
+        {
+            "text": "End-to-end deep convolutional autoencoder reconstructs real-time 128x128 single-pixel video at 30 Hz.",
+            "meta": {
+                "source_path": scirep_path,
+                "heading_path": "Results",
+            },
+        },
+        {
+            "text": "Dual-scale transformer enables large-scale 512x512 single-pixel reconstruction under memory constraints.",
+            "meta": {
+                "source_path": cvpr_path,
+                "heading_path": "Method",
+            },
+        },
+    ]
+
+    plan = build_citation_plan(
+        prompt=prompt,
+        support_slots=support_slots,
+        answer_hits=answer_hits,
+    )
+    slots = [s for s in plan["slots"] if s.get("preferred_system") == "system_a"]
+    planned_sources = {s["source_path"] for s in slots}
+    planned_hits = sorted({hit for s in slots for hit in (s.get("candidate_hits") or [])})
+    assert len(planned_sources) == 4
+    assert planned_hits == [1, 2, 3, 4]

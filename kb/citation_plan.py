@@ -3038,10 +3038,19 @@ def _system_a_slots(
         if isinstance(raw, Mapping)
     ]
     bundled_passage_slots: list[dict[str, Any]] = []
+    source_first_hit_num: dict[str, int] = {}
     for hit_num, hit0 in enumerate(list(answer_hits or []), start=1):
         if not isinstance(hit0, Mapping):
             continue
         meta = dict(hit0.get("meta") or {}) if isinstance(hit0.get("meta"), Mapping) else {}
+        hit_source_key = (
+            str(meta.get("source_path") or hit0.get("source_path") or "")
+            .strip()
+            .replace("\\", "/")
+            .lower()
+        )
+        if hit_source_key and hit_source_key not in source_first_hit_num:
+            source_first_hit_num[hit_source_key] = hit_num
         passages = meta.get("source_passages")
         if not bool(meta.get("same_source_evidence_bundle")) or not isinstance(passages, list):
             continue
@@ -3087,7 +3096,18 @@ def _system_a_slots(
                 )
             )
 
-    if bundled_passage_slots:
+    bundled_source_keys = {
+        str(item.get("source_path") or "").strip().replace("\\", "/").lower()
+        for item in bundled_passage_slots
+        if str(item.get("source_path") or "").strip()
+    }
+    multi_source_coverage = bool(
+        len(source_first_hit_num) >= 2 and focus_multi_source_evidence
+    )
+    has_unbundled_multi_sources = bool(
+        multi_source_coverage and len(set(source_first_hit_num) - bundled_source_keys) > 0
+    )
+    if bundled_passage_slots and not has_unbundled_multi_sources:
         # A bundled answer hit deliberately gives the model one citeable DOC,
         # while its component SourceBlocks retain distinct page locators. Rank
         # those blocks together with preflight support so the visible citation
@@ -4190,9 +4210,22 @@ def _system_a_slots(
             if 1 <= idx <= len(ranked_support_slots)
         ]
 
+    covered_multi_sources: set[str] = set()
     for raw in ranked_support_slots:
         if isinstance(raw, Mapping):
-            add_slot(dict(raw))
+            raw_dict = dict(raw)
+            raw_source_key = (
+                str(raw_dict.get("source_path") or "").strip().replace("\\", "/").lower()
+            )
+            if multi_source_coverage and raw_source_key:
+                if raw_source_key in covered_multi_sources:
+                    continue
+                before_len = len(slots)
+                add_slot(raw_dict, hit_num=source_first_hit_num.get(raw_source_key, 0))
+                if len(slots) > before_len:
+                    covered_multi_sources.add(raw_source_key)
+            else:
+                add_slot(raw_dict)
         if len(slots) >= max(1, int(max_items)):
             return slots
 
@@ -4206,6 +4239,24 @@ def _system_a_slots(
             indexed_answer_hits,
             ranking_texts=ranking_texts,
         )
+    if multi_source_coverage and indexed_answer_hits:
+        distinct_first: list[tuple[int, Mapping[str, Any]]] = []
+        deferred_same_source: list[tuple[int, Mapping[str, Any]]] = []
+        planned_distinct = set(covered_multi_sources)
+        for idx, hit0 in indexed_answer_hits:
+            hit_meta = hit0.get("meta") if isinstance(hit0.get("meta"), Mapping) else {}
+            hit_source_key = (
+                str((hit_meta or {}).get("source_path") or hit0.get("source_path") or "")
+                .strip()
+                .replace("\\", "/")
+                .lower()
+            )
+            if hit_source_key and hit_source_key not in planned_distinct:
+                planned_distinct.add(hit_source_key)
+                distinct_first.append((idx, hit0))
+            else:
+                deferred_same_source.append((idx, hit0))
+        indexed_answer_hits = distinct_first + deferred_same_source
 
     for idx, hit0 in indexed_answer_hits:
         if not isinstance(hit0, Mapping):
@@ -5078,6 +5129,8 @@ def build_citation_plan(
             and (
                 _MULTI_SLOT_COVERAGE_RE.search(str(prompt or ""))
                 or _MULTI_PAPER_SYNTHESIS_RE.search(str(prompt or ""))
+                or _PER_PAPER_COVERAGE_RE.search(str(prompt or ""))
+                or (requested_paper_count is not None and requested_paper_count >= 2)
             )
         ),
         ranking_texts=[prompt, *list(retrieval_queries or [])],
@@ -5116,6 +5169,8 @@ def build_citation_plan(
     single_paper_dl_strength_limits = bool(
         intent == "comparison"
         and len(dl_strength_source_keys) == 1
+        and not multi_paper_synthesis_request
+        and requested_paper_count is None
         and re.search(r"(?i)deep\s+learning|\u6df1\u5ea6\u5b66\u4e60", str(prompt or ""))
         and re.search(
             r"(?i)benefits?|advantages?|improvements?|"

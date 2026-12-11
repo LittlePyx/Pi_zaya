@@ -295,6 +295,7 @@ def _enrich_table_hit_with_section_context(
     blocks: list[dict[str, Any]],
     excluded_pages: set[int],
     q_tokens: set[str],
+    requested_table_nums: list[int] | None = None,
 ) -> dict[str, Any]:
     meta = dict(hit.get("meta") or {})
     table_num = int(meta.get("table_number") or 0)
@@ -317,6 +318,18 @@ def _enrich_table_hit_with_section_context(
         table_num=table_num,
         q_tokens=q_tokens,
     )
+    extra_tbl_mds: list[str] = []
+    for req_num in list(requested_table_nums or []):
+        if req_num <= 0 or req_num == table_num:
+            continue
+        _extra_blk, extra_md = _find_full_table_markdown(
+            blocks=blocks,
+            excluded_pages=excluded_pages,
+            table_num=req_num,
+            q_tokens=q_tokens,
+        )
+        if extra_md and extra_md != full_tbl_md and extra_md not in extra_tbl_mds:
+            extra_tbl_mds.append(extra_md)
 
     best_txt = ""
     best_sc = 0.0
@@ -350,16 +363,18 @@ def _enrich_table_hit_with_section_context(
 
     cur_txt = str(hit.get("text") or "").strip()
     has_section_ctx = bool(best_txt and best_sc >= 7.5)
-    has_full_tbl = bool(full_tbl_md and full_tbl_md not in cur_txt)
+    packed_tables = [md for md in [full_tbl_md, *extra_tbl_mds] if md and md not in cur_txt]
+    has_full_tbl = bool(packed_tables)
     if not has_section_ctx and not has_full_tbl:
         return hit
 
     enriched_text = cur_txt
     if has_full_tbl:
-        enriched_text = f"{cur_txt}\n\n{full_tbl_md}".strip() if cur_txt else full_tbl_md
-        meta["full_table_markdown"] = full_tbl_md
+        joined_tables = "\n\n".join(packed_tables)
+        enriched_text = f"{cur_txt}\n\n{joined_tables}".strip() if cur_txt else joined_tables
+        meta["full_table_markdown"] = joined_tables
         meta["whole_table_packed"] = True
-    snippets = [s for s in [cur_txt, full_tbl_md if has_full_tbl else "", best_txt if has_section_ctx else ""] if s]
+    snippets = [s for s in [cur_txt, *packed_tables, best_txt if has_section_ctx else ""] if s]
     if has_section_ctx:
         meta["parent_context_passage"] = best_txt
     meta["ref_show_snippets"] = snippets
@@ -474,8 +489,10 @@ def enrich_library_hits_with_complementary_passages(
     wants_exp_conclusion = bool(_EXPERIMENT_CONCLUSION_FACET_RE.search(q))
     wants_table_query = bool(_TABLE_QUERY_INTENT_RE.search(q))
     wants_quant_or_setup = bool(_CONCEPT_FACET_RE.search(q) and _QUANT_OR_SETUP_FACET_RE.search(q))
-    explicit_tbl_m = re.search(r"(?i)(?:\btable\s*|表\s*)(\d+)\b", q)
-    explicit_tbl_num = int(explicit_tbl_m.group(1)) if explicit_tbl_m else 0
+    explicit_tbl_nums = list(
+        dict.fromkeys(int(m) for m in re.findall(r"(?i)(?:\btable\s*|表\s*)(\d+)\b", q) if int(m) > 0)
+    )[:3]
+    explicit_tbl_num = explicit_tbl_nums[0] if explicit_tbl_nums else 0
 
     query_surface = " ".join([q, *(str(v or "") for v in (query_variants or [])[:4])])
     q_tokens = {
@@ -510,8 +527,13 @@ def enrich_library_hits_with_complementary_passages(
 
         cur_txt_raw = str(hit.get("text") or "").strip()
         cap_m = _STANDALONE_TABLE_CAPTION_RE.match(cur_txt_raw)
-        if str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"} or (
-            (cap_m or wants_table_query) and cur_txt_raw.count("|") < 6
+        missing_explicit_tbl = any(
+            not re.search(rf"(?i)\btable\s*{n}\b", cur_txt_raw) for n in explicit_tbl_nums
+        )
+        if (
+            str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}
+            or missing_explicit_tbl
+            or ((cap_m or wants_table_query) and cur_txt_raw.count("|") < 6)
         ):
             hint_tbl_num = int(meta.get("table_number") or 0) or (int(cap_m.group(1)) if cap_m else explicit_tbl_num)
             tbl_enriched = _enrich_table_hit_with_section_context(
@@ -519,6 +541,7 @@ def enrich_library_hits_with_complementary_passages(
                 blocks=blocks,
                 excluded_pages=excluded_pages,
                 q_tokens=q_tokens,
+                requested_table_nums=explicit_tbl_nums,
             )
             if (tbl_enriched.get("meta") or {}).get("whole_table_packed") or str(meta.get("structured_kind") or "").strip().lower() in {"table_metric", "table_row"}:
                 out.append(tbl_enriched)
