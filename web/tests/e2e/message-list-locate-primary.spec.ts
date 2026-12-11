@@ -618,7 +618,7 @@ test('system A citation popover shows source location, evidence quote, and opens
   const compactMeta = page.getByTestId('citation-popover-system-a-compact-meta')
   await expect(compactMeta).toContainText('2. Method')
   await expect(compactMeta).not.toContainText('Fixture Paper / 2. Method')
-  await expect(compactMeta).toContainText('sentence')
+  await expect(compactMeta).not.toContainText('sentence')
   await expect(page.getByTestId('citation-popover-system-a-location')).toHaveCount(0)
   await expect(page.getByTestId('citation-popover-system-a-evidence')).toContainText('Given a set of input multi-view images')
   await expect(page.getByTestId('citation-popover-system-a-claim')).toHaveCount(0)
