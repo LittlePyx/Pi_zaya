@@ -63,6 +63,18 @@ def get_cached_retriever(db_dir: Path) -> tuple[BM25Retriever, int, bool]:
     return retriever, len(chunks), False
 
 
+def get_cached_corpus_chunks(db_dir: Path) -> list[dict]:
+    """Return isolated chunk copies from the cached retriever without disk re-reads."""
+    retriever, _, _ = get_cached_retriever(db_dir)
+    out: list[dict] = []
+    for chunk in retriever._chunks:
+        if not isinstance(chunk, dict):
+            continue
+        meta = chunk.get("meta")
+        out.append({**chunk, "meta": dict(meta)} if isinstance(meta, dict) else dict(chunk))
+    return out
+
+
 def warm_retriever_async(db_dir: Path) -> threading.Thread | None:
     root = Path(db_dir).expanduser().resolve()
     key = _cache_key(root)

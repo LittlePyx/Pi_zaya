@@ -33,9 +33,13 @@ import {
   type ReaderInspectableBlock,
 } from './reader/ReaderBlockInspectorModal'
 import type { ReaderPinnedBlock } from './reader/ReaderPinnedBlockDock'
+import { ReaderInlinePdfPane, type ReaderContentViewMode } from './reader/ReaderInlinePdfPane'
+import { CrossPaperCompareBoardModal } from './reader/CrossPaperCompareBoardModal'
 import { ReaderResearchNoteCaptureModal } from './ReaderResearchNoteCaptureModal'
+import { type CompareBoardItem, useCompareBoardStore } from '../../stores/compareBoardStore'
 import { useSettingsStore } from '../../stores/settingsStore'
 import '../../styles/readerPagePreview.css'
+import '../../styles/readerInlinePdfView.css'
 import {
   buildReaderResearchNoteCapture,
   type ReaderResearchNoteCapture,
@@ -139,6 +143,11 @@ export function PaperGuideReaderDrawer({
   const [researchNoteCapture, setResearchNoteCapture] = useState<ReaderResearchNoteCapture | null>(null)
   const [inspectorTarget, setInspectorTarget] = useState<ReaderInspectableBlock | null>(null)
   const [pinnedBlock, setPinnedBlock] = useState<ReaderPinnedBlock | null>(null)
+  const [viewMode, setViewMode] = useState<ReaderContentViewMode>('markdown')
+  const [compareBoardOpen, setCompareBoardOpen] = useState(false)
+  const compareBoardItems = useCompareBoardStore((s) => s.items)
+  const toggleCompareBoardItem = useCompareBoardStore((s) => s.toggleItem)
+  const compareBoardIds = useMemo(() => compareBoardItems.map((item) => item.id), [compareBoardItems])
   const [navigatedPayload, setNavigatedPayload] = useState<ReaderOpenPayload | null>(null)
   const {
     close: closeReaderCitationPopover,
@@ -477,6 +486,8 @@ export function PaperGuideReaderDrawer({
     onAskBlock: onAppendSelection,
     onOpenInspector: setInspectorTarget,
     onTogglePinBlock: handleTogglePinBlock,
+    onToggleCompareBlock: toggleCompareBoardItem,
+    compareBoardIds,
     open,
     pinnedBlockId: pinnedBlock?.id || '',
     readerBlocks,
@@ -981,6 +992,20 @@ export function PaperGuideReaderDrawer({
       onJumpToPinnedBlock={handleJumpToPinnedBlock}
       onOpenPinnedPdf={setInspectorTarget}
       onUnpinBlock={() => setPinnedBlock(null)}
+      viewMode={viewMode}
+      onChangeViewMode={sourcePath ? setViewMode : undefined}
+      inlinePdfNode={sourcePath && viewMode !== 'markdown' ? (
+        <ReaderInlinePdfPane
+          sourcePath={sourcePath}
+          page={currentPdfPage > 0 ? currentPdfPage : activeLocatedPage}
+          anchorPage={activeLocatedPage}
+          highlightText={String(activeHighlightSnippet || activeFocusSnippet || '').trim()}
+          onPageChange={(nextPage) => { jumpToPdfPage(nextPage) }}
+          compact={viewMode === 'split'}
+        />
+      ) : null}
+      compareBoardCount={compareBoardItems.length}
+      onOpenCompareBoard={() => setCompareBoardOpen(true)}
       loading={loading}
       error={error}
       hasMarkdown={Boolean(markdown)}
@@ -1053,6 +1078,30 @@ export function PaperGuideReaderDrawer({
       <ReaderBlockInspectorModal
         target={inspectorTarget}
         onClose={() => setInspectorTarget(null)}
+        onSendToChat={onAppendSelection}
+      />
+      <CrossPaperCompareBoardModal
+        open={compareBoardOpen}
+        uiLocale={uiLocale}
+        onClose={() => setCompareBoardOpen(false)}
+        onInspectPdf={setInspectorTarget}
+        onOpenPaper={(item: CompareBoardItem) => {
+          const nextPayload: ReaderOpenPayload = {
+            sourcePath: item.sourcePath,
+            sourceName: item.sourceName,
+            blockId: item.blockId,
+            anchorId: item.anchorId,
+            headingPath: item.headingPath,
+            snippet: item.snippet,
+            locateRequestId: Date.now(),
+          }
+          setCompareBoardOpen(false)
+          if (onNavigateSource) {
+            onNavigateSource(nextPayload)
+          } else {
+            setNavigatedPayload(nextPayload)
+          }
+        }}
         onSendToChat={onAppendSelection}
       />
     </PaperGuideReaderShell>

@@ -8,8 +8,11 @@ from typing import Any
 
 from kb.evidence_watch import source_identity
 from kb.retriever import BM25Retriever
-from kb.store import load_all_chunks
+from kb.retriever_cache import get_cached_corpus_chunks, get_cached_retriever
+from kb.store import load_all_chunks as _store_load_all_chunks
 from kb.tokenize import tokenize
+
+load_all_chunks = _store_load_all_chunks
 
 
 RESEARCH_GAP_CONTRACT_VERSION = 1
@@ -377,9 +380,15 @@ def find_research_gap_candidates(
     query = _text(gap.get("candidate_query"), limit=1_000)
     if not query or not bool(gap.get("candidate_searchable")):
         return []
-    corpus = [item for item in (chunks if chunks is not None else load_all_chunks(Path(db_dir))) if isinstance(item, dict)]
     top_k = max(20, min(80, int(limit or 5) * 10))
-    hits = BM25Retriever(corpus).search(query, top_k=top_k)
+    if chunks is None and load_all_chunks is _store_load_all_chunks:
+        cached_retriever, _, _ = get_cached_retriever(Path(db_dir))
+        corpus = get_cached_corpus_chunks(Path(db_dir))
+        hits = cached_retriever.search(query, top_k=top_k)
+    else:
+        raw_chunks = chunks if chunks is not None else load_all_chunks(Path(db_dir))
+        corpus = [item for item in raw_chunks if isinstance(item, dict)]
+        hits = BM25Retriever(corpus).search(query, top_k=top_k)
     excluded = {source_identity(item) for item in list(excluded_source_paths or []) if source_identity(item)}
     query_tokens = {str(item).casefold() for item in tokenize(query) if str(item).strip()}
     if not hits:

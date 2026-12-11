@@ -12,8 +12,18 @@ from typing import Any
 
 from kb.research_brief import research_brief_context
 from kb.retriever import BM25Retriever
-from kb.store import load_all_chunks
+from kb.retriever_cache import get_cached_corpus_chunks
+from kb.store import load_all_chunks as _store_load_all_chunks
 from kb.tokenize import tokenize
+
+load_all_chunks = _store_load_all_chunks
+
+
+def _load_corpus_chunks_fast(db_dir: str | Path) -> list[dict[str, Any]]:
+    root = Path(db_dir)
+    if load_all_chunks is not _store_load_all_chunks:
+        return load_all_chunks(root)
+    return get_cached_corpus_chunks(root)
 
 
 MATRIX_CELL_FIELDS = (
@@ -1080,7 +1090,7 @@ def find_evidence_comparison_candidates(
     chunks = [
         item
         for item in (
-            corpus_chunks if corpus_chunks is not None else load_all_chunks(Path(db_dir))
+            corpus_chunks if corpus_chunks is not None else _load_corpus_chunks_fast(db_dir)
         )
         if isinstance(item, dict)
     ]
@@ -1280,7 +1290,7 @@ def audit_evidence_comparison(
     chunks = (
         [item for item in corpus_chunks if isinstance(item, dict)]
         if corpus_chunks is not None
-        else [item for item in load_all_chunks(Path(db_dir)) if isinstance(item, dict)]
+        else [item for item in _load_corpus_chunks_fast(db_dir) if isinstance(item, dict)]
         if left_row and right_row
         else []
     )
@@ -1527,7 +1537,7 @@ def reaudit_evidence_comparisons(
     specs = [item.get("input") for item in audits if isinstance(item, dict) and isinstance(item.get("input"), dict)]
     if not specs:
         return []
-    chunks = [item for item in load_all_chunks(Path(db_dir)) if isinstance(item, dict)]
+    chunks = [item for item in _load_corpus_chunks_fast(db_dir) if isinstance(item, dict)]
     return [
         audit_evidence_comparison(rows=rows, spec=dict(spec), db_dir=db_dir, corpus_chunks=chunks)
         for spec in specs
@@ -1568,7 +1578,7 @@ def build_project_evidence_matrix(
     context_items = list(research_brief_context(selected_items).get("items") or [])[:_MAX_MATRIX_SOURCES]
     chunks = [
         item
-        for item in (corpus_chunks if corpus_chunks is not None else load_all_chunks(Path(db_dir)))
+        for item in (corpus_chunks if corpus_chunks is not None else _load_corpus_chunks_fast(db_dir))
         if isinstance(item, dict)
     ]
     prior_by_source = {
@@ -1692,7 +1702,7 @@ def evidence_matrix_source_expansion_preview(
         raise ValueError("expansion candidate lacks exact indexed evidence")
     corpus = [
         item
-        for item in (chunks if chunks is not None else load_all_chunks(Path(db_dir)))
+        for item in (chunks if chunks is not None else _load_corpus_chunks_fast(db_dir))
         if isinstance(item, dict)
     ]
     candidate_hit = next(
@@ -1881,7 +1891,7 @@ def evidence_matrix_cell_repair_candidates(
         return []
     corpus = [
         item
-        for item in (chunks if chunks is not None else load_all_chunks(Path(db_dir)))
+        for item in (chunks if chunks is not None else _load_corpus_chunks_fast(db_dir))
         if isinstance(item, dict)
     ]
     source_chunks = _source_chunks(corpus, source_path)

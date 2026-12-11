@@ -46,6 +46,25 @@ function normalizeReaderCiteDetails(value: unknown): CiteDetail[] {
   return out
 }
 
+interface CachedClientReaderDoc {
+  markdown: string
+  anchors: ReaderDocAnchor[]
+  blocks: ReaderDocBlock[]
+  citeDetails: CiteDetail[]
+  resolvedName: string
+}
+
+const CLIENT_READER_DOC_CACHE = new Map<string, CachedClientReaderDoc>()
+const MAX_CLIENT_READER_DOCS = 8
+
+function normalizeSourceCacheKey(sourcePath: string): string {
+  return String(sourcePath || '').trim().replace(/\\/g, '/').toLowerCase()
+}
+
+export function clearClientReaderDocCache(): void {
+  CLIENT_READER_DOC_CACHE.clear()
+}
+
 export function useReaderDocument({
   open,
   sourcePath,
@@ -63,6 +82,7 @@ export function useReaderDocument({
   const [citeDetails, setCiteDetails] = useState<CiteDetail[]>([])
   const [resolvedName, setResolvedName] = useState('')
   const beforeLoadRef = useRef<UseReaderDocumentOptions['onBeforeLoad']>(onBeforeLoad)
+  const activeSourceKeyRef = useRef('')
 
   useEffect(() => {
     beforeLoadRef.current = onBeforeLoad
@@ -70,6 +90,7 @@ export function useReaderDocument({
 
   useEffect(() => {
     if (!open || !sourcePath) {
+      activeSourceKeyRef.current = ''
       setLoading(false)
       setError('')
       setMarkdown('')
@@ -81,15 +102,13 @@ export function useReaderDocument({
       return
     }
     let cancelled = false
+    const sourceKey = normalizeSourceCacheKey(sourcePath)
+    const isSameLoadedSource = activeSourceKeyRef.current === sourceKey
     beforeLoadRef.current?.()
-    setLoading(true)
     setError('')
-    setMarkdown('')
-    setReaderAnchors([])
-    setReaderBlocks([])
-    setLocatorResolution(null)
-    setCiteDetails([])
+
     if (documentOverride) {
+      activeSourceKeyRef.current = sourceKey
       setMarkdown(String(documentOverride.markdown || ''))
       setReaderAnchors(Array.isArray(documentOverride.anchors) ? documentOverride.anchors : [])
       setReaderBlocks(Array.isArray(documentOverride.blocks) ? documentOverride.blocks : [])
@@ -101,19 +120,67 @@ export function useReaderDocument({
         cancelled = true
       }
     }
+
+    const warmDoc = CLIENT_READER_DOC_CACHE.get(sourceKey)
+    if (warmDoc) {
+      activeSourceKeyRef.current = sourceKey
+      if (!isSameLoadedSource) {
+        setMarkdown(warmDoc.markdown)
+        setReaderAnchors(warmDoc.anchors)
+        setReaderBlocks(warmDoc.blocks)
+        setCiteDetails(warmDoc.citeDetails)
+        setResolvedName(warmDoc.resolvedName || sourceName)
+      }
+      setLocatorResolution(null)
+      setLoading(false)
+    } else {
+      activeSourceKeyRef.current = ''
+      setLoading(true)
+      setMarkdown('')
+      setReaderAnchors([])
+      setReaderBlocks([])
+      setLocatorResolution(null)
+      setCiteDetails([])
+    }
+
     const ctrl = new AbortController()
     referencesApi.readerDoc(sourcePath, { signal: ctrl.signal }, locator)
       .then((res) => {
         if (cancelled) return
-        setMarkdown(String(res.markdown || ''))
-        setReaderAnchors(Array.isArray(res.anchors) ? res.anchors : [])
-        setReaderBlocks(Array.isArray(res.blocks) ? res.blocks : [])
+        const nextMarkdown = String(res.markdown || '')
+        const nextAnchors = Array.isArray(res.anchors) ? res.anchors : []
+        const nextBlocks = Array.isArray(res.blocks) ? res.blocks : []
+        const nextCites = normalizeReaderCiteDetails(res.cite_details || res.reference_cite_details)
+        const nextName = String(res.source_name || sourceName || '').trim()
+        activeSourceKeyRef.current = sourceKey
+        setMarkdown(nextMarkdown)
+        setReaderAnchors(nextAnchors)
+        setReaderBlocks(nextBlocks)
         setLocatorResolution(res.locator_resolution || null)
-        setCiteDetails(normalizeReaderCiteDetails(res.cite_details || res.reference_cite_details))
-        setResolvedName(String(res.source_name || sourceName || '').trim())
+        setCiteDetails(nextCites)
+        setResolvedName(nextName)
+        if (nextMarkdown) {
+          if (CLIENT_READER_DOC_CACHE.has(sourceKey)) {
+            CLIENT_READER_DOC_CACHE.delete(sourceKey)
+          } else if (CLIENT_READER_DOC_CACHE.size >= MAX_CLIENT_READER_DOCS) {
+            const oldestKey = CLIENT_READER_DOC_CACHE.keys().next().value
+            if (oldestKey) CLIENT_READER_DOC_CACHE.delete(oldestKey)
+          }
+          CLIENT_READER_DOC_CACHE.set(sourceKey, {
+            markdown: nextMarkdown,
+            anchors: nextAnchors,
+            blocks: nextBlocks,
+            citeDetails: nextCites,
+            resolvedName: nextName,
+          })
+        } else {
+          CLIENT_READER_DOC_CACHE.delete(sourceKey)
+        }
       })
       .catch((err) => {
         if (cancelled) return
+        activeSourceKeyRef.current = ''
+        CLIENT_READER_DOC_CACHE.delete(sourceKey)
         setMarkdown('')
         setReaderAnchors([])
         setReaderBlocks([])

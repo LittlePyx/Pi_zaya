@@ -1,11 +1,12 @@
 import type { MouseEvent, ReactNode, RefObject, UIEvent } from 'react'
-import { AimOutlined, FilePdfOutlined } from '@ant-design/icons'
+import { AimOutlined, AppstoreOutlined, FilePdfOutlined } from '@ant-design/icons'
 import { Empty, Spin } from 'antd'
 import { ReaderOutlinePanel } from './ReaderOutlinePanel'
 import { ReaderHighlightsPanel } from './ReaderHighlightsPanel'
 import { ReaderEvidenceNav } from './ReaderEvidenceNav'
 import { ReaderPageSyncWidget } from './ReaderPageSyncWidget'
 import { ReaderPinnedBlockDock, type ReaderPinnedBlock } from './ReaderPinnedBlockDock'
+import type { ReaderContentViewMode } from './ReaderInlinePdfPane'
 import type { ReaderInspectableBlock } from './ReaderBlockInspectorModal'
 import type { ReaderSessionHighlight } from './readerTypes'
 import type { ReaderOutlineItem } from './useReaderOutline'
@@ -96,6 +97,11 @@ interface PaperGuideReaderPanelProps {
   onJumpToPinnedBlock?: (pinned: ReaderPinnedBlock) => void
   onOpenPinnedPdf?: (target: ReaderInspectableBlock) => void
   onUnpinBlock?: () => void
+  viewMode?: ReaderContentViewMode
+  onChangeViewMode?: (mode: ReaderContentViewMode) => void
+  inlinePdfNode?: ReactNode
+  compareBoardCount?: number
+  onOpenCompareBoard?: () => void
   loading: boolean
   error: string
   hasMarkdown: boolean
@@ -175,6 +181,11 @@ export function PaperGuideReaderPanel({
   onJumpToPinnedBlock,
   onOpenPinnedPdf,
   onUnpinBlock,
+  viewMode = 'markdown',
+  onChangeViewMode,
+  inlinePdfNode,
+  compareBoardCount = 0,
+  onOpenCompareBoard,
   loading,
   error,
   hasMarkdown,
@@ -239,6 +250,8 @@ export function PaperGuideReaderPanel({
           || hasHighlights
           || hasEvidenceNav
           || canReturnToEvidence
+          || Boolean(onChangeViewMode)
+          || Boolean(onOpenCompareBoard && compareBoardCount > 0)
           || Boolean(onOpenPdfPage)
           || Boolean(onJumpToPdfPage && Number(maxPdfPage || 0) > 1)
           || visibleLocateBadges.length > 0
@@ -246,6 +259,39 @@ export function PaperGuideReaderPanel({
           || (showLocateDiagnostics && selectionText)
           || hasDistinctAlternatives ? (
           <div className="kb-reader-meta-side">
+            {onChangeViewMode ? (
+              <div
+                className="kb-reader-view-mode-switch"
+                role="group"
+                aria-label={S.reader_view_mode_aria || 'Reader view mode'}
+                data-testid="reader-view-mode-switch"
+              >
+                <button
+                  type="button"
+                  className={`kb-reader-view-mode-btn ${viewMode === 'markdown' ? 'is-active' : ''}`}
+                  onClick={() => onChangeViewMode('markdown')}
+                  data-testid="reader-view-mode-markdown"
+                >
+                  {S.reader_view_mode_md || 'Markdown'}
+                </button>
+                <button
+                  type="button"
+                  className={`kb-reader-view-mode-btn ${viewMode === 'pdf' ? 'is-active' : ''}`}
+                  onClick={() => onChangeViewMode('pdf')}
+                  data-testid="reader-view-mode-pdf"
+                >
+                  {S.reader_view_mode_pdf || '原 PDF'}
+                </button>
+                <button
+                  type="button"
+                  className={`kb-reader-view-mode-btn ${viewMode === 'split' ? 'is-active' : ''}`}
+                  onClick={() => onChangeViewMode('split')}
+                  data-testid="reader-view-mode-split"
+                >
+                  {S.reader_view_mode_split || '同屏对照'}
+                </button>
+              </div>
+            ) : null}
             {canReturnToEvidence ? (
               <button
                 type="button"
@@ -256,6 +302,18 @@ export function PaperGuideReaderPanel({
               >
                 <AimOutlined />
                 <span>{returnToEvidenceLabel}</span>
+              </button>
+            ) : null}
+            {onOpenCompareBoard && compareBoardCount > 0 ? (
+              <button
+                type="button"
+                className="kb-reader-candidate-toggle"
+                onClick={onOpenCompareBoard}
+                title={S.reader_compare_board_open_title || 'Open Cross-Paper Figure & Table Pinboard'}
+                data-testid="reader-open-compare-board"
+              >
+                <AppstoreOutlined style={{ marginRight: 4 }} />
+                <span>{(S.reader_compare_board_btn || '对比板 ({n})').replace('{n}', String(compareBoardCount))}</span>
               </button>
             ) : null}
             {onOpenPdfPage ? (
@@ -587,17 +645,31 @@ export function PaperGuideReaderPanel({
               />
             ) : null}
             <div
-              ref={contentRef}
-              className={isInlinePresentation
-                ? 'kb-reader-content min-w-0 w-full flex-1 min-h-0 overflow-x-auto overflow-y-auto pr-1'
-                : 'kb-reader-content min-w-0 max-h-[calc(100vh-180px)] overflow-x-auto overflow-y-auto pr-1'}
-              onClick={onContentClick}
-              onMouseUp={onContentMouseUp}
-              onKeyUp={onContentKeyUp}
-              onScroll={onContentScroll}
-              data-testid="reader-content"
+              className={viewMode === 'split' && inlinePdfNode
+                ? 'kb-reader-split-panes'
+                : 'flex min-h-0 flex-1 flex-col overflow-hidden'}
+              data-testid={viewMode === 'split' && inlinePdfNode ? 'reader-split-panes' : undefined}
             >
-              {children}
+              <div
+                ref={contentRef}
+                className={
+                  viewMode === 'pdf' && inlinePdfNode
+                    ? 'kb-reader-content hidden'
+                    : viewMode === 'split' && inlinePdfNode
+                      ? 'kb-reader-markdown-host kb-reader-content min-w-0 flex-1 min-h-0 overflow-x-auto overflow-y-auto pr-1'
+                      : (isInlinePresentation
+                        ? 'kb-reader-content min-w-0 w-full flex-1 min-h-0 overflow-x-auto overflow-y-auto pr-1'
+                        : 'kb-reader-content min-w-0 max-h-[calc(100vh-180px)] overflow-x-auto overflow-y-auto pr-1')
+                }
+                onClick={onContentClick}
+                onMouseUp={onContentMouseUp}
+                onKeyUp={onContentKeyUp}
+                onScroll={onContentScroll}
+                data-testid="reader-content"
+              >
+                {children}
+              </div>
+              {viewMode !== 'markdown' && inlinePdfNode ? inlinePdfNode : null}
             </div>
           </div>
         </div>

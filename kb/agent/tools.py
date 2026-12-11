@@ -15,7 +15,10 @@ from kb.product_query_policy import search_hits_with_fallback
 from kb.retrieval_engine import _group_hits_by_doc_for_refs
 from kb.retrieval_observability import record_retrieval_observation
 from kb.retriever import BM25Retriever
-from kb.store import load_all_chunks
+from kb.retriever_cache import get_cached_corpus_chunks, get_cached_retriever
+from kb.store import load_all_chunks as _store_load_all_chunks
+
+load_all_chunks = _store_load_all_chunks
 from kb.web_sources import verify_web_citations
 
 from .verifier import verify_answer_citations as _verify_answer_citations
@@ -495,19 +498,25 @@ def _retrieve_evidence_impl(
     top_k: int = 6,
     source_paths: list[str] | None = None,
 ) -> dict[str, Any]:
-    chunks = load_all_chunks(Path(db_dir))
+    db_root = Path(db_dir)
+    use_monkeypatched_loader = load_all_chunks is not _store_load_all_chunks
     requested_paths = list(dict.fromkeys(str(item or "").strip() for item in list(source_paths or []) if str(item or "").strip()))
-    if requested_paths:
-        allowed = set().union(*(_retrieval_source_variants(item) for item in requested_paths))
-        chunks = [
-            chunk
-            for chunk in chunks
-            if allowed
-            & _retrieval_source_variants(
-                (chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {}).get("source_path")
-            )
-        ]
-    retriever = BM25Retriever(chunks)
+    if not requested_paths and not use_monkeypatched_loader:
+        retriever, _, _ = get_cached_retriever(db_root)
+        chunks = retriever._chunks
+    else:
+        chunks = load_all_chunks(db_root) if use_monkeypatched_loader else get_cached_corpus_chunks(db_root)
+        if requested_paths:
+            allowed = set().union(*(_retrieval_source_variants(item) for item in requested_paths))
+            chunks = [
+                chunk
+                for chunk in chunks
+                if allowed
+                & _retrieval_source_variants(
+                    (chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {}).get("source_path")
+                )
+            ]
+        retriever = BM25Retriever(chunks)
     hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
         query,
         retriever,

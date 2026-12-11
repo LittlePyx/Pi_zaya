@@ -1,5 +1,6 @@
 import { useEffect, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../api/references'
+import { buildCompareBoardItemId, type CompareBoardItem } from '../../stores/compareBoardStore'
 import type { ReaderInspectableBlock } from './reader/ReaderBlockInspectorModal'
 import type { ReaderPinnedBlock } from './reader/ReaderPinnedBlockDock'
 
@@ -11,6 +12,9 @@ export interface ReaderStructuredActionLabels {
   reader_block_pin?: string
   reader_block_pin_title?: string
   reader_block_unpin?: string
+  reader_block_compare?: string
+  reader_block_compare_active?: string
+  reader_block_compare_title?: string
 }
 
 interface UseReaderStructuredBlockActionsOptions {
@@ -20,6 +24,8 @@ interface UseReaderStructuredBlockActionsOptions {
   onAskBlock: (prompt: string) => void
   onOpenInspector: (target: ReaderInspectableBlock) => void
   onTogglePinBlock?: (pinned: ReaderPinnedBlock) => void
+  onToggleCompareBlock?: (item: CompareBoardItem) => void
+  compareBoardIds?: string[]
   open: boolean
   pinnedBlockId?: string
   readerBlocks: ReaderDocBlock[]
@@ -99,6 +105,8 @@ export function useReaderStructuredBlockActions({
   onAskBlock,
   onOpenInspector,
   onTogglePinBlock,
+  onToggleCompareBlock,
+  compareBoardIds = [],
   open,
   pinnedBlockId = '',
   readerBlocks,
@@ -106,9 +114,11 @@ export function useReaderStructuredBlockActions({
   sourcePath,
   uiLocale = 'zh',
 }: UseReaderStructuredBlockActionsOptions) {
+  const compareBoardIdsKey = compareBoardIds.join('|')
   useEffect(() => {
     if (!open || !contentRef.current || !sourcePath) return undefined
     const root = contentRef.current
+    const compareIdSet = new Set(compareBoardIdsKey ? compareBoardIdsKey.split('|') : [])
     const blockById = new Map<string, ReaderDocBlock>()
     const blockByAnchor = new Map<string, ReaderDocBlock>()
     for (const blk of readerBlocks || []) {
@@ -126,6 +136,9 @@ export function useReaderStructuredBlockActions({
     const pinLabel = labels.reader_block_pin || (isZh ? '钉住对照' : 'Pin')
     const unpinLabel = labels.reader_block_unpin || (isZh ? '取消钉住' : 'Unpin')
     const pinTitle = labels.reader_block_pin_title || pinLabel
+    const compareLabel = labels.reader_block_compare || (isZh ? '加入对比板' : 'Compare')
+    const compareActiveLabel = labels.reader_block_compare_active || (isZh ? '已在对比板' : 'In Pinboard')
+    const compareTitle = labels.reader_block_compare_title || (isZh ? '加入跨论文图表对比板' : 'Pin to Cross-Paper Compare Board')
 
     const tails = Array.from(root.querySelectorAll<HTMLElement>('.kb-md-reader-block-shelf-tail'))
     const cleanup: Array<() => void> = []
@@ -287,6 +300,49 @@ export function useReaderStructuredBlockActions({
         tail.appendChild(pinBtn)
       }
 
+      let compareBtn: HTMLButtonElement | null = null
+      let handleCompare: ((event: Event) => void) | null = null
+      if (onToggleCompareBlock) {
+        const compareItemId = buildCompareBoardItemId(sourcePath, pinId)
+        const inCompareBoard = compareIdSet.has(compareItemId)
+        compareBtn = document.createElement('button')
+        compareBtn.type = 'button'
+        compareBtn.className = `kb-md-reader-block-shelf kb-md-reader-block-compare ${inCompareBoard ? 'is-pinned' : ''} ${eqClass}`.trim()
+        compareBtn.title = inCompareBoard ? compareActiveLabel : compareTitle
+        compareBtn.setAttribute('aria-label', inCompareBoard ? compareActiveLabel : compareTitle)
+        compareBtn.setAttribute('data-testid', 'reader-block-compare')
+        compareBtn.setAttribute('data-kb-reader-block-kind', kind)
+        compareBtn.setAttribute('data-kb-structured-extra', '1')
+        const compareText = document.createElement('span')
+        compareText.className = 'kb-md-reader-block-shelf-text'
+        compareText.textContent = inCompareBoard ? compareActiveLabel : compareLabel
+        compareBtn.appendChild(compareText)
+        handleCompare = (event: Event) => {
+          event.preventDefault()
+          event.stopPropagation()
+          const inspectorTarget = makeTarget('pdf')
+          const { imageUrl, previewHtml } = sanitizePinnedPreviewClone(host)
+          onToggleCompareBlock({
+            id: compareItemId,
+            sourcePath,
+            sourceName,
+            kind,
+            label: displayLabel,
+            number,
+            page: inspectorTarget.page,
+            headingPath,
+            imageUrl,
+            previewHtml,
+            snippet: inspectorTarget.snippet || displayLabel,
+            blockId: blockId || undefined,
+            anchorId: anchorId || undefined,
+            addedAt: Date.now(),
+          })
+        }
+        compareBtn.addEventListener('click', handleCompare)
+        tail.appendChild(compareBtn)
+      }
+
       cleanup.push(() => {
         askBtn.removeEventListener('click', handleAsk)
         pdfBtn.removeEventListener('click', handlePdf)
@@ -296,6 +352,10 @@ export function useReaderStructuredBlockActions({
           pinBtn.removeEventListener('click', handlePin)
           pinBtn.remove()
         }
+        if (compareBtn && handleCompare) {
+          compareBtn.removeEventListener('click', handleCompare)
+          compareBtn.remove()
+        }
       })
     })
 
@@ -303,9 +363,13 @@ export function useReaderStructuredBlockActions({
       cleanup.forEach((fn) => fn())
     }
   }, [
+    compareBoardIdsKey,
     contentRef,
     labels.reader_block_ask,
     labels.reader_block_ask_title,
+    labels.reader_block_compare,
+    labels.reader_block_compare_active,
+    labels.reader_block_compare_title,
     labels.reader_block_pdf,
     labels.reader_block_pdf_title,
     labels.reader_block_pin,
@@ -314,6 +378,7 @@ export function useReaderStructuredBlockActions({
     markdown,
     onAskBlock,
     onOpenInspector,
+    onToggleCompareBlock,
     onTogglePinBlock,
     open,
     pinnedBlockId,

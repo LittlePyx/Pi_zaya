@@ -70,6 +70,7 @@ from kb.citation_card_polish import (
 from kb.citation_card import CITATION_CARD_EVIDENCE_MAX_LEN, compose_citation_card
 from kb.file_ops import _resolve_md_output_paths
 from kb.library_store import LibraryStore
+from kb.reader_doc_cache import get_or_build_cached_reader_doc
 from kb.path_safety import (
     ROOT_RELATIVE_FILE_ID_PREFIX,
     clean_file_source_path_input,
@@ -7429,57 +7430,70 @@ def get_reader_doc(body: ReaderDocBody):
     md_path = _resolve_reader_md_path(source_path)
     if md_path is None:
         raise HTTPException(404, "markdown not found for source")
-    try:
-        md_text = md_path.read_text(encoding="utf-8", errors="ignore")
-    except Exception:
-        raise HTTPException(500, "failed to read markdown")
+    if not md_path.is_file():
+        raise HTTPException(404, "markdown not found for source")
 
     asset_roots = _reference_asset_roots()
-    public_source_path = root_relative_file_id(md_path, asset_roots) or md_path.name
-    md_render = _rewrite_md_asset_links(
-        md_text,
+    settings = get_settings()
+
+    def _build_base_doc() -> dict[str, Any]:
+        try:
+            md_text = md_path.read_text(encoding="utf-8", errors="ignore")
+        except Exception:
+            raise HTTPException(500, "failed to read markdown")
+        public_source_path = root_relative_file_id(md_path, asset_roots) or md_path.name
+        md_render = _rewrite_md_asset_links(
+            md_text,
+            md_path=md_path,
+            asset_roots=asset_roots,
+        )
+        anchors, blocks = _build_reader_anchors(md_text, md_path=md_path)
+        source_name = md_path.name
+        low = source_name.lower()
+        if low.endswith(".en.md"):
+            source_name = source_name[:-6] + ".pdf"
+        elif low.endswith(".md"):
+            source_name = source_name[:-3] + ".pdf"
+        doc_hash = _reader_doc_hash(md_text)
+        cite_details = _reader_reference_cite_details(
+            md_text,
+            source_path=source_path,
+            source_name=source_name,
+            md_path=md_path,
+            doc_hash=doc_hash,
+        )
+        for detail in cite_details:
+            if isinstance(detail, dict):
+                detail["source_path"] = public_source_path
+        return {
+            "ok": True,
+            "source_path": public_source_path,
+            "source_name": source_name,
+            "md_path": public_source_path,
+            "doc_hash": doc_hash,
+            "outline_quality": _reader_outline_quality(blocks),
+            "markdown": md_render,
+            "anchors": anchors,
+            "blocks": blocks,
+            "cite_details": cite_details,
+            "reference_cite_details": cite_details,
+        }
+
+    base_payload, _ = get_or_build_cached_reader_doc(
         md_path=md_path,
+        library_db_path=settings.library_db_path,
+        references_index_path=Path(settings.db_dir) / "references_index.json",
         asset_roots=asset_roots,
+        builder=_build_base_doc,
     )
-    anchors, blocks = _build_reader_anchors(md_text, md_path=md_path)
     locator_resolution: dict[str, Any] | None = None
     if body.locator is not None:
         locator_item = body.locator.model_dump(exclude_none=True)
         locator_item["key"] = "reader-open"
         locator_item["strict_evidence"] = bool(body.locator.strict_locate)
-        locator_resolution = maintain_shelf_reader_locator(blocks, locator_item)
-    source_name = md_path.name
-    low = source_name.lower()
-    if low.endswith(".en.md"):
-        source_name = source_name[:-6] + ".pdf"
-    elif low.endswith(".md"):
-        source_name = source_name[:-3] + ".pdf"
-    doc_hash = _reader_doc_hash(md_text)
-    cite_details = _reader_reference_cite_details(
-        md_text,
-        source_path=source_path,
-        source_name=source_name,
-        md_path=md_path,
-        doc_hash=doc_hash,
-    )
-    for detail in cite_details:
-        if isinstance(detail, dict):
-            detail["source_path"] = public_source_path
-
-    return {
-        "ok": True,
-        "source_path": public_source_path,
-        "source_name": source_name,
-        "md_path": public_source_path,
-        "doc_hash": doc_hash,
-        "outline_quality": _reader_outline_quality(blocks),
-        "markdown": md_render,
-        "anchors": anchors,
-        "blocks": blocks,
-        "locator_resolution": locator_resolution,
-        "cite_details": cite_details,
-        "reference_cite_details": cite_details,
-    }
+        locator_resolution = maintain_shelf_reader_locator(base_payload["blocks"], locator_item)
+    base_payload["locator_resolution"] = locator_resolution
+    return base_payload
 
 
 def _shelf_reader_locator_source_candidates(item: dict[str, Any]) -> list[str]:

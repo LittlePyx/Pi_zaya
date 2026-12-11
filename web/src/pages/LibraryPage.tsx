@@ -11,6 +11,7 @@ import {
   Alert,
 } from 'antd'
 import {
+  FileSearchOutlined,
   ReloadOutlined,
 } from '@ant-design/icons'
 import type {
@@ -51,6 +52,7 @@ import { LibraryQualityStatusPanels } from './library/LibraryQualityStatusPanels
 import { LibraryQualityOverviewPanels } from './library/LibraryQualityOverviewPanels'
 import { LibraryQualityCenter } from './library/LibraryQualityCenter'
 import { LibraryQualityPageCompareModal } from './library/LibraryQualityPageCompareModal'
+import { LibraryMetadataAuditModal } from './library/LibraryMetadataAuditModal'
 import { LibraryDirectorySettings } from './library/LibraryDirectorySettings'
 import { LibraryUploadIntake } from './library/LibraryUploadIntake'
 import { LibraryUploadDraftWorkbench } from './library/LibraryUploadDraftWorkbench'
@@ -188,6 +190,7 @@ export default function LibraryPage() {
   const [conversionResumeAllRunning, setConversionResumeAllRunning] = useState(false)
   const [firstRunAdvancedOpen, setFirstRunAdvancedOpen] = useState(false)
   const [comparePagesItem, setComparePagesItem] = useState<LibraryFileItem | null>(null)
+  const [metadataAuditOpen, setMetadataAuditOpen] = useState(false)
   const {
     directoriesConfigured,
     dirDirty,
@@ -1615,6 +1618,14 @@ export default function LibraryPage() {
           </div>
         </div>
         <Space wrap className="kb-lib-head-actions">
+          <Button
+            className="kb-lib-head-btn"
+            icon={<FileSearchOutlined />}
+            onClick={() => setMetadataAuditOpen(true)}
+            data-testid="library-open-metadata-audit"
+          >
+            {S.lib_btn_metadata_audit || '元数据巡检'}
+          </Button>
           {advancedLibraryToolsVisible ? (
             <>
               <Button className="kb-lib-head-btn" icon={<ReloadOutlined />} type="primary" onClick={() => { void handleReindex() }}>{S.reindex_now}</Button>
@@ -2003,6 +2014,12 @@ export default function LibraryPage() {
         S={S}
         onClose={() => setComparePagesItem(null)}
         onRepairQuality={(targetItem) => { void handleRepairQualityOne(targetItem) }}
+      />
+
+      <LibraryMetadataAuditModal
+        open={metadataAuditOpen}
+        onClose={() => setMetadataAuditOpen(false)}
+        onSaved={() => { void store.loadFiles(scope) }}
       />
     </div>
   )

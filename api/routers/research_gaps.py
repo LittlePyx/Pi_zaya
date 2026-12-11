@@ -26,7 +26,16 @@ from kb.research_gap import (
     research_gap_summary,
 )
 from kb.project_status import build_project_research_status
-from kb.store import load_all_chunks
+from kb.retriever_cache import get_cached_corpus_chunks
+from kb.store import load_all_chunks as _store_load_all_chunks
+
+load_all_chunks = _store_load_all_chunks
+
+
+def _load_gap_corpus_chunks(db_dir):
+    if load_all_chunks is not _store_load_all_chunks:
+        return load_all_chunks(db_dir)
+    return get_cached_corpus_chunks(db_dir)
 
 
 router = APIRouter(prefix="/api", tags=["research-gaps"])
@@ -193,7 +202,7 @@ def _comparison_candidate_result(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     chunks = [
         item
-        for item in load_all_chunks(get_settings().db_dir)
+        for item in _load_gap_corpus_chunks(get_settings().db_dir)
         if isinstance(item, dict)
     ]
     result = find_evidence_comparison_candidates(
@@ -232,7 +241,7 @@ def _project_comparison_candidate_scan(
                 first_stale_matrix_id = str(matrix.get("id") or "")
             continue
         fresh.append(matrix)
-    chunks = [item for item in load_all_chunks(get_settings().db_dir) if isinstance(item, dict)] if fresh else []
+    chunks = [item for item in _load_gap_corpus_chunks(get_settings().db_dir) if isinstance(item, dict)] if fresh else []
     candidate_count = 0
     first_candidate_matrix_id = ""
     examined_row_pairs = 0
