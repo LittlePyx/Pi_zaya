@@ -857,8 +857,9 @@ export function buildHighlightQueries(text: string, opts?: { anchorKind?: string
     out.push(item)
   }
   const quoted = extractQuotedSpans(raw, 10).sort((a, b) => b.length - a.length)
-  quoted.forEach(push)
+  // A quoted term inside a verbatim sentence is a fallback, not the full hit.
   push(raw)
+  quoted.forEach(push)
   push(snippetProbeText(raw))
   const anchorKind = String(opts?.anchorKind || '').trim().toLowerCase()
   const anchorNumber = Number.isFinite(Number(opts?.anchorNumber)) ? Math.floor(Number(opts?.anchorNumber)) : 0

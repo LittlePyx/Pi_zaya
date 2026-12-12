@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
+import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
 import { readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
@@ -76,6 +77,18 @@ interface UseReaderLocateEngineArgs {
   expectsEquationBinding: boolean
 }
 
+function highlightReaderQueries(root: HTMLElement, block: HTMLElement, queries: string[], adjacent = true): HTMLElement | null {
+  for (const [index, query] of queries.entries()) {
+    const hit = highlightExactTextInContainer(block, query)
+    if (hit) return hit
+    if (adjacent && index === 0) {
+      const passage = highlightAdjacentParagraphs(root, block, query)
+      if (passage) return passage
+    }
+  }
+  return null
+}
+
 export function useReaderLocateEngine({
   historyScrollTop,
   open,
@@ -143,10 +156,7 @@ export function useReaderLocateEngine({
       resolveRelatedTargetNodes(root, readerBlocks, sticky.relatedBlockIds || [], focusedBlock)
         .forEach((node) => node.classList.add('kb-reader-focus-secondary'))
       if (sticky.highlightQueries.length > 0 && !root.querySelector('.kb-reader-inline-hit')) {
-        for (const query of sticky.highlightQueries) {
-          const hit = highlightExactTextInContainer(focusedBlock, query)
-          if (hit) break
-        }
+        highlightReaderQueries(root, focusedBlock, sticky.highlightQueries)
       }
       const scrollTarget = inlineFormulaTarget || focusedBlock
       if (scroll) raf = window.requestAnimationFrame(() => {
@@ -732,14 +742,6 @@ export function useReaderLocateEngine({
         anchorKind: anchorKindForLocate,
         anchorNumber: anchorNumberForLocate,
       })
-      const tryExactHighlight = (container: HTMLElement | null): HTMLElement | null => {
-        if (!container || highlightQueries.length <= 0) return null
-        for (const query of highlightQueries) {
-          const hit = highlightExactTextInContainer(container, query)
-          if (hit) return hit
-        }
-        return null
-      }
 
       let focusedBlock = closestReadableBlock(target) || target
       let exactHit: HTMLElement | null = null
@@ -758,11 +760,11 @@ export function useReaderLocateEngine({
           }
         }
       } else if (anchorKindForLocate !== 'figure' && anchorKindForLocate !== 'equation' && highlightQueries.length > 0) {
-        exactHit = tryExactHighlight(focusedBlock)
+        exactHit = highlightReaderQueries(root, focusedBlock, highlightQueries)
         if (!exactHit && strictLocate && lockPrimaryToDirectIdentity) {
           for (const candidate of readableBlocks(root)) {
             if (candidate === focusedBlock) continue
-            const hit = tryExactHighlight(candidate)
+            const hit = highlightReaderQueries(root, candidate, highlightQueries, false)
             if (!hit) continue
             focusedBlock = closestReadableBlock(candidate) || candidate
             exactHit = hit
@@ -772,7 +774,7 @@ export function useReaderLocateEngine({
         if (!exactHit && strictLocate && !lockPrimaryToDirectIdentity) {
           const maxDistance = anchorKindForLocate === 'equation' ? 1 : 2
           for (const neighbor of nearbyReadableBlocks(root, focusedBlock, maxDistance)) {
-            const hit = tryExactHighlight(neighbor)
+            const hit = highlightReaderQueries(root, neighbor, highlightQueries, false)
             if (!hit) continue
             focusedBlock = closestReadableBlock(neighbor) || neighbor
             exactHit = hit

@@ -125,6 +125,47 @@ test('verified source excerpts keep the full literal in popovers and the evidenc
   expect(legacy.evidencePreview.length).toBeLessThan(literal.length)
 })
 
+test('reader prefers a complete source literal and can mark consecutive text without crossing pages', async ({ page }) => {
+  await page.goto('/__message_list_test__?scenario=agent-answer-contract-source-precedence')
+  const result = await page.evaluate(async () => {
+    const { buildHighlightQueries, clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const { highlightAdjacentParagraphs } = await import('/src/components/chat/reader/readerAdjacentQuote.ts')
+    const sentence = 'This method uses "position features" to trace the original location.'
+    const queries = buildHighlightQueries(sentence)
+    const root = document.createElement('article')
+    document.body.append(root)
+    const marker = '<p><span data-kb-page-marker="1">Page 1</span></p>'
+    const labels = Array.from({ length: 11 }, (_, i) => `Label ${i}`)
+    const blocks = ['3.1. Measurement setup', ...labels, 'The measured time was .07 seconds. More results.']
+    const html = blocks.map(text => `<p>${text}</p>`).join('\n')
+    const quote = ['Measurement setup', ...labels, 'The measured time was .07 seconds.'].join(' ')
+    root.innerHTML = marker + html
+    const before = root.innerHTML
+    const target = root.querySelectorAll('p')[7]
+    const hit = highlightAdjacentParagraphs(root, target, quote)
+    const marks = [...root.querySelectorAll('mark')]
+    const exact = marks.map(n => n.textContent).join(' ') === quote && hit === marks[0]
+    clearReaderInlineHits(root)
+    const restored = before === root.innerHTML
+    const rejected = [
+      [marker + html, quote.replace('.07', '.08')],
+      [html, quote],
+      [marker + '<p>Repeated passage</p>'.repeat(3), 'Repeated passage Repeated passage'],
+      [marker + html.replace('<p>Label 4', '<p><span data-kb-page-marker="2">Page 2</span></p><p>Label 4'), quote],
+      [marker + html.replace('Label 4', '<a href="#">Label 4</a>'), quote],
+      [marker + html.replace('<p>Label 4', '<p hidden>Label 4'), quote],
+      [marker + html + '<p>Unrelated</p>', quote],
+    ].map(([source, text], i) => {
+      root.innerHTML = source
+      const focus = i === 6 ? root.lastElementChild! : root.querySelectorAll('p')[i === 2 ? 2 : 7]
+      return !highlightAdjacentParagraphs(root, focus as HTMLElement, text) && !root.querySelector('mark')
+    })
+    root.remove()
+    return { preferred: queries[0] === sentence, fallback: queries.includes('position features'), exact, count: marks.length, restored, rejected }
+  })
+  expect(result).toEqual({ preferred: true, fallback: true, exact: true, count: 13, restored: true, rejected: Array(7).fill(true) })
+})
+
 test('local evidence cards keep the decimal literal and page when metadata arrives', () => {
   const literal = 'The per-pattern dwell time was 1/1440 seconds, so each depth map was acquired in .07 seconds.'
     + '\n' + 'Data [11] and |x| remain part of the same source passage. '.repeat(9).trimEnd()
