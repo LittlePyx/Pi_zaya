@@ -11,7 +11,7 @@
 
 The package includes its own Python runtime and prebuilt React frontend. Node.js and a system Python installation are not required.
 
-Double-clicking `Pi_zaya.exe` again opens the already-running application instead of starting a duplicate backend. The tray menu can open Pi_zaya, the log folder, or the user-data folder, and safely stop the application. `Start-Pi-zaya.cmd` and `Stop-Pi-zaya.cmd` remain available as diagnostic fallbacks.
+Double-clicking `Pi_zaya.exe` again opens the already-running application instead of starting a duplicate backend. The tray menu opens Pi_zaya, logs or local data, copies a diagnostic summary, and safely stops the application. The summary lists version and runtime information, startup state, loopback port and file availability. It omits paths, documents, raw errors and credentials. `Start-Pi-zaya.cmd` and `Stop-Pi-zaya.cmd` remain available as diagnostic fallbacks.
 
 If Pi_zaya stops during PDF conversion, the Library shows the task as interrupted after restart. It never resumes paid-model work automatically. Use **Continue conversion** or **Continue all** to validate the source/API settings and reuse completed page-cache artifacts. A missing source or API key remains an actionable recovery notice instead of retrying indefinitely.
 
@@ -44,7 +44,7 @@ Pi_zaya is distributed under the MIT License. See `LICENSE` in this folder.
 
 软件包已经包含 Python 运行时和构建好的 React 前端，不要求用户另行安装 Node.js 或 Python。
 
-再次双击 `Pi_zaya.exe` 只会打开已经运行的页面，不会重复启动后台服务。托盘菜单可以打开 Pi_zaya、日志目录和数据目录，也可以安全退出。`Start-Pi-zaya.cmd` 与 `Stop-Pi-zaya.cmd` 继续作为诊断兜底。
+再次双击 `Pi_zaya.exe` 只会打开已经运行的页面，不会重复启动后台服务。托盘可打开 Pi_zaya、日志目录和本地数据目录，复制诊断环境摘要或安全退出。摘要包括版本、运行环境、启动状态、本地端口和文件可用性，不包含路径、文献内容、错误原文或凭据。`Start-Pi-zaya.cmd` 与 `Stop-Pi-zaya.cmd` 继续作为诊断兜底。
 
 如果 PDF 转换过程中退出或后台异常停止，重启后“文库”会把任务显示为已中断，不会自动调用付费模型。点击“继续转换”或“全部继续”后，软件会检查源文件和 API 配置，并优先复用已完成页面；源 PDF 或 API Key 缺失时会保留明确的可恢复提示，不会无限重试。
 

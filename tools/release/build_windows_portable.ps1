@@ -179,6 +179,7 @@ function Build-WindowsLauncher([string]$DestinationExe, [string]$DestinationIcon
     $compilerArgs = @(
         "/nologo",
         "/target:winexe",
+        "/codepage:65001",
         "/optimize+",
         "/platform:anycpu",
         "/warn:4",
@@ -268,6 +269,7 @@ foreach ($relativePath in @(
 if (Test-Path -LiteralPath $licensePath) {
     Copy-Item -LiteralPath $licensePath -Destination (Join-Path $stageRoot "LICENSE")
 }
+Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\windows\upgrade_snapshot.py") -Destination $stageRoot
 Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\windows\Start-Pi-zaya.ps1") -Destination $stageRoot
 Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\windows\Stop-Pi-zaya.ps1") -Destination $stageRoot
 Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\windows\Start-Pi-zaya.cmd") -Destination $stageRoot

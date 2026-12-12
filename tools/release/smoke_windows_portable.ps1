@@ -7,10 +7,13 @@ param(
     [string]$DataDir = "",
     [switch]$KeepData,
     [switch]$AllowDirty,
-    [switch]$CleanProfile
+    [switch]$CleanProfile,
+    [switch]$RequireSignature,
+    [string]$ExpectedThumbprint = ""
 )
 
 $ErrorActionPreference = "Stop"
+. (Join-Path $PSScriptRoot "Authenticode.ps1")
 $bundle = ""
 $archiveExtractRoot = ""
 $cleanProfileRoot = ""
@@ -19,7 +22,11 @@ $launchAttempted = $false
 $portBlocker = $null
 $explicitDataDir = [bool]$DataDir
 $ownsDataDir = -not $explicitDataDir
-$environmentNames = @(
+$dataOverrides = @(
+    "KB_DB_DIR", "KB_CHAT_DB", "KB_LIBRARY_DB", "KB_USER_ISSUES_DB", "KB_USER_PREFS_PATH",
+    "KB_PDF_DIR", "KB_MD_DIR", "KB_BACKUP_DIR", "KB_DIAGNOSTICS_DIR", "KB_RESTORE_AUDIT_PATH"
+)
+$environmentNames = $dataOverrides + @(
     "PATH",
     "USERPROFILE",
     "LOCALAPPDATA",
@@ -89,13 +96,15 @@ try {
         $bundle = [IO.Path]::GetFullPath($BundleRoot)
     }
 
-    foreach ($required in @("VERSION", "LICENSE", "release-manifest.json", "README.md", "README.zh-CN.md", "README-PORTABLE.md", "README-中文.md", "Pi_zaya.exe", "Pi_zaya.ico", "Start-Pi-zaya.cmd", "Stop-Pi-zaya.cmd", "Start-Pi-zaya.ps1", "Stop-Pi-zaya.ps1", "web\dist\index.html")) {
+    foreach ($required in @("VERSION", "LICENSE", "upgrade_snapshot.py", "release-manifest.json", "README.md", "README.zh-CN.md", "README-PORTABLE.md", "README-中文.md", "Pi_zaya.exe", "Pi_zaya.ico", "Start-Pi-zaya.cmd", "Stop-Pi-zaya.cmd", "Start-Pi-zaya.ps1", "Stop-Pi-zaya.ps1", "web\dist\index.html")) {
         if (-not (Test-Path -LiteralPath (Join-Path $bundle $required))) {
             throw "Portable bundle is missing $required"
         }
     }
 
     $manifest = Get-Content -LiteralPath (Join-Path $bundle "release-manifest.json") -Raw | ConvertFrom-Json
+    $actualLauncher = Get-PiZayaAuthenticodeState -Path (Join-Path $bundle "Pi_zaya.exe")
+    Assert-PiZayaLauncherDeclaration -State $actualLauncher -Manifest $manifest -RequireSignature:$RequireSignature -ExpectedThumbprint $ExpectedThumbprint
     if ($manifest.license -ne "MIT" -or $manifest.license_status -ne "included") {
         throw "Portable bundle does not declare an included MIT license."
     }
@@ -131,6 +140,9 @@ try {
         $env:OPENAI_API_KEY = $null
         $env:KB_AGENT_WEB_SEARCH_API_KEY = $null
         $env:KB_APP_DATA_DIR = $null
+        foreach ($name in $dataOverrides) {
+            [Environment]::SetEnvironmentVariable($name, $null, "Process")
+        }
 
         $systemPaths = @(
             (Join-Path $env:SystemRoot "System32"),

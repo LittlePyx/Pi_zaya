@@ -27,7 +27,7 @@ if (-not (Test-Path -LiteralPath $stage -PathType Container)) {
     throw "Portable staging directory was not found: $stage"
 }
 
-$requiredFiles = @("VERSION", "LICENSE", "release-manifest.json", "README.md", "README.zh-CN.md", "README-中文.md", "Pi_zaya.exe", "Pi_zaya.ico", "runtime\python\python.exe", "web\dist\index.html")
+$requiredFiles = @("VERSION", "LICENSE", "upgrade_snapshot.py", "release-manifest.json", "README.md", "README.zh-CN.md", "README-中文.md", "Pi_zaya.exe", "Pi_zaya.ico", "runtime\python\python.exe", "web\dist\index.html")
 foreach ($required in $requiredFiles) {
     if (-not (Test-Path -LiteralPath (Join-Path $stage $required) -PathType Leaf)) {
         throw "Installer staging directory is missing $required"
@@ -75,6 +75,7 @@ if ($RequireSignature -and -not $signingEnabled) {
     throw "-RequireSignature needs a trusted code-signing certificate thumbprint."
 }
 $launcherState = Get-PiZayaAuthenticodeState -Path (Join-Path $stage "Pi_zaya.exe")
+Assert-PiZayaLauncherDeclaration -State $launcherState -Manifest $portableManifest -RequireSignature:$RequireSignature
 $signTool = ""
 $certificate = $null
 if ($signingEnabled) {
@@ -118,7 +119,8 @@ try {
 
     $compilerArgs = @("--quiet-progress", "--no-ide-signtools")
     if ($signingEnabled) {
-        $signCommand = '"' + $signTool + '" sign /sha1 ' + $certificate.Thumbprint + ' /fd SHA256 /td SHA256 /tr "' + $TimestampUrl + '" /d "Pi_zaya" $f'
+        $storeArg = if ($certificate.PSParentPath -like '*\LocalMachine\My') { " /sm" } else { "" }
+        $signCommand = '"' + $signTool + '" sign' + $storeArg + ' /sha1 ' + $certificate.Thumbprint + ' /fd SHA256 /td SHA256 /tr "' + $TimestampUrl + '" /d "Pi_zaya" $f'
         $compilerArgs += "--signtool=PiZayaAuthenticode=$signCommand"
     }
     $compilerArgs += (Join-Path $repoRoot "packaging\windows\Pi_zaya.iss")
@@ -175,6 +177,7 @@ $manifest = [ordered]@{
     launcher_certificate_thumbprint = [string]$launcherState.Thumbprint
     launcher_timestamped = [bool]$launcherState.Timestamped
     signed_uninstaller = [bool]$signingEnabled
+    pre_upgrade_snapshot = "pi_zaya-pre-upgrade-v1"
 }
 $manifestPath = Join-Path $outputRoot "$baseName.manifest.json"
 $manifest | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $manifestPath -Encoding UTF8

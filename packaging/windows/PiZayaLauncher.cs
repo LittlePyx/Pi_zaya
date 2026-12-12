@@ -274,6 +274,49 @@ namespace PiZaya.WindowsLauncher
         }
     }
 
+    internal static class LauncherDiagnostics
+    {
+        private static string WindowsBuild()
+        {
+            try
+            {
+                string value = Microsoft.Win32.Registry.GetValue(
+                    @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion",
+                    "CurrentBuildNumber", null) as string;
+                if (value != null && Regex.IsMatch(value, @"\A[0-9]{3,6}\z")) return value;
+            }
+            catch (System.Security.SecurityException) { }
+            catch (UnauthorizedAccessException) { }
+            catch (IOException) { }
+            return "unknown";
+        }
+
+        // Only allow fixed labels, enums, validated numbers and the release version.
+        // In particular, never include paths, URLs, raw exceptions or environment values.
+        internal static string Build(string version, LaunchResult launch, bool stopping, bool custom, string root)
+        {
+            if (version == null || !Regex.IsMatch(version, @"\A[0-9]{1,6}(\.[0-9]{1,6}){2,3}(-(alpha|beta|rc)\.[0-9]{1,6})?\z"))
+                version = "unknown";
+            string state = stopping ? "stopping" : launch == null ? "starting" : launch.Success ? "started" : "failed";
+            Uri endpoint;
+            string port = "-";
+            if (launch != null && launch.Success && Uri.TryCreate(launch.Url, UriKind.Absolute, out endpoint)
+                && endpoint.Scheme == Uri.UriSchemeHttp && endpoint.Host == "127.0.0.1" && endpoint.Port > 0)
+                port = endpoint.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+            StringBuilder info = new StringBuilder();
+            info.AppendLine("Pi_zaya " + version);
+            info.AppendLine("Windows build " + WindowsBuild() + (Environment.Is64BitOperatingSystem ? " (64-bit)" : " (32-bit)"));
+            info.AppendLine("CLR " + Environment.Version + (Environment.Is64BitProcess ? " (64-bit)" : " (32-bit)"));
+            info.AppendLine("Launcher: " + state);
+            info.AppendLine("Loopback port: " + port);
+            info.AppendLine("Data directory: " + (custom ? "custom" : "default"));
+            info.AppendLine("Embedded Python: " + (File.Exists(Path.Combine(root, @"runtime\python\python.exe")) ? "present" : "missing"));
+            info.AppendLine("Web UI: " + (File.Exists(Path.Combine(root, @"web\dist\index.html")) ? "present" : "missing"));
+            return info.ToString();
+        }
+    }
+
     internal sealed class TrayApplicationContext : ApplicationContext
     {
         private readonly LaunchOptions options;
@@ -303,8 +346,10 @@ namespace PiZaya.WindowsLauncher
 
             ToolStripMenuItem logsItem = new ToolStripMenuItem("打开日志目录");
             logsItem.Click += delegate { OpenDirectory(BackendController.LogPath(CurrentDataDirectory())); };
-            ToolStripMenuItem dataItem = new ToolStripMenuItem("打开数据目录");
+            ToolStripMenuItem dataItem = new ToolStripMenuItem("打开本地数据目录");
             dataItem.Click += delegate { OpenDirectory(CurrentDataDirectory()); };
+            ToolStripMenuItem copyItem = new ToolStripMenuItem("复制诊断环境摘要");
+            copyItem.Click += delegate { CopyDiagnostics(); };
 
             exitItem = new ToolStripMenuItem("退出 Pi_zaya");
             exitItem.Click += delegate { BeginStop(); };
@@ -315,6 +360,7 @@ namespace PiZaya.WindowsLauncher
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(logsItem);
             menu.Items.Add(dataItem);
+            menu.Items.Add(copyItem);
             menu.Items.Add(new ToolStripSeparator());
             menu.Items.Add(exitItem);
 
@@ -406,6 +452,23 @@ namespace PiZaya.WindowsLauncher
             return launch != null && !String.IsNullOrWhiteSpace(launch.DataDirectory)
                 ? launch.DataDirectory
                 : BackendController.ResolveDataDirectory(options.DataDirectory);
+        }
+
+        private void CopyDiagnostics()
+        {
+            try
+            {
+                bool custom = !String.IsNullOrWhiteSpace(options.DataDirectory)
+                    || !String.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("KB_APP_DATA_DIR"));
+                string summary = LauncherDiagnostics.Build(
+                    Application.ProductVersion, launch, stopRequested, custom, BackendController.AppRoot);
+                Clipboard.SetDataObject(summary, true, 5, 80);
+                trayIcon.ShowBalloonTip(2500, "Pi_zaya", "已复制诊断摘要，不含路径、文献或密钥。", ToolTipIcon.Info);
+            }
+            catch (Exception)
+            {
+                trayIcon.ShowBalloonTip(3500, "Pi_zaya", "暂时无法复制诊断摘要，请检查剪贴板后重试。", ToolTipIcon.Warning);
+            }
         }
 
         private void OpenApplication()

@@ -31,11 +31,63 @@ function Find-PiZayaSignTool {
     return $selected.FullName
 }
 
+function Test-PiZayaSigningEnabled {
+    param(
+        [bool]$HasCertificate,
+        [bool]$HasPassword,
+        [switch]$RequireSignature,
+        [string]$ExpectedThumbprint = ""
+    )
+
+    if ($HasCertificate -ne $HasPassword) {
+        throw "Both WINDOWS_SIGNING_CERT_BASE64 and WINDOWS_SIGNING_CERT_PASSWORD must be configured together."
+    }
+    if ($ExpectedThumbprint -and $ExpectedThumbprint -notmatch '^[0-9A-Fa-f]{40}$') {
+        throw "The expected Windows publisher certificate thumbprint is malformed."
+    }
+    if (($RequireSignature -or $ExpectedThumbprint) -and -not $HasCertificate) {
+        throw "Trusted signing is required. No signing credentials are configured."
+    }
+    return $HasCertificate
+}
+
+function Assert-PiZayaSigningIdentity {
+    param([Parameter(Mandatory = $true)]$Certificate)
+
+    if (-not $Certificate.HasPrivateKey) {
+        throw "The Authenticode certificate does not expose its private key."
+    }
+    $now = Get-Date
+    if ($Certificate.NotBefore -gt $now -or $Certificate.NotAfter -le $now) {
+        throw "The Authenticode certificate is outside its validity period."
+    }
+    if ($Certificate.Subject -eq $Certificate.Issuer) {
+        throw "Self-issued certificates cannot sign Windows releases."
+    }
+    $codeSigning = "1.3.6.1.5.5.7.3.3"
+    $eku = $Certificate.Extensions | Where-Object { $_.Oid.Value -eq "2.5.29.37" }
+    if (-not $eku -or $eku.EnhancedKeyUsages.Value -notcontains $codeSigning) {
+        throw "The certificate does not explicitly permit code signing."
+    }
+    $chain = [Security.Cryptography.X509Certificates.X509Chain]::new()
+    try {
+        $null = $chain.ChainPolicy.ApplicationPolicy.Add([Security.Cryptography.Oid]::new($codeSigning))
+        $chain.ChainPolicy.RevocationMode = [Security.Cryptography.X509Certificates.X509RevocationMode]::Online
+        $chain.ChainPolicy.UrlRetrievalTimeout = [TimeSpan]::FromSeconds(20)
+        if (-not $chain.Build($Certificate)) {
+            throw "The code signing trust chain or revocation check failed."
+        }
+    }
+    finally {
+        $chain.Dispose()
+    }
+}
+
 function Get-PiZayaSigningCertificate {
     param([Parameter(Mandatory = $true)][string]$Thumbprint)
 
     $normalized = ($Thumbprint -replace '\s', '').ToUpperInvariant()
-    if ($normalized -notmatch '^[0-9A-F]{40,64}$') {
+    if ($normalized -notmatch '^[0-9A-F]{40}$') {
         throw "The Authenticode certificate thumbprint is malformed."
     }
     $certificate = @(
@@ -47,12 +99,7 @@ function Get-PiZayaSigningCertificate {
     if (-not $certificate) {
         throw "The Authenticode certificate was not found in the CurrentUser or LocalMachine personal store."
     }
-    if (-not $certificate.HasPrivateKey) {
-        throw "The Authenticode certificate does not expose its private key."
-    }
-    if ($certificate.NotAfter -le (Get-Date)) {
-        throw "The Authenticode certificate has expired."
-    }
+    Assert-PiZayaSigningIdentity -Certificate $certificate
     return $certificate
 }
 
@@ -64,12 +111,50 @@ function Get-PiZayaAuthenticodeState {
         throw "Authenticode target was not found: $resolved"
     }
     $signature = Get-AuthenticodeSignature -LiteralPath $resolved
+    if ($signature.Status -notin @("Valid", "NotSigned")) {
+        throw "Invalid Authenticode signature state: $($signature.Status)."
+    }
+    if ($signature.Status -eq "Valid" -and (
+        -not $signature.SignerCertificate -or -not $signature.TimeStamperCertificate -or
+        $signature.SignerCertificate.Subject -eq $signature.SignerCertificate.Issuer
+    )) {
+        throw "A signed artifact needs a trusted publisher identity and timestamp."
+    }
+    if ($signature.Status -eq "NotSigned" -and ($signature.SignerCertificate -or $signature.TimeStamperCertificate)) {
+        throw "An unsigned artifact unexpectedly contains signing information."
+    }
     [pscustomobject]@{
         Signed = $signature.Status -eq [Management.Automation.SignatureStatus]::Valid
         Status = [string]$signature.Status
         Thumbprint = if ($signature.SignerCertificate) { [string]$signature.SignerCertificate.Thumbprint } else { "" }
         Subject = if ($signature.SignerCertificate) { [string]$signature.SignerCertificate.Subject } else { "" }
         Timestamped = [bool]$signature.TimeStamperCertificate
+    }
+}
+
+function Assert-PiZayaLauncherDeclaration {
+    param(
+        [Parameter(Mandatory = $true)]$State,
+        [Parameter(Mandatory = $true)]$Manifest,
+        [string]$ExpectedThumbprint = "",
+        [switch]$RequireSignature
+    )
+
+    if ($Manifest.launcher_signed -isnot [bool] -or $Manifest.launcher_timestamped -isnot [bool] -or
+        $Manifest.launcher_signed -ne $State.Signed -or $Manifest.launcher_timestamped -ne $State.Timestamped -or
+        [string]$Manifest.launcher_signature_status -ne $State.Status -or
+        [string]$Manifest.launcher_certificate_thumbprint -ne $State.Thumbprint) {
+        throw "Launcher Authenticode state differs from the manifest."
+    }
+    if (($RequireSignature -or $ExpectedThumbprint) -and -not $State.Signed) {
+        throw "A signed launcher is required."
+    }
+    if ($State.Signed -and (-not $State.Timestamped -or $State.Status -ne "Valid" -or
+        -not $State.Thumbprint -or ($ExpectedThumbprint -and $State.Thumbprint -ne $ExpectedThumbprint))) {
+        throw "Launcher timestamp or publisher identity does not match the signing policy."
+    }
+    if (-not $State.Signed -and ($State.Status -ne "NotSigned" -or $State.Timestamped -or $State.Thumbprint)) {
+        throw "Invalid launcher state cannot be treated as an unsigned beta."
     }
 }
 
@@ -84,11 +169,13 @@ function Invoke-PiZayaAuthenticodeSign {
     $resolvedPath = [IO.Path]::GetFullPath($Path)
     $certificate = Get-PiZayaSigningCertificate -Thumbprint $Thumbprint
     $signTool = Find-PiZayaSignTool -ExplicitPath $SignToolPath
-    & $signTool sign /sha1 $certificate.Thumbprint /fd SHA256 /td SHA256 /tr $TimestampUrl /d "Pi_zaya" $resolvedPath
+    $storeArgs = @()
+    if ($certificate.PSParentPath -like '*\LocalMachine\My') { $storeArgs = @("/sm") }
+    & $signTool sign @storeArgs /sha1 $certificate.Thumbprint /fd SHA256 /td SHA256 /tr $TimestampUrl /d "Pi_zaya" $resolvedPath | Out-Host
     if ($LASTEXITCODE -ne 0) {
         throw "signtool.exe failed to sign $resolvedPath."
     }
-    & $signTool verify /pa /all $resolvedPath
+    & $signTool verify /pa /all $resolvedPath | Out-Host
     if ($LASTEXITCODE -ne 0) {
         throw "signtool.exe could not verify $resolvedPath after signing."
     }

@@ -61,6 +61,12 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "快捷方式："; Flags: unchecked
 
 [Files]
+; Use the new package's isolated standard library before changing any installed file.
+Source: "{#StageRoot}\upgrade_snapshot.py"; DestDir: "{tmp}\snapshot"; Flags: dontcopy noencryption
+Source: "{#StageRoot}\runtime\python\python.exe"; DestDir: "{tmp}\snapshot"; Flags: dontcopy noencryption
+Source: "{#StageRoot}\runtime\python\python*.zip"; DestDir: "{tmp}\snapshot"; Flags: dontcopy noencryption
+Source: "{#StageRoot}\runtime\python\*.dll"; DestDir: "{tmp}\snapshot"; Flags: dontcopy noencryption
+Source: "{#StageRoot}\runtime\python\*.pyd"; DestDir: "{tmp}\snapshot"; Flags: dontcopy noencryption
 Source: "{#StageRoot}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
@@ -80,6 +86,7 @@ function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   ResultCode: Integer;
   StopScript: String;
+  HelperDir: String;
 begin
   Result := '';
   StopScript := ExpandConstant('{app}\Stop-Pi-zaya.ps1');
@@ -96,5 +103,25 @@ begin
       Result := '无法停止已安装的 Pi_zaya 后台服务。请退出系统托盘中的 Pi_zaya 后重试。'
     else if ResultCode <> 0 then
       Result := '已安装的 Pi_zaya 后台服务未能安全停止。请退出系统托盘中的 Pi_zaya 后重试。';
+  end;
+  if Result <> '' then Exit;
+
+  Result := '无法验证升级前的本地数据库快照。已中止安装，原程序未被覆盖。请退出 Pi_zaya，检查数据目录和备份目录的权限、剩余空间及数据库状态后重试。';
+  try
+    ExtractTemporaryFiles('{tmp}\snapshot\*');
+    HelperDir := ExpandConstant('{tmp}\snapshot');
+    if Exec(
+      HelperDir + '\python.exe',
+      '-I -B -S "' + HelperDir + '\upgrade_snapshot.py" --before-upgrade "{#AppVersion}"',
+      HelperDir, SW_HIDE, ewWaitUntilTerminated, ResultCode
+    ) then
+    begin
+      if ResultCode = 0 then
+        Result := ''
+      else
+        Log('SQLite snapshot helper failed with exit code ' + IntToStr(ResultCode));
+    end;
+  except
+    Log('Could not prepare the SQLite snapshot helper.');
   end;
 end;
