@@ -53,6 +53,19 @@ export function referenceMeta(ref: Record<string, unknown>): string {
     .join(' / ')
 }
 
+export const REVIEW_REASONS: Record<string, [string, string]> = {
+  claim_polarity_mismatch: ['claim_review_polarity', 'The action or direction may be reversed. Check the cited passage.'],
+  claim_quantity_unverified: ['claim_review_quantity', 'The stated count or duration could not be confirmed in the cited passage.'],
+  claim_relation_unverified: ['claim_review_relation', 'Check whether the cited passage establishes this relation or condition.'],
+  claim_passage_missing: ['claim_review_passage', 'The selected passage lacks enough matching terms. Check the source.'],
+  numeric_value_mismatch: ['agent_trace_numeric_value_mismatch', 'Numeric value or unit does not match the cited excerpt'],
+  numeric_condition_mismatch: ['agent_trace_numeric_condition_mismatch', 'Experimental condition mismatched with cited value'],
+}
+
+export function isClaimReviewRow(row: Record<string, unknown>) {
+  return row.supported === false && Object.hasOwn(REVIEW_REASONS, String(row.unsupported_reason))
+}
+
 export function unsupportedReasonText(value: unknown, labels?: Partial<StringMap>): string {
   const reason = String(value || '').trim()
   if (reason === 'missing_citation') return tx(labels, 'agent_trace_missing_citation', 'Missing citation')
@@ -61,8 +74,7 @@ export function unsupportedReasonText(value: unknown, labels?: Partial<StringMap
   if (reason === 'unbound_citation') return tx(labels, 'agent_trace_unbound_citation', 'Citation marker is not bound to a local evidence slot')
   if (reason === 'citation_index_out_of_range') return tx(labels, 'agent_trace_citation_index_out_of_range', 'Citation number is outside the retrieved evidence list')
   if (reason === 'citation_evidence_mismatch') return tx(labels, 'agent_trace_citation_evidence_mismatch', 'Citation points to evidence that does not support this claim')
-  if (reason === 'numeric_value_mismatch') return tx(labels, 'agent_trace_numeric_value_mismatch', 'Numeric value or unit does not match the cited excerpt')
-  if (reason === 'numeric_condition_mismatch') return tx(labels, 'agent_trace_numeric_condition_mismatch', 'Experimental dataset or condition mismatched with cited value')
+  if (Object.hasOwn(REVIEW_REASONS, reason)) return tx(labels, ...REVIEW_REASONS[reason]!)
   return tx(labels, 'agent_trace_unsupported', 'Unsupported')
 }
 

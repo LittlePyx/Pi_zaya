@@ -1,3 +1,4 @@
+import { ClaimReview } from './ClaimReview'
 import { AgentEvidenceMatrix } from './AgentEvidenceMatrix'
 import { AgentTraceReferenceSection } from './AgentTraceReferenceSection'
 import { AgentTraceSummaryStats } from './AgentTraceSummaryStats'
@@ -28,6 +29,7 @@ export function AgentSourceSummaryPanel({
       {showInternalDetails ? (
         <AgentTraceSummaryStats labels={labels} viewModel={viewModel} showInternalDetails />
       ) : null}
+      {!showInternalDetails && <ClaimReview labels={labels} claims={viewModel.reviewRows} onOpenReference={onOpenReference} />}
       <AgentEvidenceMatrix
         labels={labels}
         rows={evidenceMatrix}
@@ -45,6 +47,7 @@ export function AgentSourceSummaryPanel({
       {viewModel.supportedClaimRows.length > 0 && (
         <details data-testid="verification-granularity">
           <summary>{labels.claim_granularity} ({viewModel.supportedClaimRows.length})</summary>
+          <p>{labels.claim_wording_hint}</p>
           {viewModel.supportedClaimRows.map((row, i) => (
             <p key={i}><strong>{row.granularity === 'verbatim' ? labels.claim_verbatim
               : row.granularity === 'synthesis' ? labels.claim_synthesis : labels.claim_paraphrase}</strong> {String(row.text || row.claim_text || '')}</p>

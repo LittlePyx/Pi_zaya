@@ -6,17 +6,17 @@ from typing import Any
 
 from kb.agent.citation_structure import citation_numbers as extract_citation_numbers, inspect_citation_structure
 from kb.agent.runner import (
-    _assess_retrieval_confidence,
     _build_scope_context,
-    _clip_context_value,
     _filter_hits_by_scope,
+    _prepare_scoped_evidence,
+    _scope_sources,
     _selected_context_items,
-    _source_variants,
     run_research_agent,
 )
 from kb.agent.tools import retrieve_evidence
-from kb.agent.verifier import verify_answer_citations as verify_completed_answer
+from kb.agent.claim_review import verify_answer_citations as verify_completed_answer
 from kb.retriever import BM25Retriever
+from kb.retrieval_source_scope import scoped_source_groups, source_path_key
 from kb.source_filters import is_temporary_source_path
 from kb.store import _doc_index_is_ready, load_all_chunks, load_docs_index
 
@@ -61,9 +61,9 @@ def _chunk_meta(chunk: dict[str, Any]) -> dict[str, Any]:
 
 def _chunk_identity(chunk: dict[str, Any]) -> str:
     chunk_id = str(chunk.get("id") or chunk.get("chunk_id") or "").strip()
-    if chunk_id:
-        return chunk_id
     meta = _chunk_meta(chunk)
+    if chunk_id:
+        return f"{source_path_key(meta.get('source_path'))}#{chunk_id}"
     block_id = str(meta.get("block_id") or meta.get("anchor_id") or "").strip()
     source_path = str(meta.get("source_path") or "").strip()
     if source_path or block_id:
@@ -140,18 +140,10 @@ def _matches_target(
             return False
 
     if expected_source:
-        want_variants = _source_variants(expected_source)
-        chunk_variants: set[str] = set()
-        for field in ("source_path", "source_name", "title", "doi", "source_sha1"):
-            val = str(meta.get(field) or "").strip()
-            if val:
-                chunk_variants.update(_source_variants(val))
-        blob = " ".join(
-            str(meta.get(field) or "").replace("\\", "/").lower()
-            for field in ("source_path", "source_name", "title", "doi", "source_sha1")
-            if str(meta.get(field) or "").strip()
-        )
-        if not (want_variants & chunk_variants) and not any(v and v in blob for v in want_variants):
+        name = source_path_key(meta.get("source_path")).rsplit("/", 1)[-1]
+        labels = {source_path_key(meta.get(k)) for k in ("source_path", "source_name", "title", "doi", "source_sha1")}
+        labels.update({name, Path(name).stem})
+        if source_path_key(expected_source) not in labels:
             return False
 
     clean_terms = [str(t or "").strip().lower() for t in expected_terms if str(t or "").strip()]
@@ -169,45 +161,6 @@ def _matches_target(
             return False
 
     return True
-
-
-def _resolve_effective_source_paths(
-    *,
-    scope_context: dict[str, Any],
-    explicit_source_paths: list[str] | None,
-    selected_research_context: dict[str, Any] | None,
-    current_source_path: str,
-) -> list[str]:
-    if explicit_source_paths:
-        return list(
-            dict.fromkeys(
-                str(item or "").strip()
-                for item in explicit_source_paths
-                if str(item or "").strip()
-            )
-        )
-    scope = str(scope_context.get("query_scope") or "").strip()
-    if scope == "basket":
-        return [
-            _clip_context_value(item.get("sourcePath") or item.get("source_path"), max_chars=1200)
-            for item in _selected_context_items(selected_research_context or {})
-            if _clip_context_value(item.get("sourcePath") or item.get("source_path"), max_chars=1200)
-        ]
-    if scope == "current_paper":
-        locked = _clip_context_value(
-            scope_context.get("current_source_path") or current_source_path,
-            max_chars=1200,
-        )
-        return [locked] if locked else []
-    return []
-
-
-def _chunk_allowed_by_source_paths(chunk: dict[str, Any], source_paths: list[str]) -> bool:
-    if not source_paths:
-        return True
-    allowed = set().union(*(_source_variants(p) for p in source_paths))
-    chunk_src = _source_variants(_chunk_meta(chunk).get("source_path"))
-    return bool(allowed & chunk_src)
 
 
 def _best_bm25_rank(
@@ -308,8 +261,13 @@ def diagnose_evidence_funnel(
 
     # Scope resolution matching kb/agent/runner.py
     effective_context = selected_research_context
-    if effective_context is None and source_paths and str(query_scope or "").strip().lower() in {"basket", "shelf", "selected"}:
-        effective_context = {"items": [{"source_path": p} for p in source_paths if str(p or "").strip()]}
+    if source_paths:
+        if not current_source_path and not current_source_name and query_scope in {"current_paper", "paper"}:
+            current_source_path = source_paths[0] if len(source_paths) == 1 else ""
+        elif not current_source_path and not current_source_name:
+            query_scope = "basket"
+        if effective_context is None:
+            effective_context = {"items": [{"source_path": p} for p in source_paths if str(p or "").strip()]}
 
     scope_context = _build_scope_context(
         query_scope=query_scope,
@@ -318,16 +276,14 @@ def diagnose_evidence_funnel(
         current_source_name=current_source_name,
         source="evidence_funnel_diagnoser",
     )
-    effective_source_paths = _resolve_effective_source_paths(
-        scope_context=scope_context,
-        explicit_source_paths=source_paths,
-        selected_research_context=effective_context,
-        current_source_path=current_source_path,
-    )
-
-    in_source_path_matches = [
-        c for c in matching_evidence_ready if _chunk_allowed_by_source_paths(c, effective_source_paths)
-    ]
+    selected_scope = scope_context["query_scope"] in {"current_paper", "basket"}
+    effective_source_paths = _scope_sources(scope_context, effective_context) if selected_scope else []
+    selection = _selected_context_items(effective_context) if scope_context["query_scope"] == "basket" else None
+    scoped_pool = evidence_ready_chunks
+    if selected_scope:
+        groups = scoped_source_groups(doc_ready_chunks, effective_source_paths, selection)
+        scoped_pool = [c for group in groups for c in group if _chunk_meta(c).get("evidence_ready") is not False]
+    in_source_path_matches = [c for c in scoped_pool if _is_match(c)]
     in_scope_matches, pre_scope_meta = _filter_hits_by_scope(
         in_source_path_matches,
         scope_context=scope_context,
@@ -347,7 +303,8 @@ def diagnose_evidence_funnel(
             db_dir=db_path,
             settings=settings,
             top_k=limit,
-            source_paths=effective_source_paths or None,
+            source_paths=effective_source_paths if selected_scope else None,
+            selection=selection,
         )
     else:
         retrieval_result = {
@@ -361,9 +318,6 @@ def diagnose_evidence_funnel(
     raw_hits = [hit for hit in list(retrieval_result.get("hits") or []) if isinstance(hit, dict)]
     matching_raw_hits = [hit for hit in raw_hits if _is_match(hit)]
 
-    scoped_pool = [
-        c for c in evidence_ready_chunks if _chunk_allowed_by_source_paths(c, effective_source_paths)
-    ]
     target_ids = {_chunk_identity(c) for c in in_scope_matches}
     best_scoped_rank, best_scoped_score = _best_bm25_rank(query, scoped_pool, target_ids)
     unscoped_target_ids = {_chunk_identity(c) for c in matching_evidence_ready}
@@ -406,12 +360,10 @@ def diagnose_evidence_funnel(
         scope_context=scope_context,
         selected_research_context=effective_context,
     )
-    matching_scoped_hits = [hit for hit in scoped_hits if _is_match(hit)]
-    confidence = _assess_retrieval_confidence(
-        query,
-        scoped_hits,
-        scope_context=scope_context,
+    scoped_hits, confidence = _prepare_scoped_evidence(
+        query, scoped_hits, retrieval_result, scope_context, db_path, settings,
     )
+    matching_scoped_hits = [hit for hit in scoped_hits if _is_match(hit)]
     usable_hits = [hit for hit in list(confidence.get("usable_hits") or []) if isinstance(hit, dict)]
     matching_usable_indices = [
         idx for idx, hit in enumerate(usable_hits, start=1) if _is_match(hit)

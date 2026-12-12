@@ -25,7 +25,9 @@ export function AgentTraceResolvedPanel({
       labels={labels}
       summaryStatus={showInternalDetails
         ? viewModel.headerEvidence
-        : (labels.agent_trace_available || 'Sources available')}
+        : viewModel.sourceSummary.reviewRows.length
+          ? labels.claim_review_count?.replace('{n}', String(viewModel.sourceSummary.reviewRows.length))
+          : (labels.agent_trace_available || 'Sources available')}
       summaryContext={showInternalDetails
         ? viewModel.headerContext
         : ''}

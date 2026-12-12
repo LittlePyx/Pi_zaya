@@ -16,14 +16,19 @@ Pi_zaya 的边界是辅助阅读用户已经放入文献库的论文和寻找证
 ## 下载 Windows 测试版
 
 当前 Windows 测试版是
-[`v0.1.0-beta.18`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.18)。
+[`v0.1.0-beta.17`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.17)。
+
+[beta.18 源码标签](https://github.com/LittlePyx/Pi_zaya/tree/v0.1.0-beta.18)的
+[Windows 验收](https://github.com/LittlePyx/Pi_zaya/actions/runs/48946443661)在发布前停止。
+`Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe` 与 `Pi_zaya-v0.1.0-beta.18-windows-x64.zip`
+是候选构建文件名，尚无公开下载。请使用下表中已发布的安装包。
 
 ### 应该下载哪个文件
 
 | Release 文件 | 用途 | 使用方法 |
 |---|---|---|
-| [`Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.18/Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe) | 推荐普通 Windows 用户使用 | 先核对 SHA-256，再运行安装向导。安装后从开始菜单或可选的桌面快捷方式打开 Pi_zaya。只安装到当前用户，不需要管理员权限。 |
-| [`Pi_zaya-v0.1.0-beta.18-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.18/Pi_zaya-v0.1.0-beta.18-windows-x64.zip) | 免安装、移动目录或排查问题 | 先核对 SHA-256，把 ZIP **完整解压**到普通文件夹，再双击 `Pi_zaya.exe`。 |
+| [`Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe) | 推荐普通 Windows 用户使用 | 先核对 SHA-256，再运行安装向导。安装后从开始菜单或可选的桌面快捷方式打开 Pi_zaya。只安装到当前用户，不需要管理员权限。 |
+| [`Pi_zaya-v0.1.0-beta.17-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64.zip) | 免安装、移动目录或排查问题 | 先核对 SHA-256，把 ZIP **完整解压**到普通文件夹，再双击 `Pi_zaya.exe`。 |
 | `*.sha256` | 校验下载是否完整 | 这是文本校验文件，不是软件。使用 `Get-FileHash` 计算对应 EXE 或 ZIP 的 SHA-256，并与文件中的值比较。 |
 | `*.manifest.json` | 查看构建来源和签名状态 | 这是机器可读的版本、提交、许可证、包类型和签名记录，不是软件。 |
 | GitHub 自动生成的 Source code 压缩包 | 开发者从源码构建 | 这不是可直接运行的 Windows 软件。普通用户请选择安装器或便携 ZIP。 |
@@ -114,18 +119,18 @@ flowchart LR
 5. 项目文献篮可生成持久化、版本化证据矩阵；已填事实必须来自同一论文并具有
    可定位证据。
 
-已发布的 beta.13 候选召回以 BM25、查询翻译/扩展和结构化索引为主。当前
-本地开发工作树包含下一 Windows 版本的显式可选本地语义链路：用户单独同意后，应用
-安装经过独立校验的组件，维护原子提交的本地 embedding 索引，并只在“本文”或
-已选“文献篮”范围内融合 BM25 与 Dense 检索。它不会顺带启用网页或模型知识，
-不会为检索上传文献库，失败时自动保留 BM25，全库检索也仍使用 BM25。这是本地
-精确向量索引，不是外部向量数据库，且尚未回移到 beta.13。
+BM25 是默认和全库检索模式。可选的本地语义组件需要用户显式启用，仅在“本文”或
+已选“文献篮”范围融合 BM25 与稠密检索。索引保留在本地，组件不可用时回退到 BM25。
+启用组件不会同时开启网页检索或模型知识。
 
-本地 beta.14 便携候选包已附带经过校验的组件压缩包。在检索选项中选择
-“启用本地语义检索”，确认“安装并启用”，等本地索引就绪后再选择混合检索。
-这个附带组件的构建不需要联网下载组件；生成回答仍使用已配置的模型 API。
-组件压缩包约 286 MiB，安装约 514 MiB，另需索引和缓存空间。不会在首次启动时
-自动安装或为用户开启语义检索。
+Windows 安装包和便携版附带经过校验的组件压缩包。在检索选项中选择“启用本地语义检索”，
+确认“安装并启用”，等索引就绪后再选择混合检索。组件包约 286 MiB，安装约 514 MiB，
+另需索引和缓存空间。生成式回答仍使用已配置的模型 API。
+
+beta.18 标签之后的源码支持在“设置 → 高级设置 → 本地检索术语表”中填写译名与缩写。
+每行一组，例如 `时间抖动 | timing jitter`。词表保存在当前文库的 `retrieval_terms.json`，
+下次检索在本地生效，无需重建索引。命中术语后仍应通过角标核对原文、页码与适用条件。
+可参阅[离线复核方法与已知局限](docs/EVIDENCE_RELIABILITY_REVIEW_20261212.md)。
 
 主要后端入口：
 

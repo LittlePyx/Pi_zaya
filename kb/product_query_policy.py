@@ -8,6 +8,8 @@ from .candidate_retriever import CandidateRetriever
 from .followup_and_unit_policy import expand_math_and_unit_equivalents
 from .retriever import query_excludes_table_metrics, query_prefers_prose_over_table_metrics
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
+from .retrieval_source_scope import source_path_key
+from .retrieval_terms import local_term_queries
 from .runtime_cache import cache_get, cache_set
 from .source_filters import is_temporary_source_path
 
@@ -948,27 +950,23 @@ def merge_expanded_results(
     """
     Reciprocal Rank Fusion (RRF) over multiple query result sets.
     Each entry: (hits, scores, query_text).
-    Deduplicates by chunk_id. Returns merged (hits, scores).
+    Deduplicates by source and chunk ID. Returns merged (hits, scores).
 
     When *weights* is provided (one per result set), each set's RRF
     contribution is multiplied by its weight.  This lets the original
     query (weight > 1.0) dominate over expansion variants.
     """
-    rrf_scores: dict[str, float] = {}
-    hit_map: dict[str, dict] = {}
-    chunk_order: list[str] = []
+    rrf_scores: dict[tuple[str, str], float] = {}
+    hit_map: dict[tuple[str, str], dict] = {}
+    chunk_order: list[tuple[str, str]] = []
 
     for result_idx, (hits, _scores, _query) in enumerate(results):
         weight = weights[result_idx] if weights else 1.0
-        seen_in_result: set[str] = set()
+        seen_in_result: set[tuple[str, str]] = set()
         for rank, h in enumerate(hits or []):
             meta = h.get("meta") if isinstance(h.get("meta"), dict) else {}
-            chunk_id = str(
-                meta.get("chunk_id")
-                or h.get("chunk_id")
-                or h.get("id")
-                or h.get("text", "")[:120]
-            )
+            source = source_path_key(meta.get("source_path") or h.get("source_path") or meta.get("doc_id"))
+            chunk_id = (source, str(meta.get("chunk_id") or h.get("chunk_id") or h.get("id") or h.get("text", "")))
             if chunk_id in seen_in_result:
                 continue
             seen_in_result.add(chunk_id)
@@ -1037,6 +1035,7 @@ def search_hits_with_fallback(
     allow_translate: bool = True,
     allow_expand: bool = False,
     whole_library: bool = False,
+    local_terms: list[str] | None = None,
 ) -> tuple[list[dict], list[float], str, bool, list[str]]:
     """
     Returns: (hits_raw, scores, used_query, used_translation, query_variants)
@@ -1115,22 +1114,27 @@ def search_hits_with_fallback(
             continue
         seen_det.add(v_low)
         deterministic_variants.append(str(v).strip())
-    if deterministic_variants:
+    # User aliases are local retrieval inputs. Keep them out of upstream model
+    # prompts, stored query variants, and metadata on the returned passages.
+    aliases = local_term_queries(getattr(settings, "db_dir", None), q1) if local_terms is None else local_terms
+    private = [v for v in dict.fromkeys(aliases) if v.lower() not in seen_det | {q1.lower(), (q2 or "").lower()}]
+    if deterministic_variants or private:
         all_results: list[tuple[list[dict], list[float], str]] = [(hits1, scores1, q1)]
-        for variant in deterministic_variants:
+        for variant in [*deterministic_variants, *private]:
             v_hits = retriever.search(variant, top_k=candidate_limit)
             v_hits = [h for h in (v_hits or []) if not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
             v_scores = [float(h.get("score", 0.0) or 0.0) for h in v_hits]
             all_results.append((v_hits, v_scores, variant))
-            if variant not in query_variants:
+            if variant not in private and variant not in query_variants:
                 query_variants.append(variant)
         merged_hits, merged_scores = merge_expanded_results(
             all_results,
             top_k=candidate_limit,
-            weights=[1.5] + [2.5 for _ in deterministic_variants],
+            weights=[1.5] + [2.5] * len(deterministic_variants) + [2.5] * len(private),
         )
-        for _h in merged_hits:
-            _h["_expansion_variants"] = list(deterministic_variants)
+        if deterministic_variants:
+            for _h in merged_hits:
+                _h["_expansion_variants"] = list(deterministic_variants)
         for _h in merged_hits:
             _h.setdefault("_bm25_score", _h.get("score", 0.0))
         hits1, scores1, best1 = merged_hits, merged_scores, float(max(merged_scores) if merged_scores else best1)
@@ -1138,7 +1142,7 @@ def search_hits_with_fallback(
     # LLM-based query expansion to improve recall for synonym-variant queries.
     if (
         bool(allow_expand)
-        and not deterministic_variants
+        and not deterministic_variants and not private
         and q1
         and getattr(settings, "api_key", None)
         and getattr(settings, "query_expansion_enabled", False)

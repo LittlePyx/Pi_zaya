@@ -3859,3 +3859,39 @@ test('unlinked library candidate preserves direct document identity', async ({ p
   expect(views[0].detail.libraryMatchStatus).toBe('in_library')
   expect(views[0].label).toBe('In library')
 })
+
+
+test('ordinary evidence review keeps the cited passage and never exposes trace diagnostics', async ({ page }) => {
+  await page.route('**/api/messages/9301/agent-trace**', route => route.fulfill({
+    json: {
+      message_id: 9301, available: true, conv_id: 'message-list-regression:agent-trace-lazy-audit',
+      agent_trace: {
+        mode: 'research_agent', status: 'done', question_type: 'single_paper_qa',
+        steps: [{ tool: 'retrieve_evidence', status: 'done', observation: 'hidden observation', output: {} }],
+        verification: {
+          total_claims: 5, supported_claims: 0, unsupported_claims: 5, evidence_status: 'insufficient',
+          evidence_hit_count: 2,
+          claims: [
+            ...Array.from({ length: 3 }, () => ({ text: 'Other diagnostics', supported: false, unsupported_reason: 'missing_citation' })),
+            { text: 'The detector requires calibration [2].', supported: false, unsupported_reason: 'claim_polarity_mismatch',
+              matched_sources: [{ citation_index: 2, source_path: READER_REGRESSION_SOURCE_PATH, page_start: 4,
+                page_end: 4, evidence_preview: 'The detector does not require calibration.' }] },
+            { text: 'A total of 64 samples [1].', supported: false, unsupported_reason: 'claim_quantity_unverified',
+              matched_sources: [] },
+          ],
+        },
+      },
+    },
+  }))
+  await page.goto('/__message_list_test__?scenario=agent-trace-lazy-audit')
+  await page.getByText(SOURCE_PANEL_RE).click()
+  const review = page.getByTestId('claim-review')
+  await expect(review).toContainText(/相反|reversed/)
+  await expect(review).toContainText(/数量|count/)
+  await expect(review).toContainText('The detector does not require calibration.')
+  await expect(page.locator('.kb-agent-trace > summary')).toContainText(/2 处待核对|2 to review/)
+  await expect(page.locator('.kb-agent-trace')).not.toContainText(/hidden observation|Other diagnostics|claim_polarity_mismatch/)
+  await expect(review.getByRole('button')).toHaveCount(1)
+  await review.getByRole('button', { name: /\[2\]/ }).click()
+  await expect(page.getByTestId('message-list-open-payload')).toContainText(READER_REGRESSION_SOURCE_PATH)
+})

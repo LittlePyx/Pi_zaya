@@ -4,7 +4,7 @@ import { useT } from '../../i18n'
 
 export function ShelfSnapshotSave({ disabled, onSaveSnapshot }: {
   disabled: boolean
-  onSaveSnapshot: (name: string) => void
+  onSaveSnapshot: (name: string) => boolean
 }) {
   const S = useT()
   const [snapshotName, setSnapshotName] = useState('')
@@ -20,8 +20,7 @@ export function ShelfSnapshotSave({ disabled, onSaveSnapshot }: {
       type="button"
       className="kb-shelf-command"
       onClick={() => {
-        onSaveSnapshot(snapshotName)
-        setSnapshotName('')
+        if (onSaveSnapshot(snapshotName)) setSnapshotName('')
       }}
       disabled={disabled}
       aria-label={S.shelf_save_snapshot}

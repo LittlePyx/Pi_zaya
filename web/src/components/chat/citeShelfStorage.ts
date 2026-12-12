@@ -15,7 +15,7 @@ import {
 } from './citeShelfRuntime'
 
 const SHELF_SCHEMA_VERSION = 4
-const SHELF_SAVED_SCHEMA_VERSION = 1
+const SHELF_SAVED_SCHEMA_VERSION = 2
 export const SHELF_SAVED_MAX_ITEMS = 16
 export const SHELF_SAVED_SUFFIX = ':saved_snapshots'
 
@@ -29,6 +29,7 @@ export interface ShelfSnapshot {
 }
 export interface ShelfSavedSnapshot {
   conversationId?: string
+  contextKeys?: string[]
   id: string
   name: string
   createdAt: number
@@ -56,6 +57,7 @@ function cloneSavedSnapshot(snapshot: ShelfSavedSnapshot): ShelfSavedSnapshot {
   return {
     id: String(snapshot.id || ''),
     conversationId: snapshot.conversationId,
+    contextKeys: snapshot.contextKeys?.slice(),
     name: String(snapshot.name || ''),
     createdAt: Number(snapshot.createdAt || 0),
     items: (snapshot.items || []).map((item) => ({ ...item })),
@@ -172,13 +174,20 @@ function mergeSavedShelfSnapshots(current: ShelfSavedSnapshot[], incoming: Shelf
 }
 
 export function migrateLegacySavedShelfSnapshots(storageKey: string, legacyKeys: string[]): ShelfSavedSnapshot[] {
-  const current = readSavedShelfSnapshots(storageKey)
-  const legacySnapshots = legacyKeys
-    .filter((key) => key && key !== storageKey)
-    .flatMap((key) => readSavedShelfSnapshots(key))
+  const current = readSnapshotsForUpdate(storageKey)
+  if (!current) return readSavedShelfSnapshots(storageKey)
+  const legacySnapshots: ShelfSavedSnapshot[] = []
+  for (const key of legacyKeys) {
+    if (!key || key === storageKey) continue
+    const incoming = readSnapshotsForUpdate(key)
+    if (!incoming) return current
+    legacySnapshots.push(...incoming)
+  }
   if (legacySnapshots.length <= 0) return current
   const merged = mergeSavedShelfSnapshots(current, legacySnapshots)
-  if (merged.length > 0) persistSavedShelfSnapshots(storageKey, merged)
+  if (!merged.length || !persistSavedShelfSnapshots(storageKey, merged)) return current
+  // A full destination must not destroy older unmerged named snapshots.
+  if (legacySnapshots.some(old => !merged.some(entry => entry.id === old.id))) return merged
   for (const key of legacyKeys) {
     if (key && key !== storageKey) removeSavedShelfStorage(key)
   }
@@ -243,16 +252,28 @@ export function readShelfSnapshot(key: string, rawOverride?: string): ShelfSnaps
   }
 }
 
-function removeSavedShelfStorage(key: string) {
-  shelfSavedSnapshotMemory.delete(key)
-  for (const storage of listShelfStorages()) {
-    try {
-      storage.removeItem(key)
-    } catch {
-      // ignore
-    }
+// Named evidence sets must survive closing the browser. Neither sessionStorage
+// nor the in-memory fallback counts as a successful save or deletion.
+function writeNamedSnapshots(key: string, raw: string | null): boolean {
+  try {
+    if (raw === null) window.localStorage.removeItem(key)
+    else window.localStorage.setItem(key, raw)
+    if (window.localStorage.getItem(key) !== raw) return false
+  } catch {
+    return false
+  }
+  try {
+    window.sessionStorage.removeItem(key)
+  } catch {
+    // Old browser versions mirrored these keys in the session.
   }
   shelfStorageFallback.delete(key)
+  shelfSavedSnapshotMemory.delete(key)
+  return true
+}
+
+function removeSavedShelfStorage(key: string) {
+  return writeNamedSnapshots(key, null)
 }
 
 export function readSavedShelfSnapshots(storageKey: string, rawOverride?: string): ShelfSavedSnapshot[] {
@@ -280,6 +301,9 @@ export function readSavedShelfSnapshots(storageKey: string, rawOverride?: string
         id,
         name,
         conversationId: String(rec.conversationId || ''),
+        contextKeys: Array.isArray(rec.contextKeys)
+          ? rec.contextKeys.map(key => typeof key === 'string' ? key.trim() : '')
+          : Number(parsed.version) >= 2 ? [] : undefined,
         createdAt,
         items: restoreShelfItems(itemsRaw),
       })
@@ -294,37 +318,58 @@ export function readSavedShelfSnapshots(storageKey: string, rawOverride?: string
     shelfSavedSnapshotMemory.set(storageKey, payload)
     return cloneSavedSnapshotPayload(payload).snapshots
   } catch {
-    removeSavedShelfStorage(storageKey)
+    // Preserve unreadable data for recovery instead of deleting it on a read.
     return []
   }
 }
 
-export function persistSavedShelfSnapshots(storageKey: string, snapshots: ShelfSavedSnapshot[]) {
-  if (!Array.isArray(snapshots) || snapshots.length <= 0) {
-    removeSavedShelfStorage(storageKey)
-    return
+// A storage event from another window can arrive after a click. Re-read the
+// durable list first. Never overwrite damaged data with an apparent empty list.
+export function readSnapshotsForUpdate(key: string): ShelfSavedSnapshot[] | null {
+  try {
+    let raw = window.localStorage.getItem(key)
+    if (raw === null) {
+      // v1 also wrote a session copy. Only use that copy for legacy migration.
+      const legacy = window.sessionStorage.getItem(key)
+      if (legacy === null || JSON.parse(legacy)?.version !== 1) return []
+      raw = legacy
+    }
+    const data = JSON.parse(raw)
+    if (![1, SHELF_SAVED_SCHEMA_VERSION].includes(data?.version) || !Array.isArray(data.snapshots)) return null
+    const entries = readSavedShelfSnapshots(key, raw)
+    if (entries.length !== data.snapshots.length) return null
+    for (const [i, entry] of entries.entries()) {
+      if (!entry.items.length || entry.items.length !== data.snapshots[i]?.items?.length) return null
+    }
+    return entries
+  } catch {
+    return null
   }
+}
+
+export function persistSavedShelfSnapshots(storageKey: string, snapshots: ShelfSavedSnapshot[]) {
+  if (!Array.isArray(snapshots) || snapshots.length > SHELF_SAVED_MAX_ITEMS) return false
+  if (!snapshots.length) return removeSavedShelfStorage(storageKey)
   const normalized = snapshots
     .slice(0, SHELF_SAVED_MAX_ITEMS)
     .map((entry) => ({
       id: String(entry.id || '').trim(),
       conversationId: entry.conversationId,
+      contextKeys: entry.contextKeys ?? entry.items.map(item => item.key),
       name: String(entry.name || '').trim() || 'Untitled snapshot',
       createdAt: Number(entry.createdAt || 0) > 0 ? Number(entry.createdAt) : Date.now(),
       items: dedupeShelfItems(entry.items || []).slice(0, SHELF_MAX_ITEMS).map((item) => ({ ...item })),
     }))
     .filter((entry) => Boolean(entry.id))
-  if (normalized.length <= 0) {
-    removeSavedShelfStorage(storageKey)
-    return
-  }
+  if (normalized.length !== snapshots.length) return false
   const payload: ShelfSavedSnapshotPayload = {
     version: SHELF_SAVED_SCHEMA_VERSION,
     updatedAt: Date.now(),
     snapshots: normalized,
   }
+  if (!writeNamedSnapshots(storageKey, JSON.stringify(payload))) return false
   shelfSavedSnapshotMemory.set(storageKey, cloneSavedSnapshotPayload(payload))
-  writeShelfStorage(storageKey, JSON.stringify(payload))
+  return true
 }
 
 export function persistShelfSnapshot(
@@ -361,7 +406,10 @@ export function invalidateSavedShelfSnapshotCache(key: string) {
   shelfStorageFallback.delete(key)
 }
 
-export function createEvidenceSnapshot(currentItems: CiteShelfItem[], name: string, conversationId: string, template: string): ShelfSavedSnapshot {
+export function createEvidenceSnapshot(
+  currentItems: CiteShelfItem[], name: string, conversationId: string, template: string,
+  contextKeys = currentItems.map(item => item.key),
+): ShelfSavedSnapshot {
   const now = Date.now()
   const d = new Date(now)
   const pad = (value: number) => String(value).padStart(2, '0')
@@ -369,6 +417,7 @@ export function createEvidenceSnapshot(currentItems: CiteShelfItem[], name: stri
   return {
     id: `s_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
     conversationId,
+    contextKeys: [...contextKeys],
     name: name.trim().slice(0, 80) || template.replace('{time}', versionTime),
     createdAt: now,
     items: currentItems.map((item) => ({ ...item })),

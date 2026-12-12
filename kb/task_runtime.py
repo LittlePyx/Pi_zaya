@@ -447,6 +447,7 @@ from kb.generation_settings import (
     _refs_background_llm_polish_enabled, _generation_refs_precompute_enabled, _generation_llm_retry_timeout_s,
 )
 from kb.evidence_precision import supplement_hits
+from kb.retrieval_source_scope import selected_anchor_matches
 
 logger = logging.getLogger(__name__)
 
@@ -3035,6 +3036,7 @@ def _selected_research_context_filter_terms(items: list[dict]) -> dict[str, list
         constraint = {
             "source_path": source_path,
             "source_name": source_name,
+            "kind": _selected_context_kind(item),
             "block_id": _selected_context_first_text(item, "blockId", "block_id"),
             "anchor_id": _selected_context_first_text(item, "anchorId", "anchor_id", "anchor"),
             "heading_path": _selected_context_first_text(item, "headingPath", "heading_path", "locationLabel", "location_label"),
@@ -3118,12 +3120,9 @@ def _hit_matches_selected_item_constraint(hit: dict, constraint: dict) -> bool:
     if not source_ok:
         return False
 
-    block_id = str(constraint.get("block_id") or "").strip()
-    if block_id and block_id == str(meta.get("block_id") or "").strip():
-        return True
-    anchor_id = str(constraint.get("anchor_id") or "").strip()
-    if anchor_id and anchor_id == str(meta.get("anchor_id") or meta.get("anchor") or "").strip():
-        return True
+    anchored = selected_anchor_matches(hit, constraint)
+    if anchored is not None:
+        return anchored
 
     heading = normalize_match_text(str(constraint.get("heading_path") or ""))
     hit_heading = normalize_match_text(str(meta.get("heading_path") or meta.get("top_heading") or ""))

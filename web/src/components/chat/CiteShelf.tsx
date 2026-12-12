@@ -100,8 +100,8 @@ interface Props {
   onRetrySummary?: (item: CiteShelfItem) => void
   onApplyRepairedItems?: (updates: CiteShelfRepairedItemUpdate[]) => void
   onSelectSnapshot: (id: string) => void
-  onSaveSnapshot: (name: string) => void
-  onLoadSnapshot: () => void
+  onSaveSnapshot: (name: string, checked: CiteShelfItem[]) => boolean
+  onLoadSnapshot: () => Record<string, boolean> | null
   onDeleteSnapshot: () => void
   onBackgroundActivityChange?: (busy: boolean) => void
 }
@@ -565,11 +565,7 @@ export function CiteShelf({
       ? (S.shelf_organize_review || '{n} to review').replace('{n}', String(organizeReviewCount))
       : (S.shelf_organize_ready || 'Ready')
   const snapshotOptions = useMemo(
-    () => snapshots.map((item) => ({
-      value: item.id,
-      label: item.name,
-    })),
-    [snapshots],
+    () => snapshots.map(({ id, name }) => ({ value: id, label: name })), [snapshots],
   )
   const hasSnapshotChoices = snapshotOptions.length > 0 || Boolean(selectedSnapshotId)
   const showSnapshotTools = hasSnapshotChoices || Boolean(snapshotDiff)
@@ -1294,9 +1290,10 @@ export function CiteShelf({
                       key={activeConvId}
                       disabled={items.length === 0}
                       onSaveSnapshot={name => {
-                        onSaveSnapshot(name)
+                        if (!onSaveSnapshot(name, selectedItems)) return false
                         setOrganizeOpen(true)
                         setExportPanelOpen(false)
+                        return true
                       }}
                     />
                     <span className="kb-shelf-command-divider" aria-hidden="true" />
@@ -1428,7 +1425,10 @@ export function CiteShelf({
                         options={snapshotOptions}
                         onChange={(value) => onSelectSnapshot(String(value || ''))}
                       />
-                      <button type="button" className="kb-shelf-version-command" onClick={() => { setSelectedKeys({}); onLoadSnapshot() }} disabled={!selectedSnapshotId} data-testid="citation-shelf-load-snapshot">
+                      <button type="button" className="kb-shelf-version-command" onClick={() => {
+                        const keys = onLoadSnapshot()
+                        if (keys) setSelectedKeys(keys)
+                      }} disabled={!selectedSnapshotId} data-testid="citation-shelf-load-snapshot">
                         {S.shelf_load}
                       </button>
                       <button type="button" className="kb-shelf-version-command" onClick={onDeleteSnapshot} disabled={!selectedSnapshotId} data-testid="citation-shelf-delete-snapshot">

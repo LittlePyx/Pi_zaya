@@ -3405,7 +3405,7 @@ def _build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[lis
             "source_path": src_path,
             "source_name": src_name,
             "heading_path": str(meta.get("heading_path") or ""),
-            "evidence_quote": str(hit.get("text") or "")[:900],
+            "evidence_quote": str(meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt") or hit.get("text") or "")[:900],
             "block_id": str(meta.get("block_id") or ""),
             "anchor_id": str(meta.get("anchor_id") or ""),
             "anchor_kind": str(meta.get("anchor_kind") or ""),

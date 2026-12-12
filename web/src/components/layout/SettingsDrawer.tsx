@@ -18,6 +18,7 @@ import { AUTH_REQUIRED_EVENT, setAccessToken } from '../../api/client'
 import { maintenanceApi, type MaintenanceStatus } from '../../api/maintenance'
 import { useT } from '../../i18n'
 import type { SettingsFocusTarget } from './settingsEvents'
+import { RetrievalTermsEditor } from './RetrievalTermsEditor'
 import { SettingsUpdatePanel } from './SettingsUpdatePanel'
 import { SettingsStorageMaintenanceCard } from './SettingsStorageMaintenanceCard'
 import { internalSettingsToolsVisible } from '../../utils/internalDebug'
@@ -502,6 +503,7 @@ export function SettingsDrawer({
 
   const changeProvider = (target: DiscoveryTarget, provider: ModelProviderId) => {
     discoveryControllersRef.current[target]?.abort()
+    discoveryControllersRef.current[target] = null
     const preset = presetFor(provider)
     const nextBaseUrl = preset?.baseUrl || ''
     const presetModels = preset?.[target] || []
@@ -1613,6 +1615,9 @@ export function SettingsDrawer({
               >
                 {S.settings_workspace_backup_btn || 'Export Backup (.zip)'}
               </Button>
+            </SettingsRow>
+            <SettingsRow title={S.retrieval_terms_title} description={S.retrieval_terms_description}>
+              <RetrievalTermsEditor disabled={Boolean(authStatus?.management_required && !authStatus.management_authenticated)} />
             </SettingsRow>
             <SettingsRow title={`${S.top_k}: ${s.topK}`} description={S.settings_top_k_desc}>
               <Slider min={2} max={20} value={s.topK} onChange={(v) => { savePreference({ topK: v }) }} />

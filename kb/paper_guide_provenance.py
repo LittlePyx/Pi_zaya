@@ -223,7 +223,7 @@ def _normalize_fs_path_for_match(value: str) -> str:
     if not raw:
         return ""
     try:
-        p = Path(raw).expanduser().resolve(strict=False)
+        p = Path(raw.replace("\\", "/")).expanduser().resolve(strict=False)
     except Exception:
         p = Path(raw).expanduser()
     return str(p).replace("\\", "/").strip().lower()
@@ -1205,11 +1205,10 @@ def _is_hit_from_bound_source(
     if target_path_norm:
         if hit_path_norm == target_path_norm:
             return True
-        hit_stem = _source_stem_identity(hit_source)
-        target_stem = _source_stem_identity(bound_source_path)
-        if target_stem and hit_stem and _source_identities_match(hit_stem, target_stem) and (len(target_stem) >= 8):
-            return True
-        return False
+        if all("/" in p.replace("\\", "/") and p.lower().endswith(".md") for p in (bound_source_path, hit_source)):
+            return False
+        target = _source_stem_identity(bound_source_path)
+        return bool(len(target) >= 8 and _source_identities_match(_source_stem_identity(hit_source), target))
 
     target_name = _source_basename_identity(bound_source_name)
     if not target_name:

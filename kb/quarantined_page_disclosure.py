@@ -5,26 +5,8 @@ import re
 from pathlib import Path
 from typing import Any
 
+from kb.retrieval_source_scope import basket_source, scoped_source_groups
 from kb.store import doc_chunks_path, load_docs_index
-
-
-def _source_variants(value: object) -> set[str]:
-    raw = str(value or "").strip().replace("\\", "/")
-    if not raw:
-        return set()
-    variants = {raw.lower()}
-    try:
-        p = Path(raw)
-        if p.name:
-            variants.add(p.name.lower())
-        if p.stem:
-            variants.add(p.stem.lower())
-            if p.stem.lower().endswith(".en"):
-                variants.add(p.stem[:-3].lower())
-        variants.add(str(p.expanduser().resolve(strict=False)).replace("\\", "/").lower())
-    except Exception:
-        pass
-    return {item for item in variants if item}
 
 
 def _clean_source_display_name(raw_path_or_name: str) -> str:
@@ -130,11 +112,9 @@ def _select_disclosable_hits_for_completed_answer(
     if not hit_list:
         return []
     text = str(answer or "")
-    cited_nums: set[int] = set()
-    for match in re.finditer(r"(?<!\[)\[(\d{1,3})\](?!\])", text):
-        num = int(match.group(1))
-        if 1 <= num <= len(hit_list):
-            cited_nums.add(num)
+    from kb.agent.citation_structure import citation_numbers
+
+    cited_nums = {n for n in citation_numbers(text, limit=64) if 1 <= n <= len(hit_list)}
     for match in re.finditer(r"\[\[CITE:[^:\]\n]+:(\d{1,3})\]\]", text):
         num = int(match.group(1))
         if 1 <= num <= len(hit_list):
@@ -189,49 +169,47 @@ def collect_excluded_page_sources(
     if not isinstance(docs_index, dict) or not docs_index:
         return []
 
-    explicit_variants: set[str] = set()
+    sources: list[str] = []
     ctx = scope_context if isinstance(scope_context, dict) else {}
     scope = str(ctx.get("query_scope") or "").strip().lower()
-
-    if scope in _SINGLE_PAPER_SCOPES or (
-        not scope and (ctx.get("current_source_path") or ctx.get("current_source_name"))
-    ):
-        explicit_variants.update(_source_variants(ctx.get("current_source_path")))
-        explicit_variants.update(_source_variants(ctx.get("current_source_name")))
-
+    if scope in _SINGLE_PAPER_SCOPES or not scope:
+        source = ctx.get("current_source_path") or ctx.get("current_source_name")
+        if source:
+            sources.append(str(source))
     if scope in _SELECTED_BASKET_SCOPES and isinstance(selected_research_context, dict):
-        for item in list(selected_research_context.get("items") or []):
-            if not isinstance(item, dict):
-                continue
-            for field in ("sourcePath", "source_path", "sourceName", "source_name", "title"):
-                explicit_variants.update(_source_variants(item.get(field)))
+        for item in selected_research_context.get("items") or []:
+            if isinstance(item, dict) and (source := basket_source(item)):
+                sources.append(source)
 
-    candidate_variants = set(explicit_variants)
-    hit_list = [hit for hit in list(hits or []) if isinstance(hit, dict)]
+    hits = [hit for hit in hits or [] if isinstance(hit, dict)]
     if answer is not None:
-        effective_hits = _select_disclosable_hits_for_completed_answer(hit_list, answer)
-    elif explicit_variants:
-        effective_hits = hit_list
-    else:
-        effective_hits = []
-
-    for hit in effective_hits:
+        hits = _select_disclosable_hits_for_completed_answer(hits, answer)
+    elif not sources:
+        return []
+    for hit in hits:
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
-        candidate_variants.update(_source_variants(meta.get("source_path")))
-        candidate_variants.update(_source_variants(meta.get("source_name")))
-
-    if not candidate_variants:
+        source = meta.get("source_path") or meta.get("source_name")
+        if source:
+            sources.append(str(source))
+    if not sources:
         return []
 
+    # Resolve ambiguity against *all* documents before selecting degraded
+    # ones. Otherwise a healthy paper can inherit a namesake's warning.
+    rows = [
+        {"doc_id": doc_id, "meta": {"source_path": str(rec["path"]),
+         "source_name": _clean_source_display_name(str(rec["path"]).replace("\\", "/")),
+         "doi": rec.get("doi"), "title": rec.get("title")}}
+        for doc_id, rec in docs_index.items() if isinstance(rec, dict) and rec.get("path")
+    ]
+    labels = [_clean_source_display_name(s) if "/" not in s.replace("\\", "/") and s.lower().endswith(".pdf")
+              else s for s in sources]
+    matched = {row["doc_id"] for group in scoped_source_groups(rows, labels) for row in group}
     disclosures: list[dict[str, Any]] = []
     for doc_id, rec in docs_index.items():
-        if not isinstance(rec, dict):
+        if doc_id not in matched:
             continue
-        doc_path = str(rec.get("path") or "").strip()
-        rec_variants = _source_variants(doc_path)
-        if not (candidate_variants & rec_variants):
-            continue
-
+        doc_path = str(rec["path"]).strip()
         index_status = str(rec.get("index_status") or "").strip().lower()
         gate = rec.get("quality_gate") if isinstance(rec.get("quality_gate"), dict) else {}
         gate_pages = _normalize_positive_pages(gate.get("evidence_unreliable_pages"))

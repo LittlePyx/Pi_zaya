@@ -3,11 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
-from .converter.prose_fidelity import continues
+from .converter.prose_fidelity import continues, cross_page_sentence
 from .table_index import table_chunks_from_markdown
 
 
-CHUNK_SCHEMA_VERSION = 11
+CHUNK_SCHEMA_VERSION = 12
 
 
 @dataclass
@@ -22,7 +22,7 @@ class Block:
     end_page: int | None = None
 
 
-def _parse_blocks(md: str) -> list[Block]:
+def _parse_blocks(md: str, chunk_size: int = 1400) -> list[Block]:
     blocks: list[Block] = []
     heading_stack: list[tuple[int, str]] = []
     cur_page: int | None = None
@@ -42,44 +42,53 @@ def _parse_blocks(md: str) -> list[Block]:
     lines = md.splitlines()
     buf: list[str] = []
 
+    join_next = False
+    in_fence = ""
+
     def flush_buf() -> None:
-        nonlocal buf
+        nonlocal buf, join_next
         s = "\n".join(buf).strip("\n")
+        if join_next and s.strip():
+            prev = blocks[-1]
+            prefix, joined, suffix = cross_page_sentence(prev.text, s)
+            if chunk_size <= 0 or len(joined) <= chunk_size:
+                if prefix:
+                    prev.text = prefix
+                else:
+                    blocks.pop()
+                blocks.append(Block(kind="text", text=joined, heading_path=prev.heading_path,
+                                    page=prev.page, end_page=cur_page))
+                s = suffix
+        join_next = False
         if s.strip():
             blocks.append(Block(kind="text", text=s, heading_path=current_heading_path(), page=cur_page))
         buf = []
 
-    join_next = False
     for index, line in enumerate(lines):
         stripped = line.strip()
+        if in_fence:
+            if stripped.startswith(in_fence):
+                in_fence = ""
+        elif stripped.startswith(("\x60\x60\x60", "~~~")):
+            in_fence = stripped[:3]
+        elif stripped.startswith(("$$", r"\[")) and not stripped[2:].endswith(("$$", r"\]")):
+            in_fence = "$$" if stripped.startswith("$$") else r"\]"
         m_page = re_page.match(stripped)
         if m_page:
             # Update current page and drop the marker from text (avoid polluting retrieval).
-            join_next = bool(
-                cur_page and int(m_page[1]) == cur_page + 1 and buf
+            possible_join = (
+                not in_fence and cur_page and int(m_page[1]) == cur_page + 1 and buf
                 and index + 1 < len(lines) and continues(buf[-1], lines[index + 1])
-                and not re.search(r"references|bibliography", current_heading_path(), re.I)
+                and not re.search(r"references|bibliography|参考文献", current_heading_path(), re.I)
             )
             flush_buf()
+            join_next = bool(possible_join and blocks and blocks[-1].page == cur_page and not blocks[-1].end_page)
             try:
                 cur_page = int(m_page.group(1))
             except Exception:
                 cur_page = cur_page
             continue
 
-        if join_next:
-            # Isolate the two-page passage so adjacent claims retain exact pages.
-            prev = blocks[-1]
-            if prev.text.endswith("-"):
-                # Keep common compound modifiers such as high-speed and low-light.
-                if not re.search(r"\b(?:high|low|multi|single|double|cross|non|self|real|time|state|well|two|three|long|short|first|second|near|far|sub|pre|post)-$", prev.text, re.I):
-                    prev.text = prev.text[:-1]
-                prev.text += line
-            else:
-                prev.text += " " + line
-            prev.end_page = cur_page
-            join_next = False
-            continue
         m_retry = re_conversion_retry.match(stripped)
         if m_retry:
             # Internal diagnostics must never leak into retrieval text. Equation
@@ -368,7 +377,7 @@ def chunk_markdown(
     chunk_size: int = 1400,
     overlap: int = 200,
 ) -> list[dict]:
-    blocks = _split_oversized_table_blocks(_parse_blocks(md), chunk_size)
+    blocks = _split_oversized_table_blocks(_parse_blocks(md, chunk_size), chunk_size)
     chunks = _merge_blocks_into_chunks(
         blocks=blocks,
         source_path=source_path,

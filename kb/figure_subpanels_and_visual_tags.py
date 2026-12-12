@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 import threading
 from pathlib import Path
 from typing import Any
 
+from kb.paper_guide_structured_index_runtime import extract_figure_scope_from_text
+from kb.retrieval_source_scope import source_path_key
 from kb.tokenize import tokenize
 
 _VISUAL_TAGS_LOCK = threading.Lock()
@@ -169,14 +172,21 @@ def record_visual_figure_tags(
         "keywords": keywords,
         "subpanels": subpanels,
     }
-    norm_src = str(source_path).replace("\\", "/")
-    entry_key = f"{Path(norm_src).stem.casefold()}::fig_{int(figure_num)}"
+    norm_src = source_path_key(source_path)
+    source_id = hashlib.sha256(norm_src.encode("utf-8")).hexdigest()
+    scope = extract_figure_scope_from_text(entry["figure_label"], default_main=True)
+    entry_key = f"{source_id}::{scope}:{int(figure_num)}"
     with _VISUAL_TAGS_LOCK:
         try:
             payload = json.loads(tags_path.read_text(encoding="utf-8")) if tags_path.is_file() else {}
         except Exception:
             payload = {}
         items = payload.get("figures") if isinstance(payload, dict) and isinstance(payload.get("figures"), dict) else {}
+        legacy_key = f"{Path(norm_src).stem}::fig_{int(figure_num)}"
+        legacy = items.get(legacy_key)
+        if (isinstance(legacy, dict) and source_path_key(legacy.get("source_path")) == norm_src
+                and extract_figure_scope_from_text(legacy.get("figure_label"), default_main=True) == scope):
+            del items[legacy_key]
         items[entry_key] = entry
         try:
             tags_path.write_text(
@@ -193,6 +203,7 @@ def lookup_visual_figure_hits_for_query(
     *,
     prompt: str,
     scoped_source_path: str = "",
+    allowed_source_paths: set[str] | None = None,
 ) -> list[dict[str, Any]]:
     """Return matching cached visual-figure entries so figure/panel queries retrieve exact inspected figures."""
     if not db_dir:
@@ -208,7 +219,12 @@ def lookup_visual_figure_hits_for_query(
         return []
     panel_m = re.search(r"(?i)(?:\bpanel\s+|\bfig(?:ure)?\.?\s*\d+\s*\(?|子图\s*\(?)([a-f])\b", q)
     target_panel = panel_m.group(1).lower() if panel_m else ""
-    scoped_stem = Path(scoped_source_path.replace("\\", "/")).stem.casefold() if scoped_source_path else ""
+    scoped_key = source_path_key(scoped_source_path)
+    allowed = {source_path_key(p) for p in allowed_source_paths} if allowed_source_paths is not None else None
+    numbers = set(re.findall(r"(?:\bfig(?:ure)?\.?|图)\s*S?\s*(\d{1,4})(?!\d)", q, re.I))
+    figure_scope = extract_figure_scope_from_text(q)
+    if numbers and not figure_scope:
+        figure_scope = "supplementary" if re.search(r"(?:图|\bfig(?:ure)?\.?)\s*S\s*\d", q, re.I) else "main"
 
     try:
         payload = json.loads(tags_path.read_text(encoding="utf-8"))
@@ -219,8 +235,12 @@ def lookup_visual_figure_hits_for_query(
     for item in figures.values():
         if not isinstance(item, dict):
             continue
-        src = str(item.get("source_path") or "")
-        if scoped_stem and scoped_stem not in src.replace("\\", "/").casefold():
+        src = source_path_key(item.get("source_path"))
+        if not src or (scoped_key and scoped_key != src) or (allowed is not None and src not in allowed):
+            continue
+        if numbers and str(item.get("figure_num")) not in numbers:
+            continue
+        if figure_scope and extract_figure_scope_from_text(item.get("figure_label"), default_main=True) != figure_scope:
             continue
         surface = " ".join(
             [

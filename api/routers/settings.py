@@ -25,6 +25,7 @@ from kb.library_paths import resolve_library_paths
 from kb.llm import clear_llm_auth_failure_cache, get_cached_llm_auth_failure
 from kb.maintenance import latest_restore_review_state
 from kb.prefs import PREFS_LOCK
+from kb.retrieval_terms import StaleTermsError, read_terms, save_terms
 from kb.model_catalog import (
     fallback_models,
     filter_discovered_models,
@@ -764,6 +765,32 @@ def get_all_settings(request: Request = None):
         "library_paths": library_paths.public_payload(reveal_paths=has_management_access),
         "prefs": _public_prefs(prefs, include_paths=has_management_access),
     }
+
+
+class RetrievalTermsBody(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    groups: list[list[str]] = Field(max_length=128)
+    revision: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@router.get("/settings/retrieval-terms", dependencies=[Depends(require_management_api)])
+def get_retrieval_terms():
+    try:
+        return read_terms(get_settings().db_dir)
+    except (OSError, ValueError, RecursionError) as exc:
+        raise HTTPException(500, "Cannot read local retrieval terms") from exc
+
+
+@router.patch("/settings/retrieval-terms", dependencies=[Depends(require_management_api)])
+def update_retrieval_terms(body: RetrievalTermsBody):
+    try:
+        return save_terms(get_settings().db_dir, body.groups, body.revision)
+    except StaleTermsError as exc:
+        raise HTTPException(409, "Local retrieval terms changed. Reload before saving.") from exc
+    except ValueError as exc:
+        raise HTTPException(422, "Invalid or duplicate retrieval terms") from exc
+    except (OSError, RecursionError) as exc:
+        raise HTTPException(500, "Cannot save local retrieval terms") from exc
 
 
 @router.get("/settings/readiness")

@@ -290,7 +290,14 @@ export interface SettingsStorageCompactPayload {
   }>
 }
 
+export interface RetrievalTerms {
+  revision: string
+  groups: string[][]
+}
+
 export const settingsApi = {
+  retrievalTerms: () => api.get<RetrievalTerms>('/api/settings/retrieval-terms'),
+  saveRetrievalTerms: (body: RetrievalTerms) => api.patch<RetrievalTerms>('/api/settings/retrieval-terms', body),
   get: () => api.get<SettingsPayload>('/api/settings'),
   update: (patch: SettingsPatch) =>
     api.patch<SettingsUpdateResponse>('/api/settings', toServerPatch(patch)),

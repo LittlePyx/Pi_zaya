@@ -4,7 +4,7 @@ import { buildAgentTraceMetricCounts } from './agentTraceMetricCounts'
 import { buildAgentTraceScopeSummary } from './agentTraceScopeSummary'
 import { buildAgentTraceSourceRows } from './agentTraceSourceRows'
 import { buildAgentTraceSourceStatus } from './agentTraceSourceStatus'
-import { evidenceStatusValue, records } from './agentTracePanelUtils'
+import { evidenceStatusValue, isClaimReviewRow, records } from './agentTracePanelUtils'
 import type { AgentTraceReferenceRecord } from './agentTraceReferenceTypes'
 import type { AgentTraceRecord } from './agentTraceTypes'
 import { asTraceRecord, traceNum } from './messageTraceUtils'
@@ -25,6 +25,7 @@ export type AgentSourceSummaryViewModel = {
   sourcePolicy: string
   evidenceMatrix: AgentTraceRecord[]
   subtaskCount: number
+  reviewRows: AgentTraceRecord[]
   supportedClaimRows: AgentTraceRecord[]
   unsupportedClaimRows: AgentTraceRecord[]
   references: AgentTraceReferenceRecord[]
@@ -132,6 +133,7 @@ export function buildAgentTraceViewModel(trace: Record<string, unknown>, labels:
       sourcePolicy,
       evidenceMatrix,
       subtaskCount,
+      reviewRows: records(verification.claims).filter(isClaimReviewRow),
       supportedClaimRows: records(verification.claims).filter(row => row.supported === true && row.granularity),
       unsupportedClaimRows,
       references,

@@ -5,7 +5,7 @@ import {
   type CiteShelfItem,
 } from './citationState'
 
-const MAX_CONTEXT_ITEMS = 8
+export const MAX_CONTEXT_ITEMS = 8
 const MAX_TEXT_CHARS = 900
 const MAX_TOTAL_CHARS = 4200
 

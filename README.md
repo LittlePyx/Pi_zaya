@@ -18,14 +18,19 @@ entry.
 
 ## Downloadable Windows beta
 
-The current Windows beta is [`v0.1.0-beta.18`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.18).
+The current Windows beta is [`v0.1.0-beta.17`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.17).
+
+The [beta.18 source tag](https://github.com/LittlePyx/Pi_zaya/tree/v0.1.0-beta.18)
+has no public Windows packages. Its [Windows validation](https://github.com/LittlePyx/Pi_zaya/actions/runs/48946443661)
+stopped before publication. The candidate filenames `Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe`
+and `Pi_zaya-v0.1.0-beta.18-windows-x64.zip` refer to build outputs. Use the published downloads below.
 
 ### Choose the right download
 
 | Release file | Who should use it | How to use it |
 |---|---|---|
-| [`Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.18/Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
-| [`Pi_zaya-v0.1.0-beta.18-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.18/Pi_zaya-v0.1.0-beta.18-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
+| [`Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
+| [`Pi_zaya-v0.1.0-beta.17-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
 | `*.sha256` | Anyone verifying a download | This is a text checksum file, not an application. Compare it with `Get-FileHash <download> -Algorithm SHA256`. |
 | `*.manifest.json` | Auditors and advanced users | This is machine-readable build provenance, commit, license, package type, and signing status. It is not an application. |
 | GitHub-generated “Source code” archives | Developers only | These contain repository source and are not ready-to-run Windows packages. Use the installer or portable ZIP unless you intend to build from source. |
@@ -75,7 +80,7 @@ web context.
 | Anchored PDF conversion | Converts PDFs to Markdown while preserving page markers, sections, figures, formulas, and source anchors. |
 | Restart-safe conversion | Persists queued and active conversion jobs, offers explicit recovery after restart, and reuses completed page-cache artifacts without automatically spending model credits. |
 | Evidence-based QA | Searches the indexed library, builds a RAG prompt from retrieved snippets, and returns grounded answers. |
-| Optional local semantic retrieval | After explicit consent, installs a separately verified local component and combines BM25 with local dense retrieval for the current paper or selected basket. The local beta.15 portable candidate bundles the archive for offline installation. BM25 remains the default and the full-library path. |
+| Optional local semantic retrieval | After explicit opt-in, combines BM25 with dense retrieval locally for the current paper or selected basket. BM25 remains the default and the full-library path. |
 | Citation tracing | Surfaces answer evidence, source cards, reference context, and reader locate targets. |
 | Literature basket | Lets users collect papers and excerpts, keep local research context, and export citations. |
 | Research notes workspace | Saves exact source-backed text, table, equation, and figure captures with paper links, comments, tags, search, pinning, archiving, and return-to-source navigation. Markdown and Word exports are backups for continued reading and evidence review, not submission-ready documents. |
@@ -128,22 +133,23 @@ At a high level:
 6. The frontend keeps the answer clean while citations, reference cards, reader
    locate targets, and agent traces remain inspectable on demand.
 
-The published beta.13 retrieves candidates with BM25, query
-translation/expansion, and structured indexes. The local development tree contains the
-next Windows build's explicit opt-in local semantic path: a separately verified
-component maintains an atomic local embedding index and combines BM25 with dense
-retrieval for current-paper and selected-basket queries. It never enables web or
-model knowledge, never uploads library content for retrieval, fails open to
-BM25, and leaves full-library retrieval on BM25. This is an exact local index,
-not an external vector database, and has not been backported to beta.13.
+BM25 is the default and the full-library retrieval path. The optional local
+semantic component combines BM25 and dense retrieval only for the current paper
+or selected basket after explicit opt-in. It keeps the index local, falls back
+to BM25 when unavailable and does not enable web search or model knowledge.
 
-The local beta.14 portable candidate includes the verified component archive.
-Open the retrieval control, choose **Enable local semantic retrieval**, confirm
-**Install and enable**, and wait for the local index to become ready before
-selecting hybrid retrieval. Component installation in this bundled build needs
-no download; answer generation still uses the configured model API. The archive
-adds about 286 MiB to the package and installs about 514 MiB before index/cache
-overhead. Installation and indexing remain explicit user actions.
+To use the verified component bundled with the Windows packages, open the
+retrieval control, choose **Enable local semantic retrieval**, confirm **Install
+and enable**, and wait for the index before selecting hybrid retrieval. The
+archive is about 286 MiB. Installation uses about 514 MiB plus index and cache
+space. Model-generated answers still use the configured model API.
+
+In the source tree after the beta.18 tag, open **Settings → Advanced settings → Local
+search glossary** to add one group of aliases per line, for example
+`时间抖动 | timing jitter`. The list is stored in the current library's
+`retrieval_terms.json`. It is used locally on the next search without rebuilding
+the index. Headings, abbreviations and extracted quotations still need checking
+against the linked page. See the [offline checks](docs/EVIDENCE_RELIABILITY_REVIEW_20261212.md).
 
 Key backend entry points:
 

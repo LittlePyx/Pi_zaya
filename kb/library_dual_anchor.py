@@ -485,7 +485,9 @@ def _inject_cached_visual_figure_anchors(hits: list[dict[str, Any]], prompt: str
         return hits
     from kb.figure_subpanels_and_visual_tags import lookup_visual_figure_hits_for_query
 
-    visual_matches = lookup_visual_figure_hits_for_query(db_cand, prompt=prompt)
+    # Complement only sources retained after scope and explicit-title filtering.
+    sources = {str((h.get("meta") or {}).get("source_path") or "") for h in hits}
+    visual_matches = lookup_visual_figure_hits_for_query(db_cand, prompt=prompt, allowed_source_paths=sources)
     if not visual_matches:
         return hits
     top_fig = visual_matches[0]

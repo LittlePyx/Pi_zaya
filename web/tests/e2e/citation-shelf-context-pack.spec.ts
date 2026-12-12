@@ -581,3 +581,30 @@ test('selected citation shelf items are sent as next-turn prompt context', async
   expect(followupContext?.items?.length).toBe(1)
   expect(followupContext?.items?.[0]?.title).toBe('Sparse 3-D transform-domain filtering')
 })
+
+
+test('named snapshot restores only checked evidence to the chat scope after a reload', async ({ page }) => {
+  const other = { key: 'other', title: 'Independent result', sourceName: 'other', main: 'Independent result',
+    sourcePath: 'db/Other/Other.en.md', raw: 'Independent result', shelfItemKind: 'reader_selection',
+    shelfExcerpt: 'Independent evidence', blockId: 'other-block', anchorId: 'other-anchor', anchor: 'other' }
+  const backend = await installBackend(page, { initialShelfItems: [other, SHELF_ITEM] })
+  await page.goto('/?conversation=conv-context-pack')
+  const selected = page.getByTestId('citation-shelf-item').filter({ hasText: 'Fixture Paper.pdf' })
+  await selected.locator('.kb-shelf-check').check()
+  await page.getByTestId('citation-shelf-snapshot-name').fill('Filtered set')
+  await page.getByTestId('citation-shelf-save-snapshot').click()
+  await expect(page.getByTestId('citation-shelf-snapshot-select')).toContainText('Filtered set')
+  await page.reload()
+  await expect(page.getByTestId('citation-shelf-item')).toHaveCount(2)
+  if (!(await page.getByTestId('citation-shelf-load-snapshot').isVisible())) {
+    await page.getByTestId('citation-shelf-organize-toggle').click()
+  }
+  await page.getByTestId('citation-shelf-load-snapshot').click()
+  await expect(page.getByTestId('citation-shelf-item')).toHaveCount(2)
+  await expect(selected.locator('.kb-shelf-check')).toBeChecked()
+  await expect(page.locator('.kb-shelf-check:checked')).toHaveCount(1)
+  await expect.poll(() => {
+    const pack = backend.getResearchState().selected_research_context as { items?: Array<{ key: string }> } | undefined
+    return pack?.items?.map(item => item.key)
+  }).toEqual([SHELF_ITEM.key])
+})

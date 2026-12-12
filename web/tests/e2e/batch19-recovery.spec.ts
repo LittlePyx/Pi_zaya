@@ -63,11 +63,12 @@ test('batch19 batch rebind submits selected note revisions and preserves ambiguo
     return route.fulfill({ json: note || notes })
   })
   await page.goto('/notes')
-  const select = page.locator('.kb-notes-directory').getByRole('checkbox')
-  await select.nth(0).check()
-  await select.nth(1).check()
-  // Opening the active note also runs a single automatic health check.
+  // Opening the active note refreshes its evidence and sorts the list by date.
   await expect(page.locator('.kb-notes-editor-body textarea')).toHaveValue(/Original [ab]/)
+  for (const { id } of notes) {
+    await page.getByTestId('workspace-note-' + id).getByRole('checkbox').check()
+  }
+  await expect(page.locator('.kb-notes-directory').getByRole('checkbox', { checked: true })).toHaveCount(2)
   calls.length = 0
   await page.getByTestId('notes-rebind').click()
   await expect.poll(() => calls.slice().sort()).toEqual([3, 4])

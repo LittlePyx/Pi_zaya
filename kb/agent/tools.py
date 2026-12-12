@@ -12,6 +12,8 @@ from kb.llm import DeepSeekChat
 from kb.rag import build_messages
 from kb.reference_index import load_reference_index, resolve_reference_entry
 from kb.product_query_policy import search_hits_with_fallback
+from kb.retrieval_source_scope import scoped_source_groups
+from kb.retrieval_terms import literal_term_pattern, local_term_expansion
 from kb.retrieval_engine import _group_hits_by_doc_for_refs
 from kb.retrieval_observability import record_retrieval_observation
 from kb.retriever import BM25Retriever
@@ -21,7 +23,8 @@ from kb.store import load_all_chunks as _store_load_all_chunks
 load_all_chunks = _store_load_all_chunks
 from kb.web_sources import verify_web_citations
 
-from .verifier import verify_answer_citations as _verify_answer_citations
+from .claim_review import verify_answer_citations as _verify_answer_citations
+from .local_passage import SENTENCE_SPLIT, passage_body
 
 
 _METHOD_RE = re.compile(
@@ -419,45 +422,24 @@ def _format_agent_notes(agent_notes: dict[str, Any] | None) -> str:
     return text[:5000]
 
 
-def _retrieval_source_variants(value: object) -> set[str]:
-    raw = str(value or "").strip().replace("\\", "/")
-    if not raw:
-        return set()
-    variants = {raw.lower()}
-    try:
-        path = Path(raw)
-        variants.add(path.name.lower())
-        variants.add(str(path.expanduser().resolve(strict=False)).replace("\\", "/").lower())
-    except Exception:
-        pass
-    return {item for item in variants if item}
-
-
 def _balanced_scoped_hits(
-    chunks: list[dict[str, Any]],
+    groups: list[list[dict[str, Any]]],
     *,
-    source_paths: list[str],
     query_variants: list[str],
     top_k: int,
+    lookup_terms: list[str],
 ) -> list[dict[str, Any]]:
-    groups: list[list[dict[str, Any]]] = []
-    for source_path in source_paths:
-        expected = _retrieval_source_variants(source_path)
-        group = [
-            chunk
-            for chunk in chunks
-            if expected
-            & _retrieval_source_variants(
-                (chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {}).get("source_path")
-            )
-        ]
-        if group:
-            groups.append(group)
     if not groups:
         return []
     limit = max(1, int(top_k))
     per_source_fetch = max(4, limit * 2)
     queries = list(dict.fromkeys(str(item or "").strip() for item in query_variants if str(item or "").strip()))
+    phrase_patterns = [literal_term_pattern(term, passage=True) for term in lookup_terms if term]
+
+    def priority(hit: dict) -> tuple[bool, float]:
+        text = passage_body(str(hit.get("text") or "")) if phrase_patterns else ""
+        return any(pattern.search(text) for pattern in phrase_patterns), float(hit.get("score") or 0.0)
+
     ranked_groups: list[list[dict[str, Any]]] = []
     for group in groups:
         retriever = BM25Retriever(group)
@@ -472,13 +454,9 @@ def _balanced_scoped_hits(
                 previous = best_by_id.get(identity)
                 if previous is None or float(hit.get("score") or 0.0) > float(previous.get("score") or 0.0):
                     best_by_id[identity] = hit
-        ranked_groups.append(
-            sorted(
-                best_by_id.values(),
-                key=lambda hit: float(hit.get("score") or 0.0),
-                reverse=True,
-            )[:limit]
-        )
+        # Prefer the complete glossary phrase within each source before
+        # assigning the next source its place in the round-robin result.
+        ranked_groups.append(sorted(best_by_id.values(), key=priority, reverse=True)[:limit])
     balanced: list[dict[str, Any]] = []
     max_group_len = max((len(group) for group in ranked_groups), default=0)
     for rank in range(max_group_len):
@@ -497,26 +475,29 @@ def _retrieve_evidence_impl(
     settings: Any = None,
     top_k: int = 6,
     source_paths: list[str] | None = None,
+    selection: list[dict] | None = None,
 ) -> dict[str, Any]:
     db_root = Path(db_dir)
     use_monkeypatched_loader = load_all_chunks is not _store_load_all_chunks
     requested_paths = list(dict.fromkeys(str(item or "").strip() for item in list(source_paths or []) if str(item or "").strip()))
+    groups = []
+    if source_paths is not None and not requested_paths:
+        return {"hits": [], "scores": [], "used_query": query, "used_translation": False,
+                "query_variants": [], "requested_source_count": 0, "observation": "No selected sources."}
     if not requested_paths and not use_monkeypatched_loader:
         retriever, _, _ = get_cached_retriever(db_root)
         chunks = retriever._chunks
     else:
         chunks = load_all_chunks(db_root) if use_monkeypatched_loader else get_cached_corpus_chunks(db_root)
         if requested_paths:
-            allowed = set().union(*(_retrieval_source_variants(item) for item in requested_paths))
-            chunks = [
-                chunk
-                for chunk in chunks
-                if allowed
-                & _retrieval_source_variants(
-                    (chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {}).get("source_path")
-                )
-            ]
+            groups = scoped_source_groups(chunks, requested_paths, selection)
+            chunks = [row for group in groups for row in group]
+            if not chunks:
+                return {"hits": [], "scores": [], "used_query": query, "used_translation": False,
+                        "query_variants": [], "requested_source_count": len(requested_paths),
+                        "observation": "No unambiguous selected sources."}
         retriever = BM25Retriever(chunks)
+    aliases, exact_lookup = local_term_expansion(db_root, query)
     hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
         query,
         retriever,
@@ -524,14 +505,14 @@ def _retrieve_evidence_impl(
         settings,
         allow_translate=True,
         allow_expand=False,
+        local_terms=aliases,
     )
     limit = max(1, min(20, int(top_k or 6)))
     if requested_paths:
         balanced = _balanced_scoped_hits(
-            chunks,
-            source_paths=requested_paths,
-            query_variants=[*list(query_variants or []), used_query, query],
-            top_k=limit,
+            groups,
+            query_variants=[*list(query_variants or []), used_query, query, *aliases],
+            top_k=limit, lookup_terms=[query, *aliases] if exact_lookup else [],
         )
         if balanced:
             hits = balanced
@@ -555,9 +536,10 @@ def retrieve_evidence(
     settings: Any = None,
     top_k: int = 6,
     source_paths: list[str] | None = None,
+    selection: list[dict] | None = None,
 ) -> dict[str, Any]:
     started_at = time.perf_counter()
-    scope = "selected_sources" if source_paths else "full_library"
+    scope = "selected_sources" if source_paths is not None else "full_library"
     try:
         result = _retrieve_evidence_impl(
             query,
@@ -565,6 +547,7 @@ def retrieve_evidence(
             settings=settings,
             top_k=top_k,
             source_paths=source_paths,
+            selection=selection,
         )
     except Exception:
         record_retrieval_observation(
@@ -744,6 +727,9 @@ def _select_source_diverse_indexed_hits(
         for index, hit in enumerate(list(hits or []), start=1)
         if isinstance(hit, dict)
     ]
+    # Keep the original citation index even when a later passage from the
+    # same source contains a closer match to the actual question.
+    indexed_hits.sort(key=lambda item: not bool(_hit_meta(item[1]).get("local_phrase_match")))
     for index, hit in indexed_hits:
         source_key = (_source_path(hit) or _source_name(hit)).replace("\\", "/").strip().lower()
         if source_key and source_key not in seen_sources:
@@ -771,15 +757,10 @@ def _sanitize_label_for_single_claim(value: Any, *, max_chars: int = 96) -> str:
     return f"{clipped}…" if clipped else f"{clean[:max_chars]}…"
 
 
-_SENTENCE_SPLIT_ABBREV_RE = re.compile(
-    r"(?<!\bref)(?<!\brefs)(?<!\bFig)(?<!\bFigs)(?<!\bEq)(?<!\bEqs)(?<!\bTab)(?<!\bSec)"
-    r"(?<!\bet al)(?<!\be\.g)(?<!\bi\.e)(?<!\bvs)(?<!\bcf)(?<!\bNo)"
-    r"(?<=[.!?。！？])\s+"
-)
-
-
 def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int = 340) -> str:
-    raw_text = str(hit.get("text") or "")
+    meta = _hit_meta(hit)
+    excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
+    raw_text = str(excerpt or hit.get("text") or "")
     # Strip internal prompt/source wrappers and in-paper citation markers like (ref. 12), [9,10], $^{9,10}$
     text = re.sub(r"\[Source passage\s*\d+:[^\]]*\]", " ", raw_text, flags=re.IGNORECASE)
     text = re.sub(r"\(\s*refs?\.?\s*[0-9,\-–\s]+\)", " ", text, flags=re.IGNORECASE)
@@ -787,19 +768,27 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int =
     text = re.sub(r"\[[0-9][0-9,\-–\s]*\]", " ", text)
     text = re.sub(r"(?:^|\n)\s*#{1,6}\s+[^\n]+", " ", text)
     text = re.sub(r"(?:^|\s)#{1,6}\s*", " ", text)
-    text = re.sub(r"[*_`|]+", " ", text)
+    text = re.sub(r"[*_`|]+", " ", text) if not excerpt else text
     text = re.sub(r"\s+", " ", text).strip()
     candidates = [
         part.strip(" -:;,.。；：")
-        for part in _SENTENCE_SPLIT_ABBREV_RE.split(text)[:8]
+        for part in SENTENCE_SPLIT.split(text)[:8]
     ]
     viable = [part for part in candidates if len(part) >= 32]
     sentence = max(viable, key=len, default=(candidates[0] if candidates else text))
-    # Ensure internal sentence terminators do not split a single bullet into two claims
-    sentence = re.sub(r"[.!?。！？]+\s+", "; ", sentence)
+    # The verifier recognizes standard figure/equation abbreviations in source
+    # excerpts. Keep those literal, including any equation signs or suffixes.
+    if not excerpt:
+        sentence = re.sub(r"[.!?。！？]+\s+", "; ", sentence)
     out = _clip(sentence, max_chars).rstrip(" -:;,.。；：")
     # Remove any trailing dangling open-parenthesis fragment like "(ref" or "(Fig"
-    out = re.sub(r"\s*\([^()]{0,24}$", "", out).rstrip(" -:;,.。；：")
+    if not excerpt:
+        out = re.sub(r"\s*\([^()]{0,24}$", "", out).rstrip(" -:;,.。；：")
+    if excerpt and out:
+        if meta.get("excerpt_left_clipped"):
+            out = "…" + out
+        if meta.get("excerpt_right_clipped") or len(sentence) > max_chars:
+            out += "…"
     return out
 
 
@@ -817,7 +806,9 @@ def _leaf_heading_with_page(hit: dict[str, Any], source_label: str, *, prefer_zh
         p_start = int(meta.get("page_start") or 0)
     except Exception:
         p_start = 0
-    page_txt = (f"第 {p_start} 页" if prefer_zh else f"p. {p_start}") if p_start > 0 else ""
+    p_end = str(meta.get("page_end") or "")
+    pages = f"{p_start}–{p_end}" if p_end.isdecimal() and int(p_end) > p_start else str(p_start)
+    page_txt = (f"第 {pages} 页" if prefer_zh else f"page {pages}") if p_start > 0 else ""
     if section and page_txt:
         return f"{section}, {page_txt}"
     return section or page_txt
@@ -854,6 +845,14 @@ def _fallback_grounded_answer(
 ) -> str:
     prefer_zh = _has_cjk(query)
     if not hits:
+        gate = (agent_notes or {}).get("evidence_gate")
+        if isinstance(gate, dict) and "no_glossary_passage" in (gate.get("reasons") or []):
+            if prefer_zh:
+                return "当前范围的检索结果中，未找到包含完整术语或已配置别名的可引原文。请核对术语表中的拼写和缩写，或扩大检索范围后重试。"
+            return (
+                "No citable passage in the retrieved results contains the full term or a configured alias. "
+                "Check the glossary spelling and abbreviations, or broaden the search scope."
+            )
         if prefer_zh:
             return "未检索到相关的本地知识库证据，暂无法生成基于论文原文的回答。"
         suffix = f" Reason: {reason}" if reason else ""
@@ -947,7 +946,7 @@ def _is_hybrid_answer_mode(agent_notes: dict[str, Any] | None) -> bool:
 
 
 def _has_cjk(text: str) -> bool:
-    return sum(1 for c in str(text or "") if "\u3400" <= c <= "\u9fff" or "\uf900" <= c <= "\ufaff") >= 4
+    return bool(re.search(r"[\u3400-\u9fff\uf900-\ufaff]", str(text or "")))
 
 
 def _general_llm_messages(

@@ -79,15 +79,12 @@ import {
   snapshotDiffCounts,
 } from './citeShelfRuntime'
 import {
-  createEvidenceSnapshot,
-  SHELF_SAVED_MAX_ITEMS,
   SHELF_SAVED_SUFFIX,
   invalidateSavedShelfSnapshotCache,
   invalidateShelfSnapshotCache,
   legacyShelfStorageKeys,
   migrateLegacySavedShelfSnapshots,
   migrateLegacyShelfSnapshot,
-  persistSavedShelfSnapshots,
   persistShelfSnapshot,
   readSavedShelfSnapshots,
   readShelfSnapshot,
@@ -95,6 +92,8 @@ import {
   shelfSavedStorageKey,
   type ShelfSavedSnapshot,
 } from './citeShelfStorage'
+import { namedSnapshotActions } from './shelfSnapshotActions'
+import { prepareSnapshotRestore } from './shelfSnapshotScope'
 import {
   citeDetailFromReaderSelection,
   readerSelectionNote,
@@ -1972,45 +1971,31 @@ export function MessageList({
     pushMessageListPrepPerf(perf)
   }, [activeConvId, assistantLocatePrepByMsgId])
 
-  const saveShelfSnapshot = (name: string) => {
-    const currentItems = dedupeShelfItems(shelfItems).slice(0, SHELF_MAX_ITEMS)
-    if (currentItems.length <= 0) {
-      message.info(S.shelf_version_empty || 'Shelf is empty; cannot save local snapshot')
-      return
-    }
-    const entry = createEvidenceSnapshot(currentItems, name, activeConvId || '', S.shelf_version_name)
-    setSavedShelfSnapshots((current) => {
-      const next = [entry, ...current].slice(0, SHELF_SAVED_MAX_ITEMS)
-      persistSavedShelfSnapshots(shelfSavedStorageKey(shelfScopeId), next)
-      return next
-    })
-    setSelectedSavedSnapshotId(entry.id)
-    message.success(S.shelf_version_saved || 'Saved to this browser')
-  }
+  const { saveShelfSnapshot, deleteShelfSnapshot } = namedSnapshotActions(
+    S, shelfSavedStorageKey(shelfScopeId), activeConvId || '', shelfItems, selectedResearchContextKeys,
+    selectedSavedSnapshot, setSavedShelfSnapshots, setSelectedSavedSnapshotId,
+  )
 
   const loadShelfSnapshot = () => {
-    if (!selectedSavedSnapshot) return
-    const restored = dedupeShelfItems(selectedSavedSnapshot.items).slice(0, SHELF_MAX_ITEMS).map((item) => ({ ...item }))
-    setShelfItems(restored)
-    onResearchContextPackChange?.(buildSelectedResearchContextPack(restored, {
+    if (!selectedSavedSnapshot) return null
+    const result = prepareSnapshotRestore(selectedSavedSnapshot, {
       conversationId: activeConvId || '', guideSourcePath: paperGuideSourcePath || '', guideSourceName: paperGuideSourceName || '',
-    }))
+    })
+    if (!result) {
+      message.warning(S.shelf_snapshot_invalid)
+      return null
+    }
+    const { items, pack, requested } = result
+    setShelfItems(items)
+    onResearchContextPackChange?.(pack)
     setFocusedShelfKey('')
     setShelfSummaryLoadingKey('')
     setShelfRepairLoadingKey('')
-    message.success((S.shelf_version_loaded || 'Restored local snapshot: {name}').replace('{name}', selectedSavedSnapshot.name))
-  }
-
-  const deleteShelfSnapshot = () => {
-    if (!selectedSavedSnapshot) return
-    const removedName = selectedSavedSnapshot.name
-    setSavedShelfSnapshots((current) => {
-      const next = current.filter((item) => item.id !== selectedSavedSnapshot.id)
-      persistSavedShelfSnapshots(shelfSavedStorageKey(shelfScopeId), next)
-      return next
-    })
-    setSelectedSavedSnapshotId((current) => (current === selectedSavedSnapshot.id ? '' : current))
-    message.success((S.shelf_version_deleted || 'Deleted local snapshot: {name}').replace('{name}', removedName))
+    const loaded = S.shelf_version_loaded.replace('{name}', selectedSavedSnapshot.name)
+    if (pack.itemCount < requested) {
+      message.warning(loaded + ' · ' + S.shelf_snapshot_limited.replace('{n}', String(pack.itemCount)).replace('{m}', String(requested)))
+    } else message.success(loaded + ' · ' + S.shelf_snapshot_scope.replace('{n}', String(pack.itemCount)))
+    return Object.fromEntries(pack.items.map(item => [item.key, true]))
   }
 
   const useSelectedShelfItemsAsContext = useCallback((items: CiteShelfItem[]) => {
@@ -2024,6 +2009,10 @@ export function MessageList({
       return
     }
     onResearchContextPackChange?.(pack)
+    if (pack.itemCount < items.length) {
+      message.warning(S.shelf_snapshot_limited.replace('{n}', String(pack.itemCount)).replace('{m}', String(items.length)))
+      return
+    }
     message.success(
       (S.research_context_selected_toast || 'Added {n} selected items to the next answer context')
       .replace('{n}', String(pack.items.length)),

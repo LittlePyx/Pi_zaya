@@ -2,8 +2,9 @@ from __future__ import annotations
 
 import math
 import re
-from typing import Any
 import unicodedata
+from decimal import Decimal
+from typing import Any
 
 # Strip citations [1], [1, 2], [1-3], [R1], and structural identifiers (Fig. 2, Table 1, Eq. (3), Section 4)
 _CITATION_BRACKET_RE = re.compile(r"\[(?:R?\d+(?:\s*[-–,]\s*R?\d+)*)\]", flags=re.I)
@@ -21,12 +22,26 @@ _APPROX_OR_BOUND_PREFIX_RE = re.compile(
     flags=re.I,
 )
 
+# Keep unit spellings in one place for both claim and source normalization.
+_TIME_SCALES = {
+    alias: 10.0**exponent
+    for exponent, names in (
+        (0, "seconds second secs sec s 秒"),
+        (-3, "milliseconds millisecond ms 毫秒"),
+        (-6, "microseconds microsecond us μs µs 微秒"),
+        (-9, "nanoseconds nanosecond ns 纳秒"),
+        (-12, "picoseconds picosecond ps 皮秒"),
+        (-15, "femtoseconds femtosecond fs 飞秒"),
+    )
+    for alias in names.split()
+}
+
 # Explicit physical / quantitative measurement: number + unit
 _MEASURED_QUANTITY_RE = re.compile(
     r"(?<![A-Za-z0-9_.\-])"
     r"(\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?)"
     r"\s*"
-    r"(nm|μm|µm|um|mm|cm|db|fps|khz|mhz|ghz|hz|fs|ps|ns|μs|µs|us|ms|"
+    rf"(nm|μm|µm|um|mm|cm|db|fps|khz|mhz|ghz|hz|{'|'.join(_TIME_SCALES)}|"
     r"mw|μw|µw|uw|mj|μj|µj|uj|gflops|tflops|mflops|flops|gmacs|mmacs|macs|mparams|"
     r"%|frames\s+per\s+second)"
     r"(?![A-Za-z0-9_])",
@@ -50,13 +65,7 @@ _UNIT_CANONICAL: dict[str, tuple[str, float]] = {
     "khz": ("freq", 1e3),
     "mhz": ("freq", 1e6),
     "ghz": ("freq", 1e9),
-    "fs": ("time", 1e-15),
-    "ps": ("time", 1e-12),
-    "ns": ("time", 1e-9),
-    "us": ("time", 1e-6),
-    "μs": ("time", 1e-6),
-    "µs": ("time", 1e-6),
-    "ms": ("time", 1e-3),
+    **{alias: ("time", scale) for alias, scale in _TIME_SCALES.items()},
     "%": ("percent", 1.0),
     "mw": ("power", 1e-3),
     "uw": ("power", 1e-6),
@@ -230,6 +239,15 @@ def extract_claim_measured_quantities(claim: str) -> list[tuple[float, str, str]
     return out
 
 
+def exact_duration_seconds(text: str) -> set[Decimal]:
+    """Explicit durations expressed in seconds, excluding approximate bounds."""
+    return {
+        Decimal(str(value)) * Decimal(str(_TIME_SCALES[unit]))
+        for value, unit, family in extract_claim_measured_quantities(text)
+        if family == "time"
+    }
+
+
 def _evidence_supports_quantity(
     val: float,
     unit_raw: str,
@@ -241,44 +259,45 @@ def _evidence_supports_quantity(
     if not ev:
         return False
 
+    # Never use a number with an explicit unit as if it were a bare table cell.
+    # Convert first, in the claim's units. A fixed epsilon in SI base units can
+    # make picoseconds, milliseconds and even a zero duration appear identical.
+    family, scale = _UNIT_CANONICAL[unit_raw]
+    typed_positions: set[int] = set()
     ev_nums: list[float] = []
-    # 1. Direct raw numeric match anywhere in the cited passage (handles tables where units live in headers)
+    for item in _MEASURED_QUANTITY_RE.finditer(ev):
+        typed_positions.add(item.start(1))
+        unit = re.sub(r"\s+", " ", item[2].lower())
+        spec = _UNIT_CANONICAL.get(unit)
+        value = _parse_float(item[1])
+        if not spec or value is None or spec[0] != family:
+            continue
+        converted = value * (spec[1] / scale)
+        ev_nums.append(converted)
+        if _numbers_close(val, converted, abs_tol=0.0, rel_tol=1e-9 if family == "time" else 0.012):
+            return True
+
+    # Unlabelled cells can inherit the unit from a table header. Keep the
+    # existing ratio conversion only for unlabelled values such as 0.25.
     for m in _NUMBER_TOKEN_RE.finditer(ev):
-        ev_val = _parse_float(m.group(1))
+        if m.start(1) in typed_positions:
+            continue
+        ev_val = _parse_float(m[1])
         if ev_val is None:
             continue
         ev_nums.append(ev_val)
-        if _numbers_close(val, ev_val):
+        if _numbers_close(val, ev_val, abs_tol=0.0):
             return True
-        # Percentage <-> decimal ratio (e.g. `25%` vs `0.25`, `96.2%` vs `0.962`)
         if unit_raw == "%" and 0.0 < ev_val <= 1.0 and _numbers_close(val, ev_val * 100.0):
             return True
 
-    # 2. Same-family unit conversion match (e.g. `0.12 um` <-> `120 nm`, `0.039 s` <-> `39 ms`)
-    claim_spec = _UNIT_CANONICAL.get(unit_raw)
-    if claim_spec is not None:
-        claim_family, claim_scale = claim_spec
-        claim_base = val * claim_scale
-        for em in _MEASURED_QUANTITY_RE.finditer(ev):
-            ev_val = _parse_float(em.group(1))
-            ev_unit = re.sub(r"\s+", " ", em.group(2).lower()).strip()
-            ev_spec = _UNIT_CANONICAL.get(ev_unit)
-            if ev_val is not None and ev_spec is not None and ev_spec[0] == claim_family:
-                if _numbers_close(claim_base, ev_val * ev_spec[1]):
-                    return True
-        if claim_family == "time":
-            for sm in re.finditer(r"(?<![A-Za-z0-9_])(\d+(?:\.\d+)?)\s*s(?![A-Za-z0-9_])", ev):
-                s_val = _parse_float(sm.group(1))
-                if s_val is not None and _numbers_close(claim_base, s_val):
-                    return True
-
-    # 3. Legitimate arithmetic delta between two reported numbers (e.g. `+1.50 dB` from `31.64` vs `30.14`)
+    # Legitimate arithmetic delta between two reported numbers in the same unit.
     if allow_pairwise_delta and 2 <= len(ev_nums) <= 45:
         capped = ev_nums[:45]
         for i in range(len(capped)):
             for j in range(i + 1, len(capped)):
                 diff = abs(capped[i] - capped[j])
-                if diff > 0 and _numbers_close(val, diff):
+                if diff > 0 and _numbers_close(val, diff, abs_tol=0.0):
                     return True
                 if unit_raw == "%" and capped[j] != 0:
                     rel_pct = abs(capped[i] - capped[j]) / abs(capped[j]) * 100.0
@@ -391,12 +410,17 @@ def check_claim_numeric_and_condition_support(
 
     valid_texts = [str(t or "").strip() for t in list(cited_evidence_texts or []) if str(t or "").strip()]
     combined = "\n".join(valid_texts)
-    # Skip synthetic ultra-short test stubs that do not carry quantitative excerpts
-    if len(combined) < 28:
+    # Short stubs may omit a measurement. A stated conflicting unit still matters.
+    if len(combined) < 28 and not _MEASURED_QUANTITY_RE.search(combined):
         return True, ""
 
+    # Only a stated change may be reconstructed by subtracting two readings.
+    delta = bool(re.search(
+        r"\b(?:by|difference|gain|increase|decrease|reduction|improvement|delta)\b|[+Δ]|提高|提升|降低|增加|减少|差值",
+        claim, re.I,
+    ))
     for val, unit_raw, _family in quantities:
-        if not _evidence_supports_quantity(val, unit_raw, combined, allow_pairwise_delta=True):
+        if not _evidence_supports_quantity(val, unit_raw, combined, allow_pairwise_delta=delta):
             return False, "numeric_value_mismatch"
 
     if _has_cross_condition_splicing(claim, quantities, valid_texts):

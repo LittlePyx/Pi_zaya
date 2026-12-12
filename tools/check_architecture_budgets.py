@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import argparse
+import subprocess
 from pathlib import Path
 
 
@@ -40,7 +42,26 @@ def _line_count(path: Path) -> int:
     return len(path.read_text(encoding="utf-8").splitlines())
 
 
-def main() -> int:
+def _git(*args: str) -> str:
+    return subprocess.check_output(
+        ["git", *args], cwd=ROOT, encoding="utf-8", stderr=subprocess.PIPE,
+    )
+
+
+def _base_counts(ref: str) -> dict[str, int]:
+    commit = _git("rev-parse", "--verify", "--end-of-options", ref + "^{commit}").strip()
+    return {name: len(_git("show", f"{commit}:{name}").splitlines()) for name in LINE_BUDGETS}
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(description="Check protected file ceilings and optionally forbid growth relative to Git.")
+    parser.add_argument("--base-ref", help="Also enforce the actual line counts in this Git commit, branch or tag.")
+    args = parser.parse_args(argv)
+    try:
+        baseline = _base_counts(args.base_ref) if args.base_ref else {}
+    except (subprocess.CalledProcessError, OSError, UnicodeError):
+        print(f"[architecture-budget] FAIL could not read all protected files at {args.base_ref!r}")
+        return 1
     failures: list[str] = []
     for relative_path, maximum in LINE_BUDGETS.items():
         path = ROOT / relative_path
@@ -50,13 +71,17 @@ def main() -> int:
         actual = _line_count(path)
         if actual > maximum:
             failures.append(f"{relative_path}: {actual} lines exceeds frozen budget {maximum}")
+        elif actual > baseline.get(relative_path, maximum):
+            failures.append(f"{relative_path}: {actual} lines exceeds {baseline[relative_path]} at {args.base_ref}")
         else:
-            print(f"[architecture-budget] {relative_path}: {actual}/{maximum}")
+            bound = min(maximum, baseline.get(relative_path, maximum))
+            print(f"[architecture-budget] {relative_path}: {actual}/{bound}")
     if failures:
         for failure in failures:
             print(f"[architecture-budget] FAIL {failure}")
         return 1
-    print("[architecture-budget] PASS oversized files did not grow")
+    check = " and baseline counts" if baseline else ""
+    print(f"[architecture-budget] PASS protected files within ceilings{check}")
     return 0
 
 

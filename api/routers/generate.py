@@ -431,6 +431,15 @@ def start_generation(body: GenerateBody):
     elif conv_mode == "paper_guide" and bound_source_path:
         bound_source_path = _resolve_allowed_paper_guide_source_path(bound_source_path)
 
+    # Reject a stale explicit selection before creating user/assistant records
+    # or scheduling a task that could otherwise revert to the whole library.
+    if query_scope == "basket" and not prompt_context.get("items"):
+        raise HTTPException(400, "selected_basket_unavailable")
+    if query_scope == "current_paper" and not (
+        conv_mode == "paper_guide" and bound_source_ready and (bound_source_path or bound_source_name)
+    ):
+        raise HTTPException(400, "selected_paper_unavailable")
+
     user_store_text = prompt if prompt else f"[Image attachment x{len(image_attachments)}]"
     agent_mode = bool(body.agent_mode)
     external_supplement_mode = normalize_external_supplement_mode(body.external_supplement_mode)

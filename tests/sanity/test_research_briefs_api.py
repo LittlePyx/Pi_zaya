@@ -367,6 +367,8 @@ def test_research_brief_incremental_update_plan_preserves_unaffected_content_and
     record = applied.json()
     assert record["revision"] == 2
     assert record["quality_status"] == "verified", record["quality"]["reasons"]
+    assert record["agent_trace"]["summary"]["quality_gate_status"] == "passed"
+    assert record["agent_trace"]["verification"]["unsupported_claims"] == 0
     assert record["lineage"]["status"] == "current"
     assert record["quality"]["incremental_update"]["rejected_item_ids"] == []
     assert "Paper A uses calibrated acquisition [1]." in record["content_markdown"]
@@ -400,4 +402,16 @@ def test_research_brief_incremental_update_plan_preserves_unaffected_content_and
     assert retained["quality"]["incremental_update"]["rejected_item_ids"] == [
         rejected_plan["items"][0]["id"]
     ]
-    assert retained["agent_trace"]["summary"]["quality_gate_status"] == "passed"
+    # Declining the edit preserves the old wording. The audit still uses the
+    # current matrix. Its short 1.4 dB quotation cannot support the old 1.0 dB.
+    assert retained["quality"]["incremental_update"]["target_matrix_revision"] == 2
+    assert retained["evidence"][1]["citation_number"] == 2
+    assert "1.4 dB" in retained["evidence"][1]["evidence_quote"]
+    summary = retained["agent_trace"]["summary"]
+    assert summary["quality_gate_status"] == "failed"
+    assert "incremental_update_full_audit_failed" in summary["quality_gate_warnings"]
+    audit = retained["agent_trace"]["verification"]
+    assert audit["supported_claims"] == audit["unsupported_claims"] == 1
+    rejected_claim = next(c for c in audit["claims"] if c["supported"] is False)
+    assert rejected_claim["bound_citation_numbers"] == [2]
+    assert rejected_claim["unsupported_reason"] == "numeric_value_mismatch"

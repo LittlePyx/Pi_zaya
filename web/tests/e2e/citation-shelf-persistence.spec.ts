@@ -412,3 +412,85 @@ test('batch19 restores a named evidence set in its project', async ({ page }) =>
   await expect(page.getByTestId('citation-shelf-item')).toHaveCount(1)
   await expect(page.getByTestId('citation-shelf-item')).toContainText('camera')
 })
+
+
+test('named snapshot refuses quota failures and preserves the previous saved list and input', async ({ page }) => {
+  const state = await controlledShelves(page)
+  await openShelf(page, [evidence('camera')])
+  await state.release(0, [evidence('camera')])
+  const name = page.getByTestId('citation-shelf-snapshot-name')
+  await name.fill('Original')
+  await page.getByTestId('citation-shelf-save-snapshot').click()
+  const key = 'kb_cite_shelf:project:a:saved_snapshots'
+  const previous = await page.evaluate(key => localStorage.getItem(key), key)
+  expect(previous).toContain('Original')
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (this === localStorage && key.endsWith('saved_snapshots')) throw new DOMException('Full', 'QuotaExceededError')
+      set.call(this, key, value)
+    }
+  })
+  await name.fill('Not written')
+  await page.getByTestId('citation-shelf-save-snapshot').click()
+  await expect(page.locator('.ant-message')).toContainText(/存储权限|storage permissions/)
+  await expect(name).toHaveValue('Not written')
+  await expect(page.getByTestId('citation-shelf-snapshot-select')).toContainText('Original')
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe(previous)
+})
+
+test('snapshot scope preserves order, rejects missing selections and reads v1 without broadening v2', async ({ page }) => {
+  await openShelf(page)
+  const result = await page.evaluate(async items => {
+    const { readSavedShelfSnapshots, restoreShelfItems } = await import('/src/components/chat/citeShelfStorage.ts')
+    const { snapshotContextKeys, prepareSnapshotRestore } = await import('/src/components/chat/shelfSnapshotScope.ts')
+    const all = restoreShelfItems(items)
+    const pack = (version: number, contextKeys?: string[]) => {
+      const entries = readSavedShelfSnapshots('test', JSON.stringify({ version, snapshots: [{ id: 'saved', items, contextKeys }] }))
+      const restored = prepareSnapshotRestore(entries[0], { conversationId: 'new' })
+      return restored && [restored.requested, restored.pack.conversationId, ...restored.pack.items.map((i: { key: string }) => i.key)]
+    }
+    return {
+      active: snapshotContextKeys(all, [], { row3: true, row2: false, row1: true }),
+      checked: snapshotContextKeys(all, [all[4]], { row1: true }),
+      stale: snapshotContextKeys(all, [], { gone: true }),
+      legacy: pack(1), missing: pack(2, ['gone']), corrupted: pack(2), empty: pack(2, []),
+      ordered: pack(2, ['row9', 'row2']), duplicate: pack(2, ['row2', 'row2']),
+    }
+  }, Array.from({ length: 10 }, (_, n) => evidence('row' + n)))
+  expect(result).toEqual({
+    active: ['row3', 'row1'], checked: ['row4'], stale: null,
+    legacy: [10, 'new', 'row0', 'row1', 'row2', 'row3', 'row4', 'row5', 'row6', 'row7'],
+    missing: null, corrupted: null, empty: null, ordered: [2, 'new', 'row9', 'row2'], duplicate: null,
+  })
+})
+
+
+test('saving a named snapshot re-reads other windows and never overwrites unreadable data', async ({ page }) => {
+  const state = await controlledShelves(page)
+  await openShelf(page, [evidence('camera')])
+  await state.release(0, [evidence('camera')])
+  const key = 'kb_cite_shelf:project:a:saved_snapshots'
+  const name = page.getByTestId('citation-shelf-snapshot-name')
+  const save = page.getByTestId('citation-shelf-save-snapshot')
+  await name.fill('Original')
+  await save.click()
+  await expect(name).toHaveValue('')
+  await page.evaluate(key => {
+    const data = JSON.parse(localStorage.getItem(key)!)
+    data.snapshots.unshift({ ...data.snapshots[0], id: 'concurrent', name: 'Concurrent' })
+    localStorage.setItem(key, JSON.stringify(data))
+  }, key)
+  await name.fill('Latest')
+  await save.click()
+  await expect(name).toHaveValue('')
+  expect(await page.evaluate(key =>
+    JSON.parse(localStorage.getItem(key)!).snapshots.map((s: { name: string }) => s.name), key,
+  )).toEqual(['Latest', 'Concurrent', 'Original'])
+  await page.evaluate(key => localStorage.setItem(key, '{'), key)
+  await name.fill('Unsaved')
+  await save.click()
+  await expect(page.locator('.ant-message')).toContainText(/已保留原数据|data was preserved/)
+  await expect(name).toHaveValue('Unsaved')
+  expect(await page.evaluate(key => localStorage.getItem(key), key)).toBe('{')
+})

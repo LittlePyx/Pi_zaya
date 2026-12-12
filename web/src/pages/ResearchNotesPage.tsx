@@ -278,10 +278,10 @@ export default function ResearchNotesPage() {
 
   const upsertSummary = useCallback((record: ResearchNoteRecord) => {
     setNotes(current => {
+      if (current.some(item => item.id === record.id && item.revision > record.revision)) return current
       const next = current.filter(item => item.id !== record.id)
       if ((archiveView === 'archived') !== Boolean(record.archived)) return next
-      next.push({ ...record, content_markdown: '' })
-      return next.sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at - a.updated_at)
+      return [...next, { ...record, content_markdown: '' }].sort((a, b) => Number(b.pinned) - Number(a.pinned) || b.updated_at - a.updated_at)
     })
   }, [archiveView])
 
@@ -1584,11 +1584,11 @@ export default function ResearchNotesPage() {
               <Button size="small" onClick={() => setSelectedIds(new Set())}>{S.research_notes_clear_selection}</Button>
               <NoteBatchRebind
                 notes={notes.filter(n => selectedIds.has(n.id))}
-                disabled={loading || evidenceMaintaining || dirty || saving}
+                disabled={loading || loadingNote || evidenceMaintaining || evidenceHealthRun.running || evidenceBaselineRun.running || dirty || saving}
                 canUpdate={id => activeIdRef.current !== id || !(dirtyRef.current || savingRef.current)}
                 onUpdate={record => {
                   upsertSummary(record)
-                  if (activeIdRef.current === record.id && !dirtyRef.current && !savingRef.current) applyRecord(record)
+                  if (activeNoteRef.current?.id === record.id && activeNoteRef.current.revision <= record.revision && activeIdRef.current === record.id && !dirtyRef.current && !savingRef.current) applyRecord(record)
                 }}
               />
               <Button type="primary" loading={combining} onClick={() => { void openCombine() }}>
@@ -1716,7 +1716,7 @@ export default function ResearchNotesPage() {
                 >
                   <Checkbox
                     checked={selected}
-                    aria-label={S.research_notes_select_for_combine}
+                    aria-label={S.research_notes_select_for_combine + ' ' + note.title}
                     onClick={event => event.stopPropagation()}
                     onChange={event => {
                       setSelectedIds(current => {

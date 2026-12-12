@@ -186,6 +186,39 @@ def _select(
     return hits, dict(observation.local_trace)
 
 
+def _await_removal_report(observation_path: Path, deadline: float) -> dict:
+    """State commits before the background worker writes its terminal span."""
+    while True:
+        events, line_count = load_local_observation_events(observation_path)
+        report = build_local_semantic_acceptance_report(events, input_line_count=line_count)
+        removed = report["lifecycle"]["terminal_outcome_counts"]["local_semantic_component.removed"]
+        remaining = deadline - time.monotonic()
+        if removed or remaining <= 0:
+            return report
+        time.sleep(min(remaining, 0.05))
+
+
+def _verify_aggregate(acceptance: dict) -> None:
+    lifecycle = acceptance["lifecycle"]
+    retrieval = acceptance["retrieval"]
+    checks = {
+        "opt_in_started_count": lifecycle["opt_in_started_count"] == 1,
+        "opt_in_ready_count": lifecycle["opt_in_ready_count"] == 1,
+        "observed_opt_in_completion_rate": lifecycle["observed_opt_in_completion_rate"] == 1.0,
+        "removed_count": lifecycle["terminal_outcome_counts"]["local_semantic_component.removed"] == 1,
+        "hybrid_request_count": retrieval["hybrid_request_count"] == 3,
+        "actual_hybrid_use_count": retrieval["actual_hybrid_use_count"] == 2,
+        "automatic_fallback_count": retrieval["automatic_fallback_count"] == 1,
+        "fallback_categories": retrieval["automatic_fallback_category_counts"] == {"source_safety_boundary": 1},
+        "warm_samples": retrieval["warm_hybrid_latency_ms"]["sample_count"] == 1,
+        "privacy": acceptance["privacy"].get("raw_content_included") is False,
+        "window": acceptance["window"].get("window_boundary_incomplete") is False,
+    }
+    failed = [name for name, passed in checks.items() if not passed]
+    if failed:
+        raise RuntimeError("local semantic aggregate observation contract failed: " + ", ".join(failed))
+
+
 def validate_product_path(
     *,
     archive_path: Path,
@@ -318,11 +351,9 @@ def validate_product_path(
             while removal.state != "not_installed" and time.monotonic() < deadline:
                 time.sleep(0.05)
                 removal = service.status()
-            events, line_count = load_local_observation_events(observation_path)
-            acceptance = build_local_semantic_acceptance_report(
-                events,
-                input_line_count=line_count,
-            )
+            # Reuse the original removal deadline. Missing and duplicate events
+            # still fail the exact aggregate contract below.
+            acceptance = _await_removal_report(observation_path, deadline)
         finally:
             _clear_product_runtime_caches()
             observation_path.unlink(missing_ok=True)
@@ -333,26 +364,7 @@ def validate_product_path(
     }
     if removal.state != "not_installed" or library_after != library_before:
         raise RuntimeError("component removal changed the fixture library")
-    lifecycle_metrics = acceptance["lifecycle"]
-    retrieval_metrics = acceptance["retrieval"]
-    if (
-        lifecycle_metrics["opt_in_started_count"] != 1
-        or lifecycle_metrics["opt_in_ready_count"] != 1
-        or lifecycle_metrics["observed_opt_in_completion_rate"] != 1.0
-        or lifecycle_metrics["terminal_outcome_counts"][
-            "local_semantic_component.removed"
-        ]
-        != 1
-        or retrieval_metrics["hybrid_request_count"] != 3
-        or retrieval_metrics["actual_hybrid_use_count"] != 2
-        or retrieval_metrics["automatic_fallback_count"] != 1
-        or retrieval_metrics["automatic_fallback_category_counts"]
-        != {"source_safety_boundary": 1}
-        or retrieval_metrics["warm_hybrid_latency_ms"]["sample_count"] != 1
-        or acceptance["privacy"].get("raw_content_included") is not False
-        or acceptance["window"].get("window_boundary_incomplete") is not False
-    ):
-        raise RuntimeError("local semantic aggregate observation contract failed")
+    _verify_aggregate(acceptance)
 
     result = {
         "schema_version": 2,

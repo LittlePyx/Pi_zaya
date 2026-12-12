@@ -10,6 +10,8 @@ from typing import Any
 
 from kb.reference_query_family import prompt_requests_answer_audit
 from kb.claim_verification_observability import record_production_claim_verification
+from kb.retrieval_source_scope import basket_source, scoped_source_groups
+from kb.retrieval_terms import local_term_expansion
 from kb.local_observability import emit_local_observation
 from kb.quarantined_page_disclosure import (
     collect_excluded_page_sources,
@@ -28,8 +30,8 @@ from .tools import (
     verify_answer_citations,
 )
 from .types import AgentExecutionStep, AgentTrace, AgentVerification, EvidenceStatus, QuestionType
-from kb.evidence_precision import annotate_claims
-from .verifier import verify_answer_citations as verify_completed_answer
+from .claim_review import verify_answer_citations as verify_completed_answer
+from .local_passage import prepare_local_passages
 
 
 _RESEARCH_OBJECT_RE = re.compile(
@@ -151,44 +153,6 @@ def _selected_context_items(value: object) -> list[dict[str, Any]]:
         if isinstance(raw, dict):
             out.append(raw)
     return out
-
-
-def _source_key(value: object) -> str:
-    raw = str(value or "").strip().replace("\\", "/")
-    if not raw:
-        return ""
-    try:
-        return str(Path(raw).expanduser().resolve(strict=False)).replace("\\", "/").lower()
-    except Exception:
-        return raw.lower()
-
-
-def _source_variants(value: object) -> set[str]:
-    raw = str(value or "").strip().replace("\\", "/")
-    if not raw:
-        return set()
-    variants = {raw.lower(), _source_key(raw)}
-    try:
-        path = Path(raw)
-        if path.name:
-            variants.add(path.name.lower())
-        if path.stem:
-            variants.add(path.stem.lower())
-    except Exception:
-        pass
-    return {item for item in variants if item}
-
-
-def _hit_source_blob(hit: dict[str, Any]) -> str:
-    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
-    fields = [
-        meta.get("source_path"),
-        meta.get("source_name"),
-        meta.get("title"),
-        meta.get("doi"),
-        meta.get("source_sha1"),
-    ]
-    return " ".join(str(x or "").replace("\\", "/").lower() for x in fields if str(x or "").strip())
 
 
 def _safe_float(value: object, default: float = 0.0) -> float:
@@ -405,28 +369,41 @@ def _assess_retrieval_confidence(
     }
 
 
+def _prepare_scoped_evidence(
+    query: str, scoped_hits: list[dict], result: dict, scope_context: dict,
+    db_dir: str | Path, settings: Any,
+) -> tuple[list[dict], dict]:
+    """Shared by live turns and the evidence funnel so citation positions agree."""
+    retrieval_variants = [
+        str(result.get("used_query") or "").strip(),
+        *[str(v or "").strip() for v in list(result.get("query_variants") or [])],
+    ]
+    aliases, exact_lookup = local_term_expansion(db_dir, query)
+    if not getattr(settings, "text_api_key", None):
+        scoped_hits = prepare_local_passages(
+            scoped_hits, query, retrieval_variants, aliases,
+            exact_lookup=exact_lookup,
+        )
+    retrieval_confidence = _assess_retrieval_confidence(
+        query,
+        scoped_hits,
+        scope_context=scope_context,
+        query_variants=[v for v in retrieval_variants if v] + aliases,
+    )
+    if exact_lookup and not getattr(settings, "text_api_key", None) and not scoped_hits:
+        retrieval_confidence["reasons"].append("no_glossary_passage")
+    return scoped_hits, retrieval_confidence
+
+
 def _public_retrieval_confidence(confidence: dict[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in dict(confidence or {}).items() if k != "usable_hits"}
 
 
-def _selected_context_terms(items: list[dict[str, Any]]) -> set[str]:
-    terms: set[str] = set()
-    for item in list(items or []):
-        for field in (
-            "sourcePath",
-            "source_path",
-            "sourceName",
-            "source_name",
-            "title",
-            "doi",
-            "key",
-        ):
-            value = _clip_context_value(item.get(field), max_chars=500)
-            if not value:
-                continue
-            terms.update(_source_variants(value))
-            terms.add(value.lower())
-    return {term for term in terms if term}
+def _scope_sources(context: dict, selection: dict | None) -> list[str]:
+    if context.get("query_scope") == "current_paper":
+        source = context.get("current_source_path") or context.get("current_source_name")
+        return [str(source)] if source else []
+    return list(dict.fromkeys(path for item in _selected_context_items(selection) if (path := basket_source(item))))
 
 
 def _build_scope_context(
@@ -440,12 +417,7 @@ def _build_scope_context(
     selected_items = _selected_context_items(selected_research_context or {})
     requested = _normalize_query_scope(query_scope)
     has_current = bool(str(current_source_path or "").strip() or str(current_source_name or "").strip())
-    has_basket = bool(selected_items)
     effective = requested or ("current_paper" if has_current else "library")
-    if effective == "current_paper" and not has_current:
-        effective = "library"
-    if effective == "basket" and not has_basket:
-        effective = "library"
     return {
         "query_scope": effective,
         "requested_query_scope": requested,
@@ -467,26 +439,17 @@ def _filter_hits_by_scope(
     if scope not in {"current_paper", "basket"}:
         return hits, {"active": False, "query_scope": scope or "library", "before": before, "after": before}
 
-    if scope == "current_paper":
-        terms: set[str] = set()
-        terms.update(_source_variants(scope_context.get("current_source_path")))
-        terms.update(_source_variants(scope_context.get("current_source_name")))
-    else:
-        terms = _selected_context_terms(_selected_context_items(selected_research_context or {}))
-
-    filtered: list[dict[str, Any]] = []
-    for hit in hits:
-        if not isinstance(hit, dict):
-            continue
-        blob = _hit_source_blob(hit)
-        if any(term and term in blob for term in terms):
-            filtered.append(hit)
+    sources = _scope_sources(scope_context, selected_research_context)
+    selection = _selected_context_items(selected_research_context) if scope == "basket" else None
+    groups = scoped_source_groups(hits, sources, selection)
+    allowed = {id(hit) for group in groups for hit in group}
+    filtered = [hit for hit in hits if id(hit) in allowed]
     return filtered, {
         "active": True,
         "query_scope": scope,
         "before": before,
         "after": len(filtered),
-        "term_count": len(terms),
+        "term_count": len(sources),
     }
 
 
@@ -1054,25 +1017,15 @@ def run_research_agent(
     }
     for idx, plan_step in enumerate(list(trace.plan)[: max(1, int(max_steps or 6))]):
         if plan_step.tool == "retrieve_evidence":
-            selected_source_paths = [
-                _clip_context_value(item.get("sourcePath") or item.get("source_path"), max_chars=1200)
-                for item in _selected_context_items(selected_research_context or {})
-                if _clip_context_value(item.get("sourcePath") or item.get("source_path"), max_chars=1200)
-            ]
             retrieval_kwargs: dict[str, Any] = {
                 "db_dir": db_dir,
                 "settings": settings,
                 "top_k": top_k,
             }
-            if scope_context.get("query_scope") == "basket":
-                retrieval_kwargs["source_paths"] = selected_source_paths
-            elif scope_context.get("query_scope") == "current_paper":
-                locked_source = _clip_context_value(
-                    scope_context.get("current_source_path") or current_source_path,
-                    max_chars=1200,
-                )
-                if locked_source:
-                    retrieval_kwargs["source_paths"] = [locked_source]
+            if scope_context.get("query_scope") in {"basket", "current_paper"}:
+                retrieval_kwargs["source_paths"] = _scope_sources(scope_context, selected_research_context)
+                if scope_context.get("query_scope") == "basket":
+                    retrieval_kwargs["selection"] = _selected_context_items(selected_research_context)
             result = _run_step(
                 trace,
                 idx,
@@ -1086,15 +1039,8 @@ def run_research_agent(
                 scope_context=scope_context,
                 selected_research_context=selected_research_context,
             )
-            retrieval_variants = [
-                str(result.get("used_query") or "").strip(),
-                *[str(v or "").strip() for v in list(result.get("query_variants") or [])],
-            ]
-            retrieval_confidence = _assess_retrieval_confidence(
-                query,
-                scoped_hits,
-                scope_context=scope_context,
-                query_variants=[v for v in retrieval_variants if v],
+            scoped_hits, retrieval_confidence = _prepare_scoped_evidence(
+                query, scoped_hits, result, scope_context, db_dir, settings,
             )
             context["hits"] = [
                 hit for hit in list(retrieval_confidence.get("usable_hits") or []) if isinstance(hit, dict)
@@ -1247,7 +1193,6 @@ def build_agent_trace_for_completed_answer(
         verification = _answer_audit_source_verification(answer, hits)
     else:
         verification = verify_completed_answer(answer, hits, answer_mode=resolved_answer_mode)
-        annotate_claims(verification.claims, hits)
     verification_elapsed_ms = int(round((time.perf_counter() - verification_started_at) * 1000))
     final_status = _normalize_trace_status(status)
     context = dict(scope_context or {})

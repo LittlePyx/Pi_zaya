@@ -768,7 +768,11 @@ test('model discovery fallback keeps the model field editable', async ({ page })
   await page.goto('/')
   await page.locator('button[aria-label="Open settings"]').click()
 
-  await page.getByTestId('settings-text-api-key').fill('sk-ambiguous-provider-key')
+  const key = page.getByTestId('settings-text-api-key')
+  await key.fill('sk-ambiguous-provider-key')
+  // Wait for the blur-triggered provider check before opening the menu it reflows.
+  await key.blur()
+  await expect(page.getByTestId('settings-text-model-discovery')).toContainText('does not identify one provider')
   await page.getByTestId('settings-text-provider').click()
   await expect(page.locator('.ant-select-dropdown:visible')).not.toHaveClass(/(?:appear|enter)-active/)
   await page.locator('.ant-select-dropdown:visible .ant-select-item-option-content', { hasText: 'Qwen / 通义千问' }).click()
@@ -1224,4 +1228,43 @@ test('an earlier settings load cannot restore a notice cleared by a readiness re
     return useSettingsStore.getState().appReadiness?.restore?.acknowledged
   })
   expect(acknowledged).toBe(true)
+})
+
+
+test('local search glossary edits validate groups and keep conflicting changes visible', async ({ page }) => {
+  await installMinimalBackend(page)
+  let terms = { revision: 'a'.repeat(64), groups: [['Time jitter', '时间抖动']] }
+  let writes = 0
+  await page.route('**/api/settings/retrieval-terms', route => {
+    if (route.request().method() === 'GET') return route.fulfill({ json: terms })
+    const next = route.request().postDataJSON()
+    expect(next.revision).toBe(terms.revision)
+    if (++writes > 1) return route.fulfill({ status: 409, json: { detail: 'changed' } })
+    terms = { groups: next.groups, revision: 'b'.repeat(64) }
+    return route.fulfill({ json: terms })
+  })
+  await page.goto('/')
+  await page.locator('button[aria-label="Open settings"]').click()
+  await page.locator('.kb-settings-advanced > summary').click()
+  const open = page.getByTestId('terms-open')
+  await open.click()
+  const editor = page.locator('#local-retrieval-terms')
+  const save = page.getByRole('button', { name: 'Save glossary' })
+  await expect(editor).toHaveValue('Time jitter | 时间抖动')
+  await editor.fill('Pin hole | pin HOLE')
+  await expect(save).toBeDisabled()
+  await expect(page.locator('#local-terms-status')).toContainText('line 1')
+  await editor.fill('暗计数率 | dark count rate | DCR')
+  await save.click()
+  await expect(editor).toBeHidden()
+  expect(terms.groups).toEqual([['暗计数率', 'dark count rate', 'DCR']])
+  await open.click()
+  await expect(editor).toHaveValue('暗计数率 | dark count rate | DCR')
+  await editor.fill('散斑 | speckle')
+  await save.click()
+  await expect(page.locator('#local-terms-status')).toContainText('another window')
+  await expect(editor).toHaveValue('散斑 | speckle')
+  await editor.press('Escape')
+  await expect(editor).toBeHidden()
+  await expect(open).toBeFocused()
 })

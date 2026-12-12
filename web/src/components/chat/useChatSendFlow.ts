@@ -97,6 +97,10 @@ export function useChatSendFlow({
     const hasCurrentPaper = Boolean(researchContext.activeSource.ready)
     const hasBasket = Boolean(selectedResearchContext?.items?.length)
     const resolvedScope = resolveQueryScope(queryScope, { hasCurrentPaper, hasBasket })
+    if (resolvedScope !== queryScope) {
+      message.warning(queryScope === 'basket' ? labels.chat_missing_basket : labels.chat_missing_paper)
+      return false
+    }
     const contextPackForSend = resolvedScope === 'basket' ? selectedResearchContext : null
     void sendMessage(text, {
       topK,
@@ -114,6 +118,10 @@ export function useChatSendFlow({
       onSelectedResearchContextConsumed?.(contextPackForSend.id)
     }).catch((err: unknown) => {
       const fallback = err instanceof Error ? err.message : String(err || '')
+      if (/selected_(basket|paper)_unavailable/.test(fallback)) {
+        message.warning(fallback.includes('selected_basket_unavailable') ? labels.chat_missing_basket : labels.chat_missing_paper)
+        return
+      }
       const failureKind = chatSendFailureKind(fallback, labels)
       reportUserIssue({
         source: 'frontend',

@@ -27,7 +27,7 @@ export function NoteBatchRebind({ notes, disabled, canUpdate, onUpdate }: {
         }
         try {
           const { note: updated, summary } = await chatApi.refreshResearchNoteEvidenceHealth(note.id, note.revision)
-          if (updated.id !== note.id) {
+          if (updated.id !== note.id || updated.revision < note.revision || !canUpdate(note.id)) {
             skipped++
             continue
           }
