@@ -11,11 +11,13 @@ import {
   type ReaderCitationPopoverMetadataResult,
 } from './readerCitationPopoverMetadata'
 import {
+  citationOpenPoint,
   useCitationPopoverState,
   type CitationPopoverPoint,
 } from './useCitationPopoverState'
 
 export interface ReaderCitationPopoverOpenEvent {
+  hover?: boolean
   clientX: number
   clientY: number
 }
@@ -33,6 +35,7 @@ export interface ReaderCitationPopoverController {
   close: () => void
   detail: CiteDetail | null
   loading: boolean
+  pinned: boolean
   position: CitationPopoverPoint | null
   showCitation: (detail: CiteDetail, event: ReaderCitationPopoverOpenEvent) => void
 }
@@ -47,6 +50,7 @@ export function useReaderCitationPopover(
     loading,
     mergeDetailForKey,
     open,
+    pinned,
     position,
     setLoading,
   } = useCitationPopoverState()
@@ -59,7 +63,7 @@ export function useReaderCitationPopover(
 
   const showCitation = useCallback((nextDetail: CiteDetail, event: ReaderCitationPopoverOpenEvent) => {
     const itemKey = toShelfItem(nextDetail).key
-    open(nextDetail, { x: event.clientX, y: event.clientY }, { requestKey: itemKey })
+    open(nextDetail, citationOpenPoint(event), { requestKey: itemKey, pinned: !event.hover })
     const metadataPlan = buildReaderCitationPopoverMetadataPlan(nextDetail, itemKey)
     if (metadataPlan.requestCount <= 0) {
       setLoading(false)
@@ -83,6 +87,7 @@ export function useReaderCitationPopover(
     close,
     detail,
     loading,
+    pinned,
     position,
     showCitation,
   }

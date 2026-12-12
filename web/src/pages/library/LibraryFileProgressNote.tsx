@@ -1,6 +1,7 @@
 import { Progress, Tooltip, Typography } from 'antd'
 import type { LibraryFileItem } from '../../api/library'
 import { useT } from '../../i18n'
+import { activeConversionForFile, useLibraryStore } from '../../stores/libraryStore'
 import { conversionFailureIsHistorical, conversionStageLabel, derivePageProgress, formatSeconds, runningPagesLabel } from './libraryPageUtils'
 import './LibraryFileProgressNote.css'
 
@@ -27,12 +28,14 @@ function conversionResultLabel(item: LibraryFileItem, S: Record<string, string>)
 
 export function LibraryFileProgressNote({ item }: LibraryFileProgressNoteProps) {
   const S = useT()
-  const itemProgress = derivePageProgress(item.cur_page_done, item.cur_page_total, item.cur_page_msg)
+  const current = useLibraryStore((state) => activeConversionForFile(item, state.progress?.activeTasks))
+  const job = current ?? item
+  const itemProgress = derivePageProgress(job.cur_page_done, job.cur_page_total, job.cur_page_msg)
   const stageLabel = conversionStageLabel(item.conversion_stage, S)
   const remainingPagesLabel = runningPagesLabel(
     item.conversion_stage,
-    item.running_pages,
-    Number(item.running_page_count || 0),
+    job.running_pages,
+    Number(job.running_page_count || 0),
     itemProgress.total,
     S,
   )

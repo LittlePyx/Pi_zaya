@@ -1,0 +1,12 @@
+:is(.kb-cite-chip, .kb-cite-chip-sysb, .kb-md-reference-entry-clickable, .kb-md-image-button):focus-visible,
+:is(.kb-cite-pop, .kb-md-image-preview-shell, .kb-auth-gate, .ant-drawer, .ant-modal)
+:is(button, a[href], [tabindex="0"]):focus-visible {
+  outline: 2px solid var(--accent, #1677ff);
+  outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  :focus-visible {
+    outline: 2px solid Highlight;
+  }
+}

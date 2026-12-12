@@ -10,7 +10,7 @@ import {
   loadCitationPopoverMetadata,
 } from './citationPopoverMetadata'
 import { useCitationPopoverPreview } from './useCitationPopoverPreview'
-import { useCitationPopoverState } from './useCitationPopoverState'
+import { citationOpenPoint, useCitationPopoverState } from './useCitationPopoverState'
 import type {
   ReaderCitationShelfPayload,
   ReaderLocateResult,
@@ -161,7 +161,9 @@ import { buildAssistantCompletedContentState } from './assistantCompletedContent
 import { AssistantAuditTracePanels } from './AssistantAuditTracePanels'
 import { AssistantEvidenceNavigationPanels } from './AssistantEvidenceNavigationPanels'
 import { AssistantMessageActions } from './AssistantMessageActions'
-import { AssistantAvatar, AssistantStreamingMessage } from './AssistantStreamingMessage'
+import { AssistantAvatar } from './AssistantStreamingMessage'
+import { ActiveAnswer } from './ActiveAnswer'
+import { useFollowAnswer } from './useFollowAnswer'
 import {
   lookupGuideCandidatesBySourcePath,
   sourcePathLookupKeys,
@@ -228,6 +230,7 @@ interface Props {
   shelfProjectId?: string | null
   messages: Message[]
   refs: Record<string, unknown>
+  liveRunning?: boolean
   generationPartial?: string
   generationStage?: string
   generationTrace?: Record<string, unknown>
@@ -286,6 +289,7 @@ export function MessageList({
   shelfProjectId,
   messages,
   refs,
+  liveRunning = false,
   generationPartial,
   generationStage,
   generationTrace,
@@ -609,14 +613,8 @@ export function MessageList({
     }
   }, [paperGuideSourcePath, paperGuideSourceName])
 
-  useLayoutEffect(() => {
-    const el = scrollRef.current
-    if (!el) return
-    const timer = window.requestAnimationFrame(() => {
-      el.scrollTop = el.scrollHeight
-    })
-    return () => window.cancelAnimationFrame(timer)
-  }, [activeConvId, generationPartial])
+  const answerRunning = liveRunning || generationPartial != null
+  useFollowAnswer(scrollRef, activeConvId, answerRunning)
 
   useEffect(() => {
     if (!jumpTarget || !Number.isFinite(jumpTarget.messageId)) return
@@ -1657,7 +1655,7 @@ export function MessageList({
   }
 
   const openCitation = (detail: CiteDetail, event: MouseEvent<HTMLElement>) => {
-    showCitationAt(detail, { x: event.clientX, y: event.clientY }, true)
+    showCitationAt(detail, citationOpenPoint(event), true)
   }
 
   const previewCitation = (detail: CiteDetail, event: MouseEvent<HTMLElement>) => {
@@ -1671,10 +1669,6 @@ export function MessageList({
   const scheduleCitationPreviewClose = () => {
     if (popoverPinned) return
     citationPreview.schedulePreviewClose(closeCitationPopoverState)
-  }
-
-  const keepCitationPreviewOpen = () => {
-    citationPreview.keepPreviewOpen()
   }
 
   const closeCitationPopover = () => {
@@ -2586,7 +2580,7 @@ export function MessageList({
                         messageId={message.id}
                         onOpenEvidenceNote={openResearchNoteEditor}
                         onRetry={onRetryMessage}
-                        retryDisabled={generationPartial !== undefined && generationPartial !== null}
+                        retryDisabled={answerRunning}
                         retryLabel={S.chat_retry_answer}
                         retryPrompt={retryPrompt}
                         saveEvidenceNoteLabel={S.research_note_action}
@@ -2603,9 +2597,11 @@ export function MessageList({
             )
           })}
 
-          {generationPartial !== undefined && generationPartial !== null ? (
-            <AssistantStreamingMessage
-              partial={generationPartial}
+          {answerRunning ? (
+            <ActiveAnswer
+              live={liveRunning}
+              scrollRef={scrollRef}
+              partial={generationPartial ?? ''}
               stage={generationStage}
               trace={generationTrace}
               agentTrace={generationAgentTrace}
@@ -2628,6 +2624,7 @@ export function MessageList({
         researchNotes={researchNotes}
         popoverDetail={popoverDetail}
         popoverPos={popoverPos}
+        popoverPinned={popoverPinned}
         popoverLoading={popoverLoading}
         popoverGuideLoading={popoverGuideLoading}
         popoverInShelf={Boolean(popoverDetail && (() => {
@@ -2640,7 +2637,7 @@ export function MessageList({
         onOpenCitationShelfFromPopover={openCitationShelfFromPopover}
         onOpenReaderFromDetail={openReaderFromDetail}
         onStartPaperGuideFromDetail={startPaperGuideFromDetail}
-        onKeepCitationPreviewOpen={keepCitationPreviewOpen}
+        onKeepCitationPreviewOpen={citationPreview.keepPreviewOpen}
         onScheduleCitationPreviewClose={scheduleCitationPreviewClose}
         evidenceDrawerSource={evidenceDrawerSource}
         evidenceDrawerCiteDetails={evidenceDrawerCiteDetails}

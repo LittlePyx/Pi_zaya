@@ -1,3 +1,4 @@
+import { observePageRenders, profilePageStream } from './pageRenderCounter'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import {
   installAppShellMocks,
@@ -369,4 +370,13 @@ test('terminal refs load starts after generation and runs beside message hydrati
   const settledRefsCalls = backend.getRefsCalls()
   await page.waitForTimeout(1_200)
   expect(backend.getRefsCalls()).toBe(settledRefsCalls)
+})
+
+test('chat stream updates render inside the live answer', async ({page}) => {
+  await installMockChatBackend(page)
+  await observePageRenders(page, 'ChatPage')
+  await page.goto('/')
+  await page.locator('.kb-conv-row', {hasText: 'Live refs regression'}).click()
+  await expect(page.locator('textarea.kb-chat-textarea, .kb-chat-textarea textarea')).toBeVisible({ timeout: 20_000 })
+  await profilePageStream(page, 'chat')
 })

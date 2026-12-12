@@ -63,6 +63,7 @@ export function AssistantSourceNotice({
     return (
       <button
         type="button"
+        aria-haspopup="dialog"
         className={className}
         title={titleText || noticeText}
         onClick={onClick}

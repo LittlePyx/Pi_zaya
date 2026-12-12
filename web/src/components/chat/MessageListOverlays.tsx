@@ -20,6 +20,7 @@ interface MessageListOverlaysProps {
   researchNotes: ResearchNoteRecord[]
   popoverDetail: CiteDetail | null
   popoverPos: { x: number; y: number } | null
+  popoverPinned: boolean
   popoverLoading: boolean
   popoverGuideLoading: boolean
   popoverInShelf: boolean
@@ -68,6 +69,7 @@ export function MessageListOverlays({
   researchNotes,
   popoverDetail,
   popoverPos,
+  popoverPinned,
   popoverLoading,
   popoverGuideLoading,
   popoverInShelf,
@@ -109,6 +111,7 @@ export function MessageListOverlays({
   return (
     <>
       <CitationPopover
+        pinned={popoverPinned}
         detail={popoverDetail}
         position={popoverPos}
         loading={popoverLoading}

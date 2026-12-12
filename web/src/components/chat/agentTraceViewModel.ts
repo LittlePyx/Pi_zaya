@@ -1,3 +1,4 @@
+import { readPhaseMetrics, type AgentPhaseMetrics } from '../../api/agentPhaseMetrics'
 import type { StringMap } from '../../i18n'
 import { buildAgentTraceHeaderSummary } from './agentTraceHeaderSummary'
 import { buildAgentTraceMetricCounts } from './agentTraceMetricCounts'
@@ -32,6 +33,7 @@ export type AgentSourceSummaryViewModel = {
 }
 
 export type AgentTraceDiagnosticsViewModel = {
+  metrics?: AgentPhaseMetrics
   plan: AgentTraceRecord[]
   steps: AgentTraceRecord[]
   planStepCount: number
@@ -139,6 +141,7 @@ export function buildAgentTraceViewModel(trace: Record<string, unknown>, labels:
       references,
     },
     diagnostics: {
+      metrics: readPhaseMetrics(trace.phase_metrics),
       plan,
       steps,
       planStepCount,

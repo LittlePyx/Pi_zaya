@@ -1383,6 +1383,13 @@ const agentTraceReferenceActionMessages: Message[] = [
         mode: 'research_agent',
         question_type: 'reference_followup',
         status: 'done',
+        phase_metrics: {
+          retrieval: { executed: true, elapsed_ms: 41.25, calls: 0, failed_calls: 0, usage_calls: 0 },
+          rerank: { executed: false, elapsed_ms: null, calls: 0, failed_calls: 0, usage_calls: 0 },
+          visual: { executed: true, elapsed_ms: 750, calls: 1, failed_calls: 0, usage_calls: 0 },
+          generation: { executed: true, elapsed_ms: 1800, calls: 1, failed_calls: 0, usage_calls: 1,
+            input_token_count: 83, output_token_count: 0, total_token_count: 83, thinking_budget: 512 },
+        },
         summary: {
           question_type: 'reference_followup',
           status: 'done',

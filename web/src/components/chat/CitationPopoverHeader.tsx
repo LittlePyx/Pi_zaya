@@ -1,3 +1,4 @@
+import { useT } from '../../i18n'
 export type CompactMetaItem = {
   key: string
   label: string
@@ -27,6 +28,7 @@ export function CitationPopoverHeader({
 }: CitationPopoverHeaderProps) {
   const showCompactMeta = compactMetaItems.length > 0
 
+  const S = useT()
   return (
     <div className="kb-cite-pop-head">
       <div className="kb-cite-pop-head-copy">
@@ -70,7 +72,7 @@ export function CitationPopoverHeader({
           </div>
         ) : null}
       </div>
-      <button className="kb-cite-pop-close" onClick={onClose} type="button" aria-label="Close">
+      <button data-initial-focus className="kb-cite-pop-close" onClick={onClose} type="button" aria-label={S.shelf_close || 'Close'}>
         ×
       </button>
     </div>

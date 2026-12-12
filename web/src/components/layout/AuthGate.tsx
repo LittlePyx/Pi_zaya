@@ -1,3 +1,4 @@
+import { useDialogFocus } from '../useDialogFocus'
 import { LockOutlined } from '@ant-design/icons'
 import { Alert, Button, Input, Typography } from 'antd'
 import { useCallback, useEffect, useMemo, useState } from 'react'
@@ -100,6 +101,7 @@ export function AuthGate() {
 
   const configured = Boolean(status?.configured)
   const showGate = checked && Boolean(status?.required) && !status?.authenticated
+  const dialog = useDialogFocus(!disabled && showGate)
   if (disabled || !showGate) return null
 
   const submit = async () => {
@@ -126,7 +128,7 @@ export function AuthGate() {
   }
 
   return (
-    <div className="kb-auth-gate" role="dialog" aria-modal="true">
+    <div {...dialog} className="kb-auth-gate" role="dialog" aria-label={T.title} aria-modal="true">
       <div className="kb-auth-card">
         <div className="kb-auth-icon" aria-hidden="true"><LockOutlined /></div>
         <div className="kb-auth-copy">
@@ -147,6 +149,7 @@ export function AuthGate() {
           <Input.Password
             value={token}
             onChange={(event) => setToken(event.target.value)}
+            aria-label={T.placeholder}
             placeholder={configured ? T.placeholder : T.checking}
             disabled={!configured || submitting}
             autoFocus

@@ -3595,6 +3595,13 @@ test('research agent evaluation and execution diagnostics require the internal d
   await expect(page.getByText(DIAGNOSTICS_RE)).toBeVisible()
   await expect(page.getByText('Resolved 1 upstream reference from 1 citing source paper.')).toBeHidden()
   await page.getByText(DIAGNOSTICS_RE).click()
+  const stages = page.getByTestId('agent-phase-metrics')
+  await expect(stages).toBeVisible()
+  await expect(stages.getByTestId('phase-retrieval')).toContainText('41.25 ms')
+  await expect(stages.getByTestId('phase-rerank')).toContainText(/Not run|未运行/)
+  await expect(stages.getByTestId('phase-visual')).toContainText(/Unreported|未提供/)
+  await expect(stages.getByTestId('phase-generation')).toContainText('83 / 0 / 83')
+  await expect(stages).toContainText('512')
   await expect(page.getByText('Resolved 1 upstream reference from 1 citing source paper.')).toBeVisible()
 })
 
@@ -3894,4 +3901,24 @@ test('ordinary evidence review keeps the cited passage and never exposes trace d
   await expect(review.getByRole('button')).toHaveCount(1)
   await review.getByRole('button', { name: /\[2\]/ }).click()
   await expect(page.getByTestId('message-list-open-payload')).toContainText(READER_REGRESSION_SOURCE_PATH)
+})
+
+test('keyboard evidence drawer keeps focus and returns to the source badge', async ({ page }) => {
+  await page.goto('/__message_list_test__?scenario=agent-answer-contract-source-precedence')
+  const opener = page.getByTestId('assistant-source-notice')
+  await expect(opener).toHaveAttribute('aria-haspopup', 'dialog')
+  await opener.focus()
+  await opener.press('Enter')
+  const panel = page.getByRole('dialog').filter({ has: page.getByTestId('evidence-drawer') })
+  await expect(panel).toBeVisible()
+  await expect(panel).toHaveAccessibleName(/.+/)
+  await expect.poll(() => panel.evaluate(el => el.contains(document.activeElement))).toBe(true)
+  await panel.getByRole('button').last().focus()
+  for (const key of ['Tab', 'Shift+Tab', 'Tab']) {
+    await page.keyboard.press(key)
+    await expect.poll(() => panel.evaluate(el => el.contains(document.activeElement))).toBe(true)
+  }
+  await page.keyboard.press('Escape')
+  await expect(panel).toBeHidden()
+  await expect(opener).toBeFocused()
 })

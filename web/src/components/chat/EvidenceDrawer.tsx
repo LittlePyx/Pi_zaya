@@ -1,3 +1,4 @@
+import { useDrawerEntry } from '../useDrawerEntry'
 import { Drawer, Empty, Typography } from 'antd'
 import {
   buildEvidenceDrawerViewModel,
@@ -29,6 +30,7 @@ export function EvidenceDrawer({
   onAddToShelf,
   S,
 }: EvidenceDrawerProps) {
+  const { titleRef, afterOpenChange, onKeyDown } = useDrawerEntry()
   const drawer = buildEvidenceDrawerViewModel({
     sourceNotice,
     citeDetails,
@@ -38,14 +40,17 @@ export function EvidenceDrawer({
     <Drawer
       title={(
         <div className="kb-evidence-drawer-title">
-          <span>{drawer.title}</span>
+          <span ref={titleRef}>{drawer.title}</span>
           <Text className="kb-evidence-drawer-subtitle">{drawer.subtitle}</Text>
         </div>
       )}
       open={open}
       onClose={onClose}
+      afterOpenChange={afterOpenChange}
       size={420}
       mask={false}
+      focusable={{ trap: false, focusTriggerAfterClose: true }}
+      onKeyDown={onKeyDown}
       rootClassName="kb-evidence-drawer-root"
       className="kb-evidence-drawer"
     >

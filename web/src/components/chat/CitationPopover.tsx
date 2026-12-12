@@ -1,4 +1,4 @@
-﻿import { useRef } from 'react'
+﻿import { useDialogFocus } from '../useDialogFocus'
 
 import type { CiteDetail } from './citationState'
 import { CitationFigurePreviewPanel } from './CitationFigurePreviewPanel'
@@ -19,6 +19,7 @@ import { useT } from '../../i18n'
 import { internalDebugBrowserEnabled } from '../../utils/internalDebug'
 
 interface Props {
+  pinned?: boolean
   detail: CiteDetail | null
   position: { x: number; y: number } | null
   loading: boolean
@@ -36,6 +37,7 @@ interface Props {
 }
 
 export function CitationPopover({
+  pinned = true,
   detail,
   position,
   loading,
@@ -52,7 +54,8 @@ export function CitationPopover({
   showStartGuideAction = true,
 }: Props) {
   const S = useT()
-  const ref = useRef<HTMLDivElement>(null)
+  const dialog = useDialogFocus(pinned && Boolean(detail && position), onClose)
+  const { ref } = dialog
   const style = useCitationPopoverPosition({
     active: Boolean(detail && position),
     popoverRef: ref,
@@ -82,7 +85,10 @@ export function CitationPopover({
 
   return (
     <div
-      ref={ref}
+      {...dialog}
+      role={pinned ? 'dialog' : 'region'}
+      aria-label={frame.kindLabel + ' ' + (isSystemB ? frame.systemBTitle : frame.systemATitle)}
+      aria-busy={loading || guideLoading}
       className={`kb-cite-pop ${isSystemB ? 'kb-cite-pop-system-b w-[480px]' : 'kb-cite-pop-system-a w-[460px]'} fixed z-50 max-w-[calc(100vw-20px)]`}
       data-testid="citation-popover"
       style={style ?? getHiddenCitationPopoverStyle(position)}

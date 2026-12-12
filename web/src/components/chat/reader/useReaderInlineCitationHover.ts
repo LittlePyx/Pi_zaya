@@ -117,6 +117,7 @@ export function useReaderInlineCitationHover({
         const rect = link.getBoundingClientRect()
         openedByHoverRef.current = true
         showCitation(detail, {
+          hover: true,
           clientX: Math.round(rect.left + rect.width / 2),
           clientY: Math.round(rect.bottom + 4),
         })

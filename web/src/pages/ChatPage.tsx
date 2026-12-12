@@ -70,7 +70,7 @@ export default function ChatPage() {
   const messagesLoadingMore = useChatStore((s) => s.messagesLoadingMore)
   const messagesHasMoreBefore = useChatStore((s) => s.messagesHasMoreBefore)
   const loadOlderMessages = useChatStore((s) => s.loadOlderMessages)
-  const generation = useChatStore((s) => s.generation)
+  const liveRunning = useChatStore((s) => Boolean(s.generation))
   const refs = useChatStore((s) => s.refs)
   const activeConvId = useChatStore((s) => s.activeConvId)
   const activeProjectId = useChatStore((s) => s.activeProjectId)
@@ -89,7 +89,6 @@ export default function ChatPage() {
   const cancelGen = useChatStore((s) => s.cancelGeneration)
   const settings = useSettingsStore()
   const onboardingStatus = useOnboardingStore((s) => s.status)
-  const liveRunning = Boolean(generation)
   const firstRunQuestions = useMemo(() => [
     S.first_run_question_overview,
     S.first_run_question_evidence,
@@ -752,7 +751,7 @@ export default function ChatPage() {
         uploadItems={uploadItems}
         pendingImages={pendingImages}
         uploading={uploading}
-        generating={!!generation}
+        generating={liveRunning}
         appendSignal={appendSignal}
         onAppendSignalConsumed={consumeAppendSignal}
         queryScope={resolvedQueryScope}
@@ -977,12 +976,7 @@ export default function ChatPage() {
                     shelfProjectId={shelfProjectId}
                     messages={visibleMessages}
                     refs={deferredRefs}
-                    generationPartial={generation?.partial}
-                    generationStage={generation?.stage}
-                    generationTrace={generation?.researchTrace}
-                    generationAgentTrace={generation?.agentTrace}
-                    generationAgentSourceSummary={generation?.agentSourceSummary}
-                    generationAnswerContract={generation?.answerContract}
+                    liveRunning={liveRunning}
                     jumpTarget={researchNoteJump || timelineJump}
                     onJumpHandled={handleMessageJumpHandled}
                     trackedMessageIds={timelineTrackedMessageIds}

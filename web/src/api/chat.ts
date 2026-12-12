@@ -1,3 +1,5 @@
+import type { AgentTrace } from './agentPhaseMetrics'
+export type { AgentTrace } from './agentPhaseMetrics'
 import { api, authFetch, responseError, responseJson } from './client'
 import type { CitationShelfRecord, CitationShelfRequest, CitationShelfSaveBody } from './citationShelf'
 import type { ResearchBriefStanceSummary, UnitConversionHint } from './evidenceInsights'
@@ -596,20 +598,6 @@ export interface ResearchRun {
   subtasks?: Array<Record<string, unknown>>
   evidence_matrix?: EvidenceMatrixRow[]
   metrics?: Record<string, unknown>
-  [key: string]: unknown
-}
-
-export interface AgentTrace {
-  mode?: 'research_agent' | string
-  question_type?: string
-  context?: Record<string, unknown>
-  plan?: AgentTracePlanStep[]
-  steps?: AgentTraceExecutionStep[]
-  verification?: AgentTraceVerification
-  research_run?: ResearchRun | Record<string, unknown>
-  summary?: AgentTraceSummary | Record<string, unknown>
-  status?: string
-  errors?: string[]
   [key: string]: unknown
 }
 

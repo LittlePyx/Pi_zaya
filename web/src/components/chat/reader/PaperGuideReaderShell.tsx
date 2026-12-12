@@ -1,3 +1,4 @@
+import { useDrawerEntry } from '../../useDrawerEntry'
 import type { ReactNode } from 'react'
 import { Button, Drawer } from 'antd'
 import { ExportOutlined } from '@ant-design/icons'
@@ -35,11 +36,12 @@ export function PaperGuideReaderShell({
   onAfterOpenChange,
   children,
 }: PaperGuideReaderShellProps) {
+  const { titleRef, afterOpenChange, onKeyDown } = useDrawerEntry(onAfterOpenChange)
   if (isInlinePresentation) {
     if (!open) return null
     const isPageSurface = surface === 'page'
     return (
-      <div className={`kb-reader-shell ${isPageSurface ? 'is-page' : 'is-dock'}`}>
+      <div role="region" aria-label={title} className={`kb-reader-shell ${isPageSurface ? 'is-page' : 'is-dock'}`}>
         {!isPageSurface ? (
           <div className="kb-reader-shell-head">
             <div className="min-w-0 flex-1">
@@ -85,7 +87,9 @@ export function PaperGuideReaderShell({
       open={open}
       width={isSplitMode ? 'min(920px, 88vw)' : 560}
       mask={false}
-      title={title}
+      focusable={{ trap: false, focusTriggerAfterClose: true }}
+      onKeyDown={onKeyDown}
+      title={<span ref={titleRef}>{title}</span>}
       extra={onOpenStandalone ? (
         <Button
           size="small"
@@ -98,7 +102,7 @@ export function PaperGuideReaderShell({
         />
       ) : undefined}
       onClose={onClose}
-      afterOpenChange={onAfterOpenChange}
+      afterOpenChange={afterOpenChange}
       destroyOnClose={false}
     >
       {children}

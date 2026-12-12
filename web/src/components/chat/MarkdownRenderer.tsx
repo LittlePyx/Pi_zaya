@@ -1,8 +1,6 @@
 ﻿import { Children, cloneElement, isValidElement, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
-import { createContext } from 'react'
-import { Fragment } from 'react'
-import { useEffect, useState } from 'react'
-import { createPortal } from 'react-dom'
+import { createContext, Fragment, useContext, useState } from 'react'
+import { MarkdownImagePreview } from './MarkdownImagePreview'
 import type { ComponentPropsWithoutRef } from 'react'
 import { message } from 'antd'
 import { useT } from '../../i18n'
@@ -25,8 +23,6 @@ const PAGE_MARKER_LINE_RE = /^\s*(?:<!--\s*kb_page\s*:\s*(\d{1,5})\s*-->|&lt;!--
 const PAGE_MARKER_HREF_RE = /^kb-page-(\d{1,5})$/i
 const INTERNAL_CONVERSION_RETRY_MARKER_RE = /<!--\s*kb:conversion_retry\b(?:(?!-->)[\s\S])*?-->/gi
 
-type ImagePreviewMode = 'fit' | 'actual'
-type ImagePreviewSize = { width: number; height: number }
 
 function normalizeTableSegment(segment: string): string {
   let s = String(segment || '').trim()
@@ -2115,6 +2111,7 @@ function buildMarkdownComponents(
             className={detail.isInpaper ? 'kb-cite-chip-sysb' : 'kb-cite-chip'}
             style={toneStyle}
             aria-label={citationInlineLabel(detail, { includeSource: false })}
+            aria-haspopup={onCitationClick ? 'dialog' : undefined}
             onClick={(event) => {
               event.preventDefault()
               const occurrenceDetail = withCitationOccurrenceContext(detail, event.currentTarget, useOccurrenceContext)
@@ -2203,6 +2200,7 @@ function buildMarkdownComponents(
           {onImagePreview ? (
             <button
               type="button"
+              aria-haspopup="dialog"
               className="kb-md-image-link kb-md-image-button"
               title={imageTitle}
               onClick={() => onImagePreview(resolvedSrc, imageAlt)}
@@ -2262,6 +2260,7 @@ function buildMarkdownComponents(
                 className={className}
                 title={canOpenRef ? actionTitle : undefined}
                 role={canOpenRef ? 'button' : undefined}
+                aria-haspopup={canOpenRef ? 'dialog' : undefined}
                 tabIndex={canOpenRef ? 0 : undefined}
                 onClick={canOpenRef ? (event) => {
                   const target = event.target as HTMLElement | null
@@ -2414,6 +2413,25 @@ function buildMarkdownComponents(
   }
 }
 
+// Keep the component type for each tag stable across metadata and popup updates.
+// The context supplies fresh render functions without remounting focused anchors.
+type TagRenderers = ReturnType<typeof buildMarkdownComponents>
+const TagContext = createContext<TagRenderers | null>(null)
+function bindTag<K extends keyof TagRenderers>(tag: K) {
+  type Props = Parameters<TagRenderers[K]>[0]
+  return function MarkdownTag(props: Props) {
+    const render = useContext(TagContext)?.[tag] as ((props: Props) => ReactNode) | undefined
+    return render?.(props) ?? null
+  }
+}
+const components = {
+  pre: bindTag('pre'), table: bindTag('table'), blockquote: bindTag('blockquote'),
+  h1: bindTag('h1'), h2: bindTag('h2'), h3: bindTag('h3'),
+  h4: bindTag('h4'), h5: bindTag('h5'), h6: bindTag('h6'),
+  a: bindTag('a'), img: bindTag('img'), p: bindTag('p'), li: bindTag('li'),
+  div: bindTag('div'), span: bindTag('span'),
+} satisfies Record<keyof TagRenderers, unknown>
+
 export function MarkdownRenderer({
   content,
   citeDetails = [],
@@ -2437,9 +2455,7 @@ export function MarkdownRenderer({
   readerBlocks,
 }: Props) {
   const S = useT()
-  const [previewImage, setPreviewImage] = useState<{ src: string; alt: string } | null>(null)
-  const [imagePreviewMode, setImagePreviewMode] = useState<ImagePreviewMode>('fit')
-  const [imagePreviewSize, setImagePreviewSize] = useState<ImagePreviewSize | null>(null)
+  const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null)
   const rawContent = String(content || '')
   const normalizedContent = variant === 'reader'
     ? normalizeReaderMarkdown(rawContent)
@@ -2466,7 +2482,7 @@ export function MarkdownRenderer({
     () => (variant === 'reader' ? createReaderAnchorAllocator(readerAnchors, readerBlocks) : null),
     [variant, readerAnchors, readerBlocks],
   )
-  const components = buildMarkdownComponents(
+  const renderers = buildMarkdownComponents(
     byAnchor,
     citationByNum,
     duplicateCitationAnchors,
@@ -2487,11 +2503,7 @@ export function MarkdownRenderer({
     readerAnchorAllocator,
     readerBlockResolver,
     S,
-    (src, alt) => {
-      setPreviewImage({ src, alt })
-      setImagePreviewMode('fit')
-      setImagePreviewSize(null)
-    },
+    (src, alt) => setPreview({ src, alt }),
     onReaderBlockAddToShelf,
     onReaderBlockAddToResearchNote,
   )
@@ -2503,87 +2515,8 @@ export function MarkdownRenderer({
     next_steps: S.section_next_steps,
   }
 
-  useEffect(() => {
-    if (!previewImage) return undefined
-    const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      setPreviewImage(null)
-    }
-    window.addEventListener('keydown', handleKeyDown)
-    return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [previewImage])
-
-  const previewDevicePixelRatio = typeof window !== 'undefined' ? Math.max(1, window.devicePixelRatio || 1) : 1
-  const actualPreviewStyle: CSSProperties | undefined = imagePreviewMode === 'actual' && imagePreviewSize
-    ? {
-      width: `${Math.max(1, Math.round(imagePreviewSize.width / previewDevicePixelRatio))}px`,
-      height: 'auto',
-      maxWidth: 'none',
-      maxHeight: 'none',
-    }
-    : undefined
-  const previewSizeLabel = imagePreviewSize
-    ? `${imagePreviewSize.width} x ${imagePreviewSize.height}`
-    : ''
-
-  const imagePreviewNode = previewImage && typeof document !== 'undefined'
-    ? createPortal(
-      <div
-        className="kb-md-image-preview-backdrop"
-        role="dialog"
-        aria-modal="true"
-        aria-label={previewImage.alt || (S.reader_expand_image || 'Image preview')}
-        onClick={() => setPreviewImage(null)}
-      >
-        <div className="kb-md-image-preview-shell" onClick={(event) => event.stopPropagation()}>
-          <div className="kb-md-image-preview-bar">
-            <span className="kb-md-image-preview-size">{previewSizeLabel}</span>
-            <div className="kb-md-image-preview-toggle" role="group" aria-label={S.reader_image_zoom_mode || 'Image zoom mode'}>
-              <button
-                type="button"
-                className={imagePreviewMode === 'fit' ? 'active' : undefined}
-                onClick={() => setImagePreviewMode('fit')}
-              >
-                {S.reader_image_fit || 'Fit'}
-              </button>
-              <button
-                type="button"
-                className={imagePreviewMode === 'actual' ? 'active' : undefined}
-                onClick={() => setImagePreviewMode('actual')}
-              >
-                {S.reader_image_actual || 'Actual'}
-              </button>
-            </div>
-          </div>
-          <button
-            type="button"
-            className="kb-md-image-preview-close"
-            onClick={() => setPreviewImage(null)}
-            aria-label={S.shelf_close || 'Close'}
-          >
-            &times;
-          </button>
-          <div className={`kb-md-image-preview-stage kb-md-image-preview-stage-${imagePreviewMode}`}>
-            <img
-              src={previewImage.src}
-              alt={previewImage.alt || 'figure'}
-              className="kb-md-image-preview-img"
-              style={actualPreviewStyle}
-              onLoad={(event) => {
-                const img = event.currentTarget
-                setImagePreviewSize({ width: img.naturalWidth, height: img.naturalHeight })
-              }}
-            />
-          </div>
-          {previewImage.alt ? <div className="kb-md-image-preview-caption">{previewImage.alt}</div> : null}
-        </div>
-      </div>,
-      document.body,
-    )
-    : null
-
   return (
-    <>
+    <TagContext.Provider value={renderers}>
       <div className={`kb-markdown prose dark:prose-invert max-w-none min-w-0 text-sm ${variant === 'reader' ? 'kb-markdown-reader' : 'kb-markdown-chat'}`}>
       {parsedContract ? (
         <div className="kb-answer-contract">
@@ -2619,7 +2552,7 @@ export function MarkdownRenderer({
         </ReactMarkdown>
       )}
       </div>
-      {imagePreviewNode}
-    </>
+      {preview ? <MarkdownImagePreview previewImage={preview} onClose={() => setPreview(null)} /> : null}
+    </TagContext.Provider>
   )
 }

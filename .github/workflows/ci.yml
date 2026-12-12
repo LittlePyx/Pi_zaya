@@ -80,6 +80,15 @@ jobs:
           VITE_SHOW_USER_QUALITY_DIAGNOSTICS: "0"
         run: npm run test:e2e:core
 
+      - name: Check private-instance access dialog and session lock
+        working-directory: web
+        env:
+          PW_WORKERS: "1"
+          VITE_ENABLE_AUTH_GATE: "1"
+          VITE_ALLOW_LOCAL_AUTH_GATE: "1"
+          VITE_PRIVATE_INSTANCE_AUTH: "1"
+        run: npm run test:e2e -- auth-gate.spec.ts settings-api-guidance.spec.ts --grep "enabled auth gate|settings can lock the current access-token session"
+
       - name: Check ordinary-user surface isolation
         working-directory: web
         env:

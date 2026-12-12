@@ -257,33 +257,48 @@ function conversionPathKey(value: unknown) {
   return String(value || '').trim().replace(/\\/g, '/').toLowerCase()
 }
 
-function mergeActiveConversionProgress(files: LibraryFileItem[], activeTasks: ConvertActiveTask[]) {
+// Progress ticks belong to the active job. The library index changes only
+// when a file enters a new job or a stage relevant to actions and filters.
+export function mergeActiveConversionProgress(files: LibraryFileItem[], activeTasks: ConvertActiveTask[]) {
   if (!activeTasks.length) return files
   const byPath = new Map(activeTasks.map((task) => [conversionPathKey(task.pdf), task]))
   const byName = new Map(activeTasks.map((task) => [String(task.name || '').trim(), task]))
-  return files.map((item) => {
-    const task = byPath.get(conversionPathKey(item.path)) || byName.get(String(item.name || '').trim())
-    if (!task) return item
-    const runningPages = normalizedRunningPages(task.running_pages)
-    return {
+  let updated: LibraryFileItem[] | undefined
+  files.forEach((item, i) => {
+    const key = conversionPathKey(item.path)
+    const task = (key ? byPath.get(key) : undefined) || byName.get(String(item.name || '').trim())
+    if (!task) return
+    const stage = task.conversion_stage || 'converting'
+    const status = task.replace ? 'running_reconvert' : 'running'
+    if (item.task_state === 'running' && item.task_id === task.task_id && item.status === status
+        && item.conversion_stage === stage && item.category === 'pending'
+        && Boolean(item.replace_task) === Boolean(task.replace) && item.queue_pos === 0) return
+    updated ??= files.slice()
+    updated[i] = {
       ...item,
-      task_state: 'running' as const,
+      task_state: 'running',
       task_id: task.task_id,
-      status: task.replace ? 'running_reconvert' : 'running',
+      status,
       replace_task: Boolean(task.replace),
-      category: 'pending' as const,
+      category: 'pending',
       queue_pos: 0,
+      conversion_stage: stage,
       cur_page_done: Number(task.cur_page_done || 0),
       cur_page_total: Number(task.cur_page_total || 0),
       cur_page_msg: '',
-      conversion_stage: task.conversion_stage || 'converting',
-      running_pages: runningPages,
-      running_page_count: Math.max(
-        runningPages.length,
-        numberValue(task.running_page_count),
-      ),
+      running_pages: task.running_pages,
+      running_page_count: task.running_page_count,
     }
   })
+  return updated ?? files
+}
+
+export function activeConversionForFile(item: LibraryFileItem, tasks: ConvertActiveTask[] | undefined) {
+  if (item.task_state !== 'running' || !tasks?.length) return
+  if (item.task_id) return tasks.find((task) => task.task_id === item.task_id)
+  const key = conversionPathKey(item.path)
+  return tasks.find((task) => key && conversionPathKey(task.pdf) === key)
+    ?? tasks.find((task) => item.name && item.name === task.name)
 }
 
 let filesLoadRequestSeq = 0

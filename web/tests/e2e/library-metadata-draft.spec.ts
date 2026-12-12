@@ -1,3 +1,4 @@
+import { observePageRenders, profilePageStream } from './pageRenderCounter'
 import { expect, test, type Page, type Route } from '@playwright/test'
 import {
   installAppShellMocks,
@@ -414,4 +415,12 @@ test('dirty drawer mask close can continue editing without draft loss', async ({
   await unsavedDialog(page).getByRole('button', { name: '继续编辑', exact: true }).click()
   await expect(unsavedDialog(page)).toBeHidden()
   await expect(page.getByTestId('library-meta-note')).toHaveValue('Mask close keeps draft')
+})
+
+test('library stream updates render inside the progress display', async ({page}) => {
+  await installLibraryMetadataBackend(page)
+  await observePageRenders(page, 'LibraryPage')
+  await page.goto('/library')
+  await expect(page.getByTestId('library-file-row').first()).toBeVisible({ timeout: 15_000 })
+  await profilePageStream(page, 'library')
 })

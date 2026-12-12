@@ -1,0 +1,33 @@
+.kb-phase-metrics {
+  font-size: 12px;
+  line-height: 1.55;
+  margin: 8px 0 12px;
+  max-width: 100%;
+  overflow-x: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+.kb-phase-metrics table {
+  border-collapse: collapse;
+  width: 100%;
+  margin-bottom: 6px;
+}
+
+.kb-phase-metrics th,
+.kb-phase-metrics td {
+  padding: 5px 7px;
+  border-bottom: 1px solid color-mix(in srgb, currentColor 16%, transparent);
+  text-align: end;
+  white-space: nowrap;
+}
+
+.kb-phase-metrics caption,
+.kb-phase-metrics th:first-child {
+  text-align: start;
+  font-weight: 600;
+}
+
+.kb-phase-metrics small {
+  display: block;
+  font-size: inherit;
+}

@@ -114,14 +114,20 @@ async function installUserFacingBackend(routeAuthRequired = false) {
 }
 
 async function installPrivateAuthGateBackend() {
+  let unlocked = false
   return async function route(route: Route) {
     const url = new URL(route.request().url())
     const pathname = url.pathname.replace(/\/+$/, '')
+    if (pathname === '/api/auth/login') {
+      unlocked = true
+      await fulfillJson(route, { ok: true, required: true, configured: true, authenticated: true })
+      return
+    }
     if (pathname === '/api/auth/status') {
       await fulfillJson(route, {
         required: true,
         configured: true,
-        authenticated: false,
+        authenticated: unlocked,
         env: 'development',
         production: false,
       })
@@ -243,6 +249,21 @@ test('enabled auth gate shows readable Chinese private-instance copy', async ({ 
   await expect(page.getByRole('dialog')).toContainText('这个 Pi-zaya 实例已启用 API 访问保护。')
   await expect(page.getByTestId('auth-gate-token-help')).toContainText('这个私有实例已通过 KB_REQUIRE_AUTH=1 显式锁定')
   await expect(page.getByPlaceholder('输入访问令牌')).toHaveCount(1)
+  const dialog = page.getByRole('dialog', { name: '需要访问令牌' })
+  const token = dialog.getByLabel('输入访问令牌')
+  await expect(token).toBeFocused()
+  await expect(page.locator('.kb-auth-gate ~ [inert]').first()).toBeAttached()
+  for (const key of ['Shift+Tab', 'Tab', 'Escape']) {
+    await page.keyboard.press(key)
+    await expect.poll(() => dialog.evaluate(el => el.contains(document.activeElement))).toBe(true)
+  }
+  await expect(dialog).toBeVisible()
   await expect(page.getByRole('dialog')).not.toContainText('\u95c7')
   await expect(page.getByRole('dialog')).not.toContainText('\u6769')
+  await token.fill('keyboard-test-token')
+  await token.press('Enter')
+  await expect(dialog).toHaveCount(0)
+  const search = page.getByPlaceholder('搜索项目或会话')
+  await search.focus()
+  await expect(search).toBeFocused()
 })

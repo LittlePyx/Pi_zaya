@@ -26,8 +26,8 @@ import type {
   LibraryResearchQaRerunResponse,
 } from '../api/library'
 import { libraryApi } from '../api/library'
-import type { ReferenceSyncStats } from '../api/references'
 import { useChatStore } from '../stores/chatStore'
+import { useShallow } from 'zustand/react/shallow'
 import { useLibraryStore } from '../stores/libraryStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { useOnboardingStore } from '../stores/onboardingStore'
@@ -36,7 +36,6 @@ import { useT } from '../i18n'
 import {
   WorkbenchMetricStrip,
   type WorkbenchMetricItem,
-  type WorkbenchTone,
 } from '../components/library/WorkbenchPrimitives'
 import { LibraryBatchMetadataDrawer } from './library/LibraryBatchMetadataDrawer'
 import { LibraryBatchSelectionBar } from './library/LibraryBatchSelectionBar'
@@ -62,8 +61,7 @@ import { LibraryUploadDraftWorkbench } from './library/LibraryUploadDraftWorkben
 import { LibraryProcessControls } from './library/LibraryProcessControls'
 import { LibraryRenameWorkbench } from './library/LibraryRenameWorkbench'
 import { LibraryLegacyConvertCard } from './library/LibraryLegacyConvertCard'
-import { LibraryRefSyncCard } from './library/LibraryRefSyncCard'
-import { LibraryStickyStatus } from './library/LibraryStickyStatus'
+import { LiveLibraryProgress, LiveReferenceSync } from './library/LiveLibraryProgress'
 import { LibraryFileRow } from './library/LibraryFileRow'
 import { LibraryFileList } from './library/LibraryFileList'
 import {
@@ -113,16 +111,10 @@ import { createOnboardingSamplePdf } from '../utils/onboardingSamplePdf'
 import {
   conversionQualityStatus,
   conversionSourceReadiness,
-  conversionStageLabel,
-  conversionTaskFraction,
-  derivePageProgress,
-  formatSeconds,
   hasConversionQualityIssue,
   loadQualityRepairHistory,
   normalizeTextList,
   normalizeTextValue,
-  numericStat,
-  runningPagesLabel,
   saveResearchQaReplayFailureCase,
   stripKnownSourceExt,
   type QualityRepairHistoryRecord,
@@ -131,7 +123,6 @@ import {
 const { Text } = Typography
 const RENAME_PAGE_SIZE = 6
 const UPLOAD_DRAFT_PAGE_SIZE = 8
-const EMPTY_REF_SYNC_STATS: ReferenceSyncStats = {}
 const INTERNAL_ROUTES_ENABLED = import.meta.env.VITE_ENABLE_INTERNAL_ROUTES === '1'
 const QUALITY_DIAGNOSTICS_VISIBLE = qualityDiagnosticsVisible()
 const QUALITY_STATUS_VISIBLE = qualityStatusVisible()
@@ -162,7 +153,31 @@ function readingStatusLabel(value: string, S_?: Record<string, string>) {
 
 export default function LibraryPage() {
   const S = useT()
-  const store = useLibraryStore()
+  const store = useLibraryStore(useShallow((state) => ({
+    converting: state.converting,
+    loadFiles: state.loadFiles,
+    loadQualityOverview: state.loadQualityOverview,
+    reindex: state.reindex,
+    startProgressStream: state.startProgressStream,
+    files: state.files,
+    qualityOverview: state.qualityOverview,
+    repairQuality: state.repairQuality,
+    stopProgressStream: state.stopProgressStream,
+    stopRefSyncStream: state.stopRefSyncStream,
+    convertPending: state.convertPending,
+    convert: state.convert,
+    cancelConversionTask: state.cancelConversionTask,
+    resumeConversionTask: state.resumeConversionTask,
+    resumeAllConversions: state.resumeAllConversions,
+    deleteFile: state.deleteFile,
+    startReferenceSync: state.startReferenceSync,
+    openFile: state.openFile,
+    fileCounts: state.fileCounts,
+    recoverableCount: state.recoverableCount,
+    cancelConvert: state.cancelConvert,
+    conversionPersistenceError: state.conversionPersistenceError,
+    syncRunning: Boolean(state.refSync?.running),
+  })))
   const createPaperGuideConversation = useChatStore((s) => s.createPaperGuideConversation)
   const nav = useNavigate()
   const location = useLocation()
@@ -212,7 +227,7 @@ export default function LibraryPage() {
     updatePdfDirDraft,
   } = useLibraryDirectoryActions({ S, scope })
 
-  const uploadLocked = store.converting || Boolean(store.refSync?.running)
+  const uploadLocked = store.converting || store.syncRunning
   const textModelReady = !settingsLoaded
     || (hasTextApiKey && llmReadiness?.providers.text?.severity !== 'error')
   const openApiSettings = useCallback(() => {
@@ -537,179 +552,6 @@ export default function LibraryPage() {
     () => qualityReportRecommendations.map((item) => item.name).filter(Boolean),
     [qualityReportRecommendations],
   )
-  const convertPercent = useMemo(() => {
-    if (!store.progress || store.progress.total <= 0) return 0
-    const tasks = Array.isArray(store.progress.activeTasks) ? store.progress.activeTasks : []
-    let activeFraction = 0
-    if (tasks.length > 0) {
-      for (const task of tasks) {
-        const taskProgress = derivePageProgress(task.cur_page_done, task.cur_page_total, task.cur_page_msg)
-        activeFraction += conversionTaskFraction(
-          task.conversion_stage,
-          taskProgress.done,
-          taskProgress.total,
-        )
-      }
-    } else {
-      const fallback = derivePageProgress(
-        store.progress.curPageDone,
-        store.progress.curPageTotal,
-        store.progress.curPageMsg,
-      )
-      if (fallback.total > 0) {
-        activeFraction = conversionTaskFraction(
-          store.progress.conversionStage,
-          fallback.done,
-          fallback.total,
-        )
-      }
-    }
-    const rawPercent = Math.min(100, Math.round(((store.progress.completed + activeFraction) / Math.max(1, store.progress.total)) * 100))
-    const stillRunning = store.progress.completed < store.progress.total
-      && (
-        Number(store.progress.activeCount || 0) > 0
-        || tasks.length > 0
-        || Boolean(String(store.progress.current || '').trim())
-      )
-    return stillRunning ? Math.min(rawPercent, 99) : rawPercent
-  }, [store.progress])
-  const convertPageProgress = useMemo(() => (
-    derivePageProgress(
-      Number(store.progress?.curPageDone || 0),
-      Number(store.progress?.curPageTotal || 0),
-      String(store.progress?.curPageMsg || ''),
-    )
-  ), [store.progress])
-  const convertPagePercent = useMemo(
-    () => (convertPageProgress.total > 0
-      ? Math.round((convertPageProgress.done / Math.max(1, convertPageProgress.total)) * 100)
-      : 0),
-    [convertPageProgress],
-  )
-  const convertActiveSummary = useMemo(() => {
-    const tasks = Array.isArray(store.progress?.activeTasks) ? store.progress.activeTasks : []
-    if (!tasks.length) return ''
-    const names = tasks.map((task) => String(task.name || '').trim()).filter(Boolean)
-    if (!names.length) return ''
-    const preview = names.slice(0, 3).join('\u3001')
-    const suffix = names.length > 3 ? ' ...' : ''
-    return `\u5e76\u884c\u4e2d ${tasks.length} \u7bc7\uff1a${preview}${suffix}`
-  }, [store.progress])
-  const convertStageLabel = useMemo(
-    () => conversionStageLabel(String(store.progress?.conversionStage || ''), S),
-    [store.progress, S],
-  )
-  const convertRunningPagesLabel = useMemo(
-    () => runningPagesLabel(
-      String(store.progress?.conversionStage || ''),
-      store.progress?.runningPages,
-      Number(store.progress?.runningPageCount || 0),
-      Number(store.progress?.curPageTotal || 0),
-      S,
-    ),
-    [store.progress, S],
-  )
-  const refSyncPercent = useMemo(
-    () => (store.refSync && store.refSync.docsTotal > 0
-      ? Math.round((store.refSync.docsDone / Math.max(1, store.refSync.docsTotal)) * 100)
-      : 0),
-    [store.refSync],
-  )
-  const refSyncStats = useMemo(() => store.refSync?.stats || EMPTY_REF_SYNC_STATS, [store.refSync?.stats])
-  const refSyncMetricItems = useMemo<WorkbenchMetricItem[]>(() => {
-    const refsTotal = numericStat(refSyncStats, 'refs_total')
-    const docsTotal = store.refSync?.docsTotal ?? numericStat(refSyncStats, 'docs_total')
-    const docsDone = store.refSync?.docsDone ?? numericStat(refSyncStats, 'docs_indexed')
-    const statusReady = numericStat(refSyncStats, 'refs_metadata_status_complete')
-      + numericStat(refSyncStats, 'refs_metadata_status_crossref_enriched')
-      + numericStat(refSyncStats, 'refs_metadata_status_bibliographic_ready')
-      + numericStat(refSyncStats, 'refs_metadata_status_non_article_source_ok')
-      + numericStat(refSyncStats, 'refs_metadata_status_no_doi_expected')
-    const metadataReady = Math.max(numericStat(refSyncStats, 'refs_metadata_user_ready'), statusReady, numericStat(refSyncStats, 'refs_metadata_ready'))
-    const network = numericStat(refSyncStats, 'crossref_network_attempts')
-    const elapsed = numericStat(refSyncStats, 'elapsed_s')
-    return [
-      { key: 'docs', label: S.lib_refsync_metric_docs, value: `${docsDone}/${docsTotal || 0}`, tone: 'good' },
-      { key: 'refs', label: S.lib_refsync_metric_refs, value: refsTotal, tone: 'good' },
-      { key: 'ready', label: S.lib_refsync_metric_ready, value: `${metadataReady}/${refsTotal}`, tone: 'info' },
-      { key: 'network_elapsed', label: S.lib_refsync_metric_network_elapsed, value: `${network} / ${formatSeconds(elapsed)}`, tone: 'info' },
-    ]
-  }, [S, refSyncStats, store.refSync?.docsDone, store.refSync?.docsTotal])
-  const refSyncQueueItems = useMemo<WorkbenchMetricItem[]>(() => {
-    const onlineReady = Math.max(numericStat(refSyncStats, 'refs_crossref_ok'), numericStat(refSyncStats, 'refs_metadata_status_crossref_enriched'))
-    const webSource = numericStat(refSyncStats, 'refs_web_source_ok')
-    const nonArticle = numericStat(refSyncStats, 'refs_action_non_article_ok')
-      || (numericStat(refSyncStats, 'refs_metadata_status_non_article_source_ok')
-        + numericStat(refSyncStats, 'refs_metadata_status_no_doi_expected'))
-    const manualRepair = numericStat(refSyncStats, 'refs_action_source_repair')
-      || (numericStat(refSyncStats, 'refs_missing_reason_truncated_reference')
-        + numericStat(refSyncStats, 'refs_missing_reason_low_confidence_match'))
-    return [
-      { key: 'online_ready', label: S.lib_refsync_metric_online_ready, value: onlineReady, tone: onlineReady > 0 ? 'good' : 'info' },
-      { key: 'web_source', label: S.lib_refsync_metric_web_source, value: webSource, tone: webSource > 0 ? 'good' : 'info' },
-      { key: 'non_article', label: S.lib_refsync_metric_non_article, value: nonArticle, tone: nonArticle > 0 ? 'good' : 'info' },
-      { key: 'manual_repair', label: S.lib_refsync_metric_manual_repair, value: manualRepair, tone: manualRepair > 0 ? 'warn' : 'good' },
-    ]
-  }, [S, refSyncStats])
-  const refSyncDisplayMessage = useMemo(() => {
-    if (!store.refSync) return S.lib_refsync_waiting
-    if (store.refSync.current) {
-      return S.lib_refsync_current.replace('{current}', store.refSync.current)
-    }
-    const refsTotal = numericStat(refSyncStats, 'refs_total')
-    if (store.refSync.status === 'done' && refsTotal > 0) {
-      const statusReady = numericStat(refSyncStats, 'refs_metadata_status_complete')
-        + numericStat(refSyncStats, 'refs_metadata_status_crossref_enriched')
-        + numericStat(refSyncStats, 'refs_metadata_status_bibliographic_ready')
-        + numericStat(refSyncStats, 'refs_metadata_status_non_article_source_ok')
-        + numericStat(refSyncStats, 'refs_metadata_status_no_doi_expected')
-      const metadataReady = Math.max(numericStat(refSyncStats, 'refs_metadata_user_ready'), statusReady, numericStat(refSyncStats, 'refs_metadata_ready'))
-      const onlineReady = Math.max(numericStat(refSyncStats, 'refs_crossref_ok'), numericStat(refSyncStats, 'refs_metadata_status_crossref_enriched'))
-      const webSource = numericStat(refSyncStats, 'refs_web_source_ok')
-      const nonArticle = numericStat(refSyncStats, 'refs_action_non_article_ok')
-        || (numericStat(refSyncStats, 'refs_metadata_status_non_article_source_ok')
-          + numericStat(refSyncStats, 'refs_metadata_status_no_doi_expected'))
-      const manualRepair = numericStat(refSyncStats, 'refs_action_source_repair')
-        || (numericStat(refSyncStats, 'refs_missing_reason_truncated_reference')
-          + numericStat(refSyncStats, 'refs_missing_reason_low_confidence_match'))
-      return S.lib_refsync_done_summary
-        .replace('{ready}', String(metadataReady))
-        .replace('{refsTotal}', String(refsTotal))
-        .replace('{onlineReady}', String(onlineReady))
-        .replace('{webSource}', String(webSource))
-        .replace('{nonArticle}', String(nonArticle))
-        .replace('{manualRepair}', String(manualRepair))
-    }
-    return store.refSync.message || S.lib_refsync_waiting
-  }, [S, refSyncStats, store.refSync])
-  const refSyncMetaText = useMemo(() => {
-    if (!store.refSync) return ''
-    return S.lib_refsync_hint
-      .replace('{docsDone}', String(store.refSync.docsDone))
-      .replace('{docsTotal}', String(store.refSync.docsTotal ?? numericStat(refSyncStats, 'docs_total')))
-      .replace('{refsTotal}', String(numericStat(refSyncStats, 'refs_total')))
-  }, [S, refSyncStats, store.refSync])
-  const showRefSyncCard = Boolean(store.refSync && (
-    store.refSync.running
-    || store.refSync.status === 'done'
-    || store.refSync.status === 'error'
-    || Boolean(store.refSync.error)
-  ))
-  const refSyncStatusTone: WorkbenchTone = store.refSync?.running
-    ? 'processing'
-    : store.refSync?.status === 'error'
-      ? 'danger'
-      : store.refSync?.status === 'done'
-        ? 'good'
-        : 'neutral'
-  const refSyncStatusLabel = store.refSync?.running
-    ? S.lib_refsync_running
-    : store.refSync?.status === 'done'
-      ? S.run_ok
-      : store.refSync?.status === 'error'
-        ? S.lib_draft_error
-        : S.lib_refsync_idle
-
   const {
     batchDraft,
     batchDrawerOpen,
@@ -796,8 +638,9 @@ export default function LibraryPage() {
 
   useEffect(() => {
     void store.loadFiles(scope)
-    if (store.converting && !store.sseController) store.startProgressStream()
-    if (!store.refSyncController) store.startRefSyncStream()
+    const live = useLibraryStore.getState()
+    if (live.converting && !live.sseController) live.startProgressStream()
+    if (!live.refSyncController) live.startRefSyncStream()
     return () => {
       store.stopProgressStream()
       store.stopRefSyncStream()
@@ -1687,25 +1530,7 @@ export default function LibraryPage() {
       {preparationWorkbench}
       {uploadWorkbenchCard}
 
-      <LibraryStickyStatus
-        convertRunning={store.converting}
-        convertProgress={store.progress}
-        convertTitle={store.progress ? S.lib_convert_progress.replace('{done}', String(store.progress.completed)).replace('{total}', String(store.progress.total)) : ''}
-        convertActiveSummary={convertActiveSummary}
-        convertStageLabel={convertStageLabel}
-        convertPageLabel={S.lib_convert_page_progress}
-        convertRunningPagesLabel={convertRunningPagesLabel}
-        convertPageProgress={convertPageProgress}
-        convertPercent={convertPercent}
-        convertPagePercent={convertPagePercent}
-        stopLabel={S.lib_btn_stop_all}
-        refSyncRunning={Boolean(store.refSync?.running)}
-        refSyncTitle={S.lib_refsync_title}
-        refSyncMessage={refSyncDisplayMessage}
-        refSyncPercent={refSyncPercent}
-        refSyncRunningLabel={S.lib_refsync_running}
-        onStopConvert={store.cancelConvert}
-      />
+      <LiveLibraryProgress />
 
       {advancedLibraryToolsVisible ? <LibraryLegacyConvertCard
         S={S}
@@ -1736,22 +1561,7 @@ export default function LibraryPage() {
         onStopConvert={store.cancelConvert}
       /> : null}
 
-      {advancedLibraryToolsVisible && showRefSyncCard && store.refSync ? (
-        <LibraryRefSyncCard
-          title={S.lib_card_refsync}
-          message={refSyncDisplayMessage}
-          metaText={refSyncMetaText}
-          statusLabel={refSyncStatusLabel}
-          statusTone={refSyncStatusTone}
-          percent={refSyncPercent}
-          docsTotal={store.refSync.docsTotal}
-          running={store.refSync.running}
-          status={store.refSync.status}
-          metricItems={refSyncMetricItems}
-          queueItems={refSyncQueueItems}
-          error={store.refSync.error}
-        />
-      ) : null}
+      {advancedLibraryToolsVisible ? <LiveReferenceSync /> : null}
 
       {advancedLibraryToolsVisible && QUALITY_DIAGNOSTICS_VISIBLE && (qualityReportStats.converted > 0 || qualityReportStats.assessed > 0) ? (
         <LibraryQualityCenter

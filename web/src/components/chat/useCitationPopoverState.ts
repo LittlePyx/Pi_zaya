@@ -16,6 +16,15 @@ export interface CitationPopoverPoint {
   y: number
 }
 
+export function citationOpenPoint(event: { clientX: number; clientY: number; currentTarget?: EventTarget | null }): CitationPopoverPoint {
+  if (Number.isFinite(event.clientX) && Number.isFinite(event.clientY) && (event.clientX || event.clientY)) {
+    return { x: event.clientX, y: event.clientY }
+  }
+  const target = event.currentTarget instanceof Element ? event.currentTarget : document.activeElement
+  const rect = target?.getBoundingClientRect()
+  return { x: rect?.left ?? 0, y: rect?.bottom ?? 0 }
+}
+
 export interface CitationPopoverOpenOptions {
   guideLoading?: boolean
   loading?: boolean

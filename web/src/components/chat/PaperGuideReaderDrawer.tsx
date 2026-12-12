@@ -165,6 +165,7 @@ export function PaperGuideReaderDrawer({
     close: closeReaderCitationPopover,
     detail: citationPopoverDetail,
     loading: citationPopoverLoading,
+    pinned: citationPopoverPinned,
     position: citationPopoverPos,
     showCitation: showReaderCitation,
   } = useReaderCitationPopover()
@@ -1109,6 +1110,7 @@ export function PaperGuideReaderDrawer({
     >
       {panel}
       <CitationPopover
+        pinned={citationPopoverPinned}
         detail={citationPopoverDetail}
         position={citationPopoverPos}
         loading={citationPopoverLoading}
