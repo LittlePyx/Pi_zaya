@@ -151,6 +151,8 @@ def test_offline_multi_question_can_display_a_later_measurement_at_its_own_index
     cn = tools._fallback_grounded_answer("sensor 如何测试？frame rate 是多少？", hits)
     assert "本次展示 5 条候选中的 4 条" in cn and "保留本次结果" in cn
     assert not any("分项检索" in part for part in split_answer_claims(cn))
+    assert split_answer_claims(cn.splitlines()[-1]) == []
+    assert split_answer_claims(answer.splitlines()[-1]) == []
     assert "showing" not in tools._fallback_grounded_answer(query, hits[:3])
     assert all(f"[{i}]" in answer for i in (1, 2, 3))
     assert len(answer.split("\n- ")) == 5 and hits == before

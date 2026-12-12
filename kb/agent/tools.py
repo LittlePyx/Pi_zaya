@@ -907,10 +907,10 @@ def _fallback_grounded_answer(
             and any(_hit_meta(hit).get("local_evidence_excerpt") for _, hit in selected_hits)
             and excerpt_relevance(query) is not None):
         if prefer_zh:
-            lines.append(f"摘录可能遗漏条件。请保留本次结果，分项补查缺失条件，并点击角标核对原页（本次展示 {len(hits)} 条候选中的 {displayed} 条）。")
+            lines.append(f"如需核对全部条件，可保留本次结果，分项检索遗漏的条件，再点击角标查看原页（本次展示 {len(hits)} 条候选中的 {displayed} 条）。")
         else:
             lines.append(
-                "These excerpts may omit conditions. Keep these results, search for missing details separately and open the cited pages "
+                "To verify all conditions, keep these results, search for missing details separately and open the cited pages "
                 f"(showing {displayed} of {len(hits)} retrieved passages)."
             )
     return "\n".join(lines).strip()
