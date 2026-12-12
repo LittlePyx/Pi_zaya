@@ -1,0 +1,398 @@
+{
+  "version": 1,
+  "sources": {
+    "1512.03385": {
+      "sha256": "1e0651b6810ecba34a3dbc5b5b0209226f889004607c1f203540a48d64e5a93a",
+      "pages": 12,
+      "url": "https://arxiv.org/abs/1512.03385"
+    },
+    "2010.11929": {
+      "sha256": "8ce7b83971a14508ca711a27c875c9b6914c4f6767cf3150fb1ca6c07aa056d6",
+      "pages": 22,
+      "url": "https://arxiv.org/abs/2010.11929"
+    },
+    "2103.14030": {
+      "sha256": "dfdc7631fe2a35bb5892080b9c0eeadc4432d55cf1856f84bc88802efa877a7c",
+      "pages": 14,
+      "url": "https://arxiv.org/abs/2103.14030"
+    },
+    "2201.03545": {
+      "sha256": "1fde2340370d0eb8045bda97fc94da7adb2a7abe8e6ded1a473d22475b945e1a",
+      "pages": 15,
+      "url": "https://arxiv.org/abs/2201.03545"
+    }
+  },
+  "cases": [
+    {
+      "id": "residual_shortcut",
+      "split": "validation",
+      "query": "In ResNet, when does a shortcut need a linear projection? How does the ImageNet network turn its output into class scores?",
+      "groups": [
+        {
+          "paper": "1512.03385",
+          "page": 3,
+          "terms": [
+            "projection",
+            "shortcut",
+            "dimensions"
+          ]
+        },
+        {
+          "paper": "1512.03385",
+          "page": 3,
+          "terms": [
+            "average pooling",
+            "1000",
+            "softmax"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "residual_schedule",
+      "split": "validation",
+      "query": "ResNet 的 ImageNet 训练用多大的 SGD mini-batch？学习率在什么条件下衰减？CIFAR-10 训练在哪些迭代步降低学习率？",
+      "groups": [
+        {
+          "paper": "1512.03385",
+          "page": 4,
+          "terms": [
+            "SGD",
+            "256",
+            "mini-batch"
+          ]
+        },
+        {
+          "paper": "1512.03385",
+          "page": 4,
+          "terms": [
+            "learning rate",
+            "0.1",
+            "plateaus"
+          ]
+        },
+        {
+          "paper": "1512.03385",
+          "page": 7,
+          "terms": [
+            "32k",
+            "48k",
+            "64k"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vit_position",
+      "split": "validation",
+      "query": "ViT 怎样给 patch embeddings 加入位置信息？用更高分辨率 fine-tuning 时，patch size 是否改变？原有位置向量怎样调整？",
+      "groups": [
+        {
+          "paper": "2010.11929",
+          "page": 3,
+          "terms": [
+            "learnable",
+            "1D",
+            "position embeddings"
+          ]
+        },
+        {
+          "paper": "2010.11929",
+          "page": 4,
+          "terms": [
+            "patch size",
+            "sequence length"
+          ]
+        },
+        {
+          "paper": "2010.11929",
+          "page": 4,
+          "terms": [
+            "interpolation",
+            "position embeddings"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "vit_transfer",
+      "split": "validation",
+      "query": "Which optimizer and weight decay did Vision Transformer use for pretraining? How did the optimizer and batch size change for fine-tuning?",
+      "groups": [
+        {
+          "paper": "2010.11929",
+          "page": 5,
+          "terms": [
+            "Adam",
+            "4096",
+            "0.1"
+          ]
+        },
+        {
+          "paper": "2010.11929",
+          "page": 5,
+          "terms": [
+            "SGD",
+            "momentum",
+            "512"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "swin_patches",
+      "split": "validation",
+      "query": "Swin Transformer 的输入 patch size 和 feature dimension 各是多少？第一次 patch merging 怎么处理相邻 patch？",
+      "groups": [
+        {
+          "paper": "2103.14030",
+          "page": 3,
+          "terms": [
+            "patch size",
+            "48"
+          ]
+        },
+        {
+          "paper": "2103.14030",
+          "page": 3,
+          "terms": [
+            "patch merging",
+            "neighboring",
+            "4C"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "swin_shift",
+      "split": "validation",
+      "query": "In Swin Transformer, which way are the windows cyclically shifted? Why is a mask required? What window size is used by default?",
+      "groups": [
+        {
+          "paper": "2103.14030",
+          "page": 5,
+          "terms": [
+            "cyclic-shifting",
+            "top-left"
+          ]
+        },
+        {
+          "paper": "2103.14030",
+          "page": 5,
+          "terms": [
+            "masking",
+            "sub-window"
+          ]
+        },
+        {
+          "paper": "2103.14030",
+          "page": 5,
+          "terms": [
+            "window size",
+            "7",
+            "default"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "convnext_kernel",
+      "split": "validation",
+      "query": "What convolution replaces the stem when modernizing ResNet in ConvNeXt? At what kernel size do gains saturate? How is spatial downsampling performed between stages?",
+      "groups": [
+        {
+          "paper": "2201.03545",
+          "page": 4,
+          "terms": [
+            "patchify",
+            "stride 4"
+          ]
+        },
+        {
+          "paper": "2201.03545",
+          "page": 5,
+          "terms": [
+            "saturation",
+            "7×7"
+          ]
+        },
+        {
+          "paper": "2201.03545",
+          "page": 6,
+          "terms": [
+            "stride 2",
+            "spatial downsampling"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "convnext_training",
+      "split": "validation",
+      "query": "ConvNeXt 的 ImageNet 训练中 AdamW 用多少个 epoch？批量大小和 weight decay 分别是多少？Layer Scale 如何初始化？",
+      "groups": [
+        {
+          "paper": "2201.03545",
+          "page": 6,
+          "terms": [
+            "AdamW",
+            "300",
+            "4e-3"
+          ]
+        },
+        {
+          "paper": "2201.03545",
+          "page": 6,
+          "terms": [
+            "batch size",
+            "4096",
+            "0.05"
+          ]
+        },
+        {
+          "paper": "2201.03545",
+          "page": 6,
+          "terms": [
+            "layer scale",
+            "1e-6"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "stage_compare",
+      "split": "validation",
+      "query": "Compare spatial grouping in Swin and ConvNeXt. How does Swin merge feature channels? What does ConvNeXt do to stabilize training when the resolution changes?",
+      "groups": [
+        {
+          "paper": "2103.14030",
+          "page": 3,
+          "terms": [
+            "patch merging",
+            "4C"
+          ]
+        },
+        {
+          "paper": "2201.03545",
+          "page": 6,
+          "terms": [
+            "normalization",
+            "spatial resolution"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "optimizer_compare",
+      "split": "validation",
+      "query": "ResNet 训练时的 momentum 和 weight decay 是多少？ConvNeXt 用的 weight decay 和 batch size 是多少？",
+      "groups": [
+        {
+          "paper": "1512.03385",
+          "page": 4,
+          "terms": [
+            "momentum",
+            "0.9",
+            "0.0001"
+          ]
+        },
+        {
+          "paper": "2201.03545",
+          "page": 6,
+          "terms": [
+            "batch size",
+            "4096",
+            "0.05"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "warmup_compare",
+      "split": "validation",
+      "query": "Compare learning rate schedules. How does ViT warm up and decay during pretraining? How many warm-up epochs are used for Swin Transformer on ImageNet-1K?",
+      "groups": [
+        {
+          "paper": "2010.11929",
+          "page": 5,
+          "terms": [
+            "linear",
+            "warmup",
+            "decay"
+          ]
+        },
+        {
+          "paper": "2103.14030",
+          "page": 5,
+          "terms": [
+            "cosine",
+            "20",
+            "warm-up"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "scale_compare",
+      "split": "validation",
+      "query": "What ImageNet test error did the ResNet ensemble achieve? Which input sizes does the ViT-L/16 notation encode, and what is the default window size in Swin?",
+      "groups": [
+        {
+          "paper": "1512.03385",
+          "page": 1,
+          "terms": [
+            "3.57%",
+            "ensemble"
+          ]
+        },
+        {
+          "paper": "2010.11929",
+          "page": 5,
+          "terms": [
+            "ViT-L/16",
+            "16×16"
+          ]
+        },
+        {
+          "paper": "2103.14030",
+          "page": 5,
+          "terms": [
+            "window size",
+            "default",
+            "7"
+          ]
+        }
+      ]
+    }
+  ],
+  "contrasts": [
+    {
+      "paper": "1512.03385",
+      "page": 1,
+      "locate": "ensemble",
+      "original": "3.57%",
+      "changed": "5.37%"
+    },
+    {
+      "paper": "2010.11929",
+      "page": 5,
+      "locate": "SGD",
+      "original": "512",
+      "changed": "256"
+    },
+    {
+      "paper": "2103.14030",
+      "page": 5,
+      "locate": "by default",
+      "original": "M = 7",
+      "changed": "M = 9"
+    },
+    {
+      "paper": "2201.03545",
+      "page": 6,
+      "locate": "AdamW",
+      "original": "300 epochs",
+      "changed": "100 epochs"
+    }
+  ]
+}

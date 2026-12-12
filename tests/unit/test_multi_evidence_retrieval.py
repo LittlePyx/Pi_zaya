@@ -5,7 +5,7 @@ import copy
 import pytest
 
 from kb.multi_evidence_retrieval import diversify_evidence, search_hits_with_fallback
-from tools.research_qa.audit_multi_evidence import OPTICS_FIXTURE, _pages, covers, load_plan
+from tools.research_qa.audit_multi_evidence import OPTICS_FIXTURE, VISION_FIXTURE, _pages, covers, load_plan
 
 
 def _hit(i: int, text: str, source: str = "a.md", page: int = 1) -> dict:
@@ -92,6 +92,17 @@ def test_optics_controls_have_separate_sources_and_only_validation_tasks():
     assert sum(len(row["groups"]) for row in optics["cases"]) == 39
     assert all(row["split"] == "validation" for row in optics["cases"])
     assert {row["paper"] for row in optics["contrasts"]} == set(optics["sources"])
+
+
+def test_vision_transfer_collection_is_disjoint_and_includes_cross_paper_questions():
+    vision = load_plan(VISION_FIXTURE)
+    assert len(vision["sources"]) == 4
+    assert set(vision["sources"]).isdisjoint(set(load_plan()["sources"]) | set(load_plan(OPTICS_FIXTURE)["sources"]))
+    assert len(vision["cases"]) == 12
+    assert sum(len(row["groups"]) for row in vision["cases"]) == 30
+    assert sum(len({g["paper"] for g in c["groups"]}) > 1 for c in vision["cases"]) == 4
+    assert all(row["split"] == "validation" for row in vision["cases"])
+    assert {row["paper"] for row in vision["contrasts"]} == set(vision["sources"])
 
 
 def test_offline_preview_prioritizes_an_answer_in_one_real_sentence():

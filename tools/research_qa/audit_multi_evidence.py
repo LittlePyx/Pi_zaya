@@ -28,6 +28,8 @@ from kb.store import save_docs_index, write_doc_chunks
 
 FIXTURE = ROOT / "docs" / "multi_evidence_reading_tasks_v1.json"
 OPTICS_FIXTURE = FIXTURE.with_name("multi_evidence_optics_tasks_v1.json")
+VISION_FIXTURE = FIXTURE.with_name("multi_evidence_vision_tasks_v1.json")
+COLLECTIONS = {"reading": FIXTURE, "optics": OPTICS_FIXTURE, "vision": VISION_FIXTURE}
 
 
 def load_plan(fixture: Path = FIXTURE) -> dict:
@@ -185,13 +187,13 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pdf-dir", required=True, type=Path)
     parser.add_argument("--split", default="all", choices=("development", "validation", "all"))
-    parser.add_argument("--collection", choices=("reading", "optics"), default="reading")
+    parser.add_argument("--collection", choices=tuple(COLLECTIONS), default="reading")
     parser.add_argument("--ranks", action="store_true", help="Report first hit per group, null if absent from top 10")
     parser.add_argument("--offline-turns", action="store_true", help="Also check visible key-free excerpts and citation slots")
     parser.add_argument("--validate-only", action="store_true")
     args = parser.parse_args()
     os.environ.pop("KB_LOCAL_OBSERVABILITY_PATH", None)
-    fixture = OPTICS_FIXTURE if args.collection == "optics" else FIXTURE
+    fixture = COLLECTIONS[args.collection]
     result = evaluate(args.pdf_dir, split=args.split, validate_only=args.validate_only,
                       fixture=fixture, show_ranks=args.ranks, offline_turns=args.offline_turns)
     print(json.dumps(result, indent=2))
