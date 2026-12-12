@@ -6,6 +6,7 @@ import re
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.multi_evidence_retrieval import excerpt_relevance
+from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import literal_term_pattern
 
 # Look behind the whitespace for the abbreviation including its dot. The match includes the
@@ -45,6 +46,7 @@ def prepare_local_passages(
     terms = {t for t in evidence_alignment_tokens(" ".join([query, *variants, *aliases]))
              if len(t) >= 3 and t not in _STOP}
     relevance = None if exact_lookup else excerpt_relevance(query)
+    seen: dict[str, set[str]] = {}
     matched = []
     result = []
     for hit in hits:
@@ -54,8 +56,10 @@ def prepare_local_passages(
             if any(p.search(str(meta["citation_plan_evidence_quote"])) for t, p in phrases.items() if t in focus):
                 matched.append(hit)
             continue
-        best = (0, 0, 0, 0)
-        chosen = None
+        source = source_path_key(meta.get("source_path"))
+        earlier = seen.get(source)
+        best = alternate_score = (0, 0, 0, 0)
+        chosen = alternate = None
         body = passage_body(str(hit.get("text") or ""))
         for sentence in SENTENCE_SPLIT.split(body):
             sentence = sentence.strip()
@@ -67,17 +71,29 @@ def prepare_local_passages(
             overlap = terms & evidence_alignment_tokens(sentence)
             if not exact and not overlap:
                 continue
-            local_score = len(overlap) + (relevance(sentence) if relevance else 0)
+            focus_score = relevance(sentence) if relevance else 0
+            local_score = len(overlap) + focus_score
             score = (int(bool(direct)), len(exact), local_score, -abs(len(sentence) - 145))
-            if score <= best:
+            consider_alternate = earlier and focus_score >= 2 and score > alternate_score
+            if score <= best and not consider_alternate:
                 continue
-            best = score
             offset = min(direct or exact.values()) if exact else min((low.index(t) for t in overlap if t in low), default=0)
             quote, left, right = _preview(sentence, offset)
-            chosen = {**meta, "local_evidence_excerpt": quote, "excerpt_left_clipped": left, "excerpt_right_clipped": right}
+            candidate = {**meta, "local_evidence_excerpt": quote, "excerpt_left_clipped": left, "excerpt_right_clipped": right}
+            if score > best:
+                best, chosen = score, candidate
+            if consider_alternate and " ".join(quote.split()) not in earlier:
+                alternate_score, alternate = score, candidate
+        # For overlapping chunks keep the strongest result unless it repeats
+        # an earlier quote and another sentence meets the same phrase tier.
+        if (chosen and earlier and " ".join(chosen["local_evidence_excerpt"].split()) in earlier
+                and alternate and best[:2] == alternate_score[:2]):
+            chosen = alternate
         if chosen and best[0]:
             chosen["local_phrase_match"] = True
             matched.append({**hit, "meta": chosen})
+        if chosen and source and relevance:
+            seen.setdefault(source, set()).add(" ".join(chosen["local_evidence_excerpt"].split()))
         result.append({**hit, "meta": chosen} if chosen else hit)
     # A whole-query glossary lookup needs the queried concept, not a loose
     # match on one word of its translation. Keep the normal ranking otherwise.

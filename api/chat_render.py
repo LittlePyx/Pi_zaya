@@ -26,6 +26,7 @@ from api.message_render_contract import (
     transform_markdown_outside_code,
 )
 from api.citation_display_registry import remap_system_a_citations_for_display
+from api.local_evidence_render import render_local_excerpts
 from api.citation_marker_integrity import has_bound_local_citation, reconcile_blocked_message, reconcile_render_packet, reconcile_render_projections
 from api.deps import load_prefs
 from api.reference_card_quality import attach_refs_pack_polish_contract
@@ -13615,17 +13616,10 @@ def _should_link_inpaper_citations_for_message(
     raw = str(content or "")
     if not raw:
         return False
-    if _message_intent_family(rec) == "citation_lookup":
-        return True
-    if _message_answer_prompt_family(rec) == "citation_lookup":
+    if _message_intent_family(rec) == "citation_lookup" or _message_answer_prompt_family(rec) == "citation_lookup":
         return True
     effective_plan = dict(citation_plan) if isinstance(citation_plan, dict) else _message_citation_plan(rec)
-    plan_repairs_missing_system_a = any(
-        isinstance(slot, dict)
-        and str(slot.get("preferred_system") or "").strip().lower() != "system_b"
-        for slot in list(effective_plan.get("slots") or [])
-    )
-    if hits and plan_repairs_missing_system_a and any(
+    if hits and any(
         isinstance(slot, dict)
         and str(slot.get("preferred_system") or "").strip().lower() != "system_b"
         for slot in list(effective_plan.get("slots") or [])
@@ -16201,10 +16195,7 @@ def enrich_messages_with_reference_render(
 
         render_source = normalize_signed_binary_vectors(render_source)
 
-        message_refs_user_msg_id = _message_refs_user_msg_id(
-            rec,
-            fallback=last_user_msg_id,
-        )
+        message_refs_user_msg_id = _message_refs_user_msg_id(rec, fallback=last_user_msg_id)
         raw_ref_pack = None
         if isinstance(refs_by_user, dict) and message_refs_user_msg_id > 0:
             raw_ref_pack = refs_by_user.get(message_refs_user_msg_id)
@@ -16213,6 +16204,13 @@ def enrich_messages_with_reference_render(
         raw_ref_pack_dict = raw_ref_pack if isinstance(raw_ref_pack, dict) else None
         if local_evidence_actions_allowed is False:
             raw_ref_pack_dict = None
+        elif role == "assistant" and isinstance(rec.get("meta"), dict) and rec["meta"].get("local_evidence_only") is True:
+            render_local_excerpts(
+                rec, raw_ref_pack_dict, msg_id, message_refs_user_msg_id, _effective_citation_render_locale(raw_ref_pack_dict),
+            )
+            _maybe_strip_legacy_render_fields(rec, enabled=bool(render_packet_only))
+            out.append(rec)
+            continue
         rec, render_source = prepare_claim_passage_render(rec, raw_ref_pack_dict, render_source)
         input_ref_sig = _raw_reference_render_cache_input_signature(raw_ref_pack_dict)
         message_citation_plan = _message_citation_plan(rec)

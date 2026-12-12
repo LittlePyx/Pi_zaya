@@ -21,6 +21,7 @@ from api.chat_render import enrich_messages_with_reference_render
 from api.contracts.research_agent import ResearchAgentRequest, ResearchAgentResponse
 from api.deps import get_chat_store, get_settings, load_prefs
 from api.internal_access import require_management_api
+from api.local_evidence_render import build_local_evidence_system_a_plan as _build_local_evidence_system_a_plan
 from api.rate_limit import require_generation_rate_limit
 from api.upload_limits import (
     is_probably_pdf,
@@ -3384,52 +3385,6 @@ def append_message(conv_id: str, body: AppendMsgBody):
     return {"id": msg_id}
 
 
-def _build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any], list[str]]:
-    numbered_hits: list[dict[str, Any]] = []
-    slots: list[dict[str, Any]] = []
-    canonical_paths: list[str] = []
-    for idx, raw_hit in enumerate(hits, start=1):
-        hit = dict(raw_hit)
-        meta = dict(hit.get("meta") or {}) if isinstance(hit.get("meta"), dict) else {}
-        meta["ref_answer_citation_num"] = idx
-        hit["meta"] = meta
-        numbered_hits.append(hit)
-        src_path = str(meta.get("source_path") or hit.get("source_path") or "").strip()
-        src_name = str(meta.get("source_name") or hit.get("source_name") or "").strip()
-        canonical_paths.append(src_path)
-        slots.append({
-            "claim_type": "paper_evidence",
-            "preferred_system": "system_a",
-            "topic": str(meta.get("heading_path") or src_name or ""),
-            "candidate_hits": [idx],
-            "source_path": src_path,
-            "source_name": src_name,
-            "heading_path": str(meta.get("heading_path") or ""),
-            "evidence_quote": str(meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt") or hit.get("text") or "")[:900],
-            "block_id": str(meta.get("block_id") or ""),
-            "anchor_id": str(meta.get("anchor_id") or ""),
-            "anchor_kind": str(meta.get("anchor_kind") or ""),
-            "page_start": meta.get("page_start"),
-            "page_end": meta.get("page_end"),
-        })
-    budget_n = max(4, len(numbered_hits))
-    plan = {
-        "version": 1,
-        "source": "local_evidence_turn",
-        "intent": "direct_local_evidence",
-        "system_a_enabled": True,
-        "system_b_enabled": False,
-        "budget": {"system_a": budget_n, "system_b": 0},
-        "per_paragraph_budget": {"system_a": budget_n, "system_b": 0},
-        "route_policy": {
-            "system_a": "retrieved_paper_text_only",
-            "system_b": "disabled",
-        },
-        "slots": slots,
-    }
-    return numbered_hits, plan, canonical_paths
-
-
 @router.post(
     "/conversations/{conv_id}/local-evidence-turn",
     dependencies=[Depends(require_generation_rate_limit)],
@@ -3481,6 +3436,7 @@ def run_conversation_local_evidence_turn(conv_id: str, body: LocalEvidenceTurnBo
         "agent_trace": compact_trace,
         "agent_mode": "research_agent",
         "local_evidence_only": True,
+        "refs_user_msg_id": int(user_msg_id),
         "answer_quality": {
             "minimum_ok": True,
             "has_hits": bool(hits),

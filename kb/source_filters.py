@@ -52,42 +52,37 @@ def is_excluded_source_path(source_path: str) -> bool:
     return is_nonpaper_artifact_source(source_path)
 
 
-def is_temporary_source_path(source_path: str) -> bool:
-    """Return whether a retrieval source is a transient conversion artifact."""
+def _temporary_parts(path: Path) -> bool:
+    return any(
+        part in {"temp", "__pycache__"} or part.startswith(("__upload__", "_tmp_", "tmp_"))
+        for part in (value.strip().lower() for value in path.parts)
+    )
 
-    raw = str(source_path or "").strip()
-    if not raw:
-        return True
-    # An explicitly configured DB root is authoritative even when one of its
-    # parent directories happens to use a temporary-looking name.
-    try:
-        raw_db_dir = str(os.environ.get("KB_DB_DIR", "") or "").strip()
-        if raw_db_dir:
-            db_dir = Path(raw_db_dir).expanduser().resolve()
-            source = Path(raw).expanduser().resolve()
-            if source.is_relative_to(db_dir):
-                return False
-    except Exception:
-        pass
+
+def is_temporary_source_path(source_path: str) -> bool:
+    """Check artifacts within the configured source root, not its ancestors."""
+    raw = str(source_path or "").strip().replace("\\", "/")
     if is_excluded_source_path(raw):
         return True
     path = Path(raw)
-    low_parts = [str(part).strip().lower() for part in path.parts]
-    low_name = path.name.lower()
-    low_stem = path.stem.lower()
-    if any(part in {"temp", "__pycache__"} for part in low_parts):
+    if not _temporary_parts(path):
+        return False
+
+    # Packaged libraries keep Markdown and the index in sibling directories.
+    # Their ancestor can legitimately be called Temp. A staging subdirectory
+    # or upload in either library is still ineligible, including in a basket.
+    try:
+        source = path.expanduser().resolve()
+    except (OSError, RuntimeError, ValueError):
         return True
-    if any(
-        part.startswith("__upload__")
-        or part.startswith("_tmp_")
-        or part.startswith("tmp_")
-        for part in low_parts
-    ):
-        return True
-    if low_name.startswith("__upload__") or low_stem.startswith("__upload__"):
-        return True
-    if low_name.startswith("_tmp_") or low_stem.startswith("_tmp_"):
-        return True
-    if low_name.startswith("tmp_") or low_stem.startswith("tmp_"):
-        return True
-    return False
+    for key in ("KB_MD_DIR", "KB_DB_DIR"):
+        configured = os.environ.get(key, "").strip()
+        if not configured:
+            continue
+        try:
+            root = Path(configured).expanduser().resolve()
+        except (OSError, RuntimeError, ValueError):
+            continue
+        if source.is_relative_to(root) and not _temporary_parts(source.relative_to(root)):
+            return False
+    return True

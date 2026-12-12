@@ -35,6 +35,10 @@ DROP_STAGE_RECOMMENDATIONS: dict[str, str] = {
         "Target chunk is ready in the corpus, but active query_scope / source_paths excluded its "
         "document. Switch scope to library or add the paper to the active reader/basket scope."
     ),
+    "temporary_source_filtered": (
+        "Only temporary files or conversion artifacts match the target. Check the configured "
+        "Markdown directory and index the completed paper instead of the staging copy."
+    ),
     "retrieval_topk_miss": (
         "Target chunk is in scope and index-ready, but BM25 + query policy ranked it outside top_k "
         "(or zero lexical overlap). Check query translation/synonyms, heading boost, or increase top_k."
@@ -330,8 +334,7 @@ def diagnose_evidence_funnel(
     temporary_filtered_matches = [
         c
         for c in in_scope_matches
-        if not effective_source_paths
-        and is_temporary_source_path(str(_chunk_meta(c).get("source_path") or ""))
+        if is_temporary_source_path(str(_chunk_meta(c).get("source_path") or ""))
     ]
     stage2_retained = bool(matching_raw_hits)
     stage_retrieval = {
@@ -514,6 +517,8 @@ def diagnose_evidence_funnel(
         first_drop_stage = "quality_excluded"
     elif scope_blocked_before_retrieval:
         first_drop_stage = "scope_filtered"
+    elif not matching_raw_hits and in_scope_matches and len(temporary_filtered_matches) == len(in_scope_matches):
+        first_drop_stage = "temporary_source_filtered"
     elif not matching_raw_hits:
         first_drop_stage = "retrieval_topk_miss"
     elif not matching_scoped_hits:

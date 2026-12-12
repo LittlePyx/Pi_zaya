@@ -10,6 +10,7 @@ import math
 import re
 import unicodedata
 from collections import Counter
+from dataclasses import dataclass
 from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
@@ -90,8 +91,10 @@ def _facets(query: str) -> list[tuple[list[str], bool]]:
 def excerpt_relevance(query: str) -> Callable[[str], float] | None:
     """Reward an answer to one subquestion within the chosen sentence, never a nearby sentence."""
     facets = _facets(query)
-    if not facets:
-        return None
+    return _score_facets(facets) if facets else None
+
+
+def _score_facets(facets: list[tuple[list[str], bool]]) -> Callable[[str], float]:
     questions = [
         (set(terms), set(zip(terms, terms[1:])), quantity,
          [pattern for kinds, pattern in _MEASURE_TYPES if kinds.intersection(terms)])
@@ -115,6 +118,69 @@ def excerpt_relevance(query: str) -> Callable[[str], float] | None:
         return best
 
     return score
+
+
+@dataclass(frozen=True)
+class _Excerpt:
+    source: str
+    quote: str
+    terms: set[str]
+    pairs: set[tuple[str, str]]
+    score: float
+    measured: bool
+
+
+def complementary_excerpts(
+    query: str, hits: list[dict], selected: list[tuple[int, dict]],
+) -> list[tuple[int, dict]]:
+    """Use a redundant same-paper slot for a stronger measured result, keeping its own citation number."""
+    if not 1 < len(selected) < len(hits) <= 160:
+        return selected
+    facets = _facets(query)
+    if not facets:
+        return selected
+    relevance = _score_facets(facets)
+    wanted = {word for words, _ in facets for word in words}
+    phrases = {p for words, _ in facets for p in zip(words, words[1:])}
+    candidates = {}
+    for index, hit in enumerate(hits, 1):
+        meta = hit.get("meta") if isinstance(hit, dict) else None
+        if not isinstance(meta, dict) or meta.get("local_phrase_match") or meta.get("citation_plan_evidence_quote"):
+            continue
+        if meta.get("evidence_ready") is False:
+            continue
+        source = source_path_key(meta.get("source_path"))
+        quote = " ".join(str(meta.get("local_evidence_excerpt") or "").split())
+        if not source or not quote or len(quote) > 340 or quote not in " ".join(str(hit.get("text") or "")[:32_000].split()):
+            continue
+        words = _words(quote)
+        candidates[index] = _Excerpt(
+            source, quote, wanted.intersection(words), phrases.intersection(zip(words, words[1:])),
+            relevance(quote), any(pattern.search(quote) for pattern in (_MEASUREMENT, _RANGE, _ESTIMATE)),
+        )
+
+    # Preserve the lead and work backwards. Other papers can't make a term
+    # redundant. A date, plain count, inequality or decimal is worth keeping
+    # even when the quantity lacks a recognized unit.
+    result = selected.copy()
+    for position in range(len(result) - 1, 0, -1):
+        index = result[position][0]
+        current = candidates.get(index)
+        if not current or not current.terms or current.measured or re.search(r"(?<![\w,])\d+\b", current.quote):
+            continue
+        shown = {i for i, _ in result}
+        peers = [p for i, p in candidates.items() if i in shown and i != index and p.source == current.source]
+        if not current.terms.issubset(word for p in peers for word in p.terms):
+            continue
+        if not current.pairs.issubset(pair for p in peers for pair in p.pairs):
+            continue
+        used = {p.quote for p in peers} | {current.quote}
+        options = (i for i, p in candidates.items() if i not in shown and p.source == current.source
+                   and p.measured and p.score > current.score and p.quote not in used)
+        replacement = max(options, key=lambda i: candidates[i].score, default=None)
+        if replacement is not None:
+            result[position] = (replacement, hits[replacement - 1])
+    return result
 
 
 def _abbreviations(facets: list[tuple[list[str], bool]], bodies: list[str]) -> None:

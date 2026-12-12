@@ -1,0 +1,158 @@
+"""Bind direct local excerpts to their original slots without interpreting labels as claims."""
+from __future__ import annotations
+
+import hashlib
+import re
+from typing import Any
+
+from api.citation_marker_integrity import reconcile_render_packet
+from api.message_render_contract import project_render_packet_to_record
+from api.source_card_contract import card_with_literal_excerpt
+from kb.citation_card import compose_citation_card
+from kb.markdown_rendering import _md_to_plain_text, _normalize_copy_citation_links
+from kb.paper_guide_contracts import _build_paper_guide_render_packet_model, _paper_guide_model_dump
+from kb.retrieval_source_scope import source_path_key
+from kb.source_filters import is_temporary_source_path
+
+
+_BULLET_END = re.compile(r" \[([1-9]\d{0,2})\]\.$")
+
+
+def build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any], list[str]]:
+    numbered_hits: list[dict[str, Any]] = []
+    slots: list[dict[str, Any]] = []
+    canonical_paths: list[str] = []
+    for idx, raw_hit in enumerate(hits, start=1):
+        hit = dict(raw_hit)
+        meta = dict(hit.get("meta") or {}) if isinstance(hit.get("meta"), dict) else {}
+        meta["ref_answer_citation_num"] = idx
+        hit["meta"] = meta
+        numbered_hits.append(hit)
+        src_path = str(meta.get("source_path") or hit.get("source_path") or "").strip()
+        src_name = str(meta.get("source_name") or hit.get("source_name") or "").strip()
+        canonical_paths.append(src_path)
+        slots.append({
+            "claim_type": "paper_evidence",
+            "preferred_system": "system_a",
+            "topic": str(meta.get("heading_path") or src_name or ""),
+            "candidate_hits": [idx],
+            "source_path": src_path,
+            "source_name": src_name,
+            "heading_path": str(meta.get("heading_path") or ""),
+            "evidence_quote": str(meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt") or hit.get("text") or "")[:900],
+            "block_id": str(meta.get("block_id") or ""),
+            "anchor_id": str(meta.get("anchor_id") or ""),
+            "anchor_kind": str(meta.get("anchor_kind") or ""),
+            "page_start": meta.get("page_start"),
+            "page_end": meta.get("page_end"),
+        })
+    budget_n = max(4, len(numbered_hits))
+    plan = {
+        "version": 1,
+        "source": "local_evidence_turn",
+        "intent": "direct_local_evidence",
+        "system_a_enabled": True,
+        "system_b_enabled": False,
+        "budget": {"system_a": budget_n, "system_b": 0},
+        "per_paragraph_budget": {"system_a": budget_n, "system_b": 0},
+        "route_policy": {
+            "system_a": "retrieved_paper_text_only",
+            "system_b": "disabled",
+        },
+        "slots": slots,
+    }
+    return numbered_hits, plan, canonical_paths
+
+
+def _bound_bullet(line: str, n: int, hit: dict, slot: dict, path: str) -> bool:
+    from kb.agent.tools import _format_grounded_evidence_bullet
+
+    meta = hit["meta"]
+    quote = slot["evidence_quote"].strip()
+    located = any(slot[key] for key in ("page_start", "block_id", "anchor_id", "heading_path"))
+    if (meta.get("ref_answer_citation_num") != n or meta.get("evidence_ready") is False
+            or not located or not quote or is_temporary_source_path(path)):
+        return False
+    if " ".join(quote.split()) not in " ".join(str(hit.get("text") or "").split()):
+        return False
+    # Reproduce the entire displayed line from the very same bounded quote,
+    # including page range, abbreviations and clipping. An edited number,
+    # neighbouring passage, or label alone cannot authorize a citation.
+    bounded = {**hit, "text": quote, "meta": dict(meta)}
+    for key in ("local_evidence_excerpt", "citation_plan_evidence_quote"):
+        if meta.get(key):
+            bounded["meta"][key] = quote
+    return any(line == _format_grounded_evidence_bullet(n, bounded, prefer_zh=zh) for zh in (False, True))
+
+
+def _direct_card(slot: dict, hit: dict, n: int, number: int, anchor: str, locale: str) -> dict:
+    from kb.agent.tools import _extract_readable_evidence_sentence, _source_name
+
+    quote = slot["evidence_quote"].strip()
+    name = _source_name(hit)
+    start, end = slot.get("page_start"), slot.get("page_end")
+    page = (f"pp. {start}–{end}" if end and end != start else f"p. {start}") if start else ""
+    location = " · ".join(filter(None, (slot["heading_path"], page)))
+    card = compose_citation_card({
+        **{k: slot[k] for k in ("source_path", "heading_path", "page_start", "page_end",
+                                "block_id", "anchor_id", "anchor_kind")},
+        "num": number, "linked_nums": [number], "answer_hit_num": n, "original_num": n,
+        "anchor": anchor, "source_name": name, "title": name, "location_label": location,
+        "is_inpaper": False, "citation_route": "system_a", "routing_reason": "local_evidence_turn",
+        "evidence_source": "local_evidence_excerpt", "reader_evidence_quote": quote,
+        "answer_claim": _extract_readable_evidence_sentence(hit), "evidence_quote": quote,
+        "binding_status": "grounded", "binding_confidence": 1.0,
+    }, locale=locale)
+    # The shared card formatter can shorten prose. For a direct excerpt the
+    # copy shown in the card and the one searched by the reader must agree.
+    return card_with_literal_excerpt(card, quote)
+
+
+def render_local_excerpts(rec: dict, refs: dict | None, message_id: int, owner: int, locale: str) -> None:
+    """Revalidate the persisted candidate, slot and line together on every read."""
+    meta = dict(rec["meta"])
+    quality = meta["answer_quality"] if isinstance(meta.get("answer_quality"), dict) else {}
+    plan = quality["citation_plan"] if isinstance(quality.get("citation_plan"), dict) else {}
+    slots = plan.get("slots") or []
+    paths = meta.get("canonical_hit_paths") or []
+    hits = (refs or {}).get("hits") or []
+    ready = (
+        message_id > 0 and quality.get("has_hits") is True and quality.get("minimum_ok") is True
+        and plan.get("source") == "local_evidence_turn" and plan.get("system_a_enabled") is True
+        and plan.get("system_b_enabled") is False and owner > 0 and meta.get("refs_user_msg_id", owner) == owner
+        and isinstance(hits, list) and all(isinstance(h, dict) and isinstance(h.get("meta"), dict) for h in hits)
+        and isinstance(slots, list) and isinstance(paths, list) and len(slots) == len(paths) == len(hits)
+    )
+    expected = build_local_evidence_system_a_plan(hits)[1]["slots"] if ready else []
+    answer = str(rec.get("content") or "")
+    numbers, cards, lines = {}, [], []
+    for position, line in enumerate(answer.splitlines()):
+        marker = _BULLET_END.search(line) if line.startswith("- ") else None
+        if marker:
+            n = int(marker[1])
+            if (n <= len(expected) and slots[n - 1] == expected[n - 1]
+                    and paths[n - 1] == expected[n - 1]["source_path"]
+                    and _bound_bullet(line, n, hits[n - 1], expected[n - 1], paths[n - 1])):
+                # Number papers by first appearance. Repeated papers still get
+                # distinct click targets and retain the original retrieval ID.
+                number = numbers.setdefault(source_path_key(paths[n - 1]), len(numbers) + 1)
+                anchor = f"kb-cite-local-{message_id}-{position}-{n}"
+                cards.append(_direct_card(expected[n - 1], hits[n - 1], n, number, anchor, locale))
+                line = f"{line[:marker.start()]} [{number}](#{anchor})."
+            else:
+                line = line[:marker.start()] + "."
+        lines.append(line)
+    body = "\n".join(lines)
+    copy = _normalize_copy_citation_links(body, cards)
+    model = _build_paper_guide_render_packet_model(
+        answer_markdown=answer, rendered_body=body, rendered_content=body,
+        copy_markdown=copy, copy_text=_md_to_plain_text(copy), cite_details=cards,
+        refs_user_msg_id=owner, locale=locale,
+    )
+    packet = reconcile_render_packet(_paper_guide_model_dump(model), local_answer=True)
+    meta.pop("render_cache", None)
+    contracts = meta.get("paper_guide_contracts")
+    meta["paper_guide_contracts"] = {**(contracts if isinstance(contracts, dict) else {}), "render_packet": packet}
+    signature = hashlib.sha256(str(packet).encode()).hexdigest()[:12]
+    rec.update(meta=meta, refs_user_msg_id=owner, render_cache_key=signature)
+    project_render_packet_to_record(rec, packet)

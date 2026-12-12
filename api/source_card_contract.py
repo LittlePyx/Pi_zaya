@@ -387,6 +387,56 @@ def _source_excerpt(detail: dict) -> tuple[dict, str] | None:
     return _verified_reader_excerpt(detail)
 
 
+def card_with_literal_excerpt(detail: dict, quote: str) -> dict:
+    """Project a bound source quotation into both legacy fields and the visible card."""
+    detail = dict(detail)
+    for key in ("evidence_quote", "card_evidence", "summary_line", "raw"):
+        detail[key] = quote
+    detail["card_quality_flags"] = [
+        f
+        for f in detail.get("card_quality_flags", [])
+        if f not in {"missing_evidence_quote", "evidence_quote_filtered"}
+    ]
+    # Refresh labels/quality without passing source text through the prose
+    # finisher again: it can remove a reference or append synthetic dots.
+    view = dict(detail.get("card_view") or {})
+    view['summary'] = detail['summary_line']
+    view["header"] = {
+        **view.get("header", {}),
+        "subtitle": detail.get("card_subtitle") or "",
+    }
+    view["quality"] = {
+        **view.get("quality", {}),
+        "flags": detail["card_quality_flags"],
+    }
+    view["sections"] = [
+        {**section, "text": quote}
+        if section.get("id") == "evidence"
+        else dict(section)
+        for section in view.get("sections", [])
+    ]
+    for section in view["sections"]:
+        if section.get("id") == "locator":
+            section["text"] = (
+                detail.get("card_locator") or detail.get("location_label") or ""
+            )
+    if not any(s.get("id") == "evidence" for s in view["sections"]):
+        view["sections"].insert(
+            0,
+            {
+                "id": "evidence",
+                "label": detail.get("card_evidence_label") or "Source evidence",
+                "text": quote,
+                "kind": "quote",
+                "hint": "",
+                "tone": "",
+            },
+        )
+    detail["card_view"] = view
+    detail["card_visible_sections"] = [s["id"] for s in view["sections"]]
+    return detail
+
+
 def refresh_source_citation_cards(
     cite_details: list[dict], *, render_locale: str = ""
 ) -> list[dict]:
@@ -440,54 +490,10 @@ def refresh_source_citation_cards(
                 detail.get("evidence_source") or ""
             )
         detail["evidence_source"] = "verified_source_excerpt"
-        for key in ("evidence_quote", "card_evidence", "summary_line", "raw"):
-            detail[key] = quote
         if old_heading and old_heading != block["heading_path"]:
             for key in ("location_label", "card_locator", "card_subtitle"):
                 detail[key] = str(detail.get(key) or "").replace(
                     old_heading, block["heading_path"]
                 )
-        detail["card_quality_flags"] = [
-            f
-            for f in detail.get("card_quality_flags", [])
-            if f not in {"missing_evidence_quote", "evidence_quote_filtered"}
-        ]
-        # Refresh labels/quality without passing source text through the prose
-        # finisher again: it can remove a reference or append synthetic dots.
-        view = dict(detail.get("card_view") or {})
-        view['summary'] = detail['summary_line']
-        view["header"] = {
-            **view.get("header", {}),
-            "subtitle": detail.get("card_subtitle") or "",
-        }
-        view["quality"] = {
-            **view.get("quality", {}),
-            "flags": detail["card_quality_flags"],
-        }
-        view["sections"] = [
-            {**section, "text": quote}
-            if section.get("id") == "evidence"
-            else dict(section)
-            for section in view.get("sections", [])
-        ]
-        for section in view["sections"]:
-            if section.get("id") == "locator":
-                section["text"] = (
-                    detail.get("card_locator") or detail.get("location_label") or ""
-                )
-        if not any(s.get("id") == "evidence" for s in view["sections"]):
-            view["sections"].insert(
-                0,
-                {
-                    "id": "evidence",
-                    "label": detail.get("card_evidence_label") or "Source evidence",
-                    "text": quote,
-                    "kind": "quote",
-                    "hint": "",
-                    "tone": "",
-                },
-            )
-        detail["card_view"] = view
-        detail["card_visible_sections"] = [s["id"] for s in view["sections"]]
-        result.append(detail)
+        result.append(card_with_literal_excerpt(detail, quote))
     return result

@@ -12,12 +12,15 @@ from kb.llm import DeepSeekChat
 from kb.turn_performance import measure_phase
 from kb.rag import build_messages
 from kb.reference_index import load_reference_index, resolve_reference_entry
-from kb.multi_evidence_retrieval import diversify_evidence, search_hits_with_fallback
+from kb.multi_evidence_retrieval import (
+    complementary_excerpts, diversify_evidence, excerpt_relevance, search_hits_with_fallback,
+)
 from kb.retrieval_source_scope import scoped_source_groups
 from kb.retrieval_terms import literal_term_pattern, local_term_expansion
 from kb.retrieval_engine import _group_hits_by_doc_for_refs
 from kb.retrieval_observability import record_retrieval_observation
 from kb.retriever import BM25Retriever
+from kb.source_filters import is_temporary_source_path
 from kb.retriever_cache import get_cached_corpus_chunks, get_cached_retriever
 from kb.store import load_all_chunks as _store_load_all_chunks
 
@@ -496,6 +499,13 @@ def _retrieve_evidence_impl(
         chunks = load_all_chunks(db_root) if use_monkeypatched_loader else get_cached_corpus_chunks(db_root)
         if requested_paths:
             groups = scoped_source_groups(chunks, requested_paths, selection)
+            # Resolve ambiguous names first. The subsequent per-paper BM25
+            # pass must not put a filtered upload or conversion cache back.
+            paths = {str(row["meta"]["source_path"]) for group in groups for row in group}
+            blocked = {path for path in paths if is_temporary_source_path(path)}
+            if blocked:
+                groups = [[row for row in group if str(row["meta"]["source_path"]) not in blocked] for group in groups]
+                groups = [group for group in groups if group]
             chunks = [row for group in groups for row in group]
             if not chunks:
                 return {"hits": [], "scores": [], "used_query": query, "used_translation": False,
@@ -869,11 +879,14 @@ def _fallback_grounded_answer(
         )
     source_limit = 8 if _answer_contract(agent_notes) == "research_brief" else 4
     selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
+    if source_limit == 4:
+        selected_hits = complementary_excerpts(query, hits, selected_hits)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
     for index, hit in selected_hits:
         bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)
         if bullet:
             lines.append(bullet)
+    displayed = len(lines) - 2
     missing_key = "missing text api key" in str(reason or "").strip().lower()
     lines.append("")
     if prefer_zh:
@@ -889,6 +902,16 @@ def _fallback_grounded_answer(
         else:
             lines.append(
                 "Limits: retrieved local evidence snippets are shown directly because LLM synthesis is unavailable."
+            )
+    if (source_limit == 4 and 0 < displayed < len(hits)
+            and any(_hit_meta(hit).get("local_evidence_excerpt") for _, hit in selected_hits)
+            and excerpt_relevance(query) is not None):
+        if prefer_zh:
+            lines.append(f"如需核对全部条件，可分项检索并点击角标查看原页（本次展示 {len(hits)} 条候选中的 {displayed} 条）。")
+        else:
+            lines.append(
+                f"To verify all conditions, search each part separately and open the cited pages "
+                f"(showing {displayed} of {len(hits)} retrieved passages)."
             )
     return "\n".join(lines).strip()
 

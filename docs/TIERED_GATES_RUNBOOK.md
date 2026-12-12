@@ -39,7 +39,7 @@
 当发现某篇论文、某个章节或某行表格指标没有进入回答引用卡时，无需手工逐文件排查，直接运行 5 阶段漏斗诊断 CLI：
 
 1. `corpus_chunks`：检查目标切块是否存在于 `db/chunks`，以及是否因 `docs.json` 状态或 `meta.evidence_ready=False` 被质量门禁隔离（`corpus_missing` / `quality_excluded`）。
-2. `raw_retrieval`：检查目标切块是否被 `query_scope` / `source_paths` 前置拦截，或在 `BM25 + 查询策略` 中排在 `top_k` 之外（`scope_filtered` / `retrieval_topk_miss`，同时输出全库与作用域内的真实 BM25 排名）。
+2. `raw_retrieval` 检查目标切块是否被检索范围拦截（`scope_filtered`）。如果匹配项全是临时文件或转换产物（`temporary_source_filtered`），请核对 Markdown 文库目录并为转换完成的原文建索引。若只是排在候选条数之外（`retrieval_topk_miss`），可对照全库与当前范围内的 BM25 排名。
 3. `scope_and_confidence_gate`：检查是否被 `_filter_hits_by_scope` 或 `_assess_retrieval_confidence` 判为低置信过滤（`low_confidence_filtered`）。
 4. `answer_citation_usage`：传入回答文本（或加 `--run-agent`）时，检查目标切块对应的 `[n]` 编号是否被模型写入回答（`uncited_in_answer`）。
 5. `claim_verification_retention`：检查 `verify_answer_citations` 是否认可引用该 `[n]` 的断言具备词面支撑（`verification_rejected` vs `none`）。
