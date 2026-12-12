@@ -388,6 +388,21 @@ test('dirty drawer cancel and close paths preserve or discard without saving', a
   expect(backend.metaUpdates()).toHaveLength(0)
 })
 
+test('dirty drawer confirmation starts on continue and returns to the unchanged note', async ({ page }) => {
+  const backend = await installLibraryMetadataBackend(page)
+  await openMetadataDrawer(page)
+  const note = page.getByTestId('library-meta-note')
+  await note.fill('Keep this draft after Enter')
+  await note.press('Escape')
+  const dialog = unsavedDialog(page)
+  await expect(dialog.getByRole('button', { name: '继续编辑', exact: true })).toBeFocused()
+  await page.keyboard.press('Enter')
+  await expect(dialog).toBeHidden()
+  await expect(note).toBeFocused()
+  await expect(note).toHaveValue('Keep this draft after Enter')
+  expect(backend.metaUpdates()).toHaveLength(0)
+})
+
 test('dirty drawer escape can save and close without data loss', async ({ page }) => {
   const backend = await installLibraryMetadataBackend(page)
   await openMetadataDrawer(page)

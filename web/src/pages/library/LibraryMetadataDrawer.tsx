@@ -1,4 +1,4 @@
-import { type Dispatch, type SetStateAction } from 'react'
+import { type Dispatch, type SetStateAction, useRef } from 'react'
 import { Alert, AutoComplete, Button, Drawer, Input, Modal, Select, Space, Tag, Typography } from 'antd'
 import type { LibraryFileItem } from '../../api/library'
 import {
@@ -84,6 +84,7 @@ export function LibraryMetadataDrawer({
   onApplySuggestionAction,
   readingStatusLabel,
 }: LibraryMetadataDrawerProps) {
+  const continueButton = useRef<HTMLButtonElement>(null)
   return (
     <Drawer
       title={item ? S.lib_meta_title.replace('{name}', item.name) : S.lib_meta_title_fallback}
@@ -330,15 +331,21 @@ export function LibraryMetadataDrawer({
             {S.lib_btn_save}
           </Button>
         </div>
+        {/* Keep the three actions stationary from the first frame. A zoom from
+            the drawer's trigger moves the discard target under the pointer. */}
         <Modal
           open={closeConfirmOpen}
+          transitionName=""
+          afterOpenChange={(shown) => {
+            if (shown) continueButton.current?.focus({ preventScroll: true })
+          }}
           title={S.lib_meta_unsaved_title}
           closable={!busy}
           keyboard={!busy}
           mask={{ closable: false }}
           onCancel={onContinueEditing}
           footer={[
-            <Button key="continue" disabled={busy} onClick={onContinueEditing}>
+            <Button ref={continueButton} key="continue" disabled={busy} onClick={onContinueEditing}>
               {S.lib_meta_continue_editing}
             </Button>,
             <Button key="discard" danger disabled={busy} onClick={onDiscardAndClose}>
