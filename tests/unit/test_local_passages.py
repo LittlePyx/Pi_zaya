@@ -149,7 +149,7 @@ def test_offline_multi_question_can_display_a_later_measurement_at_its_own_index
     assert "showing 4 of 5" in answer
     assert not any("showing 4 of 5" in part for part in split_answer_claims(answer))
     cn = tools._fallback_grounded_answer("sensor 如何测试？frame rate 是多少？", hits)
-    assert "本次展示 5 条候选中的 4 条" in cn
+    assert "本次展示 5 条候选中的 4 条" in cn and "保留本次结果" in cn
     assert not any("分项检索" in part for part in split_answer_claims(cn))
     assert "showing" not in tools._fallback_grounded_answer(query, hits[:3])
     assert all(f"[{i}]" in answer for i in (1, 2, 3))
@@ -235,6 +235,22 @@ def test_reopened_local_excerpts_bind_the_original_hit_not_page_numbers_or_the_n
             assert quotes == [hit["text"]]
             for field in ("source_path", "page_start", "page_end", "block_id"):
                 assert detail[field] == hit["meta"][field]
+
+
+def test_unmatched_long_fallback_cannot_take_a_sentence_outside_the_saved_quote():
+    prefix = ("Earlier observations describe the sensor calibration in this experimental setup " * 2 + ". ") * 6
+    tail = "Later observations discuss a separate comparison among several instruments " * 4 + "."
+    assert len(prefix) > 900
+    row = _hit(1, "a.md", prefix + tail)
+    hits = prepare_local_passages([row], "Why is a mask required?", [], [])
+    assert "local_evidence_excerpt" not in hits[0]["meta"]
+    packet = _local_message_packet("Why is a mask required?", hits, packet_only=True)
+    assert len(packet["cite_details"]) == 1
+    quote = packet["cite_details"][0]["reader_evidence_quote"]
+    assert quote == row["text"][:900].strip()
+    assert "Earlier observations" in packet["rendered_body"]
+    assert "Later observations" not in packet["rendered_body"]
+    assert row == hits[0] and row["text"].endswith(tail)
 
 
 def test_local_render_rejects_changed_or_unbacked_excerpts_and_stale_cache():

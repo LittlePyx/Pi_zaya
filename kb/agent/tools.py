@@ -28,7 +28,7 @@ load_all_chunks = _store_load_all_chunks
 from kb.web_sources import verify_web_citations
 
 from .claim_review import verify_answer_citations as _verify_answer_citations
-from .local_passage import SENTENCE_SPLIT, passage_body
+from .local_passage import SENTENCE_SPLIT, local_evidence_quote, passage_body
 
 
 _METHOD_RE = re.compile(
@@ -777,7 +777,7 @@ def _sanitize_label_for_single_claim(value: Any, *, max_chars: int = 96) -> str:
 def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int = 340) -> str:
     meta = _hit_meta(hit)
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
-    raw_text = str(excerpt or hit.get("text") or "")
+    raw_text = local_evidence_quote(hit).strip()
     # Strip internal prompt/source wrappers and in-paper citation markers like (ref. 12), [9,10], $^{9,10}$
     text = re.sub(r"\[Source passage\s*\d+:[^\]]*\]", " ", raw_text, flags=re.IGNORECASE)
     text = re.sub(r"\(\s*refs?\.?\s*[0-9,\-–\s]+\)", " ", text, flags=re.IGNORECASE)
@@ -907,10 +907,10 @@ def _fallback_grounded_answer(
             and any(_hit_meta(hit).get("local_evidence_excerpt") for _, hit in selected_hits)
             and excerpt_relevance(query) is not None):
         if prefer_zh:
-            lines.append(f"如需核对全部条件，可分项检索并点击角标查看原页（本次展示 {len(hits)} 条候选中的 {displayed} 条）。")
+            lines.append(f"摘录可能遗漏条件。请保留本次结果，分项补查缺失条件，并点击角标核对原页（本次展示 {len(hits)} 条候选中的 {displayed} 条）。")
         else:
             lines.append(
-                f"To verify all conditions, search each part separately and open the cited pages "
+                "These excerpts may omit conditions. Keep these results, search for missing details separately and open the cited pages "
                 f"(showing {displayed} of {len(hits)} retrieved passages)."
             )
     return "\n".join(lines).strip()

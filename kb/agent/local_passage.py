@@ -19,6 +19,13 @@ SENTENCE_SPLIT = re.compile(
 _STOP = {"how", "what", "when", "which", "where", "why", "show", "does", "paper", "study", "using", "used", "compare"}
 
 
+def local_evidence_quote(hit: dict) -> str:
+    """Use the same source window for sentence selection, storage and replay."""
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
+    return str(excerpt or hit.get("text") or "")[:900]
+
+
 def passage_body(text: str) -> str:
     """A matching heading alone is insufficient to quote the adjacent prose."""
     return re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+[^\n]*$", "\n", text[:32_000])

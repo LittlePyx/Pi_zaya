@@ -19,6 +19,8 @@ _BULLET_END = re.compile(r" \[([1-9]\d{0,2})\]\.$")
 
 
 def build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, Any], list[str]]:
+    from kb.agent.local_passage import local_evidence_quote
+
     numbered_hits: list[dict[str, Any]] = []
     slots: list[dict[str, Any]] = []
     canonical_paths: list[str] = []
@@ -39,7 +41,7 @@ def build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list
             "source_path": src_path,
             "source_name": src_name,
             "heading_path": str(meta.get("heading_path") or ""),
-            "evidence_quote": str(meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt") or hit.get("text") or "")[:900],
+            "evidence_quote": local_evidence_quote(hit),
             "block_id": str(meta.get("block_id") or ""),
             "anchor_id": str(meta.get("anchor_id") or ""),
             "anchor_kind": str(meta.get("anchor_kind") or ""),
