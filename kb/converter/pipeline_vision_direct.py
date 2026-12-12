@@ -13,6 +13,7 @@ except ImportError:
     fitz = None
 
 from .page_vision_direct_page import process_vision_direct_page
+from .page_dispatch import page_window
 
 
 def _vision_page_budget_context(converter, speed_mode: str):
@@ -228,9 +229,17 @@ def process_batch_vision_direct(self, doc, pdf_path: Path, assets_dir: Path, spe
             traceback.print_exc()
             return i, None
 
-    executor = ThreadPoolExecutor(max_workers=num_workers)
-    futures = {executor.submit(process_single_page, i): i for i in missing_pages}
-    pending = set(futures.keys())
+    ceiling = min(num_workers, max_inflight, len(missing_pages))
+    try:
+        box = doc.page_cropbox(missing_pages[0])
+        page_area = max(1.0, float(box.width * box.height))
+    except (AttributeError, TypeError, ValueError, RuntimeError):
+        page_area = 612 * 792
+    executor = ThreadPoolExecutor(max_workers=ceiling)
+    futures = {}
+    pending = set()
+    cursor = 0
+    window = 0
 
     hb_every_s = 8.0
     try:
@@ -241,7 +250,20 @@ def process_batch_vision_direct(self, doc, pdf_path: Path, assets_dir: Path, spe
     last_hb = time.time()
 
     try:
-        while pending:
+        while pending or cursor < len(missing_pages):
+            if cursor < len(missing_pages) and len(pending) < ceiling:
+                next_window = page_window(
+                    getattr(self, "llm_worker", None), ceiling=ceiling, dpi=dpi, page_area=page_area,
+                )
+                if window != next_window:
+                    window = next_window
+                    print(f"[VISION_DIRECT] dispatch window={window}/{ceiling}", flush=True)
+                while len(pending) < window and cursor < len(missing_pages):
+                    i = missing_pages[cursor]
+                    future = executor.submit(process_single_page, i)
+                    pending.add(future)
+                    futures[future] = i
+                    cursor += 1
             now_ts = time.time()
             done, not_done = wait(pending, timeout=0.5, return_when=FIRST_COMPLETED)
             pending = set(not_done)
@@ -253,14 +275,14 @@ def process_batch_vision_direct(self, doc, pdf_path: Path, assets_dir: Path, spe
                         more = len(inflight_pages) - len(head)
                         extra = f" (+{more} more)" if more > 0 else ""
                         print(
-                            f"[VISION_DIRECT] still running pages: {head}{extra} | workers={num_workers} llm_inflight={max_inflight}",
+                            f"[VISION_DIRECT] still running pages: {head}{extra} | workers={window} llm_inflight={max_inflight}",
                             flush=True,
                         )
                     last_hb = now_ts
             except Exception:
                 pass
             for future in done:
-                i = futures[future]
+                i = futures.pop(future)
                 try:
                     i2, result = future.result()
                     results[i2] = result

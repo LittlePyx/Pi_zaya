@@ -5,6 +5,7 @@ from __future__ import annotations
 import re
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
+from kb.multi_evidence_retrieval import excerpt_relevance
 from kb.retrieval_terms import literal_term_pattern
 
 # Look behind the whitespace for the abbreviation including its dot. The match includes the
@@ -43,6 +44,7 @@ def prepare_local_passages(
                if 2 <= len(q) <= 120}
     terms = {t for t in evidence_alignment_tokens(" ".join([query, *variants, *aliases]))
              if len(t) >= 3 and t not in _STOP}
+    relevance = None if exact_lookup else excerpt_relevance(query)
     matched = []
     result = []
     for hit in hits:
@@ -65,7 +67,8 @@ def prepare_local_passages(
             overlap = terms & evidence_alignment_tokens(sentence)
             if not exact and not overlap:
                 continue
-            score = (int(bool(direct)), len(exact), len(overlap), -abs(len(sentence) - 145))
+            local_score = len(overlap) + (relevance(sentence) if relevance else 0)
+            score = (int(bool(direct)), len(exact), local_score, -abs(len(sentence) - 145))
             if score <= best:
                 continue
             best = score

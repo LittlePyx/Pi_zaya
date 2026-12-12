@@ -11,6 +11,7 @@ from typing import Any, Iterator, Optional
 from openai import APIStatusError, AuthenticationError, OpenAI
 
 from .config import Settings
+from .turn_performance import active_phase
 from .model_call_observability import (
     extract_provider_token_usage,
     record_model_call_observation,
@@ -195,7 +196,8 @@ def _deepseek_completion_extra_body(
         if rk == "vision" or (max_tokens is not None and int(max_tokens) <= 600):
             return {"enable_thinking": False}
         if configured == "enabled":
-            return {"enable_thinking": True, "thinking_budget": 1024}
+            budget = getattr(settings, "answer_thinking_budget", None) if model_low.startswith("qwen4-") else None
+            return {"enable_thinking": True, "thinking_budget": int(budget or 1024)}
         if configured == "disabled":
             return {"enable_thinking": False}
         if "flash" in model_low:
@@ -376,6 +378,8 @@ class DeepSeekChat:
                 }
                 if extra_body:
                     request_kwargs["extra_body"] = extra_body
+                    if meter := active_phase():
+                        meter.note_budget(extra_body.get("thinking_budget"))
                 resp = self._create_with_guard_timeout(
                     client=client,
                     **request_kwargs,
@@ -587,6 +591,7 @@ class DeepSeekChat:
         events: queue.Queue[tuple[str, Any]] = queue.Queue()
         stop = threading.Event()
         resources: dict[str, Any] = {}
+        meter = active_phase()  # explicit handoff to the SDK worker thread
 
         def run() -> None:
             route_client = client
@@ -633,8 +638,13 @@ class DeepSeekChat:
                     model=model,
                     max_tokens=max_tokens,
                 )
+                endpoint = getattr(self._settings, "vision_base_url" if route_kind == "vision" else "text_base_url", "")
+                if meter and str(endpoint).rstrip("/").lower() == "https://dashscope.aliyuncs.com/compatible-mode/v1":
+                    request_kwargs["stream_options"] = {"include_usage": True}
                 if extra_body:
                     request_kwargs["extra_body"] = extra_body
+                    if meter:
+                        meter.note_budget(extra_body.get("thinking_budget"))
                     if extra_body.get("enable_thinking") is True:
                         request_kwargs["max_tokens"] = max(int(max_tokens), 4096)
                 resp = route_client.chat.completions.create(
@@ -676,6 +686,7 @@ class DeepSeekChat:
                     attempt_count=1,
                     streaming=True,
                     usage_source=usage_counts,
+                    meter=meter,
                     error=call_error,
                 )
                 if owns_client:

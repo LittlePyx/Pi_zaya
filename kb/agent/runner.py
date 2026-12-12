@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from kb.turn_performance import measured_turn
+
 import math
 import re
 import time
@@ -968,6 +970,7 @@ def _finalize_agent_trace(
     )
 
 
+@measured_turn
 def run_research_agent(
     query: str,
     *,

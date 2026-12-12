@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from kb.turn_performance import phase_metrics
+
 from dataclasses import asdict, dataclass, field
 from typing import Any, Literal
 
@@ -239,6 +241,7 @@ class AgentTrace:
             "verification": self.verification.to_dict(),
             "research_run": self.research_run.to_dict() if self.research_run is not None else {},
             "summary": self.summary_dict(),
+            **({"phase_metrics": metrics} if (metrics := phase_metrics()) else {}),
             "status": self.status,
             "errors": list(self.errors),
         }

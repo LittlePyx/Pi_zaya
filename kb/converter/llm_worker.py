@@ -17,6 +17,7 @@ except ImportError:
     OpenAI = None
 
 from .config import ConvertConfig
+from .page_dispatch import ProviderPressure
 from .models import TextBlock
 from .text_utils import _normalize_text
 from .tables import _is_markdown_table_sane
@@ -113,6 +114,7 @@ class LLMWorker:
         self._llm_max_inflight: int = 8
         self._global_llm_gate: CrossProcessInflightLimiter | None = None
         self._thread_state = threading.local()
+        self.page_pressure = ProviderPressure()
         try:
             raw = str(os.environ.get("KB_LLM_MAX_INFLIGHT", "") or "").strip()
             if raw:
@@ -203,11 +205,10 @@ class LLMWorker:
             return {}
 
     def _record_global_llm_failure(self, exc: Exception) -> None:
-        gate = self._global_llm_gate
-        if gate is None:
-            return
         failure_kind = vision_circuit_failure_kind(exc)
-        if failure_kind not in {"rate_limited", "timeout"}:
+        self.page_pressure.failure(failure_kind)
+        gate = self._global_llm_gate
+        if gate is None or failure_kind not in {"rate_limited", "timeout"}:
             return
         try:
             before = gate.get_effective_limit()
@@ -224,6 +225,7 @@ class LLMWorker:
             print(f"[WARN] Global LLM pressure update skipped: {gate_exc}", flush=True)
 
     def _record_global_llm_success(self) -> None:
+        self.page_pressure.success()
         gate = self._global_llm_gate
         if gate is None:
             return

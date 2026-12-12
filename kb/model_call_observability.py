@@ -4,6 +4,7 @@ import time
 from typing import Any, Mapping
 
 from kb.local_observability import emit_local_observation
+from kb.turn_performance import active_phase, Phase
 
 
 _TOKEN_ALIASES = {
@@ -82,11 +83,14 @@ def record_model_call_observation(
     streaming: bool,
     usage_source: Any = None,
     error: BaseException | None = None,
+    meter: Phase | None = None,
 ) -> bool:
     route_id = _MODEL_ROUTES.get(str(route_kind or "").strip().lower(), "unknown_route")
     outcome_id = str(outcome or "").strip().lower()
     status = "done" if outcome_id == "completed" else outcome_id
     usage = extract_provider_token_usage(usage_source)
+    if phase := meter or active_phase():
+        phase.record(usage, failed=outcome_id != "completed")
     attributes: dict[str, Any] = {
         "outcome_id": outcome_id,
         "status": status,

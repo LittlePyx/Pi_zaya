@@ -160,6 +160,8 @@ from kb.converter.quality_repair import (
 from kb.converter.structured_indices import rebuild_structured_indices_for_markdown
 from kb.research_note_maintenance import enqueue_research_note_source_recovery
 from kb.llm import DeepSeekChat, is_permanent_llm_auth_error
+from kb.local_evidence_actions import _answer_allows_local_evidence_actions, _strip_paper_guide_evidence_actions
+from kb.turn_performance import measured_turn, start_phase, end_phase
 from kb.followup_and_unit_policy import (
     isolate_history_for_active_scope,
     needs_conversational_followup_resolution,
@@ -169,7 +171,7 @@ from kb.quarantined_page_disclosure import collect_excluded_page_sources
 from kb.dashscope_reranker import maybe_rerank_hits_with_dashscope
 from kb.library_dual_anchor import enrich_library_hits_with_complementary_passages
 from kb.figure_inspection import maybe_build_visual_figure_prompt_supplement
-from kb.reasoning_router import normalize_reasoning_mode, resolve_answer_reasoning_settings
+from kb.reasoning_router import apply_answer_budget, normalize_reasoning_mode, resolve_answer_reasoning_settings
 from kb.library_figure_runtime import (
     _build_doc_figure_card as _figure_build_doc_figure_card,
     _collect_doc_figure_assets as _figure_collect_doc_figure_assets,
@@ -403,7 +405,7 @@ from kb.research_answer_plan import (
     build_research_facet_queries,
     infer_research_question_facets,
 )
-from kb.product_query_policy import search_hits_with_fallback
+from kb.multi_evidence_retrieval import search_hits_with_fallback
 from kb.retrieval_engine import (
     _collect_doc_overview_snippets,
     _deep_read_md_for_context,
@@ -4305,58 +4307,6 @@ _gen_repair_answer_runtime = _agent_finalize_repair_answer_runtime
 _sync_runtime_repaired_answer_contracts = _agent_finalize_sync_runtime_repaired_answer_contracts
 
 
-def _answer_allows_local_evidence_actions(
-    *,
-    answer_quality: dict | None,
-    answer_mode: str = "",
-    source_blend: str = "",
-) -> bool:
-    quality = dict(answer_quality or {})
-    has_hits = quality.get("has_hits", quality.get("hasHits"))
-    if has_hits is False or has_hits == 0:
-        return False
-    resolution_status = str(
-        quality.get("resolution_status") or quality.get("resolutionStatus") or ""
-    ).strip().lower()
-    if resolution_status in {"insufficient_evidence", "not_found", "scoped_not_found"}:
-        return False
-    mode = str(answer_mode or "").strip().lower()
-    blend = str(source_blend or "").strip().lower()
-    if mode in {"external_academic_llm", "general_llm"}:
-        return False
-    if blend in {"external_academic", "general_llm"}:
-        return False
-    return True
-
-
-def _strip_paper_guide_evidence_actions(paper_guide_contracts: dict | None) -> dict:
-    contracts = dict(paper_guide_contracts or {})
-    for key in (
-        "primary_evidence",
-        "citation_plan",
-        "support_pack",
-        "grounding_trace",
-        "evidence_cards",
-        "retrieval_bundle",
-        "research_basket_evidence",
-    ):
-        contracts.pop(key, None)
-    packet = (
-        dict(contracts.get("render_packet") or {})
-        if isinstance(contracts.get("render_packet"), dict)
-        else {}
-    )
-    if packet:
-        packet["cite_details"] = []
-        packet["citation_validation"] = {}
-        packet["locate_target"] = {}
-        packet["reader_open"] = {}
-        packet["primary_evidence"] = {}
-        packet["evidence_alternatives"] = []
-        contracts["render_packet"] = packet
-    return contracts
-
-
 def _build_scoped_not_found_answer(
     *,
     prompt: str,
@@ -4547,6 +4497,7 @@ def _gen_store_answer_provenance_async(
         time_module=time,
     )
 
+@measured_turn
 def _gen_worker(session_id: str, task_id: str) -> None:
     task = _gen_get_task(session_id) or {}
     if str(task.get("id") or "") != str(task_id or ""):
@@ -5148,6 +5099,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         elif prompt and (not bypass_kb):
             _gen_update_task(session_id, task_id, stage="retrieve")
             t_ret0 = time.perf_counter()
+            start_phase("retrieval")
             retrieval_observation.begin(t_ret0, effective_query_scope)
             fast_bound_section_hits = _paper_guide_fast_bound_section_hits(
                 paper_guide_source_scoped=bool(paper_guide_source_scoped),
@@ -5494,6 +5446,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 filter_selected_hits=(lambda rows: _filter_hits_for_selected_research_context(rows, selected_research_context_items)[0]) if effective_query_scope == "basket" else None,
                 publish=lambda **patch: _gen_update_task(session_id, task_id, **patch),
             )
+            retrieval_s = end_phase()
             hits_raw, semantic_rerank_trace = maybe_rerank_hits_with_dashscope(
                 str(prompt or used_query or ""),
                 list(hits_raw or []),
@@ -5504,7 +5457,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 scores_raw = [float(h.get("score", 0.0) or 0.0) for h in hits_raw]
             _perf_log(
                 "gen.retrieve",
-                elapsed=time.perf_counter() - t_ret0,
+                elapsed=retrieval_s,
                 hits_raw=len(hits_raw),
                 translated=bool(used_translation),
             )
@@ -5525,7 +5478,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
             )
             _trace_event(
                 "retrieve",
-                elapsed_s=time.perf_counter() - t_ret0,
+                elapsed_s=retrieval_s,
                 hit_count=int(len(hits_raw or [])),
                 query_variant_count=int(len(query_variants or [])),
             )
@@ -6610,6 +6563,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
             ).strip()
         if not image_attachments and (paper_guide_source_scoped or paper_guide_bound_source_path):
             try:
+                visual_started = time.perf_counter()
                 visual_fig_note = maybe_build_visual_figure_prompt_supplement(
                     prompt=prompt,
                     settings=settings_obj,
@@ -6621,7 +6575,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 visual_fig_note = ""
             if visual_fig_note:
                 user = f"{user.rstrip()}\n\n{visual_fig_note}".strip()
-                _trace_event("visual_figure_inspection", elapsed_s=0.0, used=True)
+                _trace_event("visual_figure_inspection", elapsed_s=time.perf_counter() - visual_started, used=True)
         asymmetry_guard_block = build_cross_paper_evidence_asymmetry_block(prompt, list(answer_hits or []))
         if asymmetry_guard_block:
             user = f"{user.rstrip()}\n\n{asymmetry_guard_block}".strip()
@@ -6703,6 +6657,12 @@ def _gen_worker(session_id: str, task_id: str) -> None:
             message_count=int(len(messages or [])),
             answer_hit_limit=int(answer_hit_limit),
         )
+        original_answer_settings = answer_settings_obj
+        answer_settings_obj = apply_answer_budget(
+            answer_settings_obj, mode=requested_reasoning_mode, prompt=prompt_for_user or prompt,
+            hits=answer_hits, max_tokens=max_tokens, has_images=bool(image_attachments),
+        )
+        start_phase("generation")
         ds = None
         agent_direct_answer_override = ""
         agent_generation_result: dict = {}
@@ -6968,6 +6928,10 @@ def _gen_worker(session_id: str, task_id: str) -> None:
             else:
                 pass
 
+        end_phase()
+        if answer_settings_obj is not original_answer_settings:
+            ds = None
+        answer_settings_obj = original_answer_settings
         _trace_event(
             "llm_answer",
             elapsed_s=time.perf_counter() - t_answer0,

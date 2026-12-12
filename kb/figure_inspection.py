@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 from io import BytesIO
 import json
 from pathlib import Path
@@ -11,6 +12,8 @@ import unicodedata
 from urllib.parse import quote
 
 from kb.config import Settings
+from kb.turn_performance import measure_phase
+from kb.figure_vector_labels import vector_label_payload, with_label_context
 from kb.figure_subpanels_and_visual_tags import (
     extract_pdf_page_subpanels,
     extract_visual_keywords,
@@ -184,6 +187,9 @@ def _load_figure_entries(md_path: Path) -> list[dict[str, Any]]:
                     out.append(
                         {
                             "asset_path": asset_path_str,
+                            "bbox": row.get("bbox"),
+                            "crop_bbox": row.get("crop_bbox"),
+                            "caption_bbox": row.get("caption_bbox"),
                             "figure_num": num,
                             "figure_scope": scope,
                             "figure_key": str(row.get("figure_key") or figure_key_for_scope(scope, num)),
@@ -330,6 +336,9 @@ def resolve_figure_for_citation(
         "source_name": md_path.parent.name,
         "vision_available": bool(vision_available),
         "_resolved_img_path": str(img_path),
+        "_bbox": best_entry.get("bbox"),
+        "_crop_bbox": best_entry.get("crop_bbox"),
+        "_caption_bbox": best_entry.get("caption_bbox"),
         "_resolved_md_path": str(md_path),
     }
 
@@ -354,6 +363,7 @@ def _encode_image_data_url(img_path: Path, *, max_side: int = 1920) -> str:
     return f"data:{mime};base64,{b64}"
 
 
+@measure_phase("visual")
 def inspect_figure_with_vision(
     *,
     settings: Settings,
@@ -397,7 +407,9 @@ def inspect_figure_with_vision(
         and str(settings.vision_model or "").strip()
     )
     model_used = str(settings.vision_model if has_vision_model else settings.text_model).strip()
-    cache_key = f"{img_path}|{mtime}|{loc}|{model_used}|{q_clean.lower()}"
+    labels = vector_label_payload(settings, resolved, img_path)
+    binding = hashlib.sha256(str((resolved.get("caption"), resolved.get("page"), labels)).encode()).hexdigest()
+    cache_key = f"{img_path}|{mtime}|{loc}|{model_used}|{q_clean.lower()}|{binding}"
     with _VISION_CACHE_LOCK:
         cached = _VISION_CACHE.get(cache_key)
         if cached is not None:
@@ -435,6 +447,7 @@ def inspect_figure_with_vision(
             + (f"Focus question: {q_clean}\n" if q_clean else "")
         )
 
+    sys_prompt, user_text = with_label_context(sys_prompt, user_text, labels, loc)
     ds = DeepSeekChat(settings)
     analysis = str(
         ds.chat(

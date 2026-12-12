@@ -9,9 +9,10 @@ from typing import Any
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
+from kb.turn_performance import measure_phase
 from kb.rag import build_messages
 from kb.reference_index import load_reference_index, resolve_reference_entry
-from kb.product_query_policy import search_hits_with_fallback
+from kb.multi_evidence_retrieval import diversify_evidence, search_hits_with_fallback
 from kb.retrieval_source_scope import scoped_source_groups
 from kb.retrieval_terms import literal_term_pattern, local_term_expansion
 from kb.retrieval_engine import _group_hits_by_doc_for_refs
@@ -456,7 +457,11 @@ def _balanced_scoped_hits(
                     best_by_id[identity] = hit
         # Prefer the complete glossary phrase within each source before
         # assigning the next source its place in the round-robin result.
-        ranked_groups.append(sorted(best_by_id.values(), key=priority, reverse=True)[:limit])
+        ordered = sorted(best_by_id.values(), key=priority, reverse=True)
+        if queries and not lookup_terms:
+            ranks = diversify_evidence(queries[0], ordered, top_k=limit)
+            ordered = [ordered[i] for i in ranks]
+        ranked_groups.append(ordered[:limit])
     balanced: list[dict[str, Any]] = []
     max_group_len = max((len(group) for group in ranked_groups), default=0)
     for rank in range(max_group_len):
@@ -529,6 +534,7 @@ def _retrieve_evidence_impl(
     }
 
 
+@measure_phase("retrieval")
 def retrieve_evidence(
     query: str,
     *,
@@ -576,6 +582,7 @@ def retrieve_evidence(
     return result
 
 
+@measure_phase("retrieval")
 def retrieve_references(
     query: str,
     hits: list[dict[str, Any]],
@@ -1378,6 +1385,7 @@ def _finalize_grounded_answer(
     }
 
 
+@measure_phase("generation")
 def generate_grounded_answer(
     query: str,
     hits: list[dict[str, Any]],

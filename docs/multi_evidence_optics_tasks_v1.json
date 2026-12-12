@@ -1,0 +1,499 @@
+{
+  "version": 1,
+  "sources": {
+    "1309.4385": {
+      "sha256": "8d5425a3f5fdbe50ffae8413d88d0cdcecb8806404fc032a716a2df738c8f256",
+      "pages": 16,
+      "url": "https://arxiv.org/abs/1309.4385"
+    },
+    "1501.06002": {
+      "sha256": "f2a0b71eeab485b8bfdc2dd7343e521eeef455fb92342ecf0e3b9fc3391c3a4a",
+      "pages": 10,
+      "url": "https://arxiv.org/abs/1501.06002"
+    },
+    "1603.00726": {
+      "sha256": "77aaf8eeaf9e60c9ed8e19bc7703ef7af8839d75bb63d4c268de2aa897b41809",
+      "pages": 10,
+      "url": "https://arxiv.org/abs/1603.00726"
+    },
+    "1706.08383": {
+      "sha256": "5cc6d67950120b023159207e39e2f3dc9e28c93daad151420bda0e4a1604025b",
+      "pages": 19,
+      "url": "https://arxiv.org/abs/1706.08383"
+    },
+    "1901.04141": {
+      "sha256": "4838d21897940e24e0255b05e2c9a1a83e677408336335dbd908474ad3e3aea6",
+      "pages": 10,
+      "url": "https://arxiv.org/abs/1901.04141"
+    },
+    "2601.15248": {
+      "sha256": "e71ec1beee694aa6c4f91602dda445cb85203a592fe7d7e3b8cdb01adb9f3e78",
+      "pages": 18,
+      "url": "https://arxiv.org/abs/2601.15248"
+    }
+  },
+  "cases": [
+    {
+      "id": "photon_depth",
+      "split": "validation",
+      "query": "What did the photon counting instrument use for illumination? How was the depth map recovered from the intensity and time sums?",
+      "groups": [
+        {
+          "paper": "1309.4385",
+          "page": 7,
+          "terms": [
+            "780 nm",
+            "repetition rate"
+          ]
+        },
+        {
+          "paper": "1309.4385",
+          "page": 6,
+          "terms": [
+            "division",
+            "XQ"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "photon_scene",
+      "split": "validation",
+      "query": "Natural Scene 实验里 cactus、shoe 和 microscope 各距相机多远？重建用了哪种 wavelet？",
+      "groups": [
+        {
+          "paper": "1309.4385",
+          "page": 10,
+          "terms": [
+            "cactus",
+            "465 cm",
+            "640 cm"
+          ]
+        },
+        {
+          "paper": "1309.4385",
+          "page": 10,
+          "terms": [
+            "Haar",
+            "sparsity"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ghost_microscope",
+      "split": "validation",
+      "query": "What numerical aperture was used for ghost microscopy? How many complementary pattern pairs did the experiment measure at the stated sampling rate? How large was the peak PSNR advantage?",
+      "groups": [
+        {
+          "paper": "1501.06002",
+          "page": 3,
+          "terms": [
+            "aperture",
+            "0.25"
+          ]
+        },
+        {
+          "paper": "1501.06002",
+          "page": 5,
+          "terms": [
+            "256",
+            "512 patterns"
+          ]
+        },
+        {
+          "paper": "1501.06002",
+          "page": 7,
+          "terms": [
+            "PSNR",
+            "15 dB"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ghost_timing",
+      "split": "validation",
+      "query": "互补调制里的正负图案按什么顺序投影？调制频率和测量总时长是多少？",
+      "groups": [
+        {
+          "paper": "1501.06002",
+          "page": 4,
+          "terms": [
+            "frame pairs",
+            "alternately"
+          ]
+        },
+        {
+          "paper": "1501.06002",
+          "page": 6,
+          "terms": [
+            "450 Hz",
+            "14.56 minutes"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "encoded_chopper",
+      "split": "validation",
+      "query": "What was the measurement period in time-encoded single-pixel imaging? How long did scanning half the chopper take? What was the wavelength and pulse width of the mode-locked laser?",
+      "groups": [
+        {
+          "paper": "1901.04141",
+          "page": 3,
+          "terms": [
+            "period",
+            "20ns"
+          ]
+        },
+        {
+          "paper": "1901.04141",
+          "page": 4,
+          "terms": [
+            "half chopper",
+            "10 ms"
+          ]
+        },
+        {
+          "paper": "1901.04141",
+          "page": 7,
+          "terms": [
+            "1560nm",
+            "150 fs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "encoded_speed",
+      "split": "validation",
+      "query": "TESP-3D 光源的 pulse repetition rate 是多少？为什么作者说图案生成还可以快过 DMD？重建一个 1D frame 要多久？",
+      "groups": [
+        {
+          "paper": "1901.04141",
+          "page": 7,
+          "terms": [
+            "50 MHz",
+            "wavelength"
+          ]
+        },
+        {
+          "paper": "1901.04141",
+          "page": 5,
+          "terms": [
+            "1000 times",
+            "GHz"
+          ]
+        },
+        {
+          "paper": "1901.04141",
+          "page": 9,
+          "terms": [
+            "1D frame",
+            "2 us"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tutorial_bases",
+      "split": "validation",
+      "query": "Why do signed Hadamard patterns need extra measurements? Which measurement matrices perform best in the neural reconstruction demonstration and why?",
+      "groups": [
+        {
+          "paper": "2601.15248",
+          "page": 5,
+          "terms": [
+            "H+",
+            "twice"
+          ]
+        },
+        {
+          "paper": "2601.15248",
+          "page": 14,
+          "terms": [
+            "Gaussian",
+            "frequency components"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tutorial_networks",
+      "split": "validation",
+      "query": "教程的 linear networks 最初采用什么 batch size？优化后的 learning rate 和 batch size 各是多少？",
+      "groups": [
+        {
+          "paper": "2601.15248",
+          "page": 11,
+          "terms": [
+            "linear networks",
+            "256"
+          ]
+        },
+        {
+          "paper": "2601.15248",
+          "page": 13,
+          "terms": [
+            "0.005",
+            "64"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pulsed_accuracy",
+      "split": "validation",
+      "query": "How did the pulsed 3D system obtain differential signals to reduce ambient light fluctuations? What depth RMSE was measured? Which pulsed laser wavelength did the authors use?",
+      "groups": [
+        {
+          "paper": "1603.00726",
+          "page": 2,
+          "terms": [
+            "inverse pattern",
+            "difference"
+          ]
+        },
+        {
+          "paper": "1603.00726",
+          "page": 5,
+          "terms": [
+            "RMSE",
+            "2.62 mm"
+          ]
+        },
+        {
+          "paper": "1603.00726",
+          "page": 8,
+          "terms": [
+            "532 nm",
+            "Discovery"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "pulsed_video",
+      "split": "validation",
+      "query": "实时三维视频会怎样利用 previous frame 的高强度图案？使用多少 patterns 可以达到最高帧率？实验里的 DMD 调制速率受什么限制？",
+      "groups": [
+        {
+          "paper": "1603.00726",
+          "page": 6,
+          "terms": [
+            "previous frame",
+            "intensities"
+          ]
+        },
+        {
+          "paper": "1603.00726",
+          "page": 7,
+          "terms": [
+            "256 patterns",
+            "12 Hz"
+          ]
+        },
+        {
+          "paper": "1603.00726",
+          "page": 8,
+          "terms": [
+            "slave-mode",
+            "7.4 kHz"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "transform_tradeoffs",
+      "split": "validation",
+      "query": "Which transform concentrates image energy better in the HSI and FSI comparison? Which one is more robust against noise? What were the actual DMD projection rate and the example 8-bit grayscale limit?",
+      "groups": [
+        {
+          "paper": "1706.08383",
+          "page": 18,
+          "terms": [
+            "FSI",
+            "concentrates"
+          ]
+        },
+        {
+          "paper": "1706.08383",
+          "page": 18,
+          "terms": [
+            "HSI",
+            "noise robustness"
+          ]
+        },
+        {
+          "paper": "1706.08383",
+          "page": 14,
+          "terms": [
+            "2,000 Hz",
+            "binary"
+          ]
+        },
+        {
+          "paper": "1706.08383",
+          "page": 14,
+          "terms": [
+            "250",
+            "grayscale"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "phase_steps",
+      "split": "validation",
+      "query": "3-step FSI 相对 4-step FSI 节省多少 measurements？抑制噪声的效果有什么差别？",
+      "groups": [
+        {
+          "paper": "1706.08383",
+          "page": 6,
+          "terms": [
+            "3-step",
+            "25 %"
+          ]
+        },
+        {
+          "paper": "1706.08383",
+          "page": 5,
+          "terms": [
+            "noise suppression",
+            "4-step"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "laser_comparison",
+      "split": "validation",
+      "query": "What pulse width and repetition rate did photon counting compressive depth mapping use? What corresponding parameters did the time-encoded TESP-3D experiment use?",
+      "groups": [
+        {
+          "paper": "1309.4385",
+          "page": 7,
+          "terms": [
+            "2 ns",
+            "10 MHz"
+          ]
+        },
+        {
+          "paper": "1901.04141",
+          "page": 7,
+          "terms": [
+            "50 MHz",
+            "150 fs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "binary_patterns",
+      "split": "validation",
+      "query": "Why does the single pixel imaging tutorial require additional measurements for Hadamard patterns? How does ghost microscopy alternate its complementary frames? What sampling rate was used for the comparison in that microscopy experiment?",
+      "groups": [
+        {
+          "paper": "2601.15248",
+          "page": 5,
+          "terms": [
+            "negative",
+            "twice"
+          ]
+        },
+        {
+          "paper": "1501.06002",
+          "page": 4,
+          "terms": [
+            "frame pairs",
+            "alternately"
+          ]
+        },
+        {
+          "paper": "1501.06002",
+          "page": 5,
+          "terms": [
+            "50 %",
+            "256"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dmd_rates",
+      "split": "validation",
+      "query": "三维视频的微镜阵列标称最高频率和实验实际频率分别是多少？对比两种基底的单像素论文中，微镜阵列实际按什么频率工作？",
+      "groups": [
+        {
+          "paper": "1603.00726",
+          "page": 8,
+          "terms": [
+            "22.7 kHz",
+            "modulation"
+          ]
+        },
+        {
+          "paper": "1603.00726",
+          "page": 8,
+          "terms": [
+            "7.4 kHz",
+            "laser"
+          ]
+        },
+        {
+          "paper": "1706.08383",
+          "page": 14,
+          "terms": [
+            "2,000 Hz",
+            "DMD"
+          ]
+        }
+      ]
+    }
+  ],
+  "contrasts": [
+    {
+      "paper": "1309.4385",
+      "page": 7,
+      "locate": "flood illuminated",
+      "original": "780",
+      "changed": "720"
+    },
+    {
+      "paper": "1501.06002",
+      "page": 3,
+      "locate": "numerical aperture",
+      "original": "0.25",
+      "changed": "0.35"
+    },
+    {
+      "paper": "1901.04141",
+      "page": 4,
+      "locate": "half chopper within",
+      "original": "10 ms",
+      "changed": "20 ms"
+    },
+    {
+      "paper": "2601.15248",
+      "page": 11,
+      "locate": "5 dB lower",
+      "original": "7.5 dB",
+      "changed": "8.5 dB"
+    },
+    {
+      "paper": "1603.00726",
+      "page": 7,
+      "locate": "repetition rate",
+      "original": "7.4 kHz",
+      "changed": "8.4 kHz"
+    },
+    {
+      "paper": "1706.08383",
+      "page": 14,
+      "locate": "DMD operates",
+      "original": "2,000 Hz",
+      "changed": "3,000 Hz"
+    }
+  ]
+}

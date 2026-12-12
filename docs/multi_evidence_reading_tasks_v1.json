@@ -1,0 +1,585 @@
+{
+  "version": 1,
+  "sources": {
+    "1706.03762": {
+      "sha256": "bdfaa68d8984f0dc02beaca527b76f207d99b666d31d1da728ee0728182df697",
+      "pages": 15,
+      "url": "https://arxiv.org/abs/1706.03762"
+    },
+    "1810.04805": {
+      "sha256": "5692a5514787a8c6727b4ff3b726a3385798bc68e12138d1d4af83947e2acf6e",
+      "pages": 16,
+      "url": "https://arxiv.org/abs/1810.04805"
+    },
+    "1602.03837": {
+      "sha256": "e5e864c23d015b69be17e5b5d51b5b462d2829353a867513414b6728f54589c4",
+      "pages": 16,
+      "url": "https://arxiv.org/abs/1602.03837"
+    },
+    "1710.05832": {
+      "sha256": "0fcadae9d35e72c6c903ce6466e105e6ea84358397384a88471080acfbd2d024",
+      "pages": 18,
+      "url": "https://arxiv.org/abs/1710.05832"
+    },
+    "1412.6980": {
+      "sha256": "eab9c73ae2ceda884b94830bda99312254bac4806f6c9f045cbab90721ecda31",
+      "pages": 15,
+      "url": "https://arxiv.org/abs/1412.6980"
+    },
+    "1502.03167": {
+      "sha256": "bdc69e0b568f41d8d3181cc9077a461f58fcdd1c70c9f49efe60a05ee6109655",
+      "pages": 11,
+      "url": "https://arxiv.org/abs/1502.03167"
+    },
+    "2212.04474": {
+      "sha256": "d171e71b90f696b66cf956b911cb714a134fcc7765862911ab3ff503298abf3b",
+      "pages": 62,
+      "url": "https://arxiv.org/abs/2212.04474"
+    },
+    "1706.06978": {
+      "sha256": "cffecc508d1181aa3df58e08450c6f3144b52ddbf2e8a32dd29f5626c4ce5027",
+      "pages": 9,
+      "url": "https://arxiv.org/abs/1706.06978"
+    }
+  },
+  "cases": [
+    {
+      "id": "blocks",
+      "split": "development",
+      "query": "How are Transformer residual connections placed, and which functions supply the positional signal?",
+      "groups": [
+        {
+          "paper": "1706.03762",
+          "page": 3,
+          "terms": [
+            "residual connection",
+            "sub-layers"
+          ]
+        },
+        {
+          "paper": "1706.03762",
+          "page": 6,
+          "terms": [
+            "sine",
+            "cosine"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "schedule",
+      "split": "development",
+      "query": "Transformer 的 base model 训练总步数是多少？warmup 如何设置？label smoothing 取什么值？",
+      "groups": [
+        {
+          "paper": "1706.03762",
+          "page": 7,
+          "terms": [
+            "100,000",
+            "12 hours"
+          ]
+        },
+        {
+          "paper": "1706.03762",
+          "page": 7,
+          "terms": [
+            "warmup_steps",
+            "4000"
+          ]
+        },
+        {
+          "paper": "1706.03762",
+          "page": 8,
+          "terms": [
+            "smoothing",
+            "0.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event",
+      "split": "development",
+      "query": "In the observation of GW150914, how far away was the binary? What frequency interval was covered during the rising chirp and what was the bound across search classes?",
+      "groups": [
+        {
+          "paper": "1602.03837",
+          "page": 1,
+          "terms": [
+            "410",
+            "luminosity distance"
+          ]
+        },
+        {
+          "paper": "1602.03837",
+          "page": 3,
+          "terms": [
+            "35",
+            "150 Hz"
+          ]
+        },
+        {
+          "paper": "1602.03837",
+          "page": 7,
+          "terms": [
+            "search classes",
+            "203 000"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "instrument",
+      "split": "development",
+      "query": "GW150914 的 Hanford 与 Livingston 同步观测是什么时间？calibration 的振幅不确定度多大？",
+      "groups": [
+        {
+          "paper": "1602.03837",
+          "page": 2,
+          "terms": [
+            "09:50:45",
+            "livingston"
+          ]
+        },
+        {
+          "paper": "1602.03837",
+          "page": 4,
+          "terms": [
+            "uncertainty",
+            "10%"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "normalization",
+      "split": "development",
+      "query": "For batch normalization, which parameters restore representational capacity through scale and shift? What statistics are used for inference and how fast did BN-x5 reach the target accuracy?",
+      "groups": [
+        {
+          "paper": "1502.03167",
+          "page": 3,
+          "terms": [
+            "scale and shift",
+            "normalized"
+          ]
+        },
+        {
+          "paper": "1502.03167",
+          "page": 4,
+          "terms": [
+            "population",
+            "inference"
+          ]
+        },
+        {
+          "paper": "1502.03167",
+          "page": 7,
+          "terms": [
+            "BN-x5",
+            "14 times"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "climate",
+      "split": "development",
+      "query": "What role do cloud feedbacks play in ocean heat uptake? How is the effect of shipping on sulfate illustrated, and what equilibrium climate sensitivity is inferred from the glacial maximum?",
+      "groups": [
+        {
+          "paper": "2212.04474",
+          "page": 30,
+          "terms": [
+            "cloud feedbacks",
+            "ocean heat"
+          ]
+        },
+        {
+          "paper": "2212.04474",
+          "page": 32,
+          "terms": [
+            "sulfate",
+            "shipping"
+          ]
+        },
+        {
+          "paper": "2212.04474",
+          "page": 35,
+          "terms": [
+            "LGM",
+            "1.2 ±"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "training_compare",
+      "split": "development",
+      "query": "Compare Transformer label smoothing with removing dropout from BN-Inception. How many attention heads did the Transformer use?",
+      "groups": [
+        {
+          "paper": "1706.03762",
+          "page": 8,
+          "terms": [
+            "smoothing",
+            "0.1"
+          ]
+        },
+        {
+          "paper": "1502.03167",
+          "page": 6,
+          "terms": [
+            "dropout",
+            "BN-Inception"
+          ]
+        },
+        {
+          "paper": "1706.03762",
+          "page": 5,
+          "terms": [
+            "parallel",
+            "heads"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "measurement",
+      "split": "development",
+      "query": "对比 GW150914 观测和气候研究的测量限制。calibration 如何量化不确定性？缺少完整观测时如何利用 satellite measurements？",
+      "groups": [
+        {
+          "paper": "1602.03837",
+          "page": 4,
+          "terms": [
+            "uncertainty",
+            "10%"
+          ]
+        },
+        {
+          "paper": "2212.04474",
+          "page": 32,
+          "terms": [
+            "satellite measurements",
+            "aerosol"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bert_objectives",
+      "split": "validation",
+      "query": "What fraction of WordPiece tokens are selected by BERT and what happens to the selected positions? Which two corpora supply pretraining data, and what batch size is used in GLUE fine-tuning?",
+      "groups": [
+        {
+          "paper": "1810.04805",
+          "page": 4,
+          "terms": [
+            "15%",
+            "WordPiece"
+          ]
+        },
+        {
+          "paper": "1810.04805",
+          "page": 4,
+          "terms": [
+            "80%",
+            "random token"
+          ]
+        },
+        {
+          "paper": "1810.04805",
+          "page": 5,
+          "terms": [
+            "BooksCorpus",
+            "Wikipedia"
+          ]
+        },
+        {
+          "paper": "1810.04805",
+          "page": 6,
+          "terms": [
+            "GLUE",
+            "batch size of 32"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "bert_training",
+      "split": "validation",
+      "query": "BERT 的 next sentence prediction 怎样生成负例？预训练 batch size 和步数是什么？SQuAD v2.0 的评估结果如何？",
+      "groups": [
+        {
+          "paper": "1810.04805",
+          "page": 4,
+          "terms": [
+            "50%",
+            "random sentence"
+          ]
+        },
+        {
+          "paper": "1810.04805",
+          "page": 13,
+          "terms": [
+            "1,000,000 steps",
+            "256"
+          ]
+        },
+        {
+          "paper": "1810.04805",
+          "page": 1,
+          "terms": [
+            "SQuAD v2.0",
+            "83.1"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "neutron",
+      "split": "validation",
+      "query": "For GW170817, what delay separated the Fermi-GBM burst from coalescence? How was the Livingston glitch removed and what false alarm rate was estimated in the search?",
+      "groups": [
+        {
+          "paper": "1710.05832",
+          "page": 1,
+          "terms": [
+            "Fermi-GBM",
+            "1.7 s"
+          ]
+        },
+        {
+          "paper": "1710.05832",
+          "page": 3,
+          "terms": [
+            "wavelet",
+            "subtracted"
+          ]
+        },
+        {
+          "paper": "1710.05832",
+          "page": 4,
+          "terms": [
+            "5.9 days",
+            "false alarm"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "priors",
+      "split": "validation",
+      "query": "How does GW170817 constrain luminosity distance? Which spin priors were used, and why does the mass ratio limit the component mass estimates?",
+      "groups": [
+        {
+          "paper": "1710.05832",
+          "page": 1,
+          "terms": [
+            "luminosity distance",
+            "40"
+          ]
+        },
+        {
+          "paper": "1710.05832",
+          "page": 5,
+          "terms": [
+            "low-spin priors",
+            "high-spin priors"
+          ]
+        },
+        {
+          "paper": "1710.05832",
+          "page": 5,
+          "terms": [
+            "degeneracy",
+            "mass ratio"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "optimizer",
+      "split": "validation",
+      "query": "Adam 的一二阶矩如何做 bias correction？CIFAR10 的卷积测试在哪里？AdaMax 的默认学习率是多少？",
+      "groups": [
+        {
+          "paper": "1412.6980",
+          "page": 2,
+          "terms": [
+            "bias-corrected",
+            "moment"
+          ]
+        },
+        {
+          "paper": "1412.6980",
+          "page": 7,
+          "terms": [
+            "CIFAR10",
+            "ConvNet"
+          ]
+        },
+        {
+          "paper": "1412.6980",
+          "page": 9,
+          "terms": [
+            "AdaMax",
+            "0.002"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "recommendation",
+      "split": "validation",
+      "query": "How does DIN represent interests for each candidate ad? What benchmark role does the Amazon dataset play, and what was the AUC improvement over BaseModel?",
+      "groups": [
+        {
+          "paper": "1706.06978",
+          "page": 4,
+          "terms": [
+            "activation unit",
+            "candidate ads"
+          ]
+        },
+        {
+          "paper": "1706.06978",
+          "page": 6,
+          "terms": [
+            "Amazon",
+            "benchmark"
+          ]
+        },
+        {
+          "paper": "1706.06978",
+          "page": 8,
+          "terms": [
+            "0.0059",
+            "BaseModel"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "activation_compare",
+      "split": "validation",
+      "query": "Compare DIN's Dice with PReLU and Adam's treatment of sparse gradients. What does the Adam bias-correction figure compare across epochs?",
+      "groups": [
+        {
+          "paper": "1706.06978",
+          "page": 5,
+          "terms": [
+            "PReLU",
+            "Dice"
+          ]
+        },
+        {
+          "paper": "1412.6980",
+          "page": 1,
+          "terms": [
+            "sparse gradients",
+            "Adam"
+          ]
+        },
+        {
+          "paper": "1412.6980",
+          "page": 8,
+          "terms": [
+            "10 epochs",
+            "100 epochs"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "setup_compare",
+      "split": "validation",
+      "query": "Contrast the BERT batch size used in GLUE fine-tuning and BERT pretraining. Which datasets are compared in the DIN recommendation experiment?",
+      "groups": [
+        {
+          "paper": "1810.04805",
+          "page": 6,
+          "terms": [
+            "GLUE",
+            "batch size of 32"
+          ]
+        },
+        {
+          "paper": "1810.04805",
+          "page": 13,
+          "terms": [
+            "1,000,000 steps",
+            "256"
+          ]
+        },
+        {
+          "paper": "1706.06978",
+          "page": 6,
+          "terms": [
+            "Alibaba",
+            "Amazon"
+          ]
+        }
+      ]
+    }
+  ],
+  "contrasts": [
+    {
+      "paper": "1706.03762",
+      "page": 7,
+      "locate": "base models for",
+      "original": "100,000",
+      "changed": "200,000"
+    },
+    {
+      "paper": "1810.04805",
+      "page": 4,
+      "locate": "WordPiece tokens",
+      "original": "15%",
+      "changed": "31%"
+    },
+    {
+      "paper": "1602.03837",
+      "page": 3,
+      "locate": "8 cycles",
+      "original": "150 Hz",
+      "changed": "230 Hz"
+    },
+    {
+      "paper": "1710.05832",
+      "page": 1,
+      "locate": "Fermi-GBM",
+      "original": "1.7 s",
+      "changed": "1.7 ms"
+    },
+    {
+      "paper": "1412.6980",
+      "page": 8,
+      "locate": "after 10 epochs (left)",
+      "original": "10 epochs",
+      "changed": "24 epochs"
+    },
+    {
+      "paper": "1502.03167",
+      "page": 7,
+      "locate": "14 times fewer",
+      "original": "72.2%",
+      "changed": "81.2%"
+    },
+    {
+      "paper": "2212.04474",
+      "page": 1,
+      "locate": "warming rate",
+      "original": "0.18°C",
+      "changed": "0.81°C"
+    },
+    {
+      "paper": "1706.06978",
+      "page": 8,
+      "locate": "0.0059 absolute",
+      "original": "6.08%",
+      "changed": "8.06%"
+    }
+  ]
+}

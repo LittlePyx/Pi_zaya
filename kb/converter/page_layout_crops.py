@@ -13,6 +13,7 @@ try:
 except ImportError:
     fitz = None
 
+from .scan_preprocessing import prepare_scan_png, scan_render_dpi
 from .layout_analysis import _detect_column_split_x, detect_body_font_size
 from .models import TextBlock
 from .pdf_reference_text import consecutive_reference_chain_positions
@@ -572,6 +573,8 @@ def _ocr_layout_region(
     try:
         pix = page.get_pixmap(clip=rect, dpi=render_dpi, alpha=False)
         png = pix.tobytes("png")
+        if row.get("preprocess_scan") and not has_formula_blocks:
+            png = prepare_scan_png(png)
     except Exception:
         return rid, fallback_md
     if not png:
@@ -826,6 +829,10 @@ def convert_page_with_layout_crops(
             return local_md
 
     dpi = _resolve_layout_crop_dpi(converter)
+    scan_dpi = scan_render_dpi(page, speed_mode, dpi)
+    if scan_dpi:
+        dpi = scan_dpi
+        regions = [dict(row, preprocess_scan=True) for row in regions]
     try:
         print(
             f"[VISION_DIRECT][LAYOUT] page {page_index+1}: structured crop mode enabled "

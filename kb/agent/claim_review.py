@@ -10,7 +10,7 @@ import re
 from typing import Any
 
 from kb.claim_polarity_guard import claim_polarity_conflicts, explicit_operation_conflict
-from kb.claim_quantity_review import exact_quantity_unverified, quantities_swap_conditions
+from kb.claim_quantity_review import copied_value_changed, exact_quantity_unverified, quantities_swap_conditions
 from kb.evidence_precision import cited_passage, claim_granularity, opposite_proposition
 from kb.numeric_condition_guard import check_claim_numeric_and_condition_support
 
@@ -48,6 +48,8 @@ def _review_reason(claim: str, passages: list[str], *, literal: bool) -> str:
     ok, reason = check_claim_numeric_and_condition_support(claim, passages)
     if not ok:
         return reason
+    if copied_value_changed(plain, passages):
+        return "claim_quantity_unverified"
     if not explicit_claim_relations_covered(plain, evidence):
         return "claim_relation_unverified"
     return ""

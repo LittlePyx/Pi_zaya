@@ -12,6 +12,7 @@ try:
 except ImportError:
     fitz = None
 
+from .scan_preprocessing import prepare_scan_png, scan_render_dpi
 from .geometry_utils import _bbox_width, _overlap_1d, _rect_area
 from .figure_assets import figure_asset_needs_refresh, resolve_figure_asset_dpi
 from .heuristics import _page_is_predominantly_references
@@ -20,6 +21,7 @@ from .page_figure_metadata import (
     expand_visual_crop_for_intersecting_caption,
     infer_visual_rects_from_caption_candidates,
 )
+from .page_table_calibration import calibrate_page_tables
 from .reference_page_vl import reference_markdown_entry_count, reference_markdown_is_usable
 
 
@@ -787,6 +789,9 @@ def process_vision_direct_page(
         visual_rects=visual_rects,
         base_dpi=dpi,
     )
+    scan_dpi = scan_render_dpi(page, speed_mode, page_dpi)
+    if scan_dpi:
+        page_dpi, render_profile = scan_dpi, "low_contrast_scan"
     page_mat = mat
     if int(page_dpi) != int(dpi):
         try:
@@ -796,6 +801,8 @@ def process_vision_direct_page(
             page_mat = mat
     pix = page.get_pixmap(matrix=page_mat, alpha=False)
     png_bytes = pix.tobytes("png")
+    if scan_dpi:
+        png_bytes = prepare_scan_png(png_bytes)
     png_bytes = _compress_png_bytes(png_bytes, speed_config=speed_config)
     _log_stage(4, "page render", step_start, f"bytes={len(png_bytes)} dpi={int(page_dpi)} profile={render_profile}")
 
@@ -918,6 +925,10 @@ def process_vision_direct_page(
         return None
 
     step_start = time.perf_counter()
+    if not is_references_page:
+        md = calibrate_page_tables(
+            converter, page, md, page_index=page_index, total_pages=total_pages, speed_mode=speed_mode,
+        )
     md = converter._postprocess_vision_page_markdown(
         md,
         page=page,

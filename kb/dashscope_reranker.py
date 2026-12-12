@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+from kb.turn_performance import active_phase, measure_phase
+from kb.model_call_observability import extract_provider_token_usage
+
 from collections.abc import Sequence
 import json
 import os
@@ -103,8 +106,16 @@ def build_dashscope_pair_scorer(
             },
             method="POST",
         )
-        with urllib.request.urlopen(req, timeout=timeout_val) as resp:
-            raw = json.loads(resp.read().decode("utf-8"))
+        meter = active_phase()
+        try:
+            with urllib.request.urlopen(req, timeout=timeout_val) as resp:
+                raw = json.loads(resp.read().decode("utf-8"))
+        except Exception:
+            if meter:
+                meter.record({}, failed=True)
+            raise
+        if meter:
+            meter.record(extract_provider_token_usage(raw))
         rows = raw.get("results")
         if not isinstance(rows, list) and isinstance(raw.get("output"), dict):
             rows = raw["output"].get("results")
@@ -195,7 +206,8 @@ def maybe_rerank_hits_with_dashscope(
         candidate_limit=cap,
         protected_prefix=prot,
     )
-    reranked = reranker.rerank(q, prepared_hits)
+    with measure_phase("rerank"):
+        reranked = reranker.rerank(q, prepared_hits)
     elapsed_ms = round((time.perf_counter() - t0) * 1000.0, 2)
 
     # Restore verbatim hit["text"] and check if CrossEncoderReranker succeeded or failed open

@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from kb.turn_performance import phase_metrics
+
 import time
 import uuid
 from pathlib import Path
@@ -127,6 +129,8 @@ def finish_trace(trace: dict | None, *, status: str, total_elapsed_s: float | No
     tr = dict(trace or {})
     now = time.time()
     tr["status"] = str(status or "done")
+    if measurements := phase_metrics():
+        tr["phase_metrics"] = measurements
     tr["finished_at"] = now
     tr["updated_at"] = now
     if total_elapsed_s is not None:

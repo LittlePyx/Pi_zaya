@@ -12,6 +12,7 @@ try:
 except ImportError:
     fitz = None
 
+from .scan_preprocessing import prepare_scan_png, scan_render_dpi
 from .text_utils import _normalize_text
 
 
@@ -277,6 +278,8 @@ def convert_references_page_with_column_vl(
         except Exception:
             dpi = int(getattr(converter, "dpi", 220) or 220)
     dpi = max(240, min(500, int(dpi)))
+    scan_dpi = scan_render_dpi(page, speed_mode, dpi)
+    dpi = scan_dpi or dpi
 
     rects = build_reference_column_crop_rects(
         page=page,
@@ -299,6 +302,8 @@ def convert_references_page_with_column_vl(
         try:
             pix = page.get_pixmap(clip=rect, dpi=int(dpi), alpha=False)
             part_png = pix.tobytes("png")
+            if scan_dpi:
+                part_png = prepare_scan_png(part_png)
             if part_png:
                 part_payloads.append((idx, part_png))
         except Exception:

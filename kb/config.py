@@ -115,6 +115,7 @@ class Settings:
     agent_web_search_base_url: str = field(default="https://api.openai.com/v1")
     agent_web_search_model: str = field(default="gpt-5-search-api")
     agent_web_search_context_size: str = field(default="low")
+    answer_thinking_budget: int | None = None  # derived for the main deep answer only
 
     # ------------------------------------------------------------------
     # Backward-compatible accessors (so existing callers that read

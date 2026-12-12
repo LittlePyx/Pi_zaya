@@ -21,7 +21,7 @@ _COUNT = re.compile(
     rf"(?<![A-Za-z0-9_.-])(?P<exact>(?:exactly|precisely|a\s+total\s+of)\s+)?(?P<n>{_EN_NUMBER})"
     r"[\s-]+(?:(?:raw|rgb|training|trainable|input|output|video|image|test|validation|independent)\s+){0,3}"
     r"(?P<unit>frames?|images?|tokens?|parameters?|layers?|participants?|subjects?|samples?|trials?|"
-    r"datasets?|iterations?|epochs?|sensors?|measurements?|pixels?|channels?|classes|devices?|particles?|photons?|electrons?|atoms?|molecules?)\b", re.I,
+    r"datasets?|iterations?|steps?|epochs?|sensors?|measurements?|pixels?|channels?|classes|devices?|particles?|photons?|electrons?|atoms?|molecules?)\b", re.I,
 )
 _ZH_NUMBER = r"(?:[零〇一二两三四五六七八九十百千万亿\d]+)"
 _ZH_EXACT = re.compile(rf"(?:恰好|正好|精确为|固定为|总计|共计)(?:使用|包含|采用|需要|有|为)?\s*({_ZH_NUMBER})(?![.．]\d)")
@@ -70,6 +70,45 @@ def _temperatures(text: str) -> set[Decimal]:
         number = Decimal(item[1].replace(",", "").replace("−", "-"))
         result.add(number if item[2] in {"K", "kelvin", "kelvins", "开尔文"} else number + Decimal("273.15"))
     return result
+
+
+# Compare quantities in an otherwise identical passage, including a reported
+# maximum ("up to") or a dimensionless value. Changing the wording, converting
+# a unit or dropping a condition must not create a match across passages.
+_LITERAL_VALUE = re.compile(rf"(?<![A-Za-z0-9_.+-])([+-]?{_DIGITS})(?!\d|[.,]\d)")
+_NON_EXACT = re.compile(
+    r"(?:[~≈<>≥≤±]|约|大约|至少|至多|小于|大于|超过|不足|不超过|图|表|第|公式|"
+    r"\b(?:about|approximately|around|roughly|at least|at most|less than|more than|under|over|"
+    r"fig(?:ure)?|table|eq(?:uation)?|section|appendix)\.?)\s*$", re.I,
+)
+
+
+def copied_value_changed(claim: str, passages: list[str]) -> bool:
+    """Flag a literal numeric substitution. A veto requests review, not a contradiction label."""
+    def normalize(text: str) -> str:
+        text = unicodedata.normalize("NFKC", text).replace("−", "-")
+        return " ".join(text.split())
+
+    if not claim or len(claim) > 800 or not any(c.isdigit() for c in claim):
+        return False
+    text = normalize(claim).strip(" .。!?！？“”\"")
+    if len(re.findall(r"[A-Za-z]{2,}|[\u4e00-\u9fff]", text)) < 3:
+        return False
+    # Compare each bound passage on its own. No interpolation across citations.
+    citations = [normalize(p) for p in passages]
+    for number in _LITERAL_VALUE.finditer(text):
+        before, after = text[:number.start()], text[number.end():]
+        if _NON_EXACT.search(before) or before.endswith(("[", "(")):
+            continue
+        # Do not compare the mantissa of scientific notation, an unlabeled
+        # ratio against a percentage, or dB against dBm.
+        end = r"(?![A-Za-z0-9_]|[.,]\d)" if after else r"(?![A-Za-z0-9_]|\s*[%‰×])"
+        pattern = re.compile(r"(?<![A-Za-z0-9_])" + re.escape(before) + _LITERAL_VALUE.pattern + re.escape(after) + end)
+        expected = Decimal(number[1].replace(",", ""))
+        values = {Decimal(m[1].replace(",", "")) for p in citations for m in pattern.finditer(p)}
+        if values and expected not in values:
+            return True
+    return False
 
 
 def exact_quantity_unverified(claim: str, evidence: str) -> bool:

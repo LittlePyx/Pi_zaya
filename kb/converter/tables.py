@@ -16,6 +16,8 @@ try:
 except ImportError:
     pdfplumber = None
 
+from .table_header_grid import header_grid
+from .table_horizontal_headers import horizontal_header_grids
 from .text_utils import _normalize_text
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _overlap_1d
 
@@ -113,7 +115,7 @@ def _markdown_table_quality_score(md: str) -> float:
     return float(width * body_rows) + float(non_empty_cells) * 0.08
 
 
-def _is_markdown_table_sane(md: str) -> bool:
+def _is_markdown_table_sane(md: str, *, confirmed_header: bool = False) -> bool:
     lines = [ln.strip() for ln in (md or "").splitlines() if ln.strip()]
     if len(lines) < 3:
         return False
@@ -156,25 +158,26 @@ def _is_markdown_table_sane(md: str) -> bool:
         return False
     if numeric_cells == 0 and len(lines) >= 5:
         return False
-    tiny_ratio = sum(1 for c in cells if len(c) <= 1) / max(1, len(cells))
-    if tiny_ratio > 0.35:
-        return False
-    tiny_alpha_ratio = sum(1 for c in cells if re.fullmatch(r"[A-Za-z]{1,2}", c)) / max(1, len(cells))
-    if tiny_alpha_ratio > 0.22:
-        return False
-    if len(lines) > 12 and tiny_alpha_ratio > 0.10:
-        return False
-    if width >= 5 and tiny_alpha_ratio > 0.14:
-        return False
-    for col_cells in cols:
-        if len(col_cells) < 3:
-            continue
-        tiny_col = sum(1 for c in col_cells if len(c) <= 1) / max(1, len(col_cells))
-        if tiny_col > 0.78:
+    if not (confirmed_header and numeric_cells >= 2 * len(row_non_empty)):
+        tiny_ratio = sum(1 for c in cells if len(c) <= 1) / max(1, len(cells))
+        if tiny_ratio > 0.35:
             return False
-        tiny_alpha_col = sum(1 for c in col_cells if re.fullmatch(r"[A-Za-z]{1,2}", c)) / max(1, len(col_cells))
-        if tiny_alpha_col > 0.58:
+        tiny_alpha_ratio = sum(1 for c in cells if re.fullmatch(r"[A-Za-z]{1,2}", c)) / max(1, len(cells))
+        if tiny_alpha_ratio > 0.22:
             return False
+        if len(lines) > 12 and tiny_alpha_ratio > 0.10:
+            return False
+        if width >= 5 and tiny_alpha_ratio > 0.14:
+            return False
+        for col_cells in cols:
+            if len(col_cells) < 3:
+                continue
+            tiny_col = sum(1 for c in col_cells if len(c) <= 1) / max(1, len(col_cells))
+            if tiny_col > 0.78:
+                return False
+            tiny_alpha_col = sum(1 for c in col_cells if re.fullmatch(r"[A-Za-z]{1,2}", c)) / max(1, len(col_cells))
+            if tiny_alpha_col > 0.58:
+                return False
     long_phrase_ratio = sum(1 for c in cells if len(re.findall(r"[A-Za-z]{2,}", c)) >= 8) / max(1, len(cells))
     if long_phrase_ratio > 0.55:
         return False
@@ -1456,6 +1459,15 @@ def _extract_tables_by_layout(
         )
 
     candidates: list[tuple[fitz.Rect, str, float]] = []
+    if caption_rects or has_table_hint:
+        for grid in horizontal_header_grids(page):
+            rect = fitz.Rect(grid.bbox)
+            if not _has_nearby_table_caption(rect) and not has_table_hint:
+                continue
+            md = _table_rows_to_markdown([grid.columns, *grid.data])
+            if md and _is_markdown_table_sane(md, confirmed_header=_has_nearby_table_caption(rect)):
+                # Prefer a verified parent/metric mapping to a text-only guess.
+                candidates.append((rect, md, _markdown_table_quality_score(md) + 1.0))
     kwargs_seq = primary_kwargs
     
     import time
@@ -1499,8 +1511,13 @@ def _extract_tables_by_layout(
                 continue
 
             md = None
+            grid = None
             try:
-                md = _table_rows_to_markdown(tb.extract())
+                raw = tb.extract()
+                grid = header_grid(tb, raw)
+                # Retain the original cell values and line breaks below the header.
+                rows = [grid.columns, *raw[grid.depth:]] if grid else raw
+                md = _table_rows_to_markdown(rows)
             except Exception:
                 md = None
             if not md:
@@ -1513,9 +1530,9 @@ def _extract_tables_by_layout(
                     md = _table_from_numeric_pattern([ln for ln in raw_clip.splitlines() if ln.strip()])
             if not md:
                 continue
-            if not _is_markdown_table_sane(md):
-                continue
             near_caption = _has_nearby_table_caption(rect)
+            if not _is_markdown_table_sane(md, confirmed_header=bool(grid and near_caption)):
+                continue
             if vis_rects and (not near_caption):
                 vis_overlap = max(
                     (

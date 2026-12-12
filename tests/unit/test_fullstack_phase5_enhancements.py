@@ -325,6 +325,18 @@ def test_zero_key_local_evidence_turn_persists_grounded_messages_refs_and_never_
         assert payload["agent_source_summary"]["kind"] == "local_kb"
         assert payload["agent_source_summary"]["excluded_page_sources"][0]["excluded_pages"] == [7, 8]
 
+        metrics = payload["agent_trace"]["phase_metrics"]
+        assert metrics["retrieval"]["executed"] and metrics["generation"]["executed"]
+        assert not any(row["calls"] for row in metrics.values())
+        assert "sk-must-not-be-used" not in str(metrics)
+        # Read via a fresh store, as a re-opened conversation would.
+        store = ChatStore(settings.chat_db_path)
+        url = f"/api/messages/{payload['assistant_message_id']}/agent-trace"
+        restored = client.get(url, params={"conv_id": conv_id})
+        assert restored.status_code == 200 and not restored.json()["schema_errors"]
+        assert restored.json()["agent_trace"]["phase_metrics"] == metrics
+        assert client.get(url, params={"conv_id": "other-conversation"}).status_code == 404
+
     messages = store.get_messages(conv_id)
     assert len(messages) == 2
     assert messages[0]["role"] == "user"
