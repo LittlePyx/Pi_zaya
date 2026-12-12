@@ -151,6 +151,14 @@ search glossary** to add one group of aliases per line, for example
 the index. Headings, abbreviations and extracted quotations still need checking
 against the linked page. See the [offline checks](docs/EVIDENCE_RELIABILITY_REVIEW_20261212.md).
 
+**Development branch only** — Multi-part queries can surface evidence for different
+parts of a question. The converter checks grouped headers, small diagram labels
+and low-resolution scans. Tab and Shift+Tab cycle within pinned citations, and
+Escape returns to the citation. Windows installers built from this branch verify
+a local SQLite snapshot before replacing program files. Back up portable installs
+separately. See the [measurements and limits](docs/MULTI_EVIDENCE_AND_RELEASE_REVIEW_20261212.md)
+and [installer recovery instructions](docs/RELEASE_RUNBOOK.md#pre-upgrade-metadata).
+
 Key backend entry points:
 
 - `api/main.py`: FastAPI application

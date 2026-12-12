@@ -132,6 +132,8 @@ beta.18 标签之后的源码支持在“设置 → 高级设置 → 本地检�
 下次检索在本地生效，无需重建索引。命中术语后仍应通过角标核对原文、页码与适用条件。
 可参阅[离线复核方法与已知局限](docs/EVIDENCE_RELIABILITY_REVIEW_20261212.md)。
 
+**当前开发分支** 已加入多子问题检索、复杂表头核对、图内标签和扫描页预处理。用 Tab 或 Shift+Tab 可以在固定引用卡内逐项检查，按 Esc 返回原引文。由本分支构建的 Windows 安装器在覆盖文件前会验证本地 SQLite 元数据快照，便携版仍需自行备份。见[实测结果和适用范围](docs/MULTI_EVIDENCE_AND_RELEASE_REVIEW_20261212.md)及[升级回滚说明](packaging/windows/README-中文.md#升级前回滚点)。这些改动尚未进入公开安装包。
+
 主要后端入口：
 
 - `api/main.py`：FastAPI 应用。
