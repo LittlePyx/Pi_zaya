@@ -6,9 +6,7 @@ import queue
 import re
 import threading
 import time
-from typing import Any, Iterator, Optional
-
-from openai import APIStatusError, AuthenticationError, OpenAI
+from typing import TYPE_CHECKING, Any, Iterator, Optional
 
 from .config import Settings
 from .turn_performance import active_phase
@@ -16,6 +14,9 @@ from .model_call_observability import (
     extract_provider_token_usage,
     record_model_call_observation,
 )
+
+if TYPE_CHECKING:
+    from openai import OpenAI
 
 _AUTH_ERROR_TEXT_RE = re.compile(
     r"(?:invalid_api_key|authentication_error|incorrect\s+api\s+key|"
@@ -69,6 +70,8 @@ def get_cached_llm_auth_failure(
 def is_permanent_llm_auth_error(exc: BaseException | None) -> bool:
     if exc is None:
         return False
+    from openai import AuthenticationError
+
     if isinstance(exc, (AuthenticationError, CachedLLMAuthenticationError)):
         return True
     status_code = getattr(exc, "status_code", None)
@@ -121,6 +124,8 @@ def _record_auth_failure_if_sdk_status(
 ) -> None:
     if not is_real_sdk_client:
         return
+    from openai import APIStatusError, AuthenticationError
+
     status_code = getattr(exc, "status_code", None)
     if not (isinstance(exc, (AuthenticationError, APIStatusError)) and status_code in {401, 403}):
         return
@@ -269,6 +274,8 @@ class DeepSeekChat:
             raise RuntimeError(
                 "缺少 QWEN_API_KEY / DEEPSEEK_API_KEY（或 OPENAI_API_KEY）。请先在环境变量里设置，再启动 UI/脚本。"
             )
+        from openai import OpenAI
+
         self._settings = settings
         self._text_client = (
             OpenAI(api_key=settings.text_api_key, base_url=settings.text_base_url, max_retries=0)
@@ -336,6 +343,8 @@ class DeepSeekChat:
         timeout_s: float | None = None,
         max_retries: int | None = None,
     ) -> str:
+        from openai import OpenAI
+
         client, model = self._select_model(messages)
         request_timeout_s = float(timeout_s) if timeout_s is not None else float(self._settings.timeout_s)
         retry_count = int(max_retries) if max_retries is not None else int(self._settings.max_retries)
@@ -438,6 +447,8 @@ class DeepSeekChat:
         context_size = str(getattr(self._settings, "agent_web_search_context_size", "") or "low").strip().lower()
         if context_size not in {"low", "medium", "high"}:
             context_size = "low"
+        from openai import OpenAI
+
         client = OpenAI(api_key=api_key, base_url=base_url)
         last_err: Optional[Exception] = None
         for attempt in range(self._settings.max_retries + 1):
@@ -587,6 +598,7 @@ class DeepSeekChat:
         request runs on a daemon worker and only non-empty text resets the
         visible-output deadline.
         """
+        from openai import OpenAI
 
         events: queue.Queue[tuple[str, Any]] = queue.Queue()
         stop = threading.Event()

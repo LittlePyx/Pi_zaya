@@ -323,6 +323,7 @@ if ($PythonRuntime -eq "Embedded") {
     if ($LASTEXITCODE -ne 0) { throw "The embedded runtime has incompatible dependencies." }
     & $embeddedPython -m pip freeze --all | Set-Content -LiteralPath (Join-Path $stageRoot "THIRD_PARTY_PACKAGES.txt") -Encoding UTF8
     Remove-Item -LiteralPath $getPipPath -Force
+    Copy-Item -LiteralPath (Join-Path $repoRoot "packaging\windows\embedded_sitecustomize.py") -Destination (Join-Path $pythonRuntimeDir "sitecustomize.py")
 }
 
 $commit = (git -C $repoRoot rev-parse --short=12 HEAD 2>$null)

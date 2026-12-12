@@ -14,6 +14,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "Authenticode.ps1")
+. (Join-Path $PSScriptRoot "SmokeProfile.ps1")
 $bundle = ""
 $archiveExtractRoot = ""
 $cleanProfileRoot = ""
@@ -22,10 +23,6 @@ $launchAttempted = $false
 $portBlocker = $null
 $explicitDataDir = [bool]$DataDir
 $ownsDataDir = -not $explicitDataDir
-$dataOverrides = @(
-    "KB_DB_DIR", "KB_CHAT_DB", "KB_LIBRARY_DB", "KB_USER_ISSUES_DB", "KB_USER_PREFS_PATH",
-    "KB_PDF_DIR", "KB_MD_DIR", "KB_BACKUP_DIR", "KB_DIAGNOSTICS_DIR", "KB_RESTORE_AUDIT_PATH"
-)
 $environmentNames = $dataOverrides + @(
     "PATH",
     "USERPROFILE",
@@ -120,6 +117,9 @@ try {
     if ($CleanProfile -and $manifest.python_runtime -ne "embedded") {
         throw "Clean-profile acceptance requires the embedded Python runtime."
     }
+    if ($CleanProfile -and -not (Test-Path -LiteralPath (Join-Path $bundle "runtime\python\sitecustomize.py") -PathType Leaf)) {
+        throw "Bundled Python is missing its Windows dependency path setup."
+    }
 
     if ($CleanProfile) {
         $cleanProfileRoot = Join-Path ([IO.Path]::GetTempPath()) ("pi-zaya-clean-profile-" + [guid]::NewGuid().ToString("N"))
@@ -141,7 +141,7 @@ try {
         $env:KB_AGENT_WEB_SEARCH_API_KEY = $null
         $env:KB_APP_DATA_DIR = $null
         foreach ($name in $dataOverrides) {
-            [Environment]::SetEnvironmentVariable($name, $null, "Process")
+            Set-PiZayaSmokeVariable $name $null
         }
 
         $systemPaths = @(
@@ -157,6 +157,15 @@ try {
                 throw "Clean profile unexpectedly exposes $externalRuntime on PATH."
             }
         }
+        $bundledPython = Join-Path $bundle "runtime\python\python.exe"
+        $pathCheck = @'
+import sys
+packages = [p for p in sys.path if p.endswith('site-packages')]
+if 'sitecustomize' not in sys.modules or not any(p.startswith('\\\\?\\') for p in packages):
+    sys.exit(1)
+'@
+        & $bundledPython -I -B -c $pathCheck
+        if ($LASTEXITCODE -ne 0) { throw "Bundled Python did not enable extended dependency paths." }
     }
 
     if ($explicitDataDir) {
@@ -267,6 +276,11 @@ try {
         if ([string]$onboarding.current_step -ne "connect_model" -or [bool]$onboarding.completed) {
             throw "Clean-profile onboarding did not start at text-model setup."
         }
+        $expectedDbDir = [IO.Path]::GetFullPath((Join-Path $expectedDataRoot "db"))
+        $actualDbDir = [IO.Path]::GetFullPath([string]$settings.db_dir)
+        if (-not $actualDbDir.Equals($expectedDbDir, [StringComparison]::OrdinalIgnoreCase)) {
+            throw "Clean-profile index directory did not use the application-managed default."
+        }
         $expectedPdfDir = [IO.Path]::GetFullPath((Join-Path $expectedDataRoot "pdfs"))
         $expectedMarkdownDir = [IO.Path]::GetFullPath((Join-Path $expectedDataRoot "markdown"))
         $actualPdfDir = [IO.Path]::GetFullPath([string]$settings.library_paths.pdf_dir)
@@ -301,7 +315,7 @@ finally {
     }
 
     foreach ($name in $environmentNames) {
-        [Environment]::SetEnvironmentVariable($name, $savedEnvironment[$name], "Process")
+        Set-PiZayaSmokeVariable $name $savedEnvironment[$name]
     }
 
     if ($ownsDataDir -and -not $KeepData -and -not $CleanProfile -and $dataRoot -and (Test-Path -LiteralPath $dataRoot)) {

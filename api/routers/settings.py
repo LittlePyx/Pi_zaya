@@ -13,7 +13,6 @@ from urllib.parse import urlsplit
 from fastapi import APIRouter, Depends, HTTPException, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
-from openai import OpenAI
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.deps import get_settings, load_prefs, save_prefs
@@ -970,6 +969,8 @@ class ModelDiscoveryBody(BaseModel):
 
 
 def _list_provider_models(*, api_key: str, base_url: str, timeout_s: float) -> list[str]:
+    from openai import OpenAI
+
     client = OpenAI(
         api_key=api_key,
         base_url=base_url,
@@ -1109,6 +1110,8 @@ def discover_models(body: ModelDiscoveryBody):
 def _test_chat_completion(*, api_key: str | None, base_url: str, model: str, timeout_s: float) -> dict:
     if not api_key:
         return {"ok": False, "error": "API key is missing", "error_type": "auth"}
+    from openai import OpenAI
+
     client = OpenAI(
         api_key=api_key,
         base_url=base_url,

@@ -3,6 +3,7 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import shutil
 import sqlite3
 import subprocess
 import sys
@@ -10,6 +11,8 @@ from contextlib import closing
 from pathlib import Path
 
 import pytest
+
+from kb.app_paths import release_path_defaults
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -175,3 +178,35 @@ def test_setup_snapshots_after_stop_before_install_and_smoke_recovers() -> None:
     assert "$env:KB_APP_DATA_DIR = $dataRoot" in smoke
     assert "SELECT id FROM smoke_upgrade" in smoke and "--recover-to" in smoke
     assert "Invoke-SetupInstall -ExpectSnapshotFailure" in smoke and "$process.ExitCode -ne 7" in smoke
+
+
+@pytest.mark.parametrize("shell", ["powershell.exe", "pwsh"])
+def test_smoke_profile_clears_and_restores_path_overrides(shell: str, tmp_path: Path) -> None:
+    executable = shutil.which(shell)
+    if not executable:
+        pytest.skip(f"{shell} is unavailable")
+    probe = """
+    $ErrorActionPreference = 'Stop'
+    . ./SmokeProfile.ps1
+    $saved = @{}
+    foreach ($name in $dataOverrides) {
+        $saved[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        Set-PiZayaSmokeVariable $name $null
+        if ([Environment]::GetEnvironmentVariables('Process').Contains($name)) {
+            throw "Variable $name was left set"
+        }
+        Set-PiZayaSmokeVariable $name $saved[$name]
+        if ([Environment]::GetEnvironmentVariable($name, 'Process') -cne $saved[$name]) {
+            throw "Variable $name was not restored"
+        }
+        Write-Output $name
+    }
+    """
+    overrides = release_path_defaults(tmp_path)
+    env = {**os.environ, **overrides}
+    env.pop("KB_PDF_DIR")
+    result = subprocess.run(
+        [executable, "-NoProfile", "-NonInteractive", "-Command", probe],
+        cwd=ROOT / "tools/release", env=env, check=True, stdout=subprocess.PIPE, timeout=30,
+    )
+    assert set(result.stdout.decode("ascii").splitlines()) == set(overrides)

@@ -10,6 +10,7 @@ param(
 $ErrorActionPreference = "Stop"
 $repoRoot = [IO.Path]::GetFullPath((Join-Path $PSScriptRoot "..\.."))
 . (Join-Path $PSScriptRoot "Authenticode.ps1")
+. (Join-Path $PSScriptRoot "SmokeProfile.ps1")
 
 $installer = [IO.Path]::GetFullPath($InstallerPath)
 if (-not (Test-Path -LiteralPath $installer -PathType Leaf)) {
@@ -70,10 +71,6 @@ $installRoot = Join-Path $smokeRoot "Programs\Pi_zaya"
 $dataRoot = Join-Path $smokeRoot "UserData\Pi_zaya"
 $sentinel = Join-Path $dataRoot "preserve-after-uninstall.txt"
 $installed = $false
-$dataOverrides = @(
-    "KB_DB_DIR", "KB_CHAT_DB", "KB_LIBRARY_DB", "KB_USER_ISSUES_DB", "KB_USER_PREFS_PATH",
-    "KB_PDF_DIR", "KB_MD_DIR", "KB_BACKUP_DIR", "KB_DIAGNOSTICS_DIR", "KB_RESTORE_AUDIT_PATH"
-)
 $installerEnvironment = @{}
 foreach ($name in ($dataOverrides + @("KB_APP_DATA_DIR"))) {
     $installerEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, "Process")
@@ -110,7 +107,7 @@ function Invoke-SetupInstall([switch]$ExpectSnapshotFailure) {
 try {
     Assert-SmokePath $smokeRoot "Installer smoke root"
     foreach ($name in $dataOverrides) {
-        [Environment]::SetEnvironmentVariable($name, $null, "Process")
+        Set-PiZayaSmokeVariable $name $null
     }
     $env:KB_APP_DATA_DIR = $dataRoot
     New-Item -ItemType Directory -Force -Path $dataRoot | Out-Null
@@ -162,7 +159,7 @@ try {
         Invoke-SetupInstall -ExpectSnapshotFailure
     }
     finally {
-        [Environment]::SetEnvironmentVariable("KB_USER_ISSUES_DB", $null, "Process")
+        Set-PiZayaSmokeVariable "KB_USER_ISSUES_DB" $null
     }
     if ((Get-Content -LiteralPath $readme -Raw).Trim() -ne "blocked-upgrade-probe") {
         throw "Rejected upgrade changed previously installed files."
@@ -229,7 +226,7 @@ finally {
         }
     }
     foreach ($name in $installerEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $installerEnvironment[$name], "Process")
+        Set-PiZayaSmokeVariable $name $installerEnvironment[$name]
     }
     if (-not $KeepData -and (Test-Path -LiteralPath $smokeRoot)) {
         Assert-SmokePath $smokeRoot "Installer smoke cleanup root"

@@ -1,9 +1,14 @@
 from __future__ import annotations
 
 import json
+import runpy
+import subprocess
+import sys
 from pathlib import Path
+from types import SimpleNamespace
 
-from kb.app_paths import configure_release_environment, release_data_root
+from kb.app_paths import configure_release_environment, release_data_root, release_path_defaults
+from kb.library_paths import resolve_library_paths
 from kb.version import read_app_version, release_tag
 
 
@@ -57,6 +62,72 @@ def test_explicit_app_data_dir_enables_release_paths(tmp_path: Path) -> None:
     assert (root / "db").is_dir()
     assert (root / "logs").is_dir()
     assert (root / "runtime").is_dir()
+
+
+def test_packaged_profile_ignores_empty_overrides_and_keeps_custom_paths(tmp_path: Path) -> None:
+    root = (tmp_path / "Pi_zaya").resolve()
+    defaults = release_path_defaults(root)
+    custom_chat = tmp_path / "custom.sqlite3"
+    env = {key: "" for key in defaults}
+    env.update(
+        KB_RELEASE_MODE="1",
+        LOCALAPPDATA=str(tmp_path),
+        KB_APP_DATA_DIR="  ",
+        KB_MD_DIR="\t",
+        KB_CHAT_DB=str(custom_chat),
+    )
+
+    assert configure_release_environment(env, create_directories=True) == root
+    assert env["KB_APP_DATA_DIR"] == str(root)
+    assert {key: env[key] for key in defaults} == {**defaults, "KB_CHAT_DB": str(custom_chat)}
+    paths = resolve_library_paths(SimpleNamespace(db_dir=env["KB_DB_DIR"]), environ=env)
+    assert paths.pdf_dir == root / "pdfs" and paths.pdf_dir.is_dir()
+    assert paths.md_dir == root / "markdown" and paths.md_dir.is_dir()
+    assert (root / "db").is_dir()
+
+    dev = {"KB_MD_DIR": "", "KB_APP_DATA_DIR": ""}
+    assert configure_release_environment(dev) is None
+    assert dev == {"KB_MD_DIR": "", "KB_APP_DATA_DIR": ""}
+
+
+def test_embedded_python_only_extends_its_own_package_path() -> None:
+    root = Path(__file__).resolve().parents[2]
+    hook = root / "packaging/windows/embedded_sitecustomize.py"
+    extend = runpy.run_path(str(hook))["_package_path"]
+    runtime = r"C:\Local Apps\文献\runtime\python"
+    site = runtime + r"\Lib\site-packages"
+    assert extend(site, runtime) == "\\\\?\\" + site
+    share = r"\\host\share\Pi_zaya\runtime\python"
+    assert extend(share + r"\Lib\site-packages", share) == (
+        r"\\?\UNC\host\share\Pi_zaya\runtime\python\Lib\site-packages"
+    )
+    for other in (runtime, r"C:\other\Lib\site-packages", site + "-old", "", r"..\..", "\\\\?\\" + site):
+        assert extend(other, runtime) == other
+    builder = (root / "tools/release/build_windows_portable.ps1").read_text(encoding="utf-8")
+    assert builder.index("-m pip check") < builder.index("embedded_sitecustomize.py")
+
+
+def test_server_starts_without_importing_model_sdk_and_can_still_create_a_client() -> None:
+    probe = """
+import sys
+from types import SimpleNamespace
+from server import app
+from api.routers.settings import _test_chat_completion
+from kb.llm import DeepSeekChat
+
+assert app.routes
+assert not _test_chat_completion(api_key=None, base_url='', model='', timeout_s=1)['ok']
+assert 'openai' not in sys.modules
+settings = SimpleNamespace(text_api_key='unused', text_base_url='http://127.0.0.1:1', auto_route=False)
+client = DeepSeekChat(settings)._client
+assert isinstance(client, sys.modules['openai'].OpenAI)
+client.close()
+"""
+    subprocess.run(
+        [sys.executable, "-B", "-c", probe],
+        cwd=Path(__file__).resolve().parents[2],
+        check=True, timeout=90,
+    )
 
 
 def test_version_is_consistent_across_frontend_manifests() -> None:

@@ -132,9 +132,10 @@ $env:KB_SERVER_PORT = [string]$Port
 
 $stdoutPath = Join-Path $logsDir "server-stdout.log"
 $stderrPath = Join-Path $logsDir "server-stderr.log"
+# Avoid creating hundreds of bytecode files in a freshly extracted program tree.
 $server = Start-Process `
     -FilePath $python `
-    -ArgumentList @("server.py") `
+    -ArgumentList @("-B", "server.py") `
     -WorkingDirectory $appRoot `
     -WindowStyle Hidden `
     -RedirectStandardOutput $stdoutPath `

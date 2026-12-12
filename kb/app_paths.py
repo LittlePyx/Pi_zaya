@@ -54,9 +54,12 @@ def configure_release_environment(
     root = release_data_root(target)
     if root is None:
         return None
-    target.setdefault("KB_APP_DATA_DIR", str(root))
-    for key, value in release_path_defaults(root).items():
-        target.setdefault(key, value)
+    # A launcher may pass an empty environment variable instead of removing
+    # it. Never let an empty path resolve relative to the program directory.
+    defaults = {"KB_APP_DATA_DIR": str(root), **release_path_defaults(root)}
+    for key, value in defaults.items():
+        if not (target.get(key) or "").strip():
+            target[key] = value
     if create_directories:
         for folder in (
             root,

@@ -11,11 +11,6 @@ from contextlib import contextmanager
 from typing import Optional, List, Callable, Any
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
-try:
-    from openai import OpenAI
-except ImportError:
-    OpenAI = None
-
 from .config import ConvertConfig
 from .page_dispatch import ProviderPressure
 from .models import TextBlock
@@ -186,8 +181,10 @@ class LLMWorker:
                 self._client = None
 
     def _ensure_openai_class(self):
-        if OpenAI is None:
-            raise ImportError("openai module not installed.")
+        try:
+            from openai import OpenAI
+        except ImportError as exc:
+            raise ImportError("openai module not installed.") from exc
         return OpenAI
 
     def get_llm_max_inflight(self) -> int:
