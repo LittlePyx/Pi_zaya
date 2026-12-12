@@ -1,5 +1,5 @@
 import { cleanCitationDisplayText } from './citationDisplayText'
-import { preserveVerifiedCitationEvidence } from './verifiedCitationEvidence'
+import { hasLiteralEvidence, preserveOccurrenceEvidence } from './verifiedCitationEvidence'
 export { cleanCitationDisplayText } from './citationDisplayText'
 import {
   isSystemBArticleSummarySource,
@@ -1296,7 +1296,7 @@ export function normalizeCiteDetail(value: unknown): CiteDetail | null {
     'libraryMatchTitle',
     'libraryMatchDoi',
   ] as const) {
-    if (!detail.isInpaper && detail.evidenceSource === 'verified_source_excerpt'
+    if (hasLiteralEvidence(detail)
       && (key === 'evidenceQuote' || key === 'cardEvidence')) continue
     detail[key] = cleanCitationDisplayText(detail[key])
   }
@@ -1310,7 +1310,7 @@ export function normalizeCiteDetail(value: unknown): CiteDetail | null {
   ] as const) {
     const isContractOwnedSystemAEvidence = (key === 'evidenceQuote' || key === 'cardEvidence')
       && !detail.isInpaper
-      && detail.cardDisplayContractVersion >= 2
+      && (detail.cardDisplayContractVersion >= 2 || hasLiteralEvidence(detail))
     if (key === 'readerEvidenceQuote' || isContractOwnedSystemAEvidence) {
       // Reader literals and v2 System-A evidence bypass the legacy sentence
       // picker, which can remove a later step of the cited mechanism.
@@ -1872,7 +1872,7 @@ export function mergeCiteMeta(detail: CiteDetail, meta: Record<string, unknown>)
       merged[key] = incoming
     }
   }
-  return preserveVerifiedCitationEvidence(detail, normalizeCiteDetail(merged) || detail)
+  return preserveOccurrenceEvidence(detail, normalizeCiteDetail(merged) || detail)
 }
 
 function removeSummaryContract(meta: Record<string, unknown>): Record<string, unknown> {

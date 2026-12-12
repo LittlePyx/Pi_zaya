@@ -1,3 +1,4 @@
+import { hasLiteralEvidence } from './verifiedCitationEvidence'
 import {
   citationCardView,
   citationInlineLabel,
@@ -99,7 +100,7 @@ export function buildEvidenceCardViewModel(
     detail.answerClaim,
     detail.cardTakeaway,
   )
-  const literalSource = detail.citationRoute === 'system_a' && detail.evidenceSource === 'verified_source_excerpt'
+  const literalSource = hasLiteralEvidence(detail)
   const evidence = literalSource
     ? String(detail.cardEvidence || detail.evidenceQuote || evidenceSection?.text || '')
     : cleanFirst(

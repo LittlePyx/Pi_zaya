@@ -1,3 +1,4 @@
+import { hasLiteralEvidence } from './verifiedCitationEvidence'
 import type { CiteDetail, CitationCardViewSection } from './citationState'
 import {
   answerPointPreview,
@@ -97,7 +98,7 @@ export function buildSystemAEvidenceCardModel({
   const takeawayText = !isSystemB && cardTakeaway && !substantiallySame(cardTakeaway, evidenceText)
     ? cardTakeaway
     : ''
-  const evidencePreviewText = detail.evidenceSource === 'verified_source_excerpt'
+  const evidencePreviewText = hasLiteralEvidence(detail)
     ? evidenceText
     : evidencePreview(evidenceText, SYSTEM_A_EVIDENCE_PREVIEW_LIMIT)
   const hasReviewRisk = Boolean(

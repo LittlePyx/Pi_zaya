@@ -125,6 +125,38 @@ test('verified source excerpts keep the full literal in popovers and the evidenc
   expect(legacy.evidencePreview.length).toBeLessThan(literal.length)
 })
 
+test('local evidence cards keep the decimal literal and page when metadata arrives', () => {
+  const literal = 'The per-pattern dwell time was 1/1440 seconds, so each depth map was acquired in .07 seconds.'
+    + '\n' + 'Data [11] and |x| remain part of the same source passage. '.repeat(9).trimEnd()
+  const detail = normalizeCiteDetail({
+    anchor: 'kb-cite-local-23-3-5', num: 1, source_path: '1309.4385.md', page_start: 11, page_end: 11,
+    citation_route: 'system_a', evidence_source: 'local_evidence_excerpt',
+    evidence_quote: literal, card_evidence: literal, reader_evidence_quote: literal,
+    card_display_contract_version: 2,
+  })!
+  const enriched = mergeCiteMeta(detail, {
+    title: 'Depth mapping', evidence_quote: 'Excerpt from page 4.', card_evidence: 'Another result.',
+    reader_evidence_quote: 'Another result.', page_start: 4, page_end: 4, citation_count: 28,
+  })
+  for (const current of [detail, enriched]) {
+    expect(current.evidenceQuote).toBe(literal)
+    expect(current.readerEvidenceQuote).toBe(literal)
+    expect(current.evidenceSource).toBe('local_evidence_excerpt')
+    expect(current.pageStart).toBe(11)
+    expect(buildEvidenceCardViewModel(current).evidencePreview).toBe(literal)
+    const popover = buildSystemAEvidenceCardModel({
+      detail: current, S: { cite_answer_point: 'Claim', cite_evidence_focus: 'Focus', cite_original_evidence: 'Source', cite_reliability: 'Support' },
+      isSystemB: false, cardTakeaway: '', cardTakeawayLabel: '', cardClaimLabel: '',
+      cardEvidenceLabel: 'Source', cardSupportLabel: '', cardQualityFlags: [], cardWarning: '',
+      hasBindingState: false, supportText: '',
+    })
+    expect(popover.contentCard.evidencePreview).toBe(literal)
+    expect(popover.contentCard.isEvidenceExcerpt).toBe(false)
+  }
+  expect(enriched.citationCount).toBe(28)
+  expect(enriched.title).toBe('Depth mapping')
+})
+
 test('metadata enrichment cannot replace an occurrence-owned verified quote or reader target', () => {
   const literal = 'We can therefore recover an estimate of the clean image by doubling our network’s output and subtracting its input.'
   const original = normalizeCiteDetail({

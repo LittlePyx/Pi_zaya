@@ -1,12 +1,23 @@
 import type { CiteDetail } from './citationState'
 
-export function preserveVerifiedCitationEvidence(current: CiteDetail, enriched: CiteDetail): CiteDetail {
-  // Bibliographic metadata is shared by a paper. A verified excerpt and its
+export function hasLiteralEvidence(detail: CiteDetail): boolean {
+  if (detail.isInpaper || detail.citationRoute !== 'system_a') return false
+  if (detail.evidenceSource === 'verified_source_excerpt') return true
+  // Local excerpts can have only a page or a block. Preserve their text
+  // without upgrading their source classification or verification status.
+  return detail.evidenceSource === 'local_evidence_excerpt'
+    && Boolean(detail.sourcePath && detail.evidenceQuote && (detail.pageStart || detail.blockId || detail.anchorId || detail.headingPath))
+    && detail.evidenceQuote === detail.readerEvidenceQuote
+}
+
+export function preserveOccurrenceEvidence(current: CiteDetail, enriched: CiteDetail): CiteDetail {
+  // Bibliographic metadata is shared by a paper. The passage and its
   // reader target belong to this particular occurrence of a citation.
-  if (current.isInpaper || current.citationRoute !== 'system_a'
-    || current.evidenceSource !== 'verified_source_excerpt'
-    || !current.sourcePath || !current.blockId || !current.anchorId || !current.headingPath
-    || !current.pageStart || !current.pageEnd || !current.evidenceQuote) return enriched
+  if (!hasLiteralEvidence(current)) return enriched
+  if (current.evidenceSource === 'verified_source_excerpt' && (
+    !current.sourcePath || !current.blockId || !current.anchorId || !current.headingPath
+    || !current.pageStart || !current.pageEnd || !current.evidenceQuote
+  )) return enriched
   return {
     ...enriched,
     anchor: current.anchor,
