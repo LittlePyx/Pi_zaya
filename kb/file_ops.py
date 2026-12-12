@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import os
+import re
 import shutil
 import time
 import uuid
@@ -421,3 +422,16 @@ def _list_pdf_paths_fast(pdf_dir: Path) -> list[Path]:
         except Exception:
             out = []
     return out
+
+
+def _parse_rename_scan_limit(scope: str) -> int:
+    raw = str(scope or "30").strip().lower()
+    if raw in {"all", "*", "0", "full"}:
+        return 0
+    m = re.search(r"\d+", raw)
+    if m:
+        try:
+            return max(1, min(2000, int(m.group(0))))
+        except Exception:
+            return 30
+    return 30

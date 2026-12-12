@@ -688,3 +688,28 @@ def _citation_plan_with_late_evidence_cards(
     plan["system_a_enabled"] = True
     plan["late_evidence_refresh"] = True
     return attach_direct_source_evidence(plan, answer_hits)
+
+
+def _planned_binder_table_cells(line: str) -> list[tuple[int, int, str]]:
+    """Return non-empty Markdown table cell spans without rebuilding the row."""
+
+    pipe_positions = [
+        match.start()
+        for match in re.finditer(r"(?<!\\)\|", str(line or ""))
+    ]
+    if len(pipe_positions) < 2:
+        return []
+    boundaries = [-1, *pipe_positions, len(line)]
+    cells: list[tuple[int, int, str]] = []
+    for left, right in zip(boundaries, boundaries[1:]):
+        raw_start = left + 1
+        raw_end = right
+        raw_cell = line[raw_start:raw_end]
+        if not raw_cell.strip():
+            continue
+        leading = len(raw_cell) - len(raw_cell.lstrip())
+        trailing = len(raw_cell) - len(raw_cell.rstrip())
+        start = raw_start + leading
+        end = raw_end - trailing if trailing else raw_end
+        cells.append((start, end, line[start:end]))
+    return cells

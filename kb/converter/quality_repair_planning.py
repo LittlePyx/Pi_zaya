@@ -8,8 +8,17 @@ from typing import Any
 
 
 CONVERSION_QUALITY_RESULT_FILENAME = "conversion_quality_result.json"
-CONVERSION_QUALITY_RULES_VERSION = 20
+CONVERSION_QUALITY_RULES_VERSION = 21
 MAX_CONVERSION_REPAIR_ATTEMPTS = 30
+
+
+def _dedupe_codes(codes: list[str]) -> list[str]:
+    out: list[str] = []
+    for raw in codes:
+        code = str(raw or "").strip().lower()
+        if code and code not in out:
+            out.append(code)
+    return out
 
 
 def conversion_retry_profile_signature(
@@ -355,6 +364,14 @@ CONVERSION_REPAIR_STRATEGIES: dict[str, dict[str, Any]] = {
         "scope": "document",
         "reason": "The Markdown contains an unresolved converter retry marker with an unrecognized kind.",
         "strategies": [],
+    },
+    "prose_fidelity": {
+        "label": "Restore notation, heading levels and page continuations",
+        "safe": True,
+        "action": "autofix",
+        "scope": "markdown",
+        "reason": "Detected a prose continuation, flattened scientific notation or a non-section heading.",
+        "strategies": ["repair_prose_fidelity"],
     },
     "fragmented_pdf_prose": {
         "label": "Rejoin PDF-verified paragraph fragments",

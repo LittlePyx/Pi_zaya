@@ -442,6 +442,11 @@ from kb.source_blocks import (
 from kb.structured_table_answer import build_structured_table_extreme_answer
 from kb.markdown_rendering import _normalize_math_markdown
 from kb.localized_strings import S
+from kb.generation_settings import (
+    provider_diagnostic,
+    _refs_background_llm_polish_enabled, _generation_refs_precompute_enabled, _generation_llm_retry_timeout_s,
+)
+from kb.evidence_precision import supplement_hits
 
 logger = logging.getLogger(__name__)
 
@@ -635,27 +640,6 @@ def _warm_refs_citation_meta_background(source_paths: list[str], *, library_db_p
         threading.Thread(target=_run, daemon=True, name="kb_refs_meta_warm").start()
     except Exception:
         pass
-
-
-def _refs_background_llm_polish_enabled() -> bool:
-    raw = str(os.environ.get("KB_REFS_BACKGROUND_LLM_POLISH", "") or "").strip().lower()
-    if not raw:
-        raw = str(os.environ.get("KB_REFS_CARD_POLISH_USE_LLM", "1") or "").strip().lower()
-    return raw in {"1", "true", "on", "yes"}
-
-
-def _generation_refs_precompute_enabled() -> bool:
-    raw = str(os.environ.get("KB_GENERATION_PRECOMPUTE_REFS", "0") or "0").strip().lower()
-    return raw in {"1", "true", "on", "yes"}
-
-
-def _generation_llm_retry_timeout_s() -> float:
-    raw = str(os.environ.get("KB_GENERATION_LLM_RETRY_TIMEOUT_S", "8") or "8").strip()
-    try:
-        timeout_s = float(raw)
-    except Exception:
-        timeout_s = 8.0
-    return max(4.0, min(12.0, timeout_s))
 
 
 def _retrieval_query_expansion_allowed(*, current_paper_scoped: bool, cross_paper_requested: bool) -> bool:
@@ -6293,6 +6277,10 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                         "evidence_sources": _trace_summarize_hits(list(selected_research_context_evidence_hits or []), limit=6),
                     },
                 )
+        if not (paper_guide_source_scoped or conversational_exact_source_hint or answer_audit_requested):
+            allowed = _selected_research_context_source_paths(selected_research_context_items) if selected_research_context_items else None
+            answer_hits = supplement_hits(answer_hits, db_dir, allowed)
+            answer_hit_limit = max(answer_hit_limit, len(answer_hits))
         if answer_audit_requested and answer_audit_source_hints:
             audit_candidates = list(answer_audit_reference_hits or []) + list(hits_raw or [])
             authoritative_audit_hits = order_hits_by_source_hints(
@@ -6858,6 +6846,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         last_store_ts = 0.0
         last_store_len = 0
         t_answer0 = time.perf_counter()
+        failure_hint = ""
         provider_failure_fallback_used = False
         provider_failure_no_matching_evidence = False
         provider_auth_failed = False
@@ -6955,6 +6944,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                         )
                     if grounded_fallback:
                         partial = grounded_fallback
+                        failure_hint = provider_diagnostic(retry_error or stream_exc, _prefer_zh_locale(prompt_for_user or prompt))
                         provider_failure_fallback_used = True
                         if not re.search(r"\[\d+\]", grounded_fallback):
                             provider_failure_no_matching_evidence = True
@@ -7528,6 +7518,9 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                             "runtime_repair_reasons": list(runtime_repair.get("reasons") or [])[:8],
                         },
                     )
+        if failure_hint and provider_failure_fallback_used and not provider_auth_failed:
+            answer = failure_hint + "\n\n" + answer
+            paper_guide_contracts = _sync_runtime_repaired_answer_contracts(paper_guide_contracts, answer=answer)
         _gen_store_answer(task, answer)
         _gen_store_answer_quality_meta(task, answer_quality=answer_quality)
         # Store canonical answer_hits source_paths so the renderer resolves [n]

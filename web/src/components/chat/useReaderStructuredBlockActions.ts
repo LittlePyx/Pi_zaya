@@ -1,3 +1,4 @@
+import { addWideInspection } from './reader/readerWideInspection'
 import { useEffect, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../api/references'
 import { buildCompareBoardItemId, type CompareBoardItem } from '../../stores/compareBoardStore'
@@ -343,6 +344,7 @@ export function useReaderStructuredBlockActions({
         tail.appendChild(compareBtn)
       }
 
+      if (kind !== 'figure') cleanup.push(addWideInspection(host, tail, kind, isZh))
       cleanup.push(() => {
         askBtn.removeEventListener('click', handleAsk)
         pdfBtn.removeEventListener('click', handlePdf)

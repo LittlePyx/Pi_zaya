@@ -51,6 +51,7 @@ interface StickyLocateHighlight {
 }
 
 interface UseReaderLocateEngineArgs {
+  historyScrollTop?: number
   open: boolean
   drawerReady: boolean
   markdown: string
@@ -75,6 +76,7 @@ interface UseReaderLocateEngineArgs {
 }
 
 export function useReaderLocateEngine({
+  historyScrollTop,
   open,
   drawerReady,
   markdown,
@@ -336,11 +338,26 @@ export function useReaderLocateEngine({
     }
     const scheduleReliableScroll = (root: HTMLElement, target: HTMLElement, force = false) => {
       clearScheduledScrolls()
+      // An initial, unrequested opening must settle before the user can select text.
+      const smooth = (locateRequestId > 0 || activeAltIndex > 0)
+        && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      if (smooth && historyScrollTop === undefined) {
+        target.animate([{ boxShadow: '0 0 0 2px #d99b24' }, { boxShadow: '0 0 0 12px transparent' }],
+          { duration: 650, iterations: 2, easing: 'ease-out' })
+      }
       const run = () => {
         if (cancelled || userInterruptedAutoScroll) return
-        scrollReaderTargetIntoView(root, target, { force })
+        if (historyScrollTop !== undefined) {
+          root.scrollTop = historyScrollTop
+          return
+        }
+        scrollReaderTargetIntoView(root, target, { force, smooth })
       }
       run()
+      if (smooth && historyScrollTop === undefined) {
+        scrollTimerIds.push(window.setTimeout(run, 720))
+        return
+      }
       const first = window.requestAnimationFrame(() => {
         run()
         const second = window.requestAnimationFrame(run)
@@ -888,6 +905,7 @@ export function useReaderLocateEngine({
       root?.removeEventListener('keydown', cancelAutoScrollForUserIntent)
     }
   }, [
+    historyScrollTop,
     open,
     drawerReady,
     markdown,

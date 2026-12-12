@@ -78,7 +78,9 @@ from kb.reference_index import (
 from kb.source_blocks import normalize_inline_markdown
 from kb.markdown_rendering import _normalize_math_markdown, normalize_signed_binary_vectors
 
+from kb.evidence_precision import counterexample
 from kb.generation_answer_finalize_leaf import (
+    _planned_binder_table_cells,
     _CITE_CANON_RE,
     _STRUCT_CITE_SINGLE_RE,
     _STRUCT_CITE_SID_ONLY_RE,
@@ -512,31 +514,6 @@ def _planned_binder_numeric_citations(value: str) -> set[int]:
     for marker in _FREEFORM_NUMERIC_CITE_RE.finditer(str(value or "")):
         numbers.update(int(raw) for raw in re.findall(r"\d+", marker.group(1)))
     return numbers
-
-
-def _planned_binder_table_cells(line: str) -> list[tuple[int, int, str]]:
-    """Return non-empty Markdown table cell spans without rebuilding the row."""
-
-    pipe_positions = [
-        match.start()
-        for match in re.finditer(r"(?<!\\)\|", str(line or ""))
-    ]
-    if len(pipe_positions) < 2:
-        return []
-    boundaries = [-1, *pipe_positions, len(line)]
-    cells: list[tuple[int, int, str]] = []
-    for left, right in zip(boundaries, boundaries[1:]):
-        raw_start = left + 1
-        raw_end = right
-        raw_cell = line[raw_start:raw_end]
-        if not raw_cell.strip():
-            continue
-        leading = len(raw_cell) - len(raw_cell.lstrip())
-        trailing = len(raw_cell) - len(raw_cell.rstrip())
-        start = raw_start + leading
-        end = raw_end - trailing if trailing else raw_end
-        cells.append((start, end, line[start:end]))
-    return cells
 
 
 def _planned_binder_table_separator(line: str) -> bool:
@@ -9792,6 +9769,9 @@ def _finalize_generation_answer(
         if final_gate_has_grounded_system_a
         else None
     )
+    correction = counterexample(prompt_for_user or prompt, claim_evidence_hits, final_gate_allowed_numbers)
+    if correction:
+        answer = correction
     evidence_gate_initial_started = time.perf_counter()
     answer, final_claim_evidence_meta = audit_and_repair_claim_evidence(
         answer,

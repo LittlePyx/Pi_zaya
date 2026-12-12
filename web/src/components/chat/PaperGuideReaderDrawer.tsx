@@ -75,6 +75,7 @@ import type {
 import {
   compactLocateHintLabel,
 } from './reader/readerDomUtils'
+import { useReadingHistory } from './reader/useReadingHistory'
 import { useT } from '../../i18n'
 import { basenameFromSourcePath } from '../../utils/sourcePath'
 export type {
@@ -179,7 +180,8 @@ export function PaperGuideReaderDrawer({
   }, [payload])
 
   const effectivePayload = navigatedPayload ?? payload
-  const effectiveDocumentOverride = navigatedPayload ? null : documentOverride
+  const { remember, back, select: recordSelection } = useReadingHistory(open, effectivePayload, contentRef, onNavigateSource ?? setNavigatedPayload, conversationId)
+  const effectiveDocumentOverride = navigatedPayload && navigatedPayload.sourcePath !== payload?.sourcePath ? null : documentOverride
   const openPayloadViewModel = useMemo(() => buildReaderOpenPayloadViewModel(effectivePayload), [effectivePayload])
   const {
     activeHitLevel,
@@ -239,8 +241,9 @@ export function PaperGuideReaderDrawer({
     setActiveAltIndex(idx, 'system')
   }, [setActiveAltIndex])
   const setManualActiveAltIndex = useCallback((idx: number) => {
+    recordSelection(activeAltIndex, idx)
     setActiveAltIndex(idx, 'manual')
-  }, [setActiveAltIndex])
+  }, [activeAltIndex, recordSelection, setActiveAltIndex])
   const {
     loading,
     error,
@@ -319,6 +322,7 @@ export function PaperGuideReaderDrawer({
     equationBindingReady,
     equationBindingBoundCount,
   } = useReaderLocateEngine({
+    historyScrollTop: activeAltIndex === (initialAltIndex ?? 0) ? effectivePayload?.historyScrollTop : undefined,
     open,
     drawerReady,
     markdown,
@@ -871,9 +875,10 @@ export function PaperGuideReaderDrawer({
   }, [clearSelectionState, openHighlightMenuFromClick])
 
   const handleContentScroll = useCallback(() => {
+    remember()
     queueSelectionStateSync()
     closeHighlightBubble()
-  }, [closeHighlightBubble, queueSelectionStateSync])
+  }, [closeHighlightBubble, queueSelectionStateSync, remember])
 
   useEffect(() => {
     clearHighlightUndoStack()
@@ -1021,7 +1026,8 @@ export function PaperGuideReaderDrawer({
       onGoPrevEvidence={goPrevEvidence}
       onGoNextEvidence={goNextEvidence}
       onToggleCandidatePicker={toggleCandidatePicker}
-      onSelectCandidate={(idx) => setActiveAltIndex(idx, 'manual')}
+      onSelectCandidate={setManualActiveAltIndex}
+      onReadingBack={back}
       onReturnToEvidence={returnToEvidence}
       returnToEvidenceLabel={S.reader_return_to_evidence || 'Back to evidence'}
       returnToEvidenceTitle={S.reader_return_to_evidence_title || 'Return to the located evidence'}

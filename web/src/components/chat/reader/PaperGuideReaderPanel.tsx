@@ -84,6 +84,7 @@ interface PaperGuideReaderPanelProps {
   onGoNextEvidence: () => void
   onToggleCandidatePicker: () => void
   onSelectCandidate: (idx: number) => void
+  onReadingBack?: () => void
   onReturnToEvidence: () => void
   returnToEvidenceLabel: string
   returnToEvidenceTitle: string
@@ -170,6 +171,7 @@ export function PaperGuideReaderPanel({
   onGoNextEvidence,
   onToggleCandidatePicker,
   onSelectCandidate,
+  onReadingBack,
   onReturnToEvidence,
   returnToEvidenceLabel,
   returnToEvidenceTitle,
@@ -297,6 +299,11 @@ export function PaperGuideReaderPanel({
                 </button>
               </div>
             ) : null}
+            {onReadingBack && (
+              <button type="button" className="kb-reader-return-btn" onClick={onReadingBack} data-testid="reader-history-back">
+                ← {S.reader_back_position}
+              </button>
+            )}
             {canReturnToEvidence ? (
               <button
                 type="button"

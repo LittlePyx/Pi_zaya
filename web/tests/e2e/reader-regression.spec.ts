@@ -822,3 +822,39 @@ test('reader outline displays citation heat badges and toolbar syncs physical PD
   const reader = page.getByTestId('reader-content')
   await expect.poll(async () => reader.evaluate((node) => (node as HTMLDivElement).scrollTop)).toBeGreaterThan(120)
 })
+
+test('batch19 inspects full-size equations and tables and copies source data', async ({ page, context }) => {
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  await openHarness(page, 'strict-quote')
+  for (const [selector, format] of [['.katex-display', 'LaTeX'], ['.kb-md-table-action-host', 'TSV']]) {
+    const source = page.locator(selector).first()
+    await source.hover()
+    const host = selector === '.katex-display'
+      ? page.locator('.kb-md-reader-block-shelf-tail').filter({ has: page.locator('[data-kb-reader-block-kind="equation"]') }).first()
+      : source
+    await host.getByTestId('reader-wide-open').click()
+    const dialog = page.getByTestId('reader-wide')
+    await expect(dialog).toBeVisible()
+    await dialog.getByText(new RegExp(format)).click()
+    const data = await page.evaluate(() => navigator.clipboard.readText())
+    expect(data).toContain(format === 'TSV' ? '\t' : 'C')
+    await page.keyboard.press('Escape')
+    await expect(dialog).toHaveCount(0)
+  }
+})
+
+test('batch19 reader history restores earlier evidence in reverse order', async ({ page }) => {
+  await openHarness(page, 'evidence-nav')
+  const position = page.getByTestId('reader-evidence-position')
+  const back = page.getByTestId('reader-history-back')
+  await expect(position).toHaveText('1 / 3')
+  await page.getByTestId('reader-evidence-next').click()
+  await expect(position).toHaveText('2 / 3')
+  await page.getByTestId('reader-evidence-next').click()
+  await expect(position).toHaveText('3 / 3')
+  await back.click()
+  await expect(position).toHaveText('2 / 3')
+  await back.click()
+  await expect(position).toHaveText('1 / 3')
+  await expect(back).toHaveCount(0)
+})

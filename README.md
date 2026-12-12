@@ -18,14 +18,14 @@ entry.
 
 ## Downloadable Windows beta
 
-The current Windows beta is [`v0.1.0-beta.17`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.17).
+The current Windows beta is [`v0.1.0-beta.18`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.18).
 
 ### Choose the right download
 
 | Release file | Who should use it | How to use it |
 |---|---|---|
-| [`Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
-| [`Pi_zaya-v0.1.0-beta.17-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
+| [`Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.18/Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
+| [`Pi_zaya-v0.1.0-beta.18-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.18/Pi_zaya-v0.1.0-beta.18-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
 | `*.sha256` | Anyone verifying a download | This is a text checksum file, not an application. Compare it with `Get-FileHash <download> -Algorithm SHA256`. |
 | `*.manifest.json` | Auditors and advanced users | This is machine-readable build provenance, commit, license, package type, and signing status. It is not an application. |
 | GitHub-generated “Source code” archives | Developers only | These contain repository source and are not ready-to-run Windows packages. Use the installer or portable ZIP unless you intend to build from source. |

@@ -316,6 +316,16 @@ export function LibraryUploadDraftWorkbench({
                           </Tag>
                         ) : null}
                       </div>
+                      {draft.localDoi && <Text type="secondary" className="pl-6 text-xs">DOI {draft.localDoi}</Text>}
+                      {!!draft.possibleMatches?.length && draft.status === 'ready' && (
+                        <div className="ml-6 rounded border border-amber-400 p-2 text-xs" data-testid="possible-duplicate">
+                          <strong>{S.lib_possible_duplicate}</strong>
+                          {draft.possibleMatches.map(match => <div key={match.name}>
+                            {match.name} · {match.signals.map(s => s === 'title' ? S.lib_match_title : s === 'paragraph' ? S.lib_match_paragraph : s).join(' + ')}
+                          </div>)}
+                          <Button size="small" onClick={() => void onOpenDuplicateDraft(draft.key)}>{S.lib_btn_open_existing}</Button>
+                        </div>
+                      )}
                       {draft.recommendVisionLlm && !draft.visionConfigured ? (
                         <div
                           className="ml-6 flex flex-wrap items-center gap-2 rounded-lg border border-amber-300/70 bg-amber-50/70 px-2.5 py-1.5 text-xs text-amber-900 dark:border-amber-300/40 dark:bg-amber-300/10 dark:text-amber-100"

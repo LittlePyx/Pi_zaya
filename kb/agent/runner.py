@@ -28,6 +28,7 @@ from .tools import (
     verify_answer_citations,
 )
 from .types import AgentExecutionStep, AgentTrace, AgentVerification, EvidenceStatus, QuestionType
+from kb.evidence_precision import annotate_claims
 from .verifier import verify_answer_citations as verify_completed_answer
 
 
@@ -1246,6 +1247,7 @@ def build_agent_trace_for_completed_answer(
         verification = _answer_audit_source_verification(answer, hits)
     else:
         verification = verify_completed_answer(answer, hits, answer_mode=resolved_answer_mode)
+        annotate_claims(verification.claims, hits)
     verification_elapsed_ms = int(round((time.perf_counter() - verification_started_at) * 1000))
     final_status = _normalize_trace_status(status)
     context = dict(scope_context or {})

@@ -1,0 +1,75 @@
+import { expect, test } from '@playwright/test'
+import { installAppShellMocks, installEmptyCitationShelfMock, installIdleReferenceMocks } from './mockAppShell'
+
+test('batch19 retries a timed out question as a scoped local evidence turn', async ({ page }) => {
+  const id = 'batch19-timeout'
+  const prompt = 'Describe the calibration procedure'
+  await installAppShellMocks(page, {
+    rootConversations: [{ id, title: prompt, project_id: null, created_at: 1, updated_at: 2 }],
+  })
+  await installIdleReferenceMocks(page)
+  await installEmptyCitationShelfMock(page)
+  await page.route('**/api/conversations/batch19-timeout/messages**', route => route.fulfill({
+    json: { messages: [
+      { id: 1, role: 'user', content: prompt, created_at: 1 },
+      { id: 2, role: 'assistant', content: 'Model request timed out.', created_at: 2 },
+    ], has_more_before: false },
+  }))
+  let local
+  await page.route('**/local-evidence-turn', route => {
+    local = route.request().postDataJSON()
+    return route.fulfill({ json: { conversation_id: id, answer: 'Source passage [1]' } })
+  })
+  await page.goto('/?conversation=' + id)
+  const recovery = page.getByTestId('model-recovery')
+  await expect(recovery).toContainText(/超时|timed out/)
+  await recovery.getByRole('button', { name: /免 Key|Search locally/ }).click()
+  await expect.poll(() => local).toMatchObject({ prompt, query_scope: 'library' })
+})
+
+test('batch19 flags a possible version without blocking a separate import', async ({ page }) => {
+  await installAppShellMocks(page)
+  await installIdleReferenceMocks(page)
+  await page.route('**/api/library/upload/inspect', route => route.fulfill({
+    json: { duplicate: false, suggested_stem: 'Revision', display_full_name: 'Revision.pdf',
+      local_doi: '10.1234/rev', possible_duplicates: [{ name: 'Preprint.pdf', signals: ['title', 'paragraph'] }] },
+  }))
+  await page.goto('/library')
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'Revision.pdf', mimeType: 'application/pdf',
+    buffer: Buffer.from('%PDF-1.4\n1 0 obj\n<< /Type /Catalog >>\nendobj\n%%EOF\n'),
+  })
+  await expect(page.getByTestId('possible-duplicate')).toContainText('Preprint.pdf')
+  await expect(page.getByTestId('possible-duplicate').getByRole('button')).toBeEnabled()
+  await expect(page.getByText('DOI 10.1234/rev')).toBeVisible()
+})
+
+test('batch19 batch rebind submits selected note revisions and preserves ambiguous text', async ({ page }) => {
+  await installAppShellMocks(page)
+  const notes = ['a', 'b'].map((id, i) => ({
+    id, title: 'Evidence ' + id, content_markdown: 'Original ' + id, project_id: null, tags: [],
+    pinned: false, archived: false, revision: i + 3, created_at: 1, updated_at: i + 2,
+    source_state: { version: 1, links: [{ kind: 'source', label: 'Optics', source_name: 'Optics',
+      source_path: 'optics.en.md', evidence_quote: 'The original source sentence.', page_start: 1 }] },
+  }))
+  const calls: number[] = []
+  await page.route('**/api/chat/research-notes**', route => {
+    const path = new URL(route.request().url()).pathname
+    const note = notes.find(n => path.split('/').includes(n.id))
+    if (note && path.endsWith('/evidence-health')) {
+      calls.push(route.request().postDataJSON().expected_revision)
+      return route.fulfill({ json: { note, items: [], summary: { total: 1, created: 0, skipped: 1, failed: 0, reasons: { candidate: 1 } } } })
+    }
+    return route.fulfill({ json: note || notes })
+  })
+  await page.goto('/notes')
+  const select = page.locator('.kb-notes-directory').getByRole('checkbox')
+  await select.nth(0).check()
+  await select.nth(1).check()
+  // Opening the active note also runs a single automatic health check.
+  await expect(page.locator('.kb-notes-editor-body textarea')).toHaveValue(/Original [ab]/)
+  calls.length = 0
+  await page.getByTestId('notes-rebind').click()
+  await expect.poll(() => calls.slice().sort()).toEqual([3, 4])
+  await expect(page.locator('.kb-notes-editor-body textarea')).toHaveValue(/Original [ab]/)
+})

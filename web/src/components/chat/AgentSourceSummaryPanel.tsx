@@ -42,6 +42,15 @@ export function AgentSourceSummaryPanel({
           onOpenReference={onOpenReference}
         />
       ) : null}
+      {viewModel.supportedClaimRows.length > 0 && (
+        <details data-testid="verification-granularity">
+          <summary>{labels.claim_granularity} ({viewModel.supportedClaimRows.length})</summary>
+          {viewModel.supportedClaimRows.map((row, i) => (
+            <p key={i}><strong>{row.granularity === 'verbatim' ? labels.claim_verbatim
+              : row.granularity === 'synthesis' ? labels.claim_synthesis : labels.claim_paraphrase}</strong> {String(row.text || row.claim_text || '')}</p>
+          ))}
+        </details>
+      )}
       <AgentTraceReferenceSection
         labels={labels}
         references={references}

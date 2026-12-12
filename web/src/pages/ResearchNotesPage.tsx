@@ -50,6 +50,8 @@ import {
   type ResearchNoteUpdateBody,
 } from '../api/chat'
 import { MarkdownRenderer } from '../components/chat/MarkdownRenderer'
+import { NoteBatchRebind } from './NoteBatchRebind'
+import type { OutlineSourceFreshness, OutlineSourceReview } from './researchNoteOutline'
 import { useT } from '../i18n'
 import { useChatStore } from '../stores/chatStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -114,7 +116,6 @@ import {
   researchNoteOutlineSourcesFromState,
   researchNoteOutlineTags,
   refreshResearchNoteOutlineSource,
-  type ResearchNoteOutlineSource,
 } from './researchNoteOutline'
 import {
   downloadResearchNoteBibtex,
@@ -129,23 +130,8 @@ const MAX_BROWSER_TIMEOUT_MS = 2_147_000_000
 const UNASSIGNED_PROJECT = '__unassigned__'
 const ALL_FILTER = '__all__'
 type SaveIssue = 'failed' | 'conflict' | null
-type OutlineFreshnessStatus = 'checking' | 'current' | 'updated' | 'missing' | 'error'
 type EvidenceHealthFilter = 'all' | 'issues'
 type DirectoryEvidenceFilter = 'all' | 'issues'
-
-interface OutlineSourceFreshness {
-  source: ResearchNoteOutlineSource
-  status: OutlineFreshnessStatus
-  latestRevision?: number
-  latestTitle?: string
-}
-
-interface OutlineSourceReview {
-  source: ResearchNoteOutlineSource
-  latest: ResearchNoteRecord
-  currentSection: string
-  hasManualEdits: boolean
-}
 
 export default function ResearchNotesPage() {
   const S = useT()
@@ -1596,6 +1582,15 @@ export default function ResearchNotesPage() {
             <>
               <span>{S.research_notes_selected_count.replace('{n}', String(selectedIds.size))}</span>
               <Button size="small" onClick={() => setSelectedIds(new Set())}>{S.research_notes_clear_selection}</Button>
+              <NoteBatchRebind
+                notes={notes.filter(n => selectedIds.has(n.id))}
+                disabled={loading || evidenceMaintaining || dirty || saving}
+                canUpdate={id => activeIdRef.current !== id || !(dirtyRef.current || savingRef.current)}
+                onUpdate={record => {
+                  upsertSummary(record)
+                  if (activeIdRef.current === record.id && !dirtyRef.current && !savingRef.current) applyRecord(record)
+                }}
+              />
               <Button type="primary" loading={combining} onClick={() => { void openCombine() }}>
                 {S.research_notes_combine}
               </Button>

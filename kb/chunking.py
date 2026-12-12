@@ -3,10 +3,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 import re
 
+from .converter.prose_fidelity import continues
 from .table_index import table_chunks_from_markdown
 
 
-CHUNK_SCHEMA_VERSION = 10
+CHUNK_SCHEMA_VERSION = 11
 
 
 @dataclass
@@ -18,6 +19,7 @@ class Block:
     conversion_fallback_kind: str = ""
     equation_number: int = 0
     asset_name: str = ""
+    end_page: int | None = None
 
 
 def _parse_blocks(md: str) -> list[Block]:
@@ -47,11 +49,17 @@ def _parse_blocks(md: str) -> list[Block]:
             blocks.append(Block(kind="text", text=s, heading_path=current_heading_path(), page=cur_page))
         buf = []
 
-    for line in lines:
+    join_next = False
+    for index, line in enumerate(lines):
         stripped = line.strip()
         m_page = re_page.match(stripped)
         if m_page:
             # Update current page and drop the marker from text (avoid polluting retrieval).
+            join_next = bool(
+                cur_page and int(m_page[1]) == cur_page + 1 and buf
+                and index + 1 < len(lines) and continues(buf[-1], lines[index + 1])
+                and not re.search(r"references|bibliography", current_heading_path(), re.I)
+            )
             flush_buf()
             try:
                 cur_page = int(m_page.group(1))
@@ -59,6 +67,19 @@ def _parse_blocks(md: str) -> list[Block]:
                 cur_page = cur_page
             continue
 
+        if join_next:
+            # Isolate the two-page passage so adjacent claims retain exact pages.
+            prev = blocks[-1]
+            if prev.text.endswith("-"):
+                # Keep common compound modifiers such as high-speed and low-light.
+                if not re.search(r"\b(?:high|low|multi|single|double|cross|non|self|real|time|state|well|two|three|long|short|first|second|near|far|sub|pre|post)-$", prev.text, re.I):
+                    prev.text = prev.text[:-1]
+                prev.text += line
+            else:
+                prev.text += " " + line
+            prev.end_page = cur_page
+            join_next = False
+            continue
         m_retry = re_conversion_retry.match(stripped)
         if m_retry:
             # Internal diagnostics must never leak into retrieval text. Equation
@@ -230,6 +251,15 @@ def _merge_blocks_into_chunks(
             cur_len = len(b.text)
             cur_page_start = b.page
             cur_page_end = b.page
+            continue
+
+        if b.end_page:
+            flush(force=True)
+            cur_heading_path = b.heading_path
+            cur_page_start, cur_page_end = b.page, b.end_page
+            cur = [b.text]
+            cur_len = len(b.text)
+            flush(force=True)
             continue
 
         # Page markers are exact reader-locate boundaries. Do not carry text or

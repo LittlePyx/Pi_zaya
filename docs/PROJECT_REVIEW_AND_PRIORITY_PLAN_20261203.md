@@ -382,7 +382,7 @@
 
 ## 二十二、第十八批（`v0.1.0-beta.17` 正式发版）证据组织深化 · 阅读器子图/双页与视觉标签反哺 · 可选语义增量索引 · 性能与统一任务胶囊落地记录（2026-12-11）
 
-继续对照《[70 条优化路线](NEXT_STAGE_70_OPTIMIZATIONS_20261210.md)》按序推进四大里程碑共 12 项核心能力并正式打包发布 **`v0.1.0-beta.17`**（至此《70 条优化路线》已累计完成 **45 / 70 项**）：
+继续对照《[70 条优化路线](NEXT_STAGE_70_OPTIMIZATIONS_20261210.md)》按序推进四大里程碑共 12 项核心能力并正式打包发布 **`v0.1.0-beta.17`**（至此《70 条优化路线》已累计完成 **46 / 70 项**）：
 
 | 编号 | 落地事项 | 修改/新增文件 | 核心实现与量化效果 | 验证结果 |
 |---|---|---|---|---|
@@ -391,8 +391,18 @@
 | **76. 会话中途切范围防串染、30+ 轮长对话折叠懒渲染、大规模文献库虚拟列表即时检索与统一后台任务胶囊（路线 #16、#52、#53、#57）** | 同一会话中途切换单篇/文献篮范围时历史轮次易带入范围外论文指标；30+ 轮长对话及百篇级文献库存在 DOM 重绘开销；多类后台任务分散缺少统一轻量入口 | `kb/followup_and_unit_policy.py`、`kb/task_runtime.py`、`web/src/components/chat/useLongMessageWindow.ts`、`MessageHistoryFoldBar.tsx`、`MessageList.tsx`、`chatMessages.css`、`useLibraryFileFilters.ts`、`LibraryFileList.tsx`、`web/src/components/layout/UnifiedTaskCapsule.tsx`、`AppSider.tsx` | `isolate_history_for_active_scope` 在显式单篇/文献篮模式下自动剥离历史轮次中范围外论文的指标上下文；超过 42 行消息流自动折叠早期历史并启用视口外 `content-visibility: auto`；文献库采用 `WeakMap` 检索词面缓存 + `useDeferredValue` + 虚拟列表（`>=60` 篇自动启用）；侧栏新增无打扰统一后台任务状态胶囊聚合转换、题录同步与补全进度。 | `test_batch18_evidence_organization.py` 与 `batch18-workspaces-subpanels-perf-capsule.spec.ts` 全绿。 |
 | **77. 全量架构门禁、黄金基准回归与 `v0.1.0-beta.17` 双语正式发版** | 汇总第十七批实况修复与第十八批 12 项路线成果交付可校验 Windows 安装版与便携版 | `VERSION`、`web/package.json`、`web/package-lock.json`、`README.md`、`README.zh-CN.md`、`docs/releases/v0.1.0-beta.17.md`、`tests/unit/test_release_foundation.py`、`docs/NEXT_STAGE_70_OPTIMIZATIONS_20261210.md` | 24 个受保护模块全部严守行数预算，同步升级全仓版本契约至 `0.1.0-beta.17` 并接入 GitHub Actions CI 与 Windows Release 双流水线。 | `ruff`、架构预算、冻结 BM25 基准、`pytest`、`eslint`、`vite build` 与 Playwright 套件全部通过。 |
 
+---
 
+## 二十三、第十九批（v0.1.0-beta.18）转换保真、证据核验、文库组织与阅读容错（2026-12-12）
 
+按[路线图](NEXT_STAGE_70_OPTIMIZATIONS_20261210.md)逐条复核，第十八批结束时有 46 条标记完成，本批新增 12 条，累计 **58 / 70**。
 
+| 批次编号 | 路线 | 实现与边界 |
+|---|---|---|
+| 78 | #23、#27、#29 | prose_fidelity 接入转换质量检测、计划与事务回退。保留独立页标记和原始页内文字，对高置信英文续行生成双页分块。仅在明确语境恢复科学记号，伪标题降级保留正文。 |
+| 79 | #8、#14、#18 | 按主文指针、文件名和目标编号补入唯一的补充材料来源。核验粒度在生成完成后的追踪数据上附加，不改变冻结验证器。对条件相同的明确否定关系引用反例，仍经过最终引文门禁。 |
+| 80 | #45、#47、#48 | 复用转换恢复队列与逐篇修订检查，支持批量重绑定和保留待核查项。入库对疑似版本提示比对，不覆盖文件。项目级本机快照记录名称、来源会话和文献集合，恢复时重建当前会话的对比范围。 |
+| 81 | #37、#39、#58 | 阅读器增加宽表和公式全屏复制、定位脉冲与 20 处回退。模型故障时可测试连接、切换极速模式或免 Key 检索当前范围。 |
+| 82 | 验收与版本 | 更新版本契约和双语说明，新增转换、检索、核验、重复识别、阅读器与恢复交互回归。 |
 
-
+BM25 仍是默认和全库检索模式。可选的本地混合检索需要显式启用，仅限所选单篇或文献篮。

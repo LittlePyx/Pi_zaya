@@ -41,6 +41,8 @@ from api.library_router_helpers import (
 )
 from api.sse import sse_generator, sse_response
 from api.upload_limits import ensure_pdf_upload, max_pdf_upload_bytes, read_upload_limited
+from starlette.concurrency import run_in_threadpool
+from kb.pdf_duplicates import inspect_duplicates
 from kb.pdf_layout_complexity import inspect_pdf_layout_complexity
 from kb.file_naming import (
     build_display_pdf_filename,
@@ -66,6 +68,7 @@ from kb.task_runtime import (
 )
 from kb.web_sources import ExternalSourceError, fetch_external_pdf
 from kb.file_ops import (
+    _parse_rename_scan_limit,
     _list_pdf_paths_fast,
     _next_pdf_dest_path,
     _persist_upload_pdf,
@@ -5074,19 +5077,6 @@ def _figure_asset_scan_payload(
     }
 
 
-def _parse_rename_scan_limit(scope: str) -> int:
-    raw = str(scope or "30").strip().lower()
-    if raw in {"all", "*", "0", "full"}:
-        return 0
-    m = re.search(r"\d+", raw)
-    if m:
-        try:
-            return max(1, min(2000, int(m.group(0))))
-        except Exception:
-            return 30
-    return 30
-
-
 def _recent_pdf_paths(pdf_dir: Path, limit: int) -> list[Path]:
     if limit <= 0:
         return list(_list_pdf_paths_fast(pdf_dir))
@@ -6307,7 +6297,10 @@ def _inspect_pdf_upload(*, file_name: str, data: bytes, use_llm: bool = True) ->
         else:
             sug = PdfMetaSuggestion()
 
-        fallback_title = Path(raw_name_pdf).stem or "Untitled"
+        hints = {} if existing else inspect_duplicates(
+            tmp_path, pdf_d, _library_store().list_citation_records(), str(getattr(sug, "title", "") or "")
+        )
+        fallback_title = hints.get("local_title") or Path(raw_name_pdf).stem or "Untitled"
         venue = str(getattr(sug, "venue", "") or "").strip()
         year = str(getattr(sug, "year", "") or "").strip()
         title = str(getattr(sug, "title", "") or "").strip() or fallback_title
@@ -6328,6 +6321,7 @@ def _inspect_pdf_upload(*, file_name: str, data: bytes, use_llm: bool = True) ->
         return {
             "name": raw_name_pdf,
             "sha1": sha1,
+            **hints,
             "duplicate": bool(existing),
             "existing": str((existing or {}).get("name") or ""),
             "existing_path": str((existing or {}).get("path") or ""),
@@ -6581,7 +6575,8 @@ async def inspect_upload_pdf(file: UploadFile = File(...), use_llm: bool = Form(
         file_name=str(file.filename or "upload.pdf"),
         content_type=str(file.content_type or ""),
     )
-    return _inspect_pdf_upload(
+    return await run_in_threadpool(
+        _inspect_pdf_upload,
         file_name=str(file.filename or "upload.pdf"),
         data=data,
         use_llm=bool(use_llm),

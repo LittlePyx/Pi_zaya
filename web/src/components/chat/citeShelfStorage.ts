@@ -28,6 +28,7 @@ export interface ShelfSnapshot {
   items: CiteShelfItem[]
 }
 export interface ShelfSavedSnapshot {
+  conversationId?: string
   id: string
   name: string
   createdAt: number
@@ -54,6 +55,7 @@ function cloneShelfSnapshot(snapshot: ShelfSnapshot): ShelfSnapshot {
 function cloneSavedSnapshot(snapshot: ShelfSavedSnapshot): ShelfSavedSnapshot {
   return {
     id: String(snapshot.id || ''),
+    conversationId: snapshot.conversationId,
     name: String(snapshot.name || ''),
     createdAt: Number(snapshot.createdAt || 0),
     items: (snapshot.items || []).map((item) => ({ ...item })),
@@ -277,6 +279,7 @@ export function readSavedShelfSnapshots(storageKey: string, rawOverride?: string
       snapshots.push({
         id,
         name,
+        conversationId: String(rec.conversationId || ''),
         createdAt,
         items: restoreShelfItems(itemsRaw),
       })
@@ -305,6 +308,7 @@ export function persistSavedShelfSnapshots(storageKey: string, snapshots: ShelfS
     .slice(0, SHELF_SAVED_MAX_ITEMS)
     .map((entry) => ({
       id: String(entry.id || '').trim(),
+      conversationId: entry.conversationId,
       name: String(entry.name || '').trim() || 'Untitled snapshot',
       createdAt: Number(entry.createdAt || 0) > 0 ? Number(entry.createdAt) : Date.now(),
       items: dedupeShelfItems(entry.items || []).slice(0, SHELF_MAX_ITEMS).map((item) => ({ ...item })),
@@ -355,4 +359,18 @@ export function invalidateShelfSnapshotCache(key: string) {
 export function invalidateSavedShelfSnapshotCache(key: string) {
   shelfSavedSnapshotMemory.delete(key)
   shelfStorageFallback.delete(key)
+}
+
+export function createEvidenceSnapshot(currentItems: CiteShelfItem[], name: string, conversationId: string, template: string): ShelfSavedSnapshot {
+  const now = Date.now()
+  const d = new Date(now)
+  const pad = (value: number) => String(value).padStart(2, '0')
+  const versionTime = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
+  return {
+    id: `s_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
+    conversationId,
+    name: name.trim().slice(0, 80) || template.replace('{time}', versionTime),
+    createdAt: now,
+    items: currentItems.map((item) => ({ ...item })),
+  }
 }

@@ -894,7 +894,7 @@ export function nearbyReadableBlocks(root: HTMLElement, target: HTMLElement, max
 export function scrollReaderTargetIntoView(
   root: HTMLElement,
   target: HTMLElement,
-  opts: { force?: boolean } = {},
+  opts: { force?: boolean; smooth?: boolean } = {},
 ) {
   const force = Boolean(opts.force)
   const rootRect = root.getBoundingClientRect()
@@ -919,9 +919,9 @@ export function scrollReaderTargetIntoView(
     }
     root.scrollTo({
       top: Math.max(0, Math.min(maxScrollTop, nextTop)),
-      behavior: 'auto',
+      behavior: opts.smooth ? 'smooth' : 'auto',
     })
-    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (!opts.smooth) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     return
   }
 
@@ -931,9 +931,9 @@ export function scrollReaderTargetIntoView(
     const nextTop = targetTop - topPadding
     root.scrollTo({
       top: Math.max(0, Math.min(maxScrollTop, nextTop)),
-      behavior: 'auto',
+      behavior: opts.smooth ? 'smooth' : 'auto',
     })
-    target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+    if (!opts.smooth) target.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     return
   }
 
@@ -945,7 +945,7 @@ export function scrollReaderTargetIntoView(
   }
   root.scrollTo({
     top: Math.max(0, Math.min(maxScrollTop, offsetTop - 32)),
-    behavior: 'auto',
+    behavior: opts.smooth ? 'smooth' : 'auto',
   })
 }
 

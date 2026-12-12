@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+from .prose_fidelity import repair_prose_fidelity
 from .post_processing import postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
 from .page_math_boundaries import repair_page_display_math_boundaries
@@ -264,6 +265,7 @@ def _reference_map_has_inflated_tail(before_map: dict[int, str], recovered_map: 
 
 
 from .quality_repair_planning import (
+    _dedupe_codes,
     CONVERSION_QUALITY_RESULT_FILENAME,
     CONVERSION_QUALITY_RULES_VERSION,
     CONVERSION_REPAIR_STRATEGIES,
@@ -589,15 +591,6 @@ def _issue_codes_from_metrics(metrics: dict[str, Any]) -> list[str]:
         > int(metrics.get("fragmented_table_duplicate_count") or 0)
     ):
         out.append("fragmented_table_columns")
-    return out
-
-
-def _dedupe_codes(codes: list[str]) -> list[str]:
-    out: list[str] = []
-    for raw in codes:
-        code = str(raw or "").strip().lower()
-        if code and code not in out:
-            out.append(code)
     return out
 
 
@@ -1055,6 +1048,7 @@ def _issue_codes_from_context(
 ) -> list[str]:
     quality = source_quality if isinstance(source_quality, dict) else _source_quality_view(md_path, text, metrics)
     codes = _issue_codes_from_metrics(metrics)
+    codes.extend(["prose_fidelity"] if repair_prose_fidelity(text)[1] else [])
     if quality.get("source_pdf_paragraph_repair_available"):
         codes.append("fragmented_pdf_prose")
     if quality.get("source_inline_prose_math_repair_available") and "prose_dominant_display_math" not in codes:
@@ -5297,6 +5291,10 @@ def repair_markdown_text(
         if changed:
             applied.append("ensure_page_anchor")
 
+    if "repair_prose_fidelity" in active_strategy_names or not requested_codes:
+        text, changed = repair_prose_fidelity(text)
+        if changed:
+            applied.append("repair_prose_fidelity")
     changed_text = text != before_text
     if changed_text:
         after_metrics = _metric_view(path, text)
@@ -5366,7 +5364,9 @@ def repair_markdown_text(
         for label in applied:
             candidate = fallback_text
             changed = False
-            if label == "repair_detached_table_rows":
+            if label == "repair_prose_fidelity":
+                candidate, changed = repair_prose_fidelity(fallback_text)
+            elif label == "repair_detached_table_rows":
                 candidate, changed = _repair_detached_table_rows_only(fallback_text)
             elif label == "repair_inline_math_boundaries":
                 candidate, changed = _repair_inline_math_boundaries_only(fallback_text)

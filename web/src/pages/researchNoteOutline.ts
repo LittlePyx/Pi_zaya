@@ -296,3 +296,19 @@ export function refreshResearchNoteOutlineSource(
     },
   }
 }
+
+export type OutlineFreshnessStatus = 'checking' | 'current' | 'updated' | 'missing' | 'error'
+
+export interface OutlineSourceFreshness {
+  source: ResearchNoteOutlineSource
+  status: OutlineFreshnessStatus
+  latestRevision?: number
+  latestTitle?: string
+}
+
+export interface OutlineSourceReview {
+  source: ResearchNoteOutlineSource
+  latest: import('../api/chat').ResearchNoteRecord
+  currentSection: string
+  hasManualEdits: boolean
+}

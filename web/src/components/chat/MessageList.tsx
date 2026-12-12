@@ -79,6 +79,7 @@ import {
   snapshotDiffCounts,
 } from './citeShelfRuntime'
 import {
+  createEvidenceSnapshot,
   SHELF_SAVED_MAX_ITEMS,
   SHELF_SAVED_SUFFIX,
   invalidateSavedShelfSnapshotCache,
@@ -1971,22 +1972,13 @@ export function MessageList({
     pushMessageListPrepPerf(perf)
   }, [activeConvId, assistantLocatePrepByMsgId])
 
-  const saveShelfSnapshot = () => {
+  const saveShelfSnapshot = (name: string) => {
     const currentItems = dedupeShelfItems(shelfItems).slice(0, SHELF_MAX_ITEMS)
     if (currentItems.length <= 0) {
       message.info(S.shelf_version_empty || 'Shelf is empty; cannot save local snapshot')
       return
     }
-    const now = Date.now()
-    const d = new Date(now)
-    const pad = (value: number) => String(value).padStart(2, '0')
-    const versionTime = `${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`
-    const entry: ShelfSavedSnapshot = {
-      id: `s_${now.toString(36)}_${Math.random().toString(36).slice(2, 7)}`,
-      name: (S.shelf_version_name || 'Version {time}').replace('{time}', versionTime),
-      createdAt: now,
-      items: currentItems.map((item) => ({ ...item })),
-    }
+    const entry = createEvidenceSnapshot(currentItems, name, activeConvId || '', S.shelf_version_name)
     setSavedShelfSnapshots((current) => {
       const next = [entry, ...current].slice(0, SHELF_SAVED_MAX_ITEMS)
       persistSavedShelfSnapshots(shelfSavedStorageKey(shelfScopeId), next)
@@ -2000,6 +1992,9 @@ export function MessageList({
     if (!selectedSavedSnapshot) return
     const restored = dedupeShelfItems(selectedSavedSnapshot.items).slice(0, SHELF_MAX_ITEMS).map((item) => ({ ...item }))
     setShelfItems(restored)
+    onResearchContextPackChange?.(buildSelectedResearchContextPack(restored, {
+      conversationId: activeConvId || '', guideSourcePath: paperGuideSourcePath || '', guideSourceName: paperGuideSourceName || '',
+    }))
     setFocusedShelfKey('')
     setShelfSummaryLoadingKey('')
     setShelfRepairLoadingKey('')

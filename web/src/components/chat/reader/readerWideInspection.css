@@ -1,0 +1,19 @@
+.kb-reader-wide {
+  width: 100vw;
+  height: 100dvh;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 1.25rem;
+  color: var(--text-main, CanvasText);
+  box-sizing: border-box;
+  background: var(--panel, Canvas);
+  border: 0;
+}
+.kb-reader-wide[open] { display: flex; flex-direction: column; gap: 1rem; }
+.kb-reader-wide header { display: flex; justify-content: flex-end; gap: 1rem; }
+.kb-reader-wide button { border: 1px solid var(--border); border-radius: 6px; padding: .4rem .9rem; cursor: pointer; }
+.kb-reader-wide section { flex: 1; overflow: auto; font-size: 1.2rem; }
+.kb-reader-wide section > * { width: max-content; max-width: none; margin: 2rem auto; overflow: visible; }
+.kb-reader-wide :is(td, th) { padding: .65rem 1rem; border: 1px solid var(--border); white-space: nowrap; }
+.kb-reader-wide th { position: sticky; top: 0; background: var(--panel, Canvas); }

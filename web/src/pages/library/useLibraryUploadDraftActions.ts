@@ -178,15 +178,17 @@ export function useLibraryUploadDraftActions({
           visionConfigured: res.layout_complexity ? Boolean(res.layout_complexity.vision_configured) : true,
           status: res.duplicate ? 'duplicate' : 'ready',
           failureStage: res.duplicate ? 'duplicate' : '',
-          selected: res.duplicate ? false : x.selected,
-          existingName: res.duplicate ? String(res.existing || '') : '',
+          selected: res.duplicate || res.possible_duplicates?.length ? false : x.selected,
+          possibleMatches: res.possible_duplicates,
+          localDoi: res.local_doi,
+          existingName: res.duplicate ? String(res.existing || '') : res.possible_duplicates?.[0]?.name,
           note: res.duplicate ? S.lib_upload_existing.replace('{name}', String(res.existing || x.name)) : S.lib_upload_scan_done,
         }
       }))
       if (res.duplicate) {
         message.info(S.lib_upload_existing.replace('{name}', String(res.existing || target.name)))
       }
-      return { ok: !res.duplicate, duplicate: Boolean(res.duplicate), suggestedStem }
+      return { ok: !res.duplicate && !res.possible_duplicates?.length, duplicate: Boolean(res.duplicate), suggestedStem }
     } catch (err) {
       const rawError = err instanceof Error ? err.message : ''
       if (/encrypted_pdf|password-protected/i.test(rawError)) {

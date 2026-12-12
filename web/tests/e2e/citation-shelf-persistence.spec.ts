@@ -398,3 +398,17 @@ test('save retries have a finite backoff budget and resume on reconnection witho
   expect(await readProbe()).toMatchObject({ reads: 6, writes: 2, saved: 1 })
   expect(await page.evaluate(() => localStorage.getItem('kb_cite_shelf:project:a:pending_mutations:v1') || '')).toBe('')
 })
+
+test('batch19 restores a named evidence set in its project', async ({ page }) => {
+  const state = await controlledShelves(page)
+  await openShelf(page, [evidence('camera')])
+  await state.release(0, [evidence('camera')])
+  await page.getByTestId('citation-shelf-snapshot-name').fill('Optical limits')
+  await page.getByTestId('citation-shelf-save-snapshot').click()
+  await expect(page.getByTestId('citation-shelf-snapshot-select')).toContainText('Optical limits')
+  await addSelection(page, 'a', 'Subsequent evidence')
+  await expect(page.getByTestId('citation-shelf-item')).toHaveCount(2)
+  await page.getByTestId('citation-shelf-load-snapshot').click()
+  await expect(page.getByTestId('citation-shelf-item')).toHaveCount(1)
+  await expect(page.getByTestId('citation-shelf-item')).toContainText('camera')
+})

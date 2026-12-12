@@ -44,6 +44,7 @@ import { useResearchContextAttrs } from '../components/chat/researchContextAttrs
 import type { SelectedResearchContextPack } from '../components/chat/researchContextPack'
 import { dispatchOpenSettings, type ApiSettingsTarget } from '../components/layout/settingsEvents'
 import { chatApi, type ProjectResearchStatusAction, type QueryScope } from '../api/chat'
+import { ModelRecovery } from '../components/chat/ModelRecovery'
 import { runLocalEvidenceTurn } from '../api/localEvidenceTurn'
 import type { CiteShelfItem } from '../components/chat/citationState'
 import { useT } from '../i18n'
@@ -859,6 +860,9 @@ export default function ChatPage() {
       ) : (
         <>
           {connectionAlert}
+          {!liveRunning && <ModelRecovery messages={messages} onLocal={onSendLocalEvidenceOnly}
+            onFast={() => setReasoningMode('fast')} fast={reasoningMode === 'fast'}
+            busy={localEvidenceSearching} onSettings={() => openApiSettings('text')} />}
           {chatActivityStrip}
 
           {!liveRunning && messagesHasMoreBefore ? (

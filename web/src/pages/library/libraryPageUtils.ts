@@ -163,6 +163,8 @@ export type UploadDraft = {
   note: string
   savedName?: string
   existingName?: string
+  possibleMatches?: import('../../api/library').UploadInspectResponse['possible_duplicates']
+  localDoi?: string
   savedSha1?: string
   taskId?: string
   convertRequested?: boolean

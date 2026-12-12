@@ -1,7 +1,7 @@
 /* eslint-disable react-hooks/set-state-in-effect */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Button, Input, Select, message } from 'antd'
-import { AlertOutlined, BookOutlined, CloseOutlined, DeleteOutlined, DownOutlined, DownloadOutlined, FileSearchOutlined, FileTextOutlined, LoadingOutlined, SaveOutlined, SearchOutlined, SlidersOutlined, TableOutlined } from '@ant-design/icons'
+import { AlertOutlined, BookOutlined, CloseOutlined, DeleteOutlined, DownOutlined, DownloadOutlined, FileSearchOutlined, FileTextOutlined, LoadingOutlined, SearchOutlined, SlidersOutlined, TableOutlined } from '@ant-design/icons'
 import type { CiteShelfItem } from './citationState'
 import type { ReaderLocateResult } from './reader/readerTypes'
 import type { ShelfMetadataRepairImpact } from '../../api/references'
@@ -60,6 +60,7 @@ import {
   type CiteShelfRepairedItemUpdate,
 } from './useCiteShelfMetadataRepair'
 import { shelfItemHasUsableLibraryFullText } from './citeShelfRuntime'
+import { ShelfSnapshotSave } from './ShelfSnapshotSave'
 import { useT } from '../../i18n'
 import { qualityDiagnosticsVisible } from '../../utils/qualityDiagnostics'
 
@@ -99,7 +100,7 @@ interface Props {
   onRetrySummary?: (item: CiteShelfItem) => void
   onApplyRepairedItems?: (updates: CiteShelfRepairedItemUpdate[]) => void
   onSelectSnapshot: (id: string) => void
-  onSaveSnapshot: () => void
+  onSaveSnapshot: (name: string) => void
   onLoadSnapshot: () => void
   onDeleteSnapshot: () => void
   onBackgroundActivityChange?: (busy: boolean) => void
@@ -1289,22 +1290,15 @@ export function CiteShelf({
                         {S.research_brief_open}
                       </button>
                     ) : null}
-                    <button
-                      type="button"
-                      className="kb-shelf-command"
-                      onClick={() => {
-                        onSaveSnapshot()
+                    <ShelfSnapshotSave
+                      key={activeConvId}
+                      disabled={items.length === 0}
+                      onSaveSnapshot={name => {
+                        onSaveSnapshot(name)
                         setOrganizeOpen(true)
                         setExportPanelOpen(false)
                       }}
-                      disabled={items.length === 0}
-                      aria-label={S.shelf_save_snapshot}
-                      title={S.shelf_save_snapshot_tip || S.shelf_save_snapshot}
-                      data-testid="citation-shelf-save-snapshot"
-                    >
-                      <SaveOutlined />
-                      {S.shelf_save_snapshot}
-                    </button>
+                    />
                     <span className="kb-shelf-command-divider" aria-hidden="true" />
                     <button
                       type="button"
@@ -1434,7 +1428,7 @@ export function CiteShelf({
                         options={snapshotOptions}
                         onChange={(value) => onSelectSnapshot(String(value || ''))}
                       />
-                      <button type="button" className="kb-shelf-version-command" onClick={onLoadSnapshot} disabled={!selectedSnapshotId} data-testid="citation-shelf-load-snapshot">
+                      <button type="button" className="kb-shelf-version-command" onClick={() => { setSelectedKeys({}); onLoadSnapshot() }} disabled={!selectedSnapshotId} data-testid="citation-shelf-load-snapshot">
                         {S.shelf_load}
                       </button>
                       <button type="button" className="kb-shelf-version-command" onClick={onDeleteSnapshot} disabled={!selectedSnapshotId} data-testid="citation-shelf-delete-snapshot">

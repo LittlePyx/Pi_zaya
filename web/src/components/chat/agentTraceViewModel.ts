@@ -25,6 +25,7 @@ export type AgentSourceSummaryViewModel = {
   sourcePolicy: string
   evidenceMatrix: AgentTraceRecord[]
   subtaskCount: number
+  supportedClaimRows: AgentTraceRecord[]
   unsupportedClaimRows: AgentTraceRecord[]
   references: AgentTraceReferenceRecord[]
 }
@@ -131,6 +132,7 @@ export function buildAgentTraceViewModel(trace: Record<string, unknown>, labels:
       sourcePolicy,
       evidenceMatrix,
       subtaskCount,
+      supportedClaimRows: records(verification.claims).filter(row => row.supported === true && row.granularity),
       unsupportedClaimRows,
       references,
     },
