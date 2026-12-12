@@ -176,7 +176,7 @@ export default function ReaderRegressionPage() {
             onUpdateSessionHighlight={updateSessionHighlight}
             onRemoveSessionHighlight={removeSessionHighlight}
             onLocateResult={recordLocateResult}
-            documentOverride={readerSourceEnabled ? documentOverride : null}
+            documentOverride={readerSourceEnabled && params.get('useApiDoc') !== '1' ? documentOverride : null}
             onAddCitationToShelf={addReaderCitationToShelf}
             onAddSelectionToShelf={addReaderSelectionToShelf}
           />

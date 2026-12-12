@@ -513,13 +513,18 @@ export function PaperGuideReaderDrawer({
   })
 
   const activeLocatedPage = useMemo(() => {
+    if (locateResult?.ok && locateResult.physicalPage
+      && locateResult.locateRequestId === locateRequestId && locateResult.sourcePath === sourcePath
+      && locateResult.activeAltIndex === activeAltIndex) {
+      return locateResult.physicalPage
+    }
     const matched = (readerBlocks || []).find((blk) => (
       (activeBlockId && blk.block_id === activeBlockId)
       || (activeAnchorId && blk.anchor_id === activeAnchorId)
     ))
     const p = Number(matched?.page_start || matched?.page_end || 0)
     return Number.isFinite(p) && p > 0 ? Math.floor(p) : 1
-  }, [activeAnchorId, activeBlockId, readerBlocks])
+  }, [activeAltIndex, activeAnchorId, activeBlockId, locateRequestId, locateResult, readerBlocks, sourcePath])
 
   const {
     currentPage: currentPdfPage,
@@ -528,6 +533,8 @@ export function PaperGuideReaderDrawer({
     jumpToPdfPage,
   } = useReaderPageSync({
     open,
+    markdownVisible: viewMode !== 'pdf',
+    activeAltIndex,
     sourcePath,
     locateRequestId,
     markdown,

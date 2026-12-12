@@ -64,6 +64,7 @@ export type ReaderLocateResultPrecision =
   | 'failed'
 
 export interface ReaderLocateResult {
+  physicalPage?: number
   locateRequestId: number
   sourcePath: string
   sourceName?: string

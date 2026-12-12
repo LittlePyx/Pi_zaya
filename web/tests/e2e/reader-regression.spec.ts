@@ -823,6 +823,70 @@ test('reader outline displays citation heat badges and toolbar syncs physical PD
   await expect.poll(async () => reader.evaluate((node) => (node as HTMLDivElement).scrollTop)).toBeGreaterThan(120)
 })
 
+test('physical page markers keep quote, toolbar and PDF in sync when block pages drift', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 })
+  const doc = buildReaderRegressionDocResponse('strict-quote')
+  const filler = (n: number) => Array.from({ length: 16 }, (_, i) => `Source page ${n} paragraph ${i}.`).join('\n\n')
+  const markdown = [
+    '<!-- kb_page: 1 -->', filler(1),
+    '<!-- kb_page: 2 -->', doc.markdown,
+    '<!-- kb_page: 3 -->', filler(3),
+    '<!-- kb_page: 4 -->', filler(4),
+  ].join('\n\n')
+  await page.route('**/api/references/reader/doc', route => route.fulfill({ json: { ...doc, markdown } }))
+  await page.route('**/api/figures/page-info**', route => {
+    const params = new URL(route.request().url()).searchParams
+    const p = Number(params.get('page'))
+    const match = p === 2 && params.get('highlight_text')?.includes('SCI compresses')
+    return route.fulfill({ json: {
+      available: true, page: p, page_count: 4, source_id: doc.source_path,
+      highlight_matched: Boolean(match), highlight_boxes: match ? [{ x: 0.2, y: 0.4, w: 0.6, h: 0.1 }] : [],
+    } })
+  })
+  await page.route('**/api/figures/page-render**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"/>',
+  }))
+  await page.goto('/__reader_test__?scenario=strict-quote&useApiDoc=1', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-kb-page-marker="2"]')).toHaveCount(1)
+  await expect(page.locator('.kb-reader-inline-hit')).toContainText('SCI compresses')
+  const indicator = page.getByTestId('reader-page-indicator')
+  const root = page.getByTestId('reader-content')
+  const marker = (n: number) => root.locator(`[data-kb-page-marker="${n}"]`)
+  await expect(indicator).toHaveText('P2 / 4')
+  await page.getByTestId('reader-view-mode-pdf').click()
+  await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P2 / 4')
+  await expect(page.getByTestId('reader-inline-pdf-highlight-box')).toHaveCount(1)
+  await page.getByTestId('reader-inline-pdf-next').click()
+  await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P3 / 4')
+  await page.getByTestId('reader-view-mode-markdown').click()
+  await expect(marker(3)).toBeInViewport()
+  await expect(indicator).toHaveText('P3 / 4')
+  await root.evaluate(node => { node.scrollTop = node.scrollHeight })
+  await expect(indicator).toHaveText('P4 / 4')
+  await indicator.click()
+  await page.getByTestId('reader-page-jump-input').fill('2')
+  await page.getByTestId('reader-page-jump-go').click()
+  await expect(marker(2)).toBeInViewport()
+  await expect(indicator).toHaveText('P2 / 4')
+})
+
+test('physical page markers allow scrolling and quick jump without indexed blocks', async ({ page }) => {
+  const doc = buildReaderRegressionDocResponse('strict-quote')
+  const markdown = ['<!-- kb_page: 1 -->', doc.markdown, '<!-- kb_page: 2 -->', 'Continuation.\n\n'.repeat(30)].join('\n\n')
+  await page.route('**/api/references/reader/doc', route => route.fulfill({ json: { ...doc, markdown, blocks: [], anchors: [] } }))
+  await page.goto('/__reader_test__?scenario=strict-quote&useApiDoc=1', { waitUntil: 'domcontentloaded' })
+  await expect(page.locator('[data-kb-page-marker="2"]')).toHaveCount(1)
+  const indicator = page.getByTestId('reader-page-indicator')
+  await expect(indicator).toHaveText('P1 / 2')
+  await indicator.click()
+  await page.getByTestId('reader-page-jump-input').fill('2')
+  await page.getByTestId('reader-page-jump-go').click()
+  await expect(page.locator('[data-kb-page-marker="2"]')).toBeInViewport()
+  await expect(indicator).toHaveText('P2 / 2')
+  await page.getByTestId('reader-content').evaluate(node => { node.scrollTop = 0 })
+  await expect(indicator).toHaveText('P1 / 2')
+})
+
 test('batch19 inspects full-size equations and tables and copies source data', async ({ page, context }) => {
   await context.grantPermissions(['clipboard-read', 'clipboard-write'])
   await openHarness(page, 'strict-quote')

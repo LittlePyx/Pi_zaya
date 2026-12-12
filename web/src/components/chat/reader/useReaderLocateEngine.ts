@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
+import { readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
   ReaderLocateCandidate,
@@ -382,7 +383,7 @@ export function useReaderLocateEngine({
       status: ReaderLocateResultStatus,
       precision: ReaderLocateResultPrecision,
       hint: string,
-      options: { target?: HTMLElement | null; repairable?: boolean; reason?: string } = {},
+      options: { target?: HTMLElement | null; focus?: HTMLElement; repairable?: boolean; reason?: string } = {},
     ) => {
       const target = options.target || null
       const targetBlockId = String(target?.getAttribute('data-kb-block-id') || '').trim()
@@ -392,7 +393,10 @@ export function useReaderLocateEngine({
         || (targetAnchorId && String(item.anchor_id || '').trim() === targetAnchorId)
       ))
       const ok = status !== 'failed'
+      const blockPage = Number(matchedBlock?.page_start || matchedBlock?.page_end || 0)
+      const physicalPage = readerTargetPage(contentRef.current, options.focus || target, blockPage) || blockPage
       setLocateResult({
+        physicalPage: ok && physicalPage > 0 ? physicalPage : undefined,
         locateRequestId,
         sourcePath,
         status,
@@ -873,6 +877,7 @@ export function useReaderLocateEngine({
           : 'Reader locate matched.')
       publishLocateResult(resultStatus, resultPrecision, effectiveHint, {
         target: focusedBlock,
+        focus: focusNode,
         repairable: Boolean(strictLocate && (resultStatus === 'fuzzy' || resultStatus === 'section' || resultStatus === 'source_only')),
       })
       finishLocate()

@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
+import { readerPageMarker, readerScrollPage } from './readerPageMarkers'
 import { resolveDirectTargetNode } from './readerDomUtils'
 
 export interface UseReaderPageSyncArgs {
   open: boolean
+  markdownVisible: boolean
+  activeAltIndex: number
   sourcePath: string
   locateRequestId?: number | string
   markdown: string
@@ -59,6 +62,8 @@ function offsetWithinRoot(root: HTMLElement, target: HTMLElement): number {
 
 export function useReaderPageSync({
   open,
+  markdownVisible,
+  activeAltIndex,
   sourcePath,
   locateRequestId,
   markdown,
@@ -66,7 +71,8 @@ export function useReaderPageSync({
   activeLocatedPage,
   contentRef,
 }: UseReaderPageSyncArgs): UseReaderPageSyncResult {
-  const sessionKey = `${sourcePath}::${String(locateRequestId ?? '')}`
+  const sessionKey = `${sourcePath}::${String(locateRequestId ?? '')}::${activeAltIndex}`
+  const deferredJump = useRef<{ key: string; page: number } | null>(null)
   const [scrollState, setScrollState] = useState<{ key: string; page: number }>({
     key: sessionKey,
     page: 0,
@@ -78,7 +84,7 @@ export function useReaderPageSync({
     until: number
   } | null>(null)
 
-  const { orderedBlockPages, blockPageById, anchorPageById, maxPage } = useMemo(() => {
+  const { orderedBlockPages, blockPageById, anchorPageById, maxPage, hasMarkers } = useMemo(() => {
     const { linePages, markerMaxPage } = buildLineToPageMap(markdown)
     const bMap = new Map<string, number>()
     const aMap = new Map<string, number>()
@@ -136,16 +142,17 @@ export function useReaderPageSync({
 
     return {
       orderedBlockPages: ordered,
+      hasMarkers: markerMaxPage > 0,
       blockPageById: bMap,
       anchorPageById: aMap,
       maxPage: Math.max(1, highest),
     }
   }, [activeLocatedPage, markdown, readerBlocks])
 
-  const hasMultiPage = maxPage > 1 && orderedBlockPages.length > 0
+  const hasMultiPage = maxPage > 1 && (hasMarkers || orderedBlockPages.length > 0)
 
   useEffect(() => {
-    if (!open || !hasMultiPage) return
+    if (!open || !hasMultiPage || !markdownVisible) return
     const root = contentRef.current
     if (!root) return
 
@@ -167,10 +174,17 @@ export function useReaderPageSync({
         return
       }
 
+      const bottomReached = root.scrollTop + root.clientHeight >= root.scrollHeight - 20
+      const probeOffset = Math.min(148, Math.max(52, root.clientHeight * 0.28))
+      const markerPage = hasMarkers ? readerScrollPage(root, bottomReached ? root.clientHeight + 20 : probeOffset, maxPage) : 0
+      if (markerPage) {
+        setScrollState(prev => prev.key === sessionKey && prev.page === markerPage ? prev : { key: sessionKey, page: markerPage })
+        return
+      }
+
       const blockNodes = Array.from(root.querySelectorAll<HTMLElement>('[data-kb-block-id], [data-kb-anchor-id]'))
       if (blockNodes.length <= 0) return
 
-      const bottomReached = root.scrollTop + root.clientHeight >= root.scrollHeight - 20
       if (bottomReached) {
         for (let idx = blockNodes.length - 1; idx >= 0; idx -= 1) {
           const node = blockNodes[idx]!
@@ -186,7 +200,7 @@ export function useReaderPageSync({
         }
       }
 
-      const probeTop = root.scrollTop + Math.min(148, Math.max(52, root.clientHeight * 0.28))
+      const probeTop = root.scrollTop + probeOffset
       let activePage = 0
       for (const node of blockNodes) {
         const bId = String(node.getAttribute('data-kb-block-id') || '').trim()
@@ -216,7 +230,7 @@ export function useReaderPageSync({
       if (rafId) window.cancelAnimationFrame(rafId)
       root.removeEventListener('scroll', handleScroll)
     }
-  }, [anchorPageById, blockPageById, contentRef, hasMultiPage, open, sessionKey])
+  }, [anchorPageById, blockPageById, contentRef, hasMarkers, hasMultiPage, markdownVisible, maxPage, open, sessionKey])
 
   const jumpToPdfPage = useCallback((rawTargetPage: number): boolean => {
     const parsed = Math.floor(Number(rawTargetPage) || 0)
@@ -225,16 +239,22 @@ export function useReaderPageSync({
     const root = contentRef.current
     if (!root) return false
 
-    const candidates = [
+    // The markdown pane has no measurable layout in PDF-only mode.
+    if (!markdownVisible) {
+      deferredJump.current = { key: sessionKey, page: clamped }
+      setScrollState({ key: sessionKey, page: clamped })
+      return true
+    }
+    let resolvedNode = readerPageMarker(root, clamped)
+    const candidates = resolvedNode ? [] : [
       ...orderedBlockPages.filter((entry) => entry.page === clamped),
       ...orderedBlockPages.filter((entry) => entry.page < clamped && entry.pageEnd >= clamped),
       ...orderedBlockPages.filter((entry) => entry.page > clamped),
     ]
-    if (candidates.length <= 0 && orderedBlockPages.length > 0) {
+    if (!resolvedNode && candidates.length <= 0 && orderedBlockPages.length > 0) {
       candidates.push(orderedBlockPages[orderedBlockPages.length - 1]!)
     }
 
-    let resolvedNode: HTMLElement | null = null
     let resolvedPage = clamped
     for (const cand of candidates) {
       const direct = resolveDirectTargetNode(root, readerBlocks, {
@@ -278,7 +298,22 @@ export function useReaderPageSync({
     })
     setScrollState({ key: sessionKey, page: resolvedPage })
     return true
-  }, [contentRef, maxPage, orderedBlockPages, readerBlocks, sessionKey])
+  }, [contentRef, markdownVisible, maxPage, orderedBlockPages, readerBlocks, sessionKey])
+
+  useEffect(() => {
+    const pending = deferredJump.current
+    if (!pending) return
+    if (!open || pending.key !== sessionKey) {
+      deferredJump.current = null
+      return
+    }
+    if (!markdownVisible) return
+    const raf = window.requestAnimationFrame(() => {
+      deferredJump.current = null
+      jumpToPdfPage(pending.page)
+    })
+    return () => window.cancelAnimationFrame(raf)
+  }, [jumpToPdfPage, markdownVisible, open, sessionKey])
 
   const currentPage = (scrollState.key === sessionKey && scrollState.page > 0)
     ? Math.min(maxPage, scrollState.page)
