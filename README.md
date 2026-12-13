@@ -18,19 +18,14 @@ entry.
 
 ## Downloadable Windows beta
 
-The current Windows beta is [`v0.1.0-beta.17`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.17).
-
-The [beta.18 source tag](https://github.com/LittlePyx/Pi_zaya/tree/v0.1.0-beta.18)
-has no public Windows packages. Its [Windows validation](https://github.com/LittlePyx/Pi_zaya/actions/runs/48946443661)
-stopped before publication. The candidate filenames `Pi_zaya-v0.1.0-beta.18-windows-x64-setup.exe`
-and `Pi_zaya-v0.1.0-beta.18-windows-x64.zip` refer to build outputs. Use the published downloads below.
+The current Windows beta is [`v0.1.0-beta.19`](https://github.com/LittlePyx/Pi_zaya/releases/tag/v0.1.0-beta.19).
 
 ### Choose the right download
 
 | Release file | Who should use it | How to use it |
 |---|---|---|
-| [`Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
-| [`Pi_zaya-v0.1.0-beta.17-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.17/Pi_zaya-v0.1.0-beta.17-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
+| [`Pi_zaya-v0.1.0-beta.19-windows-x64-setup.exe`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.19/Pi_zaya-v0.1.0-beta.19-windows-x64-setup.exe) | Recommended for most Windows users | Verify its checksum, run Setup, then open Pi_zaya from the Start menu or optional desktop shortcut. It installs for the current user without administrator privileges. |
+| [`Pi_zaya-v0.1.0-beta.19-windows-x64.zip`](https://github.com/LittlePyx/Pi_zaya/releases/download/v0.1.0-beta.19/Pi_zaya-v0.1.0-beta.19-windows-x64.zip) | Portable use, removable folders, or troubleshooting | Verify its checksum, extract the entire archive into a normal folder, then double-click `Pi_zaya.exe`. |
 | `*.sha256` | Anyone verifying a download | This is a text checksum file, not an application. Compare it with `Get-FileHash <download> -Algorithm SHA256`. |
 | `*.manifest.json` | Auditors and advanced users | This is machine-readable build provenance, commit, license, package type, and signing status. It is not an application. |
 | GitHub-generated “Source code” archives | Developers only | These contain repository source and are not ready-to-run Windows packages. Use the installer or portable ZIP unless you intend to build from source. |
