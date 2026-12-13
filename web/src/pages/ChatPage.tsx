@@ -859,7 +859,7 @@ export default function ChatPage() {
       ) : (
         <>
           {connectionAlert}
-          {!liveRunning && <ModelRecovery messages={messages} onLocal={onSendLocalEvidenceOnly}
+          {!liveRunning && <ModelRecovery messages={messages} onLocal={onSendLocalEvidenceOnly} onRetry={onSend}
             onFast={() => setReasoningMode('fast')} fast={reasoningMode === 'fast'}
             busy={localEvidenceSearching} onSettings={() => openApiSettings('text')} />}
           {chatActivityStrip}

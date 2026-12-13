@@ -6,7 +6,9 @@ requests a human check; passing these checks does not establish entailment.
 
 from __future__ import annotations
 
+import os
 import re
+from pathlib import Path
 from typing import Any
 
 from kb.claim_polarity_guard import claim_polarity_conflicts, explicit_operation_conflict
@@ -26,7 +28,16 @@ from .verifier import (
 _MARKER = re.compile(r"\[R?\d+(?:\s*[-–,，]\s*R?\d+)*\](?:\(#[^)]*\))?", re.I)
 
 
-def _review_reason(claim: str, passages: list[str], *, literal: bool) -> str:
+def _active_db_dir() -> Path | None:
+    env_dir = os.environ.get("KB_DB_DIR", "").strip()
+    if env_dir:
+        p = Path(env_dir)
+        return p if p.is_dir() else None
+    default_p = Path(__file__).resolve().parents[2] / "db"
+    return default_p if default_p.is_dir() else None
+
+
+def _review_reason(claim: str, passages: list[str], *, literal: bool, db_dir: Path | None = None) -> str:
     from kb.evidence_binding import explicit_claim_relations_covered
 
     plain = _MARKER.sub("", claim).strip()
@@ -36,7 +47,7 @@ def _review_reason(claim: str, passages: list[str], *, literal: bool) -> str:
     if literal:
         return ""
     evidence = "\n".join(passages)
-    if claim_polarity_conflicts(plain, evidence) or explicit_operation_conflict(plain, evidence):
+    if claim_polarity_conflicts(plain, evidence, db_dir=db_dir) or explicit_operation_conflict(plain, evidence, db_dir=db_dir):
         return "claim_polarity_mismatch"
     terms = _claim_terms(plain)
     if not any(len(terms & _claim_terms(part)) >= 2 for part in passages):
@@ -66,11 +77,36 @@ def verify_answer_citations(
     full = None
     if any(len(row["text"]) == 280 for row in report.claims):
         full = [c.text for c in classify_answer_claims(answer, answer_mode=answer_mode) if c.kind != "source_notice"]
+    db_dir = _active_db_dir()
     for position, row in enumerate(report.claims):
+        claim = full[position] if full else row["text"]
         sources = row.get("matched_sources") or []
         if not sources:
+            bound_nums = [n for n in (row.get("bound_citation_numbers") or []) if isinstance(n, int) and 1 <= n <= len(hits)]
+            if bound_nums and row.get("unsupported_reason") == "citation_evidence_mismatch":
+                plain_c = _MARKER.sub("", claim).strip()
+                conflict_sources = []
+                for idx in bound_nums:
+                    hit = hits[idx - 1]
+                    text = cited_passage(hit)
+                    if claim_polarity_conflicts(plain_c, text, db_dir=db_dir) or explicit_operation_conflict(plain_c, text, db_dir=db_dir):
+                        meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+                        conflict_sources.append({
+                            "citation_index": idx,
+                            "source_path": str(meta.get("source_path") or hit.get("source_path") or ""),
+                            "source_name": str(meta.get("source_name") or hit.get("source_name") or ""),
+                            "heading_path": str(meta.get("heading_path") or ""),
+                            "evidence_preview": text[:220],
+                            **({k: meta[k] for k in ("page_start", "page_end") if meta.get(k)}),
+                        })
+                if conflict_sources:
+                    row.update(
+                        unsupported_reason="claim_polarity_mismatch",
+                        citation_binding="mismatch",
+                        matched_sources=conflict_sources,
+                        matched_evidence_count=len(conflict_sources),
+                    )
             continue
-        claim = full[position] if full else row["text"]
         # The frozen control shows three sources. Apply the review to every
         # explicitly bound, matching passage, including a fourth counterexample.
         if len(sources) == 3:
@@ -91,9 +127,14 @@ def verify_answer_citations(
                 if meta.get(key):
                     source[key] = meta[key]
         if row["supported"] is not True:
+            if row.get("unsupported_reason") == "citation_evidence_mismatch":
+                plain_c = _MARKER.sub("", claim).strip()
+                ev_join = "\n".join(passages)
+                if claim_polarity_conflicts(plain_c, ev_join, db_dir=db_dir) or explicit_operation_conflict(plain_c, ev_join, db_dir=db_dir):
+                    row.update(unsupported_reason="claim_polarity_mismatch", citation_binding="mismatch")
             continue
         granularity = claim_granularity(claim, hits, sources)
-        reason = _review_reason(claim, passages, literal=granularity == "verbatim")
+        reason = _review_reason(claim, passages, literal=granularity == "verbatim", db_dir=db_dir)
         if not reason:
             row["granularity"] = granularity
             continue

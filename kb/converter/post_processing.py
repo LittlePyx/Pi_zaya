@@ -36,6 +36,7 @@ from .post_layout_repairs import (
     _extract_box_sidebars,
     _repair_dangling_heading_continuations,
 )
+from .prose_fidelity import repair_prose_fidelity
 from .tables import normalize_markdown_tables_document
 from .heuristics import _looks_like_author_name_line
 from .text_utils import _looks_like_body_figure_reference_sentence, _normalize_text
@@ -3154,5 +3155,6 @@ def postprocess_markdown(md: str) -> str:
     md = _restore_inline_math_connector_boundaries(md)
     md = _split_inline_heading_markers(md)
     md = _normalize_page_marker_block_spacing(md)
+    md, _ = repair_prose_fidelity(md, preserve_page_marker_spacing=True)
     md, _, _ = repair_page_display_math_boundaries(md, add_audit_marker=True)
     return md

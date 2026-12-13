@@ -13,14 +13,70 @@ _SUPPORTING = r"(?:supplementary|supplemental|supporting)"
 _POINTER = re.compile(
     rf"\b(?:({_SUPPORTING})\s+)?(note|table|fig(?:ure)?)\.?\s*(?(1)S?|S)\s*(\d{{1,4}})\b", re.I,
 )
-_SUPP = re.compile(r"(?:^|[\s._-])(?:supp(?:lement(?:ary|al)?)?|supporting|si)(?:[\s._-]+(?:material[s]?|information|info|data))?(?=$|[\s._-])", re.I)
+_SUPP = re.compile(
+    r"(?:^|[\s._-])(?:"
+    r"(?:supp(?:lement(?:ary|al)?)?|supporting|si)(?:[\s._-]+(?:material[s]?|information|info|data))?"
+    r"|moesm\d*(?:[\s._-]+esm)?|esm|sm|s0\d{1,2}"
+    r")(?=$|[\s._-])",
+    re.I,
+)
+_SUPP_TITLE_PREFIX = re.compile(
+    r"^(?:supplementary|supplemental|supporting)\s+(?:information|materials?|data|notes?)\s*(?:for|:|[-–—]|to)?\s*",
+    re.I,
+)
 
 
 @lru_cache(maxsize=2048)
 def _family(path: str) -> tuple[str, bool]:
     stem = re.sub(r"(?i)(?:\.(?:en|zh))?\.md$|\.pdf$", "", re.split(r"[/\\]", path)[-1])
     name, count = _SUPP.subn("", stem)
+    # Normalize Nature/Springer MOESM article code (e.g. 41377_2025_2021 <-> s41377-025-02021-7)
+    nat = re.fullmatch(r"s?(\d{4,5})[-_](?:20|0)?(\d{2})[-_]0*(\d{2,5})(?:[-_]\d)?", name.strip(" _-."), re.I)
+    if nat:
+        return f"nat{nat[1]}{nat[2]}{nat[3]}", bool(count)
     return re.sub(r"[\W_]+", "", name.casefold()), bool(count)
+
+
+def _metadata_family_overrides(db_dir: Path) -> dict[str, tuple[str, bool]]:
+    """Use library.sqlite3 citation_meta (when present) to pair publisher-named SI files with their main paper."""
+    lib_db = Path(db_dir).parent / "library.sqlite3"
+    if not lib_db.is_file():
+        return {}
+    try:
+        import json as _json
+        import sqlite3
+        from contextlib import closing
+
+        overrides: dict[str, tuple[str, bool]] = {}
+        with closing(sqlite3.connect(lib_db.as_uri() + "?mode=ro", uri=True, timeout=1.0)) as conn:
+            rows = conn.execute("SELECT md_path, path, citation_meta_json FROM library_files").fetchall()
+        for md_path, pdf_path, raw_meta in rows:
+            meta = _json.loads(raw_meta) if raw_meta else {}
+            if not isinstance(meta, dict):
+                continue
+            title = str(meta.get("title") or "").strip()
+            if not title:
+                continue
+            stripped, n = _SUPP_TITLE_PREFIX.subn("", title)
+            clean_title = re.sub(r"[\W_]+", "", (stripped if n else title).casefold())
+            if len(clean_title) < 16:
+                continue
+            for p in (md_path, pdf_path):
+                pk = source_path_key(str(p or ""))
+                if pk:
+                    _, stem_supp = _family(pk)
+                    overrides[pk] = (f"title:{clean_title[:96]}", bool(n or stem_supp))
+        return overrides
+    except Exception:
+        return {}
+
+
+def _chunk_sort_key(item: tuple[str, dict]) -> tuple[int, int, str]:
+    body, row = item
+    meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+    page = int(meta.get("page_start") or 999999)
+    idx = int(meta.get("chunk_index") if isinstance(meta.get("chunk_index"), int) else meta.get("block_index") if isinstance(meta.get("block_index"), int) else 999999)
+    return (page, idx, str(meta.get("chunk_id") or row.get("id") or body[:32]))
 
 
 def _path(hit: dict) -> str:
@@ -37,21 +93,39 @@ def _supplement_label(kind: str, number: str) -> re.Pattern:
     return re.compile(rf"(?im)^[ \t#*>_]*{label}[ \t]*{number}\b(?!\.\d)")
 
 
-def supplement_hits(hits: list[dict], db_dir: Path, allowed: list[str] | None = None) -> list[dict]:
+def supplement_hits(
+    hits: list[dict],
+    db_dir: Path,
+    allowed: list[str] | None = None,
+    *,
+    allow_scoped_companion: bool = False,
+) -> list[dict]:
     """Add up to two independently citable SI captions or sections, never inline mentions."""
     if not hits or db_dir is None or allowed == []:
         return hits
     scope = {source_path_key(path) for path in allowed} if allowed is not None else None
+    meta_families = _metadata_family_overrides(Path(db_dir))
+
+    def resolve_family(path_key: str) -> tuple[str, bool]:
+        fam, is_supp = _family(path_key)
+        if path_key in meta_families:
+            m_fam, m_supp = meta_families[path_key]
+            return (fam or m_fam), (is_supp or m_supp), m_fam
+        return fam, is_supp, ""
+
     pointers: dict[tuple[str, str, str], str] = {}
+    alt_family_to_primary: dict[str, str] = {}
     mains: dict[str, set[str]] = {}
     for hit in hits:
         if (hit.get("meta") or {}).get("evidence_ready") is False:
             continue
         path = source_path_key(_path(hit))
-        family, is_supp = _family(path)
+        family, is_supp, alt_fam = resolve_family(path)
         if is_supp or not family or (scope is not None and path not in scope):
             continue
         mains.setdefault(family, set()).add(path)
+        if alt_fam:
+            alt_family_to_primary[alt_fam] = family
         for match in _POINTER.finditer(str(hit.get("text") or "")):
             if len(pointers) >= 8:
                 break
@@ -60,8 +134,16 @@ def supplement_hits(hits: list[dict], db_dir: Path, allowed: list[str] | None = 
     if not pointers:
         return hits
     families = {key[0] for key in pointers}
-    if scope is not None and {(f, True) for f in families}.isdisjoint(map(_family, scope)):
-        return hits
+    if scope is not None and not allow_scoped_companion:
+        scope_fams = set()
+        for sp in scope:
+            sf, s_supp, s_alt = resolve_family(sp)
+            if s_supp:
+                scope_fams.add(sf)
+                if s_alt and s_alt in alt_family_to_primary:
+                    scope_fams.add(alt_family_to_primary[s_alt])
+        if families.isdisjoint(scope_fams):
+            return hits
     try:
         chunks = get_cached_corpus_chunks(Path(db_dir))
     except (OSError, ValueError):
@@ -69,8 +151,11 @@ def supplement_hits(hits: list[dict], db_dir: Path, allowed: list[str] | None = 
     companions: dict[str, list[tuple[str, dict]]] = {}
     for row in chunks:
         path = source_path_key(_path(row))
-        family, is_supp = _family(path)
-        if family not in families or (scope is not None and path not in scope):
+        raw_fam, is_supp, alt_fam = resolve_family(path)
+        family = raw_fam if raw_fam in families else alt_family_to_primary.get(alt_fam, raw_fam)
+        if family not in families:
+            continue
+        if scope is not None and path not in scope and not (allow_scoped_companion and is_supp):
             continue
         if is_supp:
             # The cache includes quarantined chunks that BM25 normally skips.
@@ -96,9 +181,19 @@ def supplement_hits(hits: list[dict], db_dir: Path, allowed: list[str] | None = 
             continue
         path, passages = next(iter(candidates.items()))
         # A shared section heading can span several chunks. Prefer a single
-        # explicit caption and abstain if several captions still compete.
+        # explicit caption; abstain if competing explicit captions exist, but
+        # allow multi-chunk supplementary notes sharing one section heading.
         if len(passages) > 1:
-            passages = {body: row for body, row in passages.items() if pattern.search(body)}
+            explicit_body = {body: row for body, row in passages.items() if pattern.search(body)}
+            if len(explicit_body) > 1:
+                continue
+            if len(explicit_body) == 1:
+                passages = explicit_body
+            elif kind == "note":
+                headings = {str((r.get("meta") or {}).get("heading_path") or "").rsplit(" / ", 1)[-1].casefold() for r in passages.values()}
+                if len(headings) == 1:
+                    lead_body, lead_row = min(passages.items(), key=_chunk_sort_key)
+                    passages = {lead_body: lead_row}
         if len(passages) != 1:
             continue
         body, row = next(iter(passages.items()))
@@ -208,13 +303,17 @@ def opposite_proposition(claim: str, evidence: str) -> bool:
     return False
 
 
-def counterexample(prompt: str, hits: list[dict], allowed: set[int] | None = None) -> str:
-    """Refute only unambiguous polarity flips of the same full proposition."""
-    if not re.match(r"^(?:why\b|how come\b|since\b|given that\b|为什么|为何|既然)", prompt.strip(), re.I):
+def counterexample(prompt: str, hits: list[dict], allowed: set[int] | None = None, *, db_dir: Path | str | None = None) -> str:
+    """Refute unambiguous polarity flips of the same full proposition (including cross-lingual loaded premises)."""
+    from kb.claim_polarity_guard import claim_polarity_conflicts, explicit_operation_conflict, extract_presupposed_claim
+
+    if not re.match(r"^(?:why\b|how come\b|since\b|given that\b|为什么|为何|既然|难道不是)", prompt.strip(), re.I):
         return ""
     key, negative = _proposition(prompt)
-    if len(key) < 8 or re.search(r"\b(?:only|unless|never|without|no|nor)\b|仅|并非|无法", key):
+    if len(key) < 6 or re.search(r"\b(?:only|unless|never|without|no|nor)\b|仅|并非|无法", key):
         return ""
+    prompt_has_cjk = bool(re.search(r"[\u4e00-\u9fff]", prompt))
+    premise_stmt = extract_presupposed_claim(prompt)
     evidence = ""
     for index, hit in enumerate(hits, 1):
         if allowed is not None and index not in allowed:
@@ -223,12 +322,21 @@ def counterexample(prompt: str, hits: list[dict], allowed: set[int] | None = Non
             sentence = sentence.strip()
             if not sentence or len(sentence) > 300 or re.search(r"[\[\]<>|#?？]|^(?:why|since|given|how come|为什么|既然|为何)", sentence, re.I):
                 continue
-            source_key, source_negative = _proposition(sentence)
-            if source_key != key:
-                continue
-            if negative == source_negative:
-                return ""
-            if not evidence:
-                evidence = (f"原文与问题前提相反，“{sentence}” [{index}]。" if re.search(r"[\u4e00-\u9fff]", prompt)
-                            else f'The source contradicts the premise with “{sentence}” [{index}].')
+            sent_has_cjk = bool(re.search(r"[\u4e00-\u9fff]", sentence))
+            if prompt_has_cjk == sent_has_cjk:
+                if len(key) < 8 and not prompt_has_cjk:
+                    continue
+                source_key, source_negative = _proposition(sentence)
+                if source_key != key:
+                    continue
+                if negative == source_negative:
+                    return ""
+                if not evidence:
+                    evidence = (f"原文与问题前提相反，“{sentence}” [{index}]。" if prompt_has_cjk
+                                else f'The source contradicts the premise with “{sentence}” [{index}].')
+            elif premise_stmt and not re.search(r"\b(?:under|when|if|unless|only|during|except)\b|在.{1,16}下|如果|仅在", sentence, re.I):
+                if claim_polarity_conflicts(premise_stmt, sentence, db_dir=db_dir) or explicit_operation_conflict(premise_stmt, sentence, db_dir=db_dir):
+                    if not evidence:
+                        evidence = (f"原文与问题前提相反，“{sentence}” [{index}]。" if prompt_has_cjk
+                                    else f'The source contradicts the premise with “{sentence}” [{index}].')
     return evidence

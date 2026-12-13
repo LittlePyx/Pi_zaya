@@ -453,3 +453,19 @@ BM25 是默认和全库检索模式。可选的本地语义检索需显式开启
 
 基于已全量通过 `CI` 与 `Windows release` 分支打包验收的提交 `875541d3`，统一升级全仓版本契约至 **`0.1.0-beta.19`**（`VERSION`、`web/package.json`、`web/package-lock.json`、`README.md`、`README.zh-CN.md`、`docs/releases/v0.1.0-beta.19.md`、`tests/unit/test_release_foundation.py`），将第 19～21 批全部实质改进（《70 条优化路线》累计 `69 / 70` 项）正式打标发布为公开可下载的 Windows Setup 安装器与便携 ZIP。
 
+---
+
+## 二十七、第二十二批（开发分支）检索深水区打通、转换/去重泛化、跨语种核验与恢复交互精修（2026-12-13）
+
+针对第 19～21 批部分规则过于局限于离线逐字匹配及前端补丁交互偏简的短板，在不破坏任何既有契约与 24 个受保护文件预算（`--base-ref 13fccc5c` 零增长）的前提下完成六大实战泛化补强：
+
+| 编号 | 优化事项 | 修改/新增文件 | 核心改进与效果 |
+|---|---|---|---|
+| **101. 复合多子问题分路候选召回与保留上下文的术语表扩展** | 单次长查询固定窗口易漏掉后半问句证据；自定义术语扩展此前丢弃原问句锚点词 | `kb/multi_evidence_retrieval.py`、`kb/retrieval_terms.py`、`kb/product_query_policy.py` | 识别 2～4 个独立子问句执行分路本地候选补召回（不越界、不改原分值、不重复）；新增 `local_contextual_term_queries` 在保留 `SPAD / 弱光` 等锚点词的同时生成原位术语替换查询。 |
+| **102. 单篇精读自动关联补充材料、出版商 MOESM/SM 命名兼容与多块 Note 择优** | 单篇精读模式此前直接跳过 `supplement_hits`，且不支持 Nature `MOESM` 命名与多块 `Supplementary Note` | `kb/evidence_precision.py`、`kb/task_runtime.py` | 单篇精读/追问/文献篮开启 `allow_scoped_companion` 并自动解除单源角标锁，兼容 `MOESM1_ESM` / `_sm` / `-s001` 与 `library.sqlite3` 题录关联，支持多块同节 `Supplementary Note` 首块择优。 |
+| **103. 通用化学式与物理单位负指数语法并接入新 PDF 默认转换后处理** | 原 `_FORMULA` 仅硬编码 9 个化学式且未接入新 PDF 转换流水线 | `kb/converter/prose_fidelity.py`、`kb/converter/post_processing.py` | 升级为元素周期表语法 + 同核双原子气体语境守卫 + 物理单位负指数（`cm-2`、`s-1`）与正指数科学记号（零误伤 `BM25/FP16/INT8/ResNet50`），并自动接入 `postprocess_markdown`。 |
+| **104. PDF 入库疑似重复模糊匹配与持久化信号缓存** | 标题与首段仅精确全等匹配易漏检 arXiv/期刊版，且重启后同步遍历打开全部 PDF | `kb/pdf_duplicates.py` | 剥离首页期刊刊头，引入去停用词标题词元 Jaccard 相似度（`>=0.75`）、摘要 4-gram Shingle 重叠度与 `.kb_pdf_intake_signals.json` 磁盘缓存。 |
+| **105. 跨语种假前提 RAG 护栏与术语表/内联缩写驱动的极性复审** | 假前提反驳此前要求提问与原文逐字全等，极性复审仅靠 20 个硬编码中文词 | `kb/claim_polarity_guard.py`、`kb/agent/claim_review.py`、`kb/evidence_precision.py`、`kb/rag.py` | `rag.build_messages` 自动检测前提极性冲突并注入 `[前提核查提示]`，`counterexample` 支持跨语种反例直达，极性核验实时联动用户 `retrieval_terms.json` 与引文内联缩写定义。 |
+| **106. 模型恢复条一键重试、紧凑弹性快照胶囊与笔记并发重绑诊断浮层** | 故障条缺“重试”按钮；快照输入框常驻占宽；笔记批量重绑串行且无待核对清单 | `ModelRecovery.tsx`、`ChatPage.tsx`、`ShelfSnapshotSave.tsx`、`CiteShelf.tsx`、`NoteBatchRebind.tsx` | 故障条补齐“重试原问题”；快照输入框聚焦弹性伸缩并支持回车保存与一键展开快照面板；笔记重绑升级为 3 路有界并发并新增“核对结果”浮层直跳待人工确认笔记。 |
+
+

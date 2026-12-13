@@ -17,6 +17,8 @@ from kb.candidate_retriever import CandidateRetriever
 from kb.product_query_policy import search_hits_with_fallback as _product_search
 from kb.retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from kb.retrieval_source_scope import source_path_key
+from kb.retrieval_terms import local_contextual_term_queries, local_term_queries
+from kb.source_filters import is_temporary_source_path
 
 _SPLIT = re.compile(
     r"[?？；;！。\n]+|(?<!\d)\.\s+(?=[A-Z])|"
@@ -296,11 +298,88 @@ def diversify_evidence(query: str, hits: list[dict], *, top_k: int) -> list[int]
     return selected + [rank for rank in order if rank not in selected]
 
 
+def split_subquestions(query: str, *, max_parts: int = 4) -> list[str]:
+    """Extract independent subquestion clauses for local candidate fan-out."""
+    clean = re.split(r"(?im)^QUERY SCOPE:", str(query or ""), maxsplit=1)[0].strip()
+    if len(clean) > 1600 or not _facets(clean):
+        return []
+    raw_parts = [part.strip(" \t\r\n?？；;。！!，,") for part in _SPLIT.split(clean) if part.strip()]
+    out: list[str] = []
+    seen: set[str] = set()
+    for part in raw_parts:
+        words = _words(part)
+        if len(words) < 2:
+            continue
+        key = " ".join(words)
+        if key in seen or part.casefold() == clean.casefold():
+            continue
+        seen.add(key)
+        out.append(part)
+        if len(out) >= max_parts:
+            break
+    return out if len(out) >= 2 else []
+
+
+def _hit_dedup_key(hit: dict) -> tuple[str, str, str]:
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    src = source_path_key(meta.get("source_path") or hit.get("source_path") or meta.get("source_name") or "")
+    cid = str(meta.get("chunk_id") or hit.get("id") or "").strip()
+    body = " ".join(str(hit.get("text") or "").split())[:240]
+    return (src, cid, body)
+
+
+def _fanout_subquestion_hits(
+    prompt_text: str,
+    retriever: CandidateRetriever,
+    hits: list[dict],
+    scores: list[float],
+    *,
+    top_k: int,
+    settings: Any,
+) -> tuple[list[dict], list[float]]:
+    subquestions = split_subquestions(prompt_text)
+    if not subquestions:
+        return hits, scores
+    db_dir = getattr(settings, "db_dir", None) if settings is not None else None
+    seen = {_hit_dedup_key(h) for h in hits if isinstance(h, dict)}
+    out_hits = list(hits)
+    out_scores = list(scores)
+    per_sub_k = max(6, min(16, int(top_k or 4) * 2))
+    for sub_q in subquestions:
+        probes = [sub_q]
+        if db_dir:
+            for alias_q in [*local_contextual_term_queries(db_dir, sub_q), *local_term_queries(db_dir, sub_q)][:2]:
+                if alias_q and alias_q not in probes:
+                    probes.append(alias_q)
+        for probe in probes:
+            try:
+                sub_hits = retriever.search(probe, top_k=per_sub_k) or []
+            except Exception:
+                continue
+            for item in sub_hits:
+                if not isinstance(item, dict):
+                    continue
+                meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
+                src_raw = str(meta.get("source_path") or item.get("source_path") or "")
+                if meta.get("evidence_ready") is False or (src_raw and is_temporary_source_path(src_raw)):
+                    continue
+                key = _hit_dedup_key(item)
+                if key in seen:
+                    continue
+                seen.add(key)
+                out_hits.append(item)
+                out_scores.append(float(item.get("score", 0.0) or 0.0))
+    return out_hits, out_scores
+
+
 def search_hits_with_fallback(
     prompt_text: str, retriever: CandidateRetriever, top_k: int, settings: Any, **options: Any,
 ) -> tuple[list[dict], list[float], str, bool, list[str]]:
     hits, scores, query, translated, variants = _product_search(prompt_text, retriever, top_k, settings, **options)
     if len(scores) != len(hits):
         return hits, scores, query, translated, variants
+    hits, scores = _fanout_subquestion_hits(
+        prompt_text, retriever, hits, scores, top_k=top_k, settings=settings,
+    )
     order = diversify_evidence(prompt_text, hits, top_k=top_k)
     return [hits[i] for i in order], [scores[i] for i in order], query, translated, variants

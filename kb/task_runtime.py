@@ -6229,9 +6229,9 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                         "evidence_sources": _trace_summarize_hits(list(selected_research_context_evidence_hits or []), limit=6),
                     },
                 )
-        if not (paper_guide_source_scoped or conversational_exact_source_hint or answer_audit_requested):
-            allowed = _selected_research_context_source_paths(selected_research_context_items) if selected_research_context_items else None
-            answer_hits = supplement_hits(answer_hits, db_dir, allowed)
+        if not answer_audit_requested:
+            allowed = [p for p in [str((h.get("meta") or {}).get("source_path") or "") for h in (answer_hits or []) if isinstance(h, dict)] if p] if (paper_guide_source_scoped or conversational_exact_source_hint) else (_selected_research_context_source_paths(selected_research_context_items) if selected_research_context_items else None)
+            answer_hits = supplement_hits(answer_hits, db_dir, allowed, allow_scoped_companion=bool(paper_guide_source_scoped or conversational_exact_source_hint or selected_research_context_items))
             answer_hit_limit = max(answer_hit_limit, len(answer_hits))
         if answer_audit_requested and answer_audit_source_hints:
             audit_candidates = list(answer_audit_reference_hits or []) + list(hits_raw or [])
@@ -6269,7 +6269,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         locked_source_candidates = list(answer_seed or answer_hits)
         if effective_query_scope == "basket" and selected_research_context_evidence_hits:
             locked_source_candidates = [*selected_research_context_evidence_hits, *locked_source_candidates]
-        locked_citation_source = _pick_locked_citation_source(locked_source_candidates)
+        locked_citation_source = None if any((h.get("meta") or {}).get("supplementary_link") for h in (answer_hits or []) if isinstance(h, dict)) else _pick_locked_citation_source(locked_source_candidates)
         answer_hits = _ensure_locked_source_in_answer_hits(
             answer_hits,
             source_rec=locked_citation_source,

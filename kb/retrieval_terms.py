@@ -138,3 +138,80 @@ def local_term_expansion(db_dir: Path | str | None, query: str) -> tuple[list[st
 
 def local_term_queries(db_dir: Path | str | None, query: str) -> list[str]:
     return local_term_expansion(db_dir, query)[0]
+
+
+_GENERIC_CONTEXT_RE = re.compile(
+    r"(?:请问|如何|怎么|怎样|为什么|为何|既然|什么|哪些|哪个|多少|是否|能否|测量|定义|解释|介绍|意思|含义|"
+    r"\b(?:what|how|why|which|where|when|is|are|was|were|does|do|did|the|a|an|of|in|on|for|to|measure|define)\b|"
+    r"[\s?？。！!，,、：:;；\"'“”‘’()（）\[\]])+",
+    re.I,
+)
+
+
+def local_contextual_term_queries(db_dir: Path | str | None, query: str) -> list[str]:
+    """Generate in-context substituted variants when the query also carries specific anchor terms."""
+    if not db_dir or not query:
+        return []
+    try:
+        groups = read_terms(Path(db_dir))["groups"]
+    except (OSError, ValueError, RecursionError):
+        return []
+    if not groups:
+        return []
+    surface = _clean(re.split(r"(?im)^QUERY SCOPE:", query[:4096], maxsplit=1)[0])
+    if not surface:
+        return []
+    used: set[tuple[str, ...]] = set()
+    matches: list[tuple[int, int, list[str]]] = []
+    for pattern, word, group in _rules(tuple(tuple(row) for row in groups)):
+        if group in used:
+            continue
+        hit = next(
+            (m for m in pattern.finditer(surface) if not any(a < m.end() and b > m.start() for a, b, _ in matches)),
+            None,
+        )
+        if not hit:
+            continue
+        used.add(group)
+        matches.append((hit.start(), hit.end(), [alias for alias in group if alias != word]))
+        if len(matches) >= 4:
+            break
+    if not matches:
+        return []
+    matches.sort(key=lambda item: item[0])
+    # Check whether non-matched text carries real anchor context (e.g. "SPAD", "弱光", numbers/units).
+    remainder_parts: list[str] = []
+    cursor = 0
+    for start, end, _ in matches:
+        remainder_parts.append(surface[cursor:start])
+        cursor = end
+    remainder_parts.append(surface[cursor:])
+    remainder = _GENERIC_CONTEXT_RE.sub("", " ".join(remainder_parts)).strip()
+    if len(remainder) < 2:
+        return []
+    out: list[str] = []
+    max_alts = min(2, max((len(alts) for _, _, alts in matches), default=0))
+    for alt_idx in range(max_alts):
+        pieces: list[str] = []
+        pos = 0
+        for start, end, alts in matches:
+            pieces.append(surface[pos:start])
+            chosen = alts[alt_idx] if alt_idx < len(alts) else alts[0]
+            need_left_space = bool(pieces[-1] and pieces[-1][-1].isalnum() and chosen[0].isascii() and chosen[0].isalnum())
+            need_right_space = bool(end < len(surface) and surface[end].isalnum() and chosen[-1].isascii() and chosen[-1].isalnum())
+            pieces.append((" " if need_left_space else "") + chosen + (" " if need_right_space else ""))
+            pos = end
+        pieces.append(surface[pos:])
+        candidate = _clean("".join(pieces))
+        if candidate and candidate.casefold() != surface.casefold() and candidate not in out:
+            out.append(candidate)
+    return out
+
+
+def load_term_groups(db_dir: Path | str | None) -> list[list[str]]:
+    if not db_dir:
+        return []
+    try:
+        return list(read_terms(Path(db_dir))["groups"])
+    except (OSError, ValueError, RecursionError):
+        return []

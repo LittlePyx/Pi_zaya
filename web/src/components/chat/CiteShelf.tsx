@@ -1289,11 +1289,10 @@ export function CiteShelf({
                     <ShelfSnapshotSave
                       key={activeConvId}
                       disabled={items.length === 0}
+                      snapshotsCount={snapshotOptions.length} manageOpen={organizeOpen} onToggleManage={() => { setOrganizeOpen(p => !p); setExportPanelOpen(false) }}
                       onSaveSnapshot={name => {
                         if (!onSaveSnapshot(name, selectedItems)) return false
-                        setOrganizeOpen(true)
-                        setExportPanelOpen(false)
-                        return true
+                        setOrganizeOpen(true); setExportPanelOpen(false); return true
                       }}
                     />
                     <span className="kb-shelf-command-divider" aria-hidden="true" />

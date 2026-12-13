@@ -9,7 +9,7 @@ from .followup_and_unit_policy import expand_math_and_unit_equivalents
 from .retriever import query_excludes_table_metrics, query_prefers_prose_over_table_metrics
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .retrieval_source_scope import source_path_key
-from .retrieval_terms import local_term_queries
+from .retrieval_terms import local_contextual_term_queries, local_term_queries
 from .runtime_cache import cache_get, cache_set
 from .source_filters import is_temporary_source_path
 
@@ -1116,7 +1116,8 @@ def search_hits_with_fallback(
         deterministic_variants.append(str(v).strip())
     # User aliases are local retrieval inputs. Keep them out of upstream model
     # prompts, stored query variants, and metadata on the returned passages.
-    aliases = local_term_queries(getattr(settings, "db_dir", None), q1) if local_terms is None else local_terms
+    _db_dir = getattr(settings, "db_dir", None)
+    aliases = [*local_term_queries(_db_dir, q1), *local_contextual_term_queries(_db_dir, q1)] if local_terms is None else local_terms
     private = [v for v in dict.fromkeys(aliases) if v.lower() not in seen_det | {q1.lower(), (q2 or "").lower()}]
     if deterministic_variants or private:
         all_results: list[tuple[list[dict], list[float], str]] = [(hits1, scores1, q1)]

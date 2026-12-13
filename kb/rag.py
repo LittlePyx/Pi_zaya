@@ -4,6 +4,7 @@ from pathlib import PurePath, PureWindowsPath
 from typing import Any
 
 from kb.answer_constraint_guard import build_prompt_constraint_guard_block
+from kb.claim_polarity_guard import build_false_premise_guard_block
 from kb.numeric_condition_guard import build_cross_paper_evidence_asymmetry_block
 from kb.retriever import query_excludes_table_metrics
 from kb.table_math_grounding import (
@@ -261,6 +262,9 @@ def build_messages(
     constraint_guard_block = build_prompt_constraint_guard_block(user_query)
     if constraint_guard_block:
         user = f"{user.rstrip()}\n\n{constraint_guard_block}\n"
+    premise_guard_block = build_false_premise_guard_block(user_query, hits)
+    if premise_guard_block:
+        user = f"{user.rstrip()}\n\n{premise_guard_block}\n"
 
     # Only keep user/assistant roles in history.
     trimmed = [m for m in history if m.get("role") in ("user", "assistant")]
