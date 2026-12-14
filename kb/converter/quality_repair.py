@@ -16,7 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
-from .prose_fidelity import repair_prose_fidelity
+from .prose_fidelity import notation_review, repair_prose_fidelity
 from .post_processing import postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
 from .page_math_boundaries import repair_page_display_math_boundaries
@@ -420,12 +420,8 @@ def write_conversion_quality_result(
     metrics = _metric_view(path, text)
     repair = dict(auto_repair_result or {})
     cached_metrics = repair.get("after") if isinstance(repair.get("after"), dict) else {}
-    cached_source_quality = (
-        repair.get("source_quality_after")
-        if isinstance(repair.get("source_quality_after"), dict)
-        else {}
-    )
-    if cached_source_quality and cached_metrics == metrics:
+    cached_source_quality = repair.get("source_quality_after")
+    if isinstance(cached_source_quality, dict) and cached_source_quality and cached_metrics == metrics:
         source_quality = dict(cached_source_quality)
     else:
         source_quality = _source_quality_view(
@@ -443,6 +439,7 @@ def write_conversion_quality_result(
     ]
     md_stat = _current_markdown_stat(path)
     prev = load_conversion_quality_result(path)
+    previous_notation = [] if conversion_quality_report_is_stale(path, prev) else prev.get("notation_review", [])
     exhausted_issue_codes = _persistent_source_autofix_codes(repair) if auto_repair_result is not None else set()
     if auto_repair_result is None:
         prev_stat_matches = not conversion_quality_report_is_stale(path, prev)
@@ -498,6 +495,7 @@ def write_conversion_quality_result(
         "schema_version": 1,
         "quality_rules_version": CONVERSION_QUALITY_RULES_VERSION,
         "kind": "conversion_quality_result",
+        "notation_review": notation_review(text, repair.get("notation_review", previous_notation)),
         "generated_at": now_iso,
         "md_path": str(path),
         "md_mtime_ns": md_stat["mtime_ns"],
@@ -5291,8 +5289,9 @@ def repair_markdown_text(
         if changed:
             applied.append("ensure_page_anchor")
 
+    notation_events: list[dict] = []
     if "repair_prose_fidelity" in active_strategy_names or not requested_codes:
-        text, changed = repair_prose_fidelity(text)
+        text, changed = repair_prose_fidelity(text, notation_events=notation_events)
         if changed:
             applied.append("repair_prose_fidelity")
     changed_text = text != before_text
@@ -5365,7 +5364,7 @@ def repair_markdown_text(
             candidate = fallback_text
             changed = False
             if label == "repair_prose_fidelity":
-                candidate, changed = repair_prose_fidelity(fallback_text)
+                candidate, changed = repair_prose_fidelity(fallback_text, notation_events=notation_events)
             elif label == "repair_detached_table_rows":
                 candidate, changed = _repair_detached_table_rows_only(fallback_text)
             elif label == "repair_inline_math_boundaries":
@@ -5591,6 +5590,7 @@ def repair_markdown_text(
         "source_quality_before": before_source_quality,
         "source_quality_after": after_source_quality if safe_to_use or not changed_text else before_source_quality,
         "repaired_text": final_text,
+        "notation_review": notation_review(final_text, notation_events),
     }
 
 

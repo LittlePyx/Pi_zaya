@@ -639,10 +639,11 @@ class PDFConverter:
             selected_end=selected_end,
         )
 
+        notation_events: list[dict] = []
         # Post-process: run as best-effort to avoid whole-job failure on one cleanup stage.
         # In production this is better than aborting after long page processing.
         try:
-            final_md = postprocess_markdown(final_md)
+            final_md = postprocess_markdown(final_md, notation_events=notation_events)
         except Exception as e:
             print(f"[WARN] postprocess_markdown failed, keep raw markdown: {e}", flush=True)
         if self._legacy_extra_cleanup_enabled():
@@ -686,7 +687,7 @@ class PDFConverter:
             # Run one final text-level normalization after image/caption/title repairs.
             # Several repair stages can legitimately reinsert blank lines or raw caption
             # text patterns; a final postprocess pass keeps the saved markdown stable.
-            final_md = postprocess_markdown(final_md)
+            final_md = postprocess_markdown(final_md, notation_events=notation_events)
         except Exception as e:
             print(f"[WARN] final postprocess_markdown failed, keep current markdown: {e}", flush=True)
         final_md = normalize_known_superscript_tokens(normalize_detached_accents(final_md))
@@ -703,7 +704,9 @@ class PDFConverter:
             )
         except Exception as e:
             print(f"[WARN] conversion quality auto-repair skipped: {e}", flush=True)
+        notation_events.extend(auto_repair_result.get("notation_review", []))
         auto_repair_result = self._merge_auto_repair_results(source_repair_result, auto_repair_result)
+        auto_repair_result["notation_review"] = notation_events
 
         # Quality repair may safely restore page text and image links from the
         # conversion cache.  Asset cleanup must therefore run only after that

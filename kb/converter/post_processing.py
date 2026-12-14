@@ -3089,7 +3089,7 @@ def _format_references_preserving_post_reference_pages(md: str) -> str:
     return _format_references(md)
 
 
-def postprocess_markdown(md: str) -> str:
+def postprocess_markdown(md: str, *, notation_events: list[dict] | None = None) -> str:
     # ``$...$$^2$`` is two adjacent inline spans, not a display delimiter.
     # Resolve that established OCR shape before scanning for page math fences.
     md = normalize_adjacent_inline_math_superscripts(md)
@@ -3155,6 +3155,6 @@ def postprocess_markdown(md: str) -> str:
     md = _restore_inline_math_connector_boundaries(md)
     md = _split_inline_heading_markers(md)
     md = _normalize_page_marker_block_spacing(md)
-    md, _ = repair_prose_fidelity(md, preserve_page_marker_spacing=True)
+    md, _ = repair_prose_fidelity(md, preserve_page_marker_spacing=True, notation_events=notation_events)
     md, _, _ = repair_page_display_math_boundaries(md, add_audit_marker=True)
     return md
