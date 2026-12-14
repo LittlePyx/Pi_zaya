@@ -8,11 +8,40 @@ import fitz
 import pytest
 
 from kb.converter import tables
+from kb.converter.abstract_headings import insert_abstract_heading_only
 from kb.converter.config import ConvertConfig
 from kb.converter.page_table_fallback import detect_table_rects_for_fallback
 from kb.converter.pipeline import PDFConverter
 from kb.converter.post_processing import postprocess_markdown
 from kb.converter.reference_markdown import has_body_before_references, restore_mixed_reference_tail
+
+
+_PROSE = ("In this study we report the observed changes in the measured signal and compare "
+          "them with the expected response of the original instrument. " * 2).strip()
+
+
+@pytest.mark.parametrize("marker", ["<!-- kb_page: 5 -->", "<!-- KB_PAGE: 0003 -->"])
+def test_partial_page_prose_and_captions_are_not_an_abstract(marker):
+    for line in (_PROSE, "**Table 1.** " + _PROSE, "Abstractification is an unrelated word."):
+        md = f"{marker}\n\n# Optical system\n\n{line}"
+        assert insert_abstract_heading_only(md) == (md, False)
+        assert "# Abstract" not in postprocess_markdown(md)
+
+
+@pytest.mark.parametrize("prefix", ["**Table 1.**", "**Fig. S2:**", "Figure 3:", "Table II."])
+def test_first_page_caption_cannot_seed_abstract_or_move_it_to_page_two(prefix):
+    md = f"<!-- kb_page: 1 -->\n\n# Optical system\n\n{prefix} {_PROSE}\n\n<!-- kb_page: 2 -->\n\n{_PROSE}"
+    assert insert_abstract_heading_only(md) == (md, False)
+    assert "# Abstract" not in postprocess_markdown(md)
+
+
+def test_real_opening_prose_still_recovers_the_abstract_without_changing_the_second_page():
+    tail = "<!-- kb_page: 2 -->\n\nAbstract data types constrain the format."
+    md = f"<!-- kb_page: 1 -->\n\n# Optical system\n\n{_PROSE}\n\n{tail}"
+    fixed, changed = insert_abstract_heading_only(md)
+    assert changed and fixed.count("## Abstract") == 1 and fixed.endswith(tail)
+    assert fixed.index("## Abstract") < fixed.index(_PROSE)
+    assert insert_abstract_heading_only(fixed) == (fixed, False)
 
 
 def test_finder_cells_and_screenshot_fallback_share_one_critical_section(tmp_path):

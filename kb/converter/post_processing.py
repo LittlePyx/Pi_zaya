@@ -4,6 +4,7 @@ import re
 import unicodedata
 from typing import Optional
 
+from .abstract_headings import starts_after_first_page
 from .post_heading_rules import (
     _enforce_heading_policy,
     _is_caption_heading_text,
@@ -2655,7 +2656,7 @@ def _looks_like_frontmatter_metadata_line(text: str) -> bool:
 
 
 def _insert_missing_abstract_heading(md: str) -> str:
-    if not md:
+    if not md or starts_after_first_page(md):
         return md
     if re.search(r"(?mi)^#{1,6}\s+Abstract\s*$", md):
         return md
@@ -2666,6 +2667,9 @@ def _insert_missing_abstract_heading(md: str) -> str:
     long_para_re = re.compile(r"[A-Za-z]{4,}")
     for idx, line in enumerate(lines):
         st = line.strip()
+        if starts_after_first_page(st):
+            out.extend(lines[idx:])
+            break
         if re.match(r"^#{1,6}\s+", st) and _looks_like_real_section_heading(st) and (not _looks_like_title_shell_heading(st)):
             first_real_section_seen = True
         if (
@@ -2676,7 +2680,7 @@ def _insert_missing_abstract_heading(md: str) -> str:
             and long_para_re.search(st)
             and not st.startswith("![")
             and not st.startswith("|")
-            and not st.startswith("**Figure")
+            and not _is_caption_heading_text(st.lstrip("*_"))
         ):
             prev_nonempty = next((x.strip() for x in reversed(out) if x.strip()), "")
             if prev_nonempty and (

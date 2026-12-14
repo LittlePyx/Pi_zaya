@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+from .abstract_headings import insert_abstract_heading_only as _insert_abstract_heading_only
 from .prose_fidelity import notation_review, repair_prose_fidelity
 from .post_processing import postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
@@ -1570,97 +1571,6 @@ def _repair_missing_image_links(md_path: Path, md: str) -> tuple[str, bool]:
     return fixed, changed and fixed != str(md or "")
 
 
-def _looks_like_abstract_candidate_line(text: str) -> bool:
-    st = re.sub(r"\s+", " ", str(text or "")).strip()
-    if len(st) < 140:
-        return False
-    if st.startswith(("![", "|", "<!--")) or re.match(r"^#{1,6}\s+", st):
-        return False
-    low = st.lower()
-    if any(
-        needle in low
-        for needle in [
-            "contents lists available",
-            "article info",
-            "keywords:",
-            "ocis codes",
-            "doi:",
-            "copyright",
-            "creative commons",
-            "published by",
-            "received:",
-            "accepted:",
-        ]
-    ):
-        return False
-    words = re.findall(r"[A-Za-z]{3,}", st)
-    if len(words) < 22:
-        return False
-    signal_hits = len(
-        re.findall(
-            r"\b(?:we|this|our|paper|study|work|approach|method|results?|demonstrate|"
-            r"propose|show|capable|promise|however)\b",
-            low,
-        )
-    )
-    return signal_hits >= 1 or len(words) >= 35
-
-
-def _insert_abstract_heading_only(md: str) -> tuple[str, bool]:
-    text = str(md or "")
-    if re.search(r"(?mi)^#{1,6}\s+Abstract\s*$", text):
-        return text, False
-    lines = text.splitlines()
-    out: list[str] = []
-    changed = False
-    spaced_re = re.compile(r"^(?:#*\s*)?A\s*B\s*S\s*T\s*R\s*A\s*C\s*T\s*$", re.IGNORECASE)
-    inline_re = re.compile(r"^\s*(?:\*{1,2})?\s*Abstract\s*(?:\*{1,2})?\s*:?\s*(.*)$", re.IGNORECASE)
-
-    for line in lines:
-        st = (line or "").strip()
-        if spaced_re.match(st):
-            out.append("## Abstract")
-            changed = True
-            continue
-        m_inline = inline_re.match(st)
-        if m_inline and not re.match(r"^#{1,6}\s+", st):
-            tail = (m_inline.group(1) or "").strip()
-            out.append("## Abstract")
-            if tail:
-                out.extend(["", tail])
-            changed = True
-            continue
-        out.append(line)
-    if changed:
-        return "\n".join(out), True
-
-    first_section_idx = len(lines)
-    section_re = re.compile(
-        r"^#{1,6}\s+(?:"
-        r"\d+(?:\.\d+)*\.?\s+\S+|[IVXLC]+\.\s+\S+|"
-        r"(?:introduction|background|related\s+work|results?|method(?:s|ology)?|discussion|"
-        r"conclusions?|references|bibliography|structure\b|article\b))",
-        re.IGNORECASE,
-    )
-    for idx, line in enumerate(lines):
-        if section_re.match((line or "").strip()):
-            first_section_idx = idx
-            break
-
-    candidate_idx = -1
-    for idx in range(0, first_section_idx):
-        if _looks_like_abstract_candidate_line((lines[idx] or "").strip()):
-            candidate_idx = idx
-            break
-    if candidate_idx < 0:
-        return text, False
-
-    insert = ["## Abstract", ""]
-    if candidate_idx > 0 and (lines[candidate_idx - 1] or "").strip():
-        insert.insert(0, "")
-    fixed_lines = list(lines)
-    fixed_lines[candidate_idx:candidate_idx] = insert
-    return "\n".join(fixed_lines), True
 
 
 def _pdf_source_stats(source_pdf_path: Path | str | None) -> dict[str, Any]:
@@ -2682,9 +2592,7 @@ def _source_quality_view(
     pdf_stats = _pdf_source_stats(pdf_path)
     profile = _document_profile(md_path, text)
     ref_layout = _reference_layout(text)
-    abstract_candidate_text, abstract_changed = _insert_abstract_heading_only(text)
-    _ = abstract_candidate_text
-    abstract_autofix_likely = bool(abstract_changed)
+    _, abstract_autofix_likely = _insert_abstract_heading_only(text)
     source_text_loss = False if bool(profile.get("abstract_not_applicable")) else _source_text_loss_likely(text, metrics, pdf_stats, ref_layout)
     page_quality = _page_alignment_quality(metrics, pdf_stats, text)
     page_coverage = _source_page_coverage_quality(text, pdf_path if pdf_path and bool(pdf_stats.get("available")) else None)
