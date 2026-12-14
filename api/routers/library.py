@@ -6298,7 +6298,7 @@ def _inspect_pdf_upload(*, file_name: str, data: bytes, use_llm: bool = True) ->
             sug = PdfMetaSuggestion()
 
         hints = {} if existing else inspect_duplicates(
-            tmp_path, pdf_d, _library_store().list_citation_records(), str(getattr(sug, "title", "") or "")
+            tmp_path, pdf_d, _library_store().list_citation_records(), str(getattr(sug, "title", "") or ""), upload_sha1=sha1,
         )
         fallback_title = hints.get("local_title") or Path(raw_name_pdf).stem or "Untitled"
         venue = str(getattr(sug, "venue", "") or "").strip()

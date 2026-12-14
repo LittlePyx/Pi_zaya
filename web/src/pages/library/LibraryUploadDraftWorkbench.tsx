@@ -320,7 +320,7 @@ export function LibraryUploadDraftWorkbench({
                       {!!draft.possibleMatches?.length && draft.status === 'ready' && (
                         <div className="ml-6 rounded border border-amber-400 p-2 text-xs" data-testid="possible-duplicate">
                           <strong>{S.lib_possible_duplicate}</strong>
-                          {draft.possibleMatches.map(match => <div key={match.name}>
+                          {draft.possibleMatches.map((match, index) => <div key={match.name + '-' + index}>
                             {match.name} · {match.signals.map(s => s === 'title' ? S.lib_match_title : s === 'paragraph' ? S.lib_match_paragraph : s).join(' + ')}
                           </div>)}
                           <Button size="small" onClick={() => void onOpenDuplicateDraft(draft.key)}>{S.lib_btn_open_existing}</Button>

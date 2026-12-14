@@ -540,7 +540,7 @@ export interface PdfLayoutComplexityInfo {
 export interface UploadInspectResponse {
   local_title?: string
   local_doi?: string
-  possible_duplicates?: Array<{ name: string; signals: Array<'title' | 'DOI' | 'paragraph'> }>
+  possible_duplicates?: Array<{ name: string; signals: Array<'title' | 'DOI' | 'arXiv' | 'paragraph'> }>
   name: string
   sha1: string
   duplicate: boolean
