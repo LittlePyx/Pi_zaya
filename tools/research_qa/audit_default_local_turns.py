@@ -254,7 +254,7 @@ def _compare_parts(client, router, case, body, allowed, limit, answer, hits, cou
 
 def _turns(
     client, router, cases: list[dict], paths: dict[str, str], scope: str, limit: int,
-    *, reader: Callable | None = None, compare_parts: bool = False,
+    *, reader: Callable | None = None, compare_parts: bool = False, pdf_cards: Path | None = None,
 ) -> dict:
     from tools.research_qa.offline_turn_audit import visible_groups
 
@@ -286,6 +286,15 @@ def _turns(
         details[case["id"]] = {"found": found, "shown": matched, "groups": len(groups)}
         if reader is not None:
             details[case["id"]]["reader"] = reader(conv, hits)
+        if pdf_cards is not None:
+            from tools.research_qa.audit_pdf_glyphs import check_cards
+
+            cards = check_cards(client, conv, hits, pdf_cards)
+            if len(cards) != visible:
+                raise ValueError("Saved card count differs from the visible excerpts")
+            details[case["id"]]["pdf_cards"] = cards
+            totals.update(pdf_verified=sum(card["verified"] for card in cards))
+            totals.update("pdf_" + card["match"] for card in cards)
         totals.update(cases=1, groups=len(groups), slots=len(hits), visible=visible,
                       found=found, complete=int(found == len(groups)),
                       shown=matched, shown_full=int(matched == len(groups)))
@@ -297,7 +306,7 @@ def _turns(
 
 def _audit(
     root: Path, pdf_dir: Path, collection: str, reader_scope: str | None = None, compare_parts: bool = False,
-    reader_cases: list[str] | None = None, *, full_conversion: bool = False,
+    reader_cases: list[str] | None = None, *, full_conversion: bool = False, pdf_cards: bool = False,
 ) -> dict:
     from fastapi.testclient import TestClient
 
@@ -325,7 +334,7 @@ def _audit(
     for key, spec in plan["sources"].items():
         source = pdf_dir / folders.get(key, "") / f"{key}.pdf"
         pages = qa._pages(source, spec)
-        if reader_scope:
+        if reader_scope or pdf_cards:
             shutil.copyfile(source, root / "pdfs" / source.name)
         if full_conversion:
             from tools.research_qa.converted_evidence_audit import prepare_converted_document
@@ -355,7 +364,8 @@ def _audit(
                 with reader_session(root) as reader:
                     results = {reader_scope: _turns(client, router, tasks, paths, reader_scope, limit, reader=reader)}
             else:
-                results = {s: _turns(client, router, plan["cases"], paths, s, limit, compare_parts=compare_parts)
+                results = {s: _turns(client, router, plan["cases"], paths, s, limit, compare_parts=compare_parts,
+                                     pdf_cards=root / "pdfs" if pdf_cards else None)
                            for s in ("library", "selected")}
             init.assert_not_called()
         if full_conversion:
@@ -377,6 +387,8 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare-parts", action="store_true",
                       help="Also query explicit subquestions separately in the same source scope")
+    mode.add_argument("--pdf-cards", action="store_true",
+                      help="Check every saved PDF card via page-info and independent glyph centres")
     mode.add_argument("--reader-only", choices=("library", "selected"),
                       help="Verify reader navigation in Chromium with a local web build (default: first question)")
     parser.add_argument("--reader-case", action="append", help="Question ID to verify with --reader-only (repeatable)")
@@ -393,7 +405,7 @@ def main() -> None:
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
             with patch("dotenv.load_dotenv", return_value=False):
                 result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case,
-                                full_conversion=args.full_conversion)
+                                full_conversion=args.full_conversion, pdf_cards=args.pdf_cards)
             if "openai" in sys.modules:
                 raise RuntimeError("The key-free audit loaded the model SDK")
     print(json.dumps(result, indent=2))
