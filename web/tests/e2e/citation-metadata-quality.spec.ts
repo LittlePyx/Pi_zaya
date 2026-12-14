@@ -1,6 +1,29 @@
 import { expect, test } from '@playwright/test'
 import { copyLiteralEvidenceSelection } from '../../src/components/chat/literalEvidenceClipboard'
 import { mixedEquationProseMatches } from '../../src/components/chat/reader/readerAstIdentity'
+import { createReaderBlockResolver } from '../../src/components/chat/reader/readerBlockResolver'
+
+test('reader block matcher distinguishes moved text, duplicate paragraphs and nearby lines', () => {
+  const repeated = 'The same observation appears in two paragraphs.'
+  const unique = 'Independent noise is required for the derivation.'
+  const block = (id: string, line: number, text: string, kind = 'paragraph') => ({
+    doc_id: 'paper', anchor_id: id, block_id: id, kind, line_start: line, line_end: line + 1, text,
+  })
+  const node = (value: string, line: number) => ({ value, position: { start: { line }, end: { line } } })
+  const resolver = createReaderBlockResolver([
+    block('first', 2, repeated), block('second', 10, repeated),
+    block('heading', 16, unique, 'heading'), block('body', 32, unique),
+    block('image', 40, '', 'figure'),
+  ])!
+  expect(resolver.pick(node(unique, 2), ['p'])?.blockId).toBe('body')
+  expect(resolver.pick(node(unique, 32), ['h2'])?.blockId).toBe('heading')
+  expect(resolver.pick(node(repeated, 11), ['paragraph'])?.blockId).toBe('second')
+  expect(resolver.pick(node(repeated, 9), ['paragraph'])).toBeNull()
+  expect(resolver.pick({ value: repeated }, ['p'])).toBeNull()
+  expect(resolver.pick(node('Entirely unrelated material.', 10), ['p'])).toBeNull()
+  expect(resolver.pick(node('', 39), ['figure'])).toBeNull()
+  expect(resolver.pick(node('', 40), ['figure'])?.blockId).toBe('image')
+})
 
 test('mixed equation source identity requires its complete prose and actual source line range', () => {
   const prose = 'Proposition 9. Assume independent observations with zero mean noise.'

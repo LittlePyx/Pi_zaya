@@ -12,7 +12,7 @@ import rehypeHighlight from 'rehype-highlight'
 import { citationInlineLabel, type CiteDetail } from './citationState'
 import { linkifyPlainCitationSegment, readerReferenceLabel, resolvePlainCitationDetail } from './plainCitationLinks'
 import type { ReaderDocAnchor, ReaderDocBlock } from '../../api/references'
-import { readerNodeLineRange as _nodeLineRange, readerNodeText as _readerNodeText, mixedEquationProseMatches } from './reader/readerAstIdentity'
+import { createReaderBlockResolver, normalizeReaderAnchorKind, type ReaderAnchorToken, type ReaderBlockResolver } from './reader/readerBlockResolver'
 
 const TABLE_SEPARATOR_RE = /^\s*\|?(?:\s*:?-{2,}:?\s*\|)+\s*:?-{2,}:?\s*\|?\s*$/
 const TABLE_ROW_RE = /^\s*\|?.+\|.+\|?\s*$/
@@ -792,22 +792,9 @@ interface InlineLocateToken {
   text: string
   kind: InlineLocateTokenKind
 }
-interface ReaderAnchorToken {
-  anchorId: string
-  blockId?: string
-  kind: string
-  headingPath?: string
-  text?: string
-  number?: number
-  mixedEquationProse?: boolean
-}
 
 interface ReaderAnchorAllocator {
   take: (kinds: string[]) => ReaderAnchorToken | null
-}
-
-interface ReaderBlockResolver {
-  pick: (node: unknown, kinds: string[]) => ReaderAnchorToken | null
 }
 
 const BlockquoteLocateContext = createContext(false)
@@ -1293,19 +1280,6 @@ function collectInlineLocateTokens(
   return out
 }
 
-function normalizeReaderAnchorKind(input: string): string {
-  const raw = String(input || '').trim().toLowerCase()
-  if (!raw) return 'paragraph'
-  if (raw === 'equation') return 'equation'
-  if (raw === 'list_item' || raw === 'list-item' || raw === 'li') return 'list_item'
-  if (raw === 'blockquote' || raw === 'quote') return 'blockquote'
-  if (raw === 'code' || raw === 'pre') return 'code'
-  if (raw === 'table') return 'table'
-  if (raw === 'heading' || /^h[1-6]$/.test(raw)) return 'heading'
-  if (raw === 'paragraph' || raw === 'p') return 'paragraph'
-  return raw
-}
-
 function createReaderAnchorAllocator(
   readerAnchors: ReaderDocAnchor[] | undefined,
   readerBlocks: ReaderDocBlock[] | undefined,
@@ -1389,142 +1363,6 @@ function createReaderAnchorAllocator(
         if (token) return token
       }
       return takeAny()
-    },
-  }
-}
-
-function _readerTextTokenCounts(text: string): Map<string, number> {
-  const counts = new Map<string, number>()
-  const tokens = String(text || '').toLowerCase().match(/[a-z][a-z0-9+_-]{1,}|[+-]?(?:\d+(?:\.\d+)?|\.\d+)/g) || []
-  for (const token of tokens) counts.set(token, Number(counts.get(token) || 0) + 1)
-  return counts
-}
-
-function _readerTextSimilarity(left: string, right: string): number {
-  const leftCounts = _readerTextTokenCounts(left)
-  const rightCounts = _readerTextTokenCounts(right)
-  const leftTotal = [...leftCounts.values()].reduce((sum, count) => sum + count, 0)
-  const rightTotal = [...rightCounts.values()].reduce((sum, count) => sum + count, 0)
-  if (Math.min(leftTotal, rightTotal) < 4) return 0
-  let shared = 0
-  for (const [token, count] of leftCounts.entries()) {
-    shared += Math.min(count, Number(rightCounts.get(token) || 0))
-  }
-  return (2 * shared) / Math.max(1, leftTotal + rightTotal)
-}
-
-function _readerTextMatchScore(left: string, right: string): number {
-  const comparable = (value: string) => String(value || '')
-    .toLowerCase()
-    .replace(/\\[a-z]+/g, ' ')
-    .replace(/[^a-z0-9\u3400-\u9fff]+/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-  const leftNorm = comparable(left)
-  const rightNorm = comparable(right)
-  if (!leftNorm || !rightNorm) return 0
-  if (leftNorm === rightNorm) return 1
-  const shorter = leftNorm.length <= rightNorm.length ? leftNorm : rightNorm
-  const longer = leftNorm.length > rightNorm.length ? leftNorm : rightNorm
-  if (shorter.length >= 12 && longer.includes(shorter)) return 0.92
-  return _readerTextSimilarity(left, right)
-}
-
-function createReaderBlockResolver(readerBlocks: ReaderDocBlock[] | undefined): ReaderBlockResolver | null {
-  const rows = Array.isArray(readerBlocks) ? readerBlocks : []
-  if (rows.length <= 0) return null
-  const list = rows
-    .map((row) => {
-      const anchorId = String(row?.anchor_id || '').trim()
-      const blockId = String(row?.block_id || '').trim()
-      const kind = normalizeReaderAnchorKind(String(row?.kind || 'paragraph'))
-      const lineStart = Number(row?.line_start || 0)
-      const lineEndRaw = Number(row?.line_end || 0)
-      const lineEnd = Number.isFinite(lineEndRaw) && lineEndRaw > 0 ? Math.max(lineStart, lineEndRaw) : lineStart
-      if ((!anchorId && !blockId) || !Number.isFinite(lineStart) || lineStart <= 0) return null
-      return {
-        token: {
-          anchorId,
-          blockId: blockId || undefined,
-          kind,
-          headingPath: String(row?.heading_path || '').trim() || undefined,
-          text: String(row?.text || row?.raw_text || '').replace(/\s+/g, ' ').trim() || undefined,
-          number: Number.isFinite(Number(row?.number || 0)) ? Math.floor(Number(row?.number || 0)) : undefined,
-        },
-        kind,
-        rawSource: String(row?.raw_text || row?.text || ''),
-        lineStart: Math.floor(lineStart),
-        lineEnd: Math.floor(lineEnd),
-        span: Math.max(1, Math.floor(lineEnd - lineStart + 1)),
-      }
-    })
-    .filter((item): item is NonNullable<typeof item> => Boolean(item))
-  if (list.length <= 0) return null
-
-  return {
-    pick: (node: unknown, kinds: string[]) => {
-      const range = _nodeLineRange(node)
-      const preferred = new Set((kinds || []).map((k) => normalizeReaderAnchorKind(k)))
-      const mixed = preferred.has('paragraph') ? list.filter((item) => mixedEquationProseMatches(node, item)) : []
-      if (mixed.length === 1) return { ...mixed[0].token, kind: 'paragraph', mixedEquationProse: true }
-      const eligible = preferred.size > 0
-        ? list.filter((item) => preferred.has(item.kind))
-        : list
-      if (eligible.length <= 0) return null
-
-      // Several reader-only normalizers legitimately rewrite Markdown (for
-      // example, splitting collapsed reference entries). Prefer a unique text
-      // match before consulting line numbers so those presentation changes do
-      // not corrupt source provenance.
-      const nodeText = _readerNodeText(node)
-      if (nodeText) {
-        const rankedByText = eligible
-          .filter((item) => item.token.text)
-          .map((item) => ({ item, score: _readerTextMatchScore(nodeText, String(item.token.text || '')) }))
-          .sort((left, right) => right.score - left.score)
-        const bestText = rankedByText[0]
-        const runnerUpText = rankedByText[1]
-        if (
-          bestText
-          && bestText.score >= 0.58
-          && (!runnerUpText || bestText.score - runnerUpText.score >= 0.08)
-        ) {
-          return bestText.item.token
-        }
-      }
-      if (!range) return null
-      let best: (typeof list)[number] | null = null
-      let bestScore = Number.NEGATIVE_INFINITY
-
-      for (const item of eligible) {
-        if (
-          nodeText
-          && item.token.text
-          && _readerTextMatchScore(nodeText, String(item.token.text || '')) < 0.12
-        ) {
-          continue
-        }
-        const overlap = Math.max(
-          0,
-          Math.min(range.end, item.lineEnd) - Math.max(range.start, item.lineStart) + 1,
-        )
-        if (overlap <= 0) continue
-        let score = (3.2 * overlap) - (0.02 * item.span)
-        if (preferred.has(item.kind)) score += 2.8
-        if (item.kind === 'equation' && preferred.has('equation')) score += 0.6
-        if (score > bestScore) {
-          best = item
-          bestScore = score
-        }
-      }
-
-      if (best) return best.token
-      // A nearby line is not source identity. Page-marker paragraphs and
-      // image-only wrappers frequently sit one line from a real block; a ±2
-      // nearest fallback duplicates that block ID and makes strict locate
-      // resolve the wrong DOM node. Legacy documents without structured blocks
-      // still use the separate sequential allocator.
-      return null
     },
   }
 }
