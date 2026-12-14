@@ -175,6 +175,52 @@ test('a literal inside an inert reference body remains reversible without touchi
   expect(states).toEqual({ exact: true, restored: true, action: false, hidden: false, repeated: false })
 })
 
+test('a printed section title can lead directly into its first paragraph on the same page', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const result = await page.evaluate(async () => {
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const root = document.createElement('article')
+    const dock = document.createElement('div')
+    dock.setAttribute('role', 'region')
+    dock.append(root)
+    document.body.append(dock)
+    const marker = '<span data-kb-page-marker="4">4</span>'
+    const title = '<h3>2.1. Test conditions</h3>'
+    const paragraph = '<p>The measurements were taken at 290 K. The result follows.</p>'
+    const quote = 'Test conditions\nThe measurements were taken at 290 K.'
+    const hit = (value = quote) => findPagePassage(root, 4, value)!
+    root.innerHTML = marker + title + paragraph
+    const initial = root.innerHTML
+    const numbered = hit('2.1. ' + quote).matched
+    const suffix = hit(quote.slice(5)).matched
+    const only = hit('Test conditions').matched
+    const found = hit()
+    if (found.matched) markPagePassage(found)
+    const marks = Array.from(root.querySelectorAll('mark'), m => m.textContent)
+    clearReaderInlineHits(root)
+    const restored = initial === root.innerHTML
+    const invalid = [
+      title + '<span data-kb-page-marker="5">5</span>' + paragraph,
+      title + '<figure>Image</figure>' + paragraph,
+      title.replace('<h3>', '<h3 role="button">') + paragraph,
+      '<div tabindex="0">' + title + paragraph + '</div>',
+      title + paragraph + title + paragraph,
+      title.replace('Test', 'Unrelated test') + paragraph,
+    ].map(html => {
+      root.innerHTML = marker + html
+      return hit().matched
+    })
+    dock.remove()
+    return { numbered, suffix, only, marks, restored, invalid }
+  })
+  expect(result).toEqual({
+    numbered: true, suffix: false, only: false, restored: true,
+    marks: ['Test conditions', 'The measurements were taken at 290 K.'],
+    invalid: [false, false, false, false, false, false],
+  })
+})
+
 test('table row highlighting checks every visible cell and refuses duplicate or cross-page rows', async ({ page }) => {
   await page.goto('/__message_list_test__')
   const result = await page.evaluate(async () => {
