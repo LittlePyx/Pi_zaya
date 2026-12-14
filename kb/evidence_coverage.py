@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
+from kb.evidence_fields import detail_bonus
 from kb.evidence_questions import QuestionPart, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings
 from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT
 
@@ -33,7 +34,8 @@ _REFERENCE = re.compile(
     r"|\b(?:19|20)\d{2}[a-z]?\b", re.I,
 )
 _BROAD = frozenset("experiment test evaluation result model data paper method study parameter example value change "
-                   "comparison more better against same different provide use how table figure show question".split())
+                   "comparison more better against same different provide use how table figure show question "
+                   "required require way over at when two three four".split())
 _ASSIGNMENT = re.compile(r"\b\w{1,9}\s*=\s*[-+−]?\s*\d|\b(?:used?|set to|employ\w*)\s+\d", re.I)
 _CAPTION = re.compile(r"\b(?:figure|fig\.|table)\s*\d+\s*[:.]|(?:表|图)\s*\d+\s*[:：.]", re.I)
 
@@ -83,6 +85,7 @@ def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
             condition = bool(part.conditions & conditions)
             if condition and specific:
                 score += 1
+            score += detail_bonus(part, common, value)
             if score > best[i].score:
                 best[i] = Cue(score, specific, phrase_count, number, condition)
     return best
@@ -131,6 +134,10 @@ def prioritize_coverage(
         covered = tuple(max(values) for values in zip(*(scores[i] for i in others)))
         keywords = concepts_by_hit[index].difference(*(concepts_by_hit[i] for i in others))
         duplicate = any(current.pairs <= c.pairs and c.specific for c in peers)
+        definition = bool(re.search(r"\b(?:defined?|formula|definition)\b|定义|公式", current.quote, re.I))
+        # Bracketed reference ranges are not observed quantities.
+        without_refs = _REFERENCE.sub(" ", current.quote)
+        data = bool(_NUMERIC.search(without_refs) or _MEASUREMENT.search(without_refs))
         if current.specific and current.measured and not duplicate and not (compare and _label_block(current.quote)):
             continue
         # Named objects and the last item of a selected source are protected.
@@ -146,7 +153,8 @@ def prioritize_coverage(
                     continue
                 if not keywords <= concepts_by_hit[i]:
                     continue
-            elif not keywords <= concepts_by_hit[i] and not (compare and owners & extra and keywords <= owners):
+            elif (not keywords <= concepts_by_hit[i] and not (compare and owners & extra and keywords <= owners)
+                  and not (definition and item.measured and keywords.intersection(owners) <= item.terms)):
                 continue
             if item.diagram and not (item.source == current.source and len(item.terms & owners) >= 2):
                 continue
@@ -155,13 +163,23 @@ def prioritize_coverage(
             if min(improvements) < -0.5 and not added_name:
                 continue
             gain = sum(improvements) + 2 * added_name
+            if item.source == current.source:
+                # A source name in a general sentence can score higher than
+                # the actual method. Prefer distinct, coherent technical terms.
+                novel = max((len(c.terms) for c in cues[i] if c.terms & extra), default=0)
+                if not keywords and novel >= 2 and (not data or (not current.specific and not current.measured)
+                                                    or duplicate and novel >= 3 and _label_block(current.quote)):
+                    gain += 0.55 * novel
             if (len(counts) >= 2 and counts[item.source] > counts[current.source]
                     and max(scores[i]) >= 6 and (max(scores[i]) > max(scores[index]) * 1.5
                         or (not keywords and item.measured and not current.measured and _ASSIGNMENT.search(item.quote)))):
                 gain += 1
-            if item.source == current.source and not (extra or added_name or item.measured and not current.measured):
+            if item.source == current.source and not (extra or gain >= 1.5 and not (data and current.measured)
+                                                       or item.measured and not current.measured):
                 continue
-            if gain >= 1 and any(len(c.terms) >= 2 and (delta > 0 or added_name or item.source != current.source)
+            if item.source != current.source and current.measured and not extra and current.pairs:
+                continue
+            if gain >= 1 and any(len(c.terms) >= 2 and (delta > 0 or added_name or c.terms & extra or item.source != current.source)
                                  for c, delta in zip(cues[i], improvements)):
                 options[i] = (gain, item.source == current.source, -i)
         if options:

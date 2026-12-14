@@ -66,8 +66,9 @@ def _parts(query: str) -> list[str]:
 
 def _words(text: str) -> list[str]:
     value = unicodedata.normalize("NFKC", text).casefold()
-    value = re.sub(r"\b(?:pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b",
-                   lambda m: m[0].replace(" ", "").replace("-", ""), value)
+    if "pre" in value or "warm" in value or "fine" in value:
+        value = re.sub(r"\b(?:pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b",
+                       lambda m: m[0].replace(" ", "").replace("-", ""), value)
     out = []
     for token in _WORD.findall(value):
         if not token.isascii():
@@ -97,13 +98,15 @@ _PHASES = {
     "optimized": r"\b(?:optimi[sz]ed|tuned)\b|优化后|调优后",
 }
 _PHASE_PATTERNS = {k: re.compile(v, re.I) for k, v in _PHASES.items()}
+_CONDITION_WORDS = re.compile(r"\b(?:pre|fine|train|inference|valid|test|theor|nominal|rated|max|up|peak|actual|"
+                              r"observ|measur|operat|experiment|initial|origin|baseline|optimi|tuned)|[\u4e00-\u9fff]", re.I)
 _NAME = re.compile(r"(?<![a-zA-Z0-9])[A-Z][A-Za-z0-9]+(?:[-‐][A-Za-z0-9]+)*")
 _GENERIC = frozenset("compare contrast describe explain according given using give show experiment what why how where "
                      "which when who in on if at under for did during the and this use is was were are does do can "
                      "from after before with table figure section model training data learning".split())
 _SETTING = re.compile(
     r"\b(?:steps?|epochs?|batch|size|weights?|ratio|count|delay|error|width|scale|values?|default|decay|"
-    r"momentum|warm[ -]?up|lr|limit|speed|resolution|dimension|heads?|channels?|gain|threshold|pairs?)\b"
+    r"momentum|warm[ -]?up|lr|limit|speed|resolution|dimension|heads?|channels?|gain|threshold|pairs?|how large)\b"
     r"|取值|多远|设置|初始|频率|批量|衰减|几个|多少|阈值|比例|多大|步数|速率", re.I,
 )
 # Additional local cues do not alter the literal query, prompt, or private glossary.
@@ -122,6 +125,13 @@ _CUES = (
     (r"第一|首次", "first"), (r"相邻", "adjacent neighboring"),
     (r"输入", "input"), (r"输出", "output"), (r"上下文", "context"),
     (r"\b(?:removed|removal|remove)\b|去除|移除", "mitigation mitigate subtracted"),
+    (r"一阶矩|二阶矩", "moment"), (r"正负|有符号|\bsigned\b", "negative positive"),
+    (r"(\b(?:extra|additional)\s+measurements?\b|额外测量)", "additional require more"),
+    (r"实验设置|训练设置", "setup configuration"), (r"负例|标签|标注", "label"),
+    (r"配对|成对", "pair"), (r"光照|\billumination\b", "illuminate light"),
+    (r"数据集", "dataset"), (r"比较|对比|\bcompared\b", "comparison"),
+    (r"文集|语料库", "corpus"), (r"峰值|\bpeak\b", "maximum"),
+    (r"基线|最初", "baseline"), (r"最优|优化后", "optimized"),
 )
 # Group only close morphological variants. Do not edit source text, numbers or identifiers.
 _FORMS = (
@@ -142,6 +152,10 @@ _FORMS = (
     ("default", "defaults"), ("initial", "initialization", "initialize", "initialized"),
     ("position", "positional"), ("representation", "represent", "represented", "representational"),
     ("replace", "replacement", "replacing", "replaced"),
+    ("corpus", "corpora"), ("ad", "ads"), ("score", "scoring"),
+    ("class", "classes"), ("require", "requiring", "required"), ("pair", "paired"),
+    ("recover", "recovering", "recovered", "recovery"), ("compare", "compared", "comparing", "comparison"),
+    ("optimized", "optimize", "optimizing", "optimised", "optimise", "optimising"),
 )
 _ROOT = {form: group[0] for group in _FORMS for form in group}
 
@@ -151,6 +165,8 @@ def concepts(words: list[str]) -> list[str]:
 
 
 def settings(text: str) -> frozenset[str]:
+    if not _CONDITION_WORDS.search(text):
+        return frozenset()
     return frozenset(key for key, pattern in _PHASE_PATTERNS.items() if pattern.search(text))
 
 

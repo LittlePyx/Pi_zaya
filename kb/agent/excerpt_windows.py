@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
+from kb.evidence_fields import dataset_names, detail_bonus
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, concepts, question_parts
 
 _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d+(?:[.,]\d+)*(?![\w.]\d)")
@@ -26,7 +27,6 @@ _FOLLOW_UP = re.compile(
     r"we (?:therefore|thus)|these|therefore|consequently|specifically|respectively|the corresponding)\b|"
     r"^(?:为此|此时|随后|从而|因而|其中|由此|具体来说|相应地)", re.I,
 )
-_DATASET_NAME = re.compile(r"(?<![\w-])([A-Z][a-zA-Z0-9-]+)\s+(?:data\s?set|Data\s?[Ss]et|cohort)\b")
 
 
 @dataclass(frozen=True)
@@ -72,8 +72,7 @@ def _dataset_pair(text: str, items: list[_Sentence]) -> dict | None:
     for item in items:
         if item.repeated or any(item.clipped):
             continue
-        names = {m[1] for m in _DATASET_NAME.finditer(text[item.start:item.end])
-                 if m[1].lower() not in {"the", "on", "each", "this", "that", "our", "test", "training", "validation"}}
+        names = dataset_names(text[item.start:item.end])
         if not names:
             continue
         if previous:
@@ -88,7 +87,7 @@ def _dataset_pair(text: str, items: list[_Sentence]) -> dict | None:
                         follow = tail[:end.start()] if end else tail
                         extent = len(text) - len(tail) + len(follow)
                         if (10 <= len(follow) <= MAX_PREVIEW and extent - first.start <= MAX_PAIRED_PREVIEW
-                                and not BLOCK_BOUNDARY.search(follow) and not _DATASET_NAME.search(follow)):
+                                and not BLOCK_BOUNDARY.search(follow) and not dataset_names(follow)):
                             joined["local_evidence_excerpt"] = text[first.start:extent]
                     return joined
         previous = item, names
@@ -172,7 +171,9 @@ class ExcerptFocus:
                 value += 0.55
             if len(related) >= 2 and len(related | direct) >= 3:
                 value += 1.5
-            scores.append(quality * value / math.sqrt(max(2, len(terms))))
+            score = quality * value / math.sqrt(max(2, len(terms)))
+            extra = detail_bonus(part, part.keywords.intersection(normalized), plain)
+            scores.append(score + 0.42 * extra)
         return _Sentence(start, end, tuple(scores), bool(numbers), " ".join(sentence.split()) in seen, clipped,
                          frozenset(self.direct_words.intersection(normalized)))
 

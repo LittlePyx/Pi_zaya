@@ -13,9 +13,9 @@ EXPLICIT_IDENTIFIER = re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,8}[-‐]?\d{2,10}[A-Z
 # Include punctuation in the source interval. A reference like Fig. 2 does
 # not end the sentence.
 SENTENCE_SPLIT = re.compile(
-    r"(?<!\bref\.)(?<!\brefs\.)(?<!\bFig\.)(?<!\bFigs\.)(?<!\bEq\.)(?<!\bEqs\.)(?<!\bTab\.)(?<!\bSec\.)"
+    r"(?<=[.!?])(?<!\bref\.)(?<!\brefs\.)(?<!\bFig\.)(?<!\bFigs\.)(?<!\bEq\.)(?<!\bEqs\.)(?<!\bTab\.)(?<!\bSec\.)"
     r"(?<!\bet al\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bvs\.)(?<!\bcf\.)(?<!\bNo\.)"
-    r"(?<=[.!?])\s+|(?<=[。！？])\s*|\n\s*\n", re.I,
+    r"\s+|(?<=[。！？])\s*|\n\s*\n", re.I,
 )
 BLOCK_BOUNDARY = re.compile(r"<!--\s*kb_page|(?m:^[ \t]*(?:#{1,6} |!\[|\||~~~|[$][$]|\x60{3}|<table\b))", re.I)
 _FORMAL_NAMES = {"命题": "proposition", "引理": "lemma", "定理": "theorem", "推论": "corollary", "定义": "definition"}

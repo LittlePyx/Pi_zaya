@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
 from kb.evidence_coverage import Excerpt as _Excerpt, prioritize_coverage
+from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
     _ESTIMATE, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _RANGE, _ROLES, _facets, _parts, _roles, _words,
 )
@@ -21,6 +22,7 @@ from kb.excerpt_boundaries import (
 from kb.product_query_policy import candidate_identity, merge_expanded_results, search_hits_with_fallback as _product_search
 from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import local_contextual_term_queries, local_term_queries
+from kb.retriever import BM25Retriever
 from kb.source_filters import is_temporary_source_path
 
 
@@ -548,6 +550,10 @@ def search_hits_with_fallback(
         probes_used=[*variants, query, *(options.get("local_terms") or [])],
     )
     order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots)
+    if not labels and not options.get("local_terms") and isinstance(retriever, BM25Retriever):
+        hits, scores, order = focused_candidates(
+            prompt_text, retriever, hits, scores, order, top_k=top_k, slots=source_slots or {},
+        )
     if labels:
         variants = list(dict.fromkeys([*variants, *labels]))
         owners = statement_sources(prompt_text, labels, hits)

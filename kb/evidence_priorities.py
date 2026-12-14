@@ -1,0 +1,205 @@
+"""Bounded reranking of experiment details. Never widen a source selection here."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from kb.evidence_fields import detail_bonus, parameter_support, requested_fields
+from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT
+from kb.product_query_policy import candidate_identity, merge_expanded_results
+from kb.retriever import BM25Retriever
+
+_GENERIC = frozenset("at as when who in why their more other paper article example actual compare model experiment "
+                     "use different method data example material result additional describe across study evaluation "
+                     "which specific same way how make".split())
+_SETTING = frozenset("warmup decay weight momentum optimizer step epoch size learning dimension patch batch "
+                     "kernel width frequency wavelength pretraining finetuning rate interval".split())
+_VALUE = re.compile(r"(?<![\w.-])\d+(?:[.,]\d+)*(?:\s*(?:[%×°±]|[kMG]\b))?(?![A-Za-z])")
+_ASSIGN = re.compile(r"(?:[=:]|(?:\bis|\bwas|\bof|set to|trained for|used?|with|at|by|for)\s+|为)\s*[-+−]?\d", re.I)
+_FIGURE = re.compile(r"\[(?:\d+[,\s–-]*)+\]|\b(?:figure|fig|table|eq|section|sec)\.?\s*\d+(?:\.\d+)*|\b(?:19|20)\d{2}\b", re.I)
+_ACTION = re.compile(
+    r"\b(?:we (?:use|train|introduce|set|employ|apply|follow|replace|choose|obtain)|"
+    r"our (?:approach|experiment|model)|used|obtained|measured|chosen|achieve[sd]?|proposed)\b"
+    r"|我们|采用|测得|使用|选择", re.I,
+)
+_LIST = re.compile(r"(?<!\w)(?:[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[A-Z]{2,}\d*)\b")
+_STAGES = frozenset({"pretraining", "finetuning", "inference", "validation", "test", "training"})
+_DIFFERENCE = frozenset({"rated", "actual", "initial", "optimized"})
+
+
+@dataclass(frozen=True)
+class Objective:
+    part: QuestionPart
+    terms: frozenset[str]
+    pairs: frozenset[tuple[str, str]]
+    measures: tuple[re.Pattern, ...]
+    details: frozenset[str]
+    fields: frozenset[str]
+
+    @classmethod
+    def from_part(cls, part: QuestionPart) -> Objective:
+        terms = part.keywords - _GENERIC
+        return cls(part, terms, frozenset(zip(part.direct, part.direct[1:])),
+                   tuple(rx for kinds, rx in _MEASURE_TYPES if kinds & terms), terms & _SETTING,
+                   requested_fields(part))
+
+
+def _regions(text: str):
+    """Keep a technical term and value near one another, even in a long PDF sentence."""
+    previous = ""
+    for sentence in SENTENCE_SPLIT.split(text[:6000]):
+        if BLOCK_BOUNDARY.search(sentence):
+            previous = ""
+            continue
+        sentence = " ".join(sentence.split())
+        for i in range(0, len(sentence), 260):
+            body = sentence[i:i+350]
+            if len(body) < 10:
+                continue
+            yield body
+            if i == 0 and previous and len(previous) + len(body) <= 340:
+                yield previous + " " + body
+        previous = sentence
+
+
+def passage_features(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Index-local only. No prompts, resolved scope, scores or query terms are cached."""
+    return tuple((s, tuple(concepts(_words(s)))) for body in _regions(text) if (s := _FIGURE.sub(" ", body)))
+
+
+def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: set[tuple[str, str]],
+                  phases: frozenset[str], number: bool) -> float:
+    part = goal.part
+    direct = common.intersection(part.direct)
+    specific = common.difference(part.names)
+    if not specific:
+        return 0
+    value = len(specific) + len(direct) * 0.4 + 1.6 * len(goal.pairs & pairs)
+    if part.conditions & phases:
+        value += 2
+    for family in (_STAGES, _DIFFERENCE):
+        if family & part.conditions and family & phases and not family & phases & part.conditions:
+            value *= 0.65
+    if part.numeric or goal.details or goal.measures:
+        if number:
+            value += 1
+            if goal.details & common and _ASSIGN.search(region):
+                value += 1.5
+            if any(p.search(region) for p in goal.measures):
+                value += 5 if len(common) >= 2 else 3
+        elif part.numeric:
+            value *= 0.75
+    if "corpus" in common or "dataset" in common:
+        value += min(2, len(set(_LIST.findall(region))))
+    if _ACTION.search(region):
+        value += 0.75
+    if number and goal.fields and goal.details & common:
+        value += 1.5 * parameter_support(goal.fields, region)
+    return value + detail_bonus(part, common, region)
+
+
+def regional_scores(
+    parts: list[QuestionPart], rows: list[dict], weights: list[dict[str, float]], *, features=passage_features,
+) -> list[list[float]]:
+    objectives = [Objective.from_part(p) for p in parts]
+    conditioned = any(p.conditions for p in parts)
+    wanted = set().union(*(g.terms for g in objectives))
+    scores = []
+    tied = {i for i, hints in enumerate(weights) if hints and len(parts[i].names) == 1
+            and list(hints.values()).count(max(hints.values())) > 1}
+    for hit in rows:
+        best = [0.0] * len(objectives)
+        source = candidate_identity(hit)[0]
+        if not source or (hit.get("meta") or {}).get("evidence_ready") is False:
+            scores.append(best)
+            continue
+        body = str(hit.get("text") or "")
+        for plain, tokens in features(body[:6000]):
+            matches = wanted.intersection(tokens)
+            if not matches:
+                continue
+            pairs = set(zip(tokens, tokens[1:]))
+            phases = settings(plain) if conditioned else frozenset()
+            number = bool(_VALUE.search(plain))
+            for i, goal in enumerate(objectives):
+                common = goal.terms & matches
+                if common:
+                    value = _score_region(goal, plain, common, pairs, phases, number)
+                    best[i] = max(best[i], value)
+        for i, hints in enumerate(weights):
+            if i not in tied:
+                best[i] *= 1 + 0.11 * min(6, hints.get(source, 0))
+        scores.append(best)
+    return scores
+
+
+def reorder(
+    parts: list[QuestionPart], rows: list[dict], scores: list[list[float]], order: list[int],
+    limit: int, slots: dict[str, tuple[int, int]],
+) -> list[int]:
+    """Protect the lead, then admit a stronger answer to an underrepresented part."""
+    ranked = order.copy()
+    keys = [candidate_identity(h)[0] for h in rows]
+    groups = [slots.get(k) for k in keys]
+    winners = []
+    for j, part in enumerate(parts):
+        index = max(ranked, key=lambda i: scores[i][j])
+        value = scores[index][j]
+        if value >= 7:
+            winners.append((j, index, value))
+    protected = {i for _, i, _ in winners}
+    identifiers = {s.casefold() for p in parts for s in EXPLICIT_IDENTIFIER.findall(p.text)}
+    observed = {i: {s.casefold() for s in EXPLICIT_IDENTIFIER.findall(rows[i]["text"][:6000])} & identifiers
+                for i in ranked} if identifiers else {}
+    for j, winner, value in winners:
+        group = groups[winner]
+        if slots and group is None:
+            continue
+        peers = [i for i in ranked if groups[i] == group][:(group[1] if group else limit)]
+        if not peers or winner in peers or value < max(scores[i][j] for i in peers) * 1.08:
+            continue
+        for column in range(len(parts)):
+            if column != j:
+                prior = max(peers, key=lambda i: scores[i][column])
+                if scores[prior][column] >= 3:
+                    protected.add(prior)
+        options = [i for i in peers if i not in protected and i != order[0] and (
+            not observed.get(i) or not observed[i].difference(observed[winner], *(observed[p] for p in peers if i != p)))]
+        if not options:
+            continue
+        target = min(options, key=lambda i: max(scores[i]) + 6 / (1 + ranked.index(i)))
+        if max(scores[target]) > 0.9 * value:
+            continue
+        at, other = ranked.index(target), ranked.index(winner)
+        ranked[at], ranked[other] = winner, target
+        if at >= 3 and not observed.get(ranked[2]):
+            ranked.insert(2, ranked.pop(at))
+    return ranked
+
+
+def focused_candidates(
+    query: str, retriever: BM25Retriever, hits: list[dict], scores: list[float], order: list[int], *,
+    top_k: int, slots: dict[str, tuple[int, int]],
+) -> tuple[list[dict], list[float], list[int]]:
+    """A supplement can compete for a slot but may not increase the external result limit."""
+    parts = question_parts(query)
+    if not parts or not 3 <= top_k <= 20 or not 2 <= len(hits) <= 160:
+        return hits, scores, order
+    extra, hints = retriever.paper_candidates(parts, hits, order, top_k)
+    if not hints:
+        return hits, scores, order
+    rows = [*hits, *extra]
+    values = regional_scores(parts, rows, hints, features=retriever.passage_features)
+    ranked = reorder(parts, rows, values, [*order, *range(len(hits), len(rows))], top_k, slots)
+    if not extra or all(i < len(hits) for i in ranked[:top_k]):
+        return hits, scores, [i for i in ranked if i < len(hits)]
+    # Never compare the raw score for a short field lookup to a full prompt.
+    # The rank fusion is by full source+chunk identity and never mutates the index.
+    promoted = [rows[i] for i in ranked[:top_k] if i >= len(hits)]
+    merged, weights = merge_expanded_results(
+        [(hits, scores, ""), (promoted, [], "")], top_k=len(hits)+len(promoted), weights=[1.0, 0.75],
+    )
+    indices = {candidate_identity(row): i for i, row in enumerate(merged)}
+    result = [indices[key] for i in ranked if (key := candidate_identity(rows[i])) in indices]
+    return merged, weights, list(dict.fromkeys(result))

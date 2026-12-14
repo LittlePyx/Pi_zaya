@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import copy
 from dataclasses import dataclass
+from functools import cached_property, lru_cache
 import math
 import re
 
@@ -10,6 +11,7 @@ from rank_bm25 import BM25Okapi
 
 from .acronym_glossary import build_corpus_acronym_glossary, expand_query_with_acronym_glossary
 from .bm25_postings import BM25Postings
+from .evidence_questions import QuestionPart
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .tokenize import tokenize
 
@@ -183,6 +185,26 @@ class BM25Retriever:
     @property
     def is_empty(self) -> bool:
         return self._bm25 is None
+
+    @cached_property
+    def _papers(self):
+        from .evidence_source_focus import PaperPostings
+
+        return PaperPostings(self._chunks)
+
+    @cached_property
+    def passage_features(self):
+        from .evidence_priorities import passage_features
+
+        return lru_cache(maxsize=256)(passage_features) if self._postings else passage_features
+
+    def paper_candidates(
+        self, parts: list[QuestionPart], hits: list[dict], order: list[int], top_k: int,
+    ) -> tuple[list[dict], list[dict[str, float]]]:
+        if not self._bm25:
+            return [], []
+        return self._papers.expand(parts, hits, order, top_k, chunks=self._chunks,
+                                   frequencies=self._bm25.doc_freqs, idf=self._bm25.idf)
 
     def expand_query_acronyms(self, query: str, *, max_variants: int = 2) -> list[str]:
         if not self._chunks or not str(query or "").strip():
