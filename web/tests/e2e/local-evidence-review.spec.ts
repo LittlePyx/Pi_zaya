@@ -69,6 +69,38 @@ test('an empty review contains no source actions even on a narrow screen', async
   expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
 })
 
+test('a literal inside an inert reference body remains reversible without touching reference actions', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const states = await page.evaluate(async () => {
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const root = document.createElement('div')
+    const quote = 'Temperature gradients in the upper ocean. 1986, 10:22-38.'
+    const entry = '<p class="kb-md-reference-entry"><span class="kb-md-reference-entry-body">Other text. 14 '
+      + quote + ' 15 Another entry.</span></p>'
+    root.innerHTML = '<i data-kb-page-marker="8"></i>' + entry + '<i data-kb-page-marker="9"></i>' + entry
+    document.body.append(root)
+    const initial = root.innerHTML
+    const hit = () => findPagePassage(root, 8, quote)!
+    const mark = markPagePassage(hit())
+    const exact = mark?.textContent === quote && mark?.parentElement === root.querySelector('span')
+    clearReaderInlineHits(root)
+    const restored = root.innerHTML === initial
+    const p = root.querySelector('p')!
+    p.setAttribute('role', 'button')
+    const action = hit().matched
+    p.removeAttribute('role')
+    p.querySelector('span')!.hidden = true
+    const hidden = hit().matched
+    p.querySelector('span')!.hidden = false
+    p.insertAdjacentHTML('afterend', entry)
+    const repeated = hit().matched
+    root.remove()
+    return { exact, restored, action, hidden, repeated }
+  })
+  expect(states).toEqual({ exact: true, restored: true, action: false, hidden: false, repeated: false })
+})
+
 test('table row highlighting checks every visible cell and refuses duplicate or cross-page rows', async ({ page }) => {
   await page.goto('/__message_list_test__')
   const result = await page.evaluate(async () => {

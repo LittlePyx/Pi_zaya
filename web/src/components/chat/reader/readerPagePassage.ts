@@ -89,8 +89,19 @@ function boundary({ block, source }: Line, offset: number) {
 function rangesFor(lines: Line[], start: number, end: number, needle: string): Range[] {
   const ranges: Range[] = []
   const selected: string[] = []
-  for (const line of lines) {
-    if (line.start >= end || line.start + line.text.length <= start) continue
+  for (const entry of lines) {
+    if (entry.start >= end || entry.start + entry.text.length <= start) continue
+    // Reference paragraphs can wrap an entire page of plain text in a
+    // single span. Work inside the inert body, never across a row action.
+    const { block } = entry
+    let line = entry
+    if (block.matches('p.kb-md-reference-entry')) {
+      const body = block.querySelector<HTMLElement>(':scope > span.kb-md-reference-entry-body')
+      if (!body || block.childNodes.length !== 1 || !readable(body)
+        || block.matches('.kb-md-reference-entry-clickable,[role],[tabindex],[contenteditable]')
+        || body.matches('[role],[tabindex],[contenteditable]') || body.childElementCount) return []
+      line = { ...entry, block: body }
+    }
     const a = boundary(line, Math.max(0, start - line.start))
     const b = boundary(line, Math.min(line.text.length, end - line.start))
     if (!a || !b) return []
