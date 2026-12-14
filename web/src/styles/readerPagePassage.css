@@ -1,0 +1,5 @@
+/* A highlighted source ordinal temporarily replaces the browser's own marker. */
+ol > li:has(> mark.kb-reader-inline-hit > [data-kb-reader-ordinal]),
+ol > li:has(> p > mark.kb-reader-inline-hit > [data-kb-reader-ordinal]) {
+  list-style-type: none;
+}

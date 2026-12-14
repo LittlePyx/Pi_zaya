@@ -36,6 +36,7 @@ export interface ReaderDocBlock {
   line_end?: number
   text?: string
   raw_text?: string
+  list_marker?: string
   number?: number
   page_start?: number
   page_end?: number

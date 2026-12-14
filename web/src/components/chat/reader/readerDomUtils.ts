@@ -432,6 +432,7 @@ export function clearReaderInlineHits(root: HTMLElement | null) {
   for (const hit of hits) {
     const parent = hit.parentNode
     if (!parent) continue
+    hit.querySelector(':scope > span[data-kb-reader-ordinal="1"]')?.remove()
     while (hit.firstChild) parent.insertBefore(hit.firstChild, hit)
     parent.removeChild(hit)
     parent.normalize()

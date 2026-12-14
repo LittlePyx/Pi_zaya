@@ -69,6 +69,47 @@ test('an empty review contains no source actions even on a narrow screen', async
   expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
 })
 
+test('a numbered introduction uses the actual source marker with reversible text', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const result = await page.evaluate(async () => {
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const root = document.createElement('article')
+    const item = 'The reference device was operated at low power.'
+    const quote = 'Two observations: 3. ' + item
+    const block = { block_id: 'blk4', anchor_id: 'li04', doc_id: 'doc', kind: 'list_item',
+      page_start: 3, page_end: 3, list_marker: '3.', raw_text: item }
+    root.innerHTML = '<span data-kb-page-marker="3"></span><p>Two observations:</p><ol start="3">'
+      + '<li data-kb-anchor-id="li04" data-kb-block-id="blk4"><p>' + item + '</p></li><li>Second item.</li></ol>'
+    document.body.append(root)
+    const li = root.querySelector('li')!
+    const ol = root.querySelector('ol')!
+    ol.style.listStyleType = 'decimal'
+    const html = root.innerHTML
+    const find = (text = quote, blocks = [block]) => findPagePassage(root, 3, text, blocks)!
+    const rejected = [find(quote, []), find(quote, [block, block]), find(quote, [{ ...block, page_end: 4 }]),
+      find(quote, [{ ...block, raw_text: item + ' Extra content' }]), find(quote, [{ ...block, list_marker: '3)' }]),
+      find(quote.replace('3.', '1.'))].map(r => r.matched)
+    li.setAttribute('value', '7')
+    rejected.push(find().matched)
+    li.removeAttribute('value')
+    const hit = find()
+    if (hit.matched) markPagePassage(hit)
+    const exact = [...root.querySelectorAll('mark')].map(m => m.textContent).join(' ') === quote
+    const markerHidden = getComputedStyle(li).listStyleType === 'none'
+    clearReaderInlineHits(root)
+    const restored = root.innerHTML === html && getComputedStyle(li).listStyleType === 'decimal'
+    const withoutOrdinal = find(item).matched
+    ol.style.listStyleType = 'none'
+    const reset = find().matched
+    ol.style.listStyleType = 'upper-roman'
+    rejected.push(find().matched)
+    root.remove()
+    return { exact, restored, markerHidden, withoutOrdinal, reset, rejected }
+  })
+  expect(result).toEqual({ exact: true, restored: true, markerHidden: true, withoutOrdinal: true, reset: true, rejected: Array(8).fill(false) })
+})
+
 test('whole author addresses keep their existing nodes and never match a different destination', async ({ page }) => {
   await page.goto('/__message_list_test__')
   const results = await page.evaluate(async () => {

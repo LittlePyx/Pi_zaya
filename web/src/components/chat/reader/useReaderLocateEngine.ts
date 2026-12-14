@@ -148,7 +148,7 @@ export function useReaderLocateEngine({
     const restoreStickyFocus = (scroll = false) => {
       const sticky = stickyLocateHighlightRef.current
       if (!sticky || !root.isConnected) return
-      const pageHit = findPagePassage(root, sticky.excerptPage, sticky.highlightSeed)
+      const pageHit = findPagePassage(root, sticky.excerptPage, sticky.highlightSeed, readerBlocks)
       const target = pageHit?.target || resolveStickyHighlightTarget(root, readerBlocks, sticky)
       if (!target) return
       const focusedBlock = pageHit?.target || closestReadableBlock(target) || target
@@ -459,7 +459,7 @@ export function useReaderLocateEngine({
       // A non-strict block may be inferred from only one sentence. Give
       // the complete page-bound literal priority over that inferred hint.
       const pageHit = !strictLocate
-        ? findPagePassage(root, excerptPage, activeHighlightSnippet || activeFocusSnippet)
+        ? findPagePassage(root, excerptPage, activeHighlightSnippet || activeFocusSnippet, readerBlocks)
         : null
       let target: HTMLElement | null = pageHit?.target || directResolved.target
       let headingTarget: HTMLElement | null = null
