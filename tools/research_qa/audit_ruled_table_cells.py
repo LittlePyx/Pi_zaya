@@ -1,7 +1,7 @@
-"""Check the alphanumeric contents of ruled PDF cells against final single-page Markdown.
+"""Check ruled PDF cells, including printed numeric punctuation, against final single-page Markdown.
 
 Only applies to the simple aligned grids recognized in the frozen public paper
-fixtures. A match cannot establish that signs, units or meanings are correct.
+fixtures. A match does not prove superscript placement, units or meaning.
 """
 from __future__ import annotations
 
@@ -24,8 +24,19 @@ if str(ROOT) not in sys.path:
 from tools.research_qa import audit_default_local_turns as offline
 
 
-def _letters(value: str) -> str:
-    return "".join(c for c in unicodedata.normalize("NFKC", value) if c.isalnum())
+_SYMBOLS = frozenset(".,+-±×/÷%‰<>≤≥")
+_FROZEN_GRIDS = {
+    "mixed": {
+        "1706.06978": (6,), "1309.4385": (7,), "1512.03385": (8,), "2010.11929": (5, 13, 14, 17),
+        "self2self": (7, 8), "noisier2noise": (6, 6, 7),
+    },
+    "heldout": {"2001.01568": (5, 6), "2202.11214": (7, 24, 24)},
+}
+
+
+def _signature(value: str) -> str:
+    normalized = unicodedata.normalize("NFKC", value).replace("−", "-")
+    return "".join(c for c in normalized if c.isalnum() or c in _SYMBOLS)
 
 
 def _printed_rows(page, box: tuple) -> list[list[str]]:
@@ -43,7 +54,7 @@ def _printed_rows(page, box: tuple) -> list[list[str]]:
                     x0, y0, x1, y1 = glyph["bbox"]
                     if left < (x0 + x1) / 2 < right and top < (y0 + y1) / 2 < bottom:
                         chars.append(glyph["c"])
-            value = _letters("".join(chars))
+            value = _signature("".join(chars))
             if value:
                 x0, y0, _, y1 = line["bbox"]
                 lines.append((x0, (y0 + y1) / 2, value))
@@ -83,13 +94,14 @@ def _verify(markdown: str, printed: list[list[str]], number: int) -> dict:
         divider = split_markdown_table_cells(lines[1])
         if not divider or not all(re.fullmatch(r"\s*:?-{3,}:?\s*", c) for c in divider):
             continue
-        parsed = [[_letters(c) for c in split_markdown_table_cells(line)] for line in (lines[0], *lines[2:])]
+        parsed = [[_signature(c) for c in split_markdown_table_cells(line)] for line in (lines[0], *lines[2:])]
         matches += int(len(divider) == len(parsed[0]) and parsed == printed)
     if not printed or matches != 1:
         raise ValueError(f"Expected one exact cell sequence on page {number}, got {matches}")
     text = "".join("".join(row) for row in printed)
-    return {"rows": len(printed), "cells": sum(bool(c) for row in printed for c in row), "alphanumeric": len(text),
-            "digits": sum(c.isdigit() for c in text)}
+    return {"rows": len(printed), "cells": sum(bool(c) for row in printed for c in row),
+            "alphanumeric": sum(c.isalnum() for c in text), "digits": sum(c.isdigit() for c in text),
+            "symbols": sum(c in _SYMBOLS for c in text)}
 
 
 def audit(root: Path, folder: Path, collection: str) -> dict:
@@ -131,8 +143,9 @@ def audit(root: Path, folder: Path, collection: str) -> dict:
                 for i, box in enumerate(boxes, 1):
                     checked = _verify(text, _printed_rows(page, box), number)
                     results.append({"paper": key, "page": number, "grid": i, "box": box, **checked})
-    expected = (57, 12) if collection == "mixed" else (25, 3)
-    if (scanned, len(results)) != expected:
+    expected = sorted((k, page) for k, pages in _FROZEN_GRIDS[collection].items() for page in pages)
+    observed = sorted((row["paper"], row["page"]) for row in results)
+    if scanned != {"mixed": 57, "heldout": 25}[collection] or observed != expected:
         raise ValueError(f"Check changed sample coverage: {scanned} eligible pages, {len(results)} ruled tables")
     return {"collection": collection, "eligible_pages": scanned, "verified": results}
 

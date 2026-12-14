@@ -95,3 +95,18 @@ def test_ruled_table_audit_preserves_an_empty_label_and_checks_the_divider_width
     for broken in (grid.replace("|  | at 4 V |", "| at 4 V |  |"), grid.replace("| --- | --- |", "| --- |")):
         with pytest.raises(ValueError, match="cell sequence"):
             _verify(broken, printed, 2)
+
+
+@pytest.mark.parametrize(("actual", "wrong"), [
+    ("3.25", "32.5"), ("3.25", "325"), ("−4.2", "4.2"), ("4%", "4"), ("±0.2", "+0.2"),
+    ("≥5", "<5"), ("5 × 10−4", "5 × 104"), ("1/2", "12"),
+])
+def test_ruled_table_audit_catches_numeric_changes_even_when_the_digits_match(actual, wrong):
+    from tools.research_qa.audit_ruled_table_cells import _signature, _verify
+
+    grid = "<!-- kb_page: 1 -->\n| Label | Value |\n| --- | --- |\n| Trial | {} |\n"
+    printed = [["Label", "Value"], ["Trial", _signature(actual)]]
+    assert _verify(grid.format(actual), printed, 1)["symbols"]
+    with pytest.raises(ValueError, match="cell sequence"):
+        _verify(grid.format(wrong), printed, 1)
+    assert _signature("5 × 10−4") == _signature("5 × $10^{-4}$")

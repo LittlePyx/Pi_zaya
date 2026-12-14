@@ -40,6 +40,70 @@ def test_rectified_cells_keep_their_header_units_and_multiline_data_with_a_blank
     assert rows == [["Domain", "Measurement"], ["East", "11.74 ms"], ["West", "10.07 ms"], ["", "< 2 ms error"]]
 
 
+def _open_grid():
+    source = _example()
+    lines = source["blocks"][0]["lines"]
+    lines.insert(6, _line(90, 115, "South"))
+    page = _page((84, 122))
+    drawings = page.get_drawings()
+    for y0, y1 in ((70, 84), (84, 97), (97, 109), (109, 122)):
+        drawings.append({"type": "s", "rect": fitz.Rect(170, y0, 170, y1)})
+    return page, source
+
+
+def test_open_top_table_keeps_all_raised_signs_with_their_own_measurement():
+    page, data = _open_grid()
+    line = data["blocks"][0]["lines"][5]
+    pieces = ["2 × 10", "−", "4", "/1 × 10", "−", "6"]
+    spans = []
+    for i, piece in enumerate(pieces):
+        x = 200 + i * 8
+        y, size = (106, 10) if i in {0, 3} else (102, 7)
+        spans.append({"text": piece, "origin": (x, y), "bbox": (x, y - size, x + 8, y), "size": size})
+    line["spans"] = spans
+    (box, rows), = simple_ruled_tables(page, data)
+    assert box == (80, 70, 340, 122)
+    assert rows[1] == ["East", "11.74 ms"]
+    assert rows[2] == ["West", "2 × $10^{-4}$/1 × $10^{-6}$"]
+    assert rows[3] == ["South", "< 2 ms error"]
+
+
+@pytest.mark.parametrize("fault", [
+    "no_header", "gap", "continuous", "duplicate", "misaligned", "wrong_column",
+    "missing_label", "wrong_row", "misplaced_header", "no_caption", "extra_column",
+])
+def test_two_horizontal_rules_require_complete_and_aligned_column_separators(fault):
+    page, data = _open_grid()
+    drawings = page.get_drawings()
+    lines = data["blocks"][0]["lines"]
+    if fault == "no_header":
+        drawings.pop(2)
+    elif fault == "gap":
+        drawings.pop(3)
+    elif fault == "continuous":
+        drawings[2:] = [{"type": "s", "rect": fitz.Rect(170, 70, 170, 122)}]
+    elif fault == "duplicate":
+        drawings.append(drawings[-1])
+    elif fault == "misaligned":
+        drawings[-1]["rect"] = fitz.Rect(179, 109, 179, 122)
+    elif fault == "wrong_column":
+        for d in drawings[2:]:
+            r = d["rect"]
+            d["rect"] = fitz.Rect(225, r.y0, 225, r.y1)
+    elif fault == "missing_label":
+        lines.pop(6)
+    elif fault == "wrong_row":
+        lines[4:6] = [_line(90, 110, "West"), _line(200, 110, "10.07 ms")]
+    elif fault == "misplaced_header":
+        drawings[2]["rect"] = fitz.Rect(170, 70, 170, 81)
+    elif fault == "no_caption":
+        lines.pop(8)
+    else:
+        drawings.extend([{"type": "s", "rect": fitz.Rect(280, d["rect"].y0, 280, d["rect"].y1)}
+                         for d in drawings[2:]])
+    assert not simple_ruled_tables(page, data)
+
+
 def test_repeated_rules_have_one_line_of_cells_on_either_side():
     page = _page((82, 83, 94, 106, 118))
     lines = [_line(80, 58, "Table 8. Displacements")]
