@@ -8,6 +8,7 @@ import re
 from rank_bm25 import BM25Okapi
 
 from .acronym_glossary import build_corpus_acronym_glossary, expand_query_with_acronym_glossary
+from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .tokenize import tokenize
 
 
@@ -115,13 +116,45 @@ class Hit:
     chunk_id: str
 
 
+_ZERO_IDF_STOP = DIRECT_PROMPT_STOP_TOKENS | {
+    "was", "were", "did", "do", "each", "under", "has", "had", "have", "its", "their", "other",
+    "when", "who", "there", "these", "those",
+}
+_CJK_PROMPT = re.compile(r"为什么|是多少|是什么|多少|什么|怎么|如何|是否|哪些|请问|这篇|论文|文章")
+
+
+def _half_corpus_scores(index: BM25Okapi, tokens: list[str], query: str, chunks: list[dict]):
+    """Recover literal overlap only when all known terms have exactly zero IDF."""
+    if index.corpus_size % 2 or any(index.idf.get(token, 0) != 0 for token in tokens):
+        return None
+    # Only rescue a complete lexical match. A generic subset of an expanded
+    # query would otherwise cast a full extra vote in reciprocal rank fusion.
+    content = _CJK_PROMPT.sub(" ", query)
+    terms = set(tokens if content == query else tokenize(content)) - _ZERO_IDF_STOP
+    if not terms or any(index.idf.get(t) != 0 for t in terms):
+        return None
+    # Chinese is indexed one character at a time. Check actual adjacency.
+    phrases = re.findall(r"[\u4e00-\u9fff]{2,}", content)
+    if not phrases and not any(len(t) >= 2 and not t.isdecimal() for t in terms):
+        return None
+    # For df = N/2 the positive BM25 IDF log(1 + (N-df+.5)/(df+.5))
+    # equals log(2). Keep the shared index unchanged across concurrent queries.
+    scorer = copy.copy(index)
+    scorer.idf = dict.fromkeys(terms, math.log(2.0))
+    scores = scorer.get_scores([t for t in tokens if t in terms])
+    for i, freq in enumerate(index.doc_freqs):
+        if scores[i] and (any(t not in freq for t in terms) or any(p not in chunks[i]["text"] for p in phrases)):
+            scores[i] = 0.0
+    return scores
+
+
 class BM25Retriever:
     def __init__(self, chunks: list[dict]) -> None:
         # New users may run the app before ingesting any Markdown into the DB.
         # BM25Okapi cannot be initialized with an empty corpus, so we treat empty DB as "no hits".
         self._chunks = list(chunks or [])
         self._corpus_tokens = [tokenize(c.get("text", "")) for c in self._chunks]
-        self._bm25 = BM25Okapi(self._corpus_tokens) if self._corpus_tokens else None
+        self._bm25 = BM25Okapi(self._corpus_tokens) if any(self._corpus_tokens) else None
         self._acronym_glossary: dict | None = None
         if self._bm25 is not None and float(getattr(self._bm25, "average_idf", 0.0) or 0.0) <= 0.0:
             corpus_size = len(self._corpus_tokens)
@@ -137,7 +170,7 @@ class BM25Retriever:
 
     @property
     def is_empty(self) -> bool:
-        return not self._chunks
+        return self._bm25 is None
 
     def expand_query_acronyms(self, query: str, *, max_variants: int = 2) -> list[str]:
         if not self._chunks or not str(query or "").strip():
@@ -152,7 +185,8 @@ class BM25Retriever:
         q = tokenize(query)
         if not q:
             return []
-        scores = self._bm25.get_scores(q)
+        recovered = _half_corpus_scores(self._bm25, q, query, self._chunks)
+        scores = self._bm25.get_scores(q) if recovered is None else recovered
         adjusted_scores = [float(score) for score in scores]
         for idx, chunk in enumerate(self._chunks):
             meta = chunk.get("meta") or {}
@@ -284,6 +318,7 @@ class BM25Retriever:
             idx
             for idx, _score in enumerate(adjusted_scores)
             if (self._chunks[idx].get("meta") or {}).get("evidence_ready") is not False
+            and (recovered is None or _score > 0.0)
         ]
         idxs = sorted(eligible_idxs, key=lambda i: adjusted_scores[i], reverse=True)[: max(1, top_k)]
         hits: list[dict] = []
