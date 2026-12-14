@@ -44,6 +44,36 @@ try {
     navigation.onTarget = new URL(page.url()).searchParams.get('conversation') === conv
     throw error
   }
+  const rows = reply.meta.local_evidence_review || []
+  const review = page.getByTestId('local-evidence-review')
+  let reviewed = 0
+  if (rows.length) {
+    step = 'check subquestions against the saved occurrences'
+    await review.locator('summary').press('Enter')
+    const items = review.locator('li')
+    await check(items).toHaveCount(rows.length)
+    for (const [i, row] of rows.entries()) {
+      const item = items.nth(i)
+      await check(item).toContainText(row.question)
+      await check(item).toHaveAttribute('data-review-status', row.status)
+      const links = item.getByRole('button')
+      await check(links).toHaveCount(row.anchors.length)
+      for (const [j, anchor] of row.anchors.entries()) {
+        const target = cards.find(d => d.anchor === anchor)
+        expect(Boolean(target)).toBe(true)
+        await check(links.nth(j)).toHaveAttribute('data-review-anchor', anchor)
+        if (reviewed) continue
+        await links.nth(j).press('Enter')
+        const popover = page.getByTestId('citation-popover')
+        await check(popover).toBeVisible()
+        expect(await popover.locator('.kb-cite-pop-quote blockquote').textContent() === target.evidence_quote).toBe(true)
+        await page.keyboard.press('Escape')
+        reviewed++
+      }
+    }
+  } else {
+    await check(review).toHaveCount(0)
+  }
   step = 'reload conversation'
   await page.reload()
   const pages = []
@@ -155,7 +185,7 @@ try {
     pages.push({ page: card.page_start, marks: await marks.count(), regions: boxes.length,
       rank: card.answer_hit_num, boxes, error_px: Number(error.toFixed(5)) })
   }
-  process.stdout.write(JSON.stringify({ cards: pages.length, pages }))
+  process.stdout.write(JSON.stringify({ cards: pages.length, pages, subquestions: rows.length, reviewed }))
 } catch (error) {
   // The original assertion or URL can include private text and absolute paths.
   console.error(`Reader check failed at ${step} (${error?.name || 'Error'})`, JSON.stringify(pdfCheck || navigation))

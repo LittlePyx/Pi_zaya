@@ -1,6 +1,18 @@
 import { api } from './client'
 import type { AgentSourceSummary, AgentTrace, QueryScope } from './chat'
 
+export interface LocalEvidenceReviewItem {
+  question: string
+  status: 'matched' | 'partial' | 'missing'
+  reason: '' | 'terms' | 'condition' | 'subject' | 'qualification' | 'value' | 'unit' | 'absent'
+  anchors: string[]
+}
+
+export interface LocalEvidenceMeta {
+  local_evidence_only?: boolean
+  local_evidence_review?: LocalEvidenceReviewItem[]
+}
+
 export interface LocalEvidenceTurnRequest {
   prompt: string
   top_k?: number

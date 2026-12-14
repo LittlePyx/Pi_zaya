@@ -3,6 +3,7 @@ import type { Message } from '../../api/chat'
 import { dedupeEvidenceDrawerDetails, type AnswerSourceNoticeViewModel } from './answerSourceNoticeViewModel'
 import { AssistantMessageNotices } from './AssistantMessageNotices'
 import type { CiteDetail } from './citationState'
+import { LocalEvidenceReview } from './LocalEvidenceReview'
 import { MarkdownRenderer } from './MarkdownRenderer'
 import type { MessageMarkdownLocateProps } from './messageMarkdownLocateProps'
 import type { LowConfidenceMetaLite } from './messageLowConfidence'
@@ -55,6 +56,15 @@ export function AssistantCompletedMessageContent({
         onCitationLeave={onCitationLeave}
         {...markdownLocateProps}
       />
+      {message.meta?.local_evidence_only === true && (
+        <LocalEvidenceReview
+          message={message}
+          bodyContent={bodyContent}
+          citeDetails={citeDetails}
+          onCitationClick={onCitationClick}
+          S={S}
+        />
+      )}
     </>
   )
 }

@@ -13,6 +13,7 @@ from kb.markdown_rendering import _md_to_plain_text, _normalize_copy_citation_li
 from kb.paper_guide_contracts import _build_paper_guide_render_packet_model, _paper_guide_model_dump
 from kb.retrieval_source_scope import source_path_key
 from kb.source_filters import is_temporary_source_path
+from kb.visible_evidence_review import VisibleExcerpt, review_visible_excerpts
 
 
 _BULLET_END = re.compile(r" \[([1-9]\d{0,2})\]\.$")
@@ -110,9 +111,41 @@ def _direct_card(slot: dict, hit: dict, n: int, number: int, anchor: str, locale
     return card_with_literal_excerpt(card, quote)
 
 
-def render_local_excerpts(rec: dict, refs: dict | None, message_id: int, owner: int, locale: str) -> None:
+def _review_prompt(refs: dict | None, owner: int, previous: dict | None) -> str:
+    prompt = str((refs or {}).get("prompt") or "").strip()
+    signature = (refs or {}).get("prompt_sig")
+    if signature and signature != hashlib.sha1(prompt.encode("utf-8", errors="ignore")).hexdigest()[:16]:
+        return ""
+    if previous and previous.get("id") == owner and previous.get("role") == "user":
+        original = str(previous.get("content") or "").strip()
+        if prompt and prompt != original:
+            return ""
+        return original
+    return prompt if signature else ""
+
+
+def review_empty_local_excerpts(rec: dict, owner: int, previous: dict | None) -> None:
+    """A blocked answer never exposes a saved action, even when the cache is stale."""
+    meta = rec.get("meta")
+    if not isinstance(meta, dict):
+        return
+    meta.pop("local_evidence_review", None)
+    quality = meta.get("answer_quality")
+    if (owner > 0 and meta.get("refs_user_msg_id") == owner and meta.get("local_evidence_only") is True
+            and isinstance(quality, dict) and quality.get("has_hits") is False
+            and quality.get("minimum_ok") is True and not meta.get("canonical_hit_paths")):
+        if review := review_visible_excerpts(_review_prompt(None, owner, previous), []):
+            meta["local_evidence_review"] = review
+
+
+def render_local_excerpts(
+    rec: dict, refs: dict | None, message_id: int, owner: int, locale: str, previous: dict | None = None,
+) -> None:
     """Revalidate the persisted candidate, slot and line together on every read."""
+    from kb.agent.tools import _extract_readable_evidence_sentence
+
     meta = dict(rec["meta"])
+    meta.pop("local_evidence_review", None)
     quality = meta["answer_quality"] if isinstance(meta.get("answer_quality"), dict) else {}
     plan = quality["citation_plan"] if isinstance(quality.get("citation_plan"), dict) else {}
     slots = plan.get("slots") or []
@@ -127,7 +160,7 @@ def render_local_excerpts(rec: dict, refs: dict | None, message_id: int, owner: 
     )
     expected = build_local_evidence_system_a_plan(hits)[1]["slots"] if ready else []
     answer = str(rec.get("content") or "")
-    numbers, cards, lines = {}, [], []
+    numbers, cards, lines, visible = {}, [], [], []
     for position, line in enumerate(answer.splitlines()):
         marker = _BULLET_END.search(line) if line.startswith("- ") else None
         if marker:
@@ -140,6 +173,7 @@ def render_local_excerpts(rec: dict, refs: dict | None, message_id: int, owner: 
                 number = numbers.setdefault(source_path_key(paths[n - 1]), len(numbers) + 1)
                 anchor = f"kb-cite-local-{message_id}-{position}-{n}"
                 cards.append(_direct_card(expected[n - 1], hits[n - 1], n, number, anchor, locale))
+                visible.append(VisibleExcerpt(anchor, _extract_readable_evidence_sentence(hits[n - 1])))
                 line = f"{line[:marker.start()]} [{number}](#{anchor})."
             else:
                 line = line[:marker.start()] + "."
@@ -152,9 +186,15 @@ def render_local_excerpts(rec: dict, refs: dict | None, message_id: int, owner: 
         refs_user_msg_id=owner, locale=locale,
     )
     packet = reconcile_render_packet(_paper_guide_model_dump(model), local_answer=True)
+    anchors = {d.get("anchor") for d in packet.get("cite_details", []) if isinstance(d, dict)}
+    verified = [v for v in visible if v.anchor in anchors and f"](#{v.anchor})" in packet["rendered_body"]]
+    if ready and verified:
+        prompt = _review_prompt(refs, owner, previous)
+        if review := review_visible_excerpts(prompt, verified):
+            meta["local_evidence_review"] = review
     meta.pop("render_cache", None)
     contracts = meta.get("paper_guide_contracts")
     meta["paper_guide_contracts"] = {**(contracts if isinstance(contracts, dict) else {}), "render_packet": packet}
-    signature = hashlib.sha256(str(packet).encode()).hexdigest()[:12]
+    signature = hashlib.sha256(str((packet, meta.get("local_evidence_review"))).encode()).hexdigest()[:12]
     rec.update(meta=meta, refs_user_msg_id=owner, render_cache_key=signature)
     project_render_packet_to_record(rec, packet)

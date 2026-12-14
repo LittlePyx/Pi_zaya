@@ -26,7 +26,7 @@ from api.message_render_contract import (
     transform_markdown_outside_code,
 )
 from api.citation_display_registry import remap_system_a_citations_for_display
-from api.local_evidence_render import render_local_excerpts
+from api.local_evidence_render import render_local_excerpts, review_empty_local_excerpts
 from api.citation_marker_integrity import has_bound_local_citation, reconcile_blocked_message, reconcile_render_packet, reconcile_render_projections
 from api.deps import load_prefs
 from api.reference_card_quality import attach_refs_pack_polish_contract
@@ -16205,9 +16205,8 @@ def enrich_messages_with_reference_render(
         if local_evidence_actions_allowed is False:
             raw_ref_pack_dict = None
         elif role == "assistant" and isinstance(rec.get("meta"), dict) and rec["meta"].get("local_evidence_only") is True:
-            render_local_excerpts(
-                rec, raw_ref_pack_dict, msg_id, message_refs_user_msg_id, _effective_citation_render_locale(raw_ref_pack_dict),
-            )
+            render_local_excerpts(rec, raw_ref_pack_dict, msg_id, message_refs_user_msg_id,
+                                  _effective_citation_render_locale(raw_ref_pack_dict), out[-1] if out else None)
             _maybe_strip_legacy_render_fields(rec, enabled=bool(render_packet_only))
             out.append(rec)
             continue
@@ -16750,6 +16749,7 @@ def enrich_messages_with_reference_render(
         rec["render_cache_key"] = str(render_cache_key or "")[:12]
         if local_evidence_actions_allowed is False:
             rec = _strip_message_local_evidence_actions(rec)
+            review_empty_local_excerpts(rec, message_refs_user_msg_id, out[-1] if out else None)
         out.append(rec)
 
     return out

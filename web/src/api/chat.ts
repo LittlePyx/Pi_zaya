@@ -4,6 +4,7 @@ import { api, authFetch, responseError, responseJson } from './client'
 import type { CitationShelfRecord, CitationShelfRequest, CitationShelfSaveBody } from './citationShelf'
 import type { ResearchBriefStanceSummary, UnitConversionHint } from './evidenceInsights'
 import type { ProjectResearchStatus } from './projectStatusTypes'
+import type { LocalEvidenceMeta } from './localEvidenceTurn'
 export type { CitationShelfRecord, CitationShelfRequest, CitationShelfSaveBody } from './citationShelf'
 export type { ResearchBriefStanceSummary, UnitConversionHint } from './evidenceInsights'
 export type { ProjectResearchReadiness, ProjectResearchStatus, ProjectResearchStatusAction } from './projectStatusTypes'
@@ -628,8 +629,7 @@ export interface ResearchAgentResponse {
   agent_trace: AgentTrace
   hits: Array<Record<string, unknown>>
 }
-
-export interface MessageMeta {
+export interface MessageMeta extends LocalEvidenceMeta {
   provenance?: MessageProvenance
   answer_quality?: Record<string, unknown>
   answer_runtime_check?: AnswerRuntimeCheck | Record<string, unknown>

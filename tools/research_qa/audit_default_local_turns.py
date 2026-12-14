@@ -118,24 +118,37 @@ def _covers(hit: dict, group: dict) -> bool:
     return covers({**hit, "meta": {**meta, "source_path": Path(meta["source_path"]).name}}, group)
 
 
-def _check_pages(client, conv: str, payload: dict, slots: list[dict]) -> None:
+def _check_pages(client, conv: str, payload: dict, slots: list[dict], prompt: str) -> None:
     """Exercise both the normal page and a page starting with the reply."""
+    from kb.evidence_questions import question_parts
+
     expected = re.findall(r"^-[^\n]* \[(\d+)\]\.$", payload["answer"], re.MULTILINE)
     url = f"/api/conversations/{conv}/messages_page"
     previous = None
+    parts = question_parts(prompt)
     for limit in (1, 24):
         page = client.get(url, params={"limit": limit, "render_packet_only": int(limit == 1)})
         page.raise_for_status()
         message = page.json()["messages"][-1]
         packet = message["meta"]["paper_guide_contracts"]["render_packet"]
+        review = message["meta"].get("local_evidence_review", [])
         if (message["id"] != payload["assistant_message_id"] or message["refs_user_msg_id"] != payload["user_message_id"]
-                or packet["answer_markdown"] != payload["answer"] or (previous and packet != previous)):
+                or packet["answer_markdown"] != payload["answer"] or (previous and (packet, review) != previous)):
             raise ValueError("Reference packet or message owner changed across pages")
-        previous = packet
+        previous = packet, review
     links = re.findall(r"\[(\d+)\]\(#(kb-cite-[^\s)]+)\)", packet["rendered_body"])
     cards = {d["anchor"]: d for d in packet["cite_details"]}
     if not expected or len(links) != len(expected) or len(cards) != len(expected):
         raise ValueError(f"Expected {len(expected)} visible citations, received {len(links)} links and {len(cards)} cards")
+    if len(review) != len(parts):
+        raise ValueError("Subquestion count changed after reopening the message")
+    for part, row in zip(parts, review):
+        anchors = row["anchors"]
+        if (not " ".join(part.text.split()).strip(" ,，").startswith(row["question"].removesuffix("…"))
+                or row["status"] not in {"missing", "partial", "matched"}
+                or (row["status"] == "missing") != (not anchors)
+                or not set(anchors).issubset(cards) or len(anchors) > 2 or len(set(anchors)) != len(anchors)):
+            raise ValueError("Subquestion hint was detached from the visible excerpts")
     for original, (number, anchor) in zip(expected, links):
         slot = slots[int(original) - 1]
         card = cards[anchor]
@@ -175,7 +188,7 @@ def _review(client, router, conv: str, payload: dict, paths: set[str], limit: in
             or trace.json()["agent_trace"]["phase_metrics"] != metrics
             or client.get(url, params={"conv_id": "wrong-conversation"}).status_code != 404):
         raise ValueError("Unexpected provider call, trace or conversation binding")
-    _check_pages(client, conv, payload, slots)
+    _check_pages(client, conv, payload, slots, messages[0]["content"])
     return hits
 
 

@@ -1,0 +1,74 @@
+.kb-local-review {
+  margin-block-start: 12px;
+  border-block-start: 1px solid var(--border);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--text-main);
+  overflow-wrap: anywhere;
+}
+
+.kb-local-review summary {
+  padding-block: 9px;
+  color: var(--muted-text);
+  cursor: pointer;
+}
+
+.kb-local-review summary strong {
+  margin-inline: 3px 8px;
+  color: var(--text-main);
+  font-weight: 600;
+}
+
+.kb-local-review p {
+  margin: 0 0 6px;
+  color: var(--muted-text);
+}
+
+.kb-local-review ol {
+  margin: 0;
+  padding-inline-start: 1.5em;
+}
+
+.kb-local-review li {
+  padding-block: 8px;
+  border-block-start: 1px solid var(--border-quiet);
+}
+
+.kb-local-review li::marker {
+  color: var(--muted-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.kb-local-review-links {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px 8px;
+  margin-block-start: 5px;
+}
+
+.kb-local-review-links span {
+  color: var(--muted-text);
+  font-size: 12px;
+}
+
+.kb-local-review-links button {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 3px 8px;
+  background: var(--refs-accent-soft);
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-main));
+  cursor: pointer;
+  font: inherit;
+  font-size: 12px;
+  min-height: 28px;
+}
+
+.kb-local-review-links button:hover {
+  border-color: currentColor;
+}
+
+.kb-local-review :is(summary, button):focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
