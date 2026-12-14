@@ -5,7 +5,9 @@ from __future__ import annotations
 import re
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
-from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page, statement_window
+from kb.excerpt_boundaries import (
+    ELLIPSIS, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page, statement_sources, statement_window,
+)
 from kb.multi_evidence_retrieval import excerpt_relevance
 from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import literal_term_pattern
@@ -83,10 +85,11 @@ def prepare_local_passages(
     relevance = None if exact_lookup else excerpt_relevance(query)
     questions = ExcerptFocus(query) if relevance and not aliases else None
     labels = [] if exact_lookup else numbered_labels(query)
+    owners = statement_sources(query, labels, hits) if labels else []
     seen: dict[str, set[str]] = {}
     matched = []
     result = []
-    for hit in hits:
+    for index, hit in enumerate(hits):
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
         if meta.get("citation_plan_evidence_quote"):
             result.append(hit)
@@ -95,9 +98,10 @@ def prepare_local_passages(
             continue
         source = source_path_key(meta.get("source_path"))
         earlier = seen.get(source)
-        if questions or labels:
+        local_labels = owners[index][1] if owners else []
+        if questions or local_labels:
             text = str(hit.get("text") or "")
-            window = statement_window(text, labels, meta) if labels else None
+            window = statement_window(text, local_labels, meta) if local_labels else None
             if not window and questions:
                 window = questions.select(text, earlier or set(), same_page=single_page(meta))
             if window:

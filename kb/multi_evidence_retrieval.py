@@ -11,8 +11,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
+from kb.evidence_rank_slots import balance_leaders, coordinated_topics
 from kb.excerpt_boundaries import (
-    ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, statement_start,
+    ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, statement_sources, statement_start,
 )
 from kb.product_query_policy import candidate_identity, merge_expanded_results, search_hits_with_fallback as _product_search
 from kb.retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
@@ -289,6 +290,9 @@ def complementary_excerpts(
         else:
             # For a short preview of a larger passage prefer new subquestion
             # coverage over close variants of an already represented answer.
+            if hits[index - 1]["meta"].get("local_excerpt_joined"):
+                unique = current.terms.difference(*(p.terms for p in peers))
+                options = [i for i in options if len(unique - candidates[i].terms) < 2]
             covered = tuple(max(values) for values in zip(*(p.facets for p in peers)))
 
             def benefit(i: int) -> float:
@@ -324,7 +328,9 @@ def _abbreviations(facets: list[tuple[list[str], bool]], bodies: list[str]) -> N
                     break
 
 
-def diversify_evidence(query: str, hits: list[dict], *, top_k: int) -> list[int]:
+def diversify_evidence(
+    query: str, hits: list[dict], *, top_k: int, source_slots: dict[str, tuple[int, int]] | None = None,
+) -> list[int]:
     """Return source-preserving indices. Unmatched questions keep the original order."""
     order = list(range(len(hits)))
     if len(hits) < 3 or top_k < 2:
@@ -368,6 +374,8 @@ def diversify_evidence(query: str, hits: list[dict], *, top_k: int) -> list[int]
         return order
     weights = {word: 1 + math.log((1 + len(documents)) / (1 + freq)) for word, freq in frequencies.items()}
     rankings = []
+    leaders: dict[int, int] = {}
+    evidence = {rank: (key, overlap) for rank, key, overlap, *_ in documents}
     for words, quantity in facets:
         candidates = []
         measures = [pattern for kinds, pattern in _MEASURE_TYPES if kinds.intersection(words)]
@@ -405,13 +413,17 @@ def diversify_evidence(query: str, hits: list[dict], *, top_k: int) -> list[int]
                     score *= 1.5
             candidates.append((-score, rank))
         if candidates:
-            rankings.append([rank for _, rank in sorted(candidates)])
+            ranking = [rank for _, rank in sorted(candidates)]
+            leader = ranking[0]
+            strength = len(evidence[leader][1].intersection(words))
+            leaders[leader] = max(leaders.get(leader, 0), strength)
+            rankings.append(ranking)
     if len(rankings) < 2:
         return order
     # Preserve the top answer to the original question. One slot per aspect
     # before a second round prevents a frequent subtopic from monopolizing K.
-    selected = [0]
-    for level in range(max(2, min(4, top_k // 3))):
+    selected = balance_leaders(leaders, {i: key for i, (key, _) in evidence.items()}, source_slots or {})[:top_k]
+    for level in range(1, max(2, min(4, top_k // 3))):
         for ranking in rankings:
             for rank in ranking[:level + 1]:
                 if rank not in selected and len(selected) < top_k:
@@ -422,6 +434,15 @@ def diversify_evidence(query: str, hits: list[dict], *, top_k: int) -> list[int]
         support = Counter(i for ranking in rankings for i in ranking[:4])
         shared = [i for i, count in support.most_common() if count > 1 and i not in selected]
         selected.extend(shared[:top_k - len(selected)])
+    # Fill spare slots only. A possessive name on its own is not an answer.
+    if len(selected) < top_k:
+        prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0].strip()
+        for topic in coordinated_topics(_parts(prompt), _words):
+            phrases = set(zip(topic, topic[1:]))
+            matches = [i for i, _, overlap, pairs, *_ in documents
+                       if i not in selected and topic[0] in overlap and phrases & pairs
+                       and len(overlap.intersection(topic)) >= 3]
+            selected.extend(matches[:min(2, top_k - len(selected))])
     return selected + [rank for rank in order if rank not in selected]
 
 
@@ -544,7 +565,8 @@ def _fanout_subquestion_hits(
 
 def search_hits_with_fallback(
     prompt_text: str, retriever: CandidateRetriever, top_k: int, settings: Any,
-    *, local_db_dir: str | Path | None = None, **options: Any,
+    *, local_db_dir: str | Path | None = None,
+    source_slots: dict[str, tuple[int, int]] | None = None, **options: Any,
 ) -> tuple[list[dict], list[float], str, bool, list[str]]:
     db_dir = local_db_dir or getattr(settings, "db_dir", None)
     labels = numbered_labels(prompt_text)
@@ -562,8 +584,9 @@ def search_hits_with_fallback(
         prompt_text, retriever, hits, scores, top_k=top_k, db_dir=db_dir,
         probes_used=[*variants, query, *(options.get("local_terms") or [])],
     )
-    order = diversify_evidence(prompt_text, hits, top_k=top_k)
+    order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots)
     if labels:
         variants = list(dict.fromkeys([*variants, *labels]))
-        order.sort(key=lambda i: statement_start(str(hits[i].get("text") or ""), labels) is None)
+        owners = statement_sources(prompt_text, labels, hits)
+        order.sort(key=lambda i: (not owners[i][0], statement_start(str(hits[i].get("text") or ""), owners[i][1]) is None))
     return [hits[i] for i in order], [scores[i] for i in order], query, translated, variants

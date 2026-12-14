@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from kb.retrieval_source_scope import source_path_key
+
 MAX_PREVIEW = 340
 MAX_PAIRED_PREVIEW = 480
 MAX_BINDING = 900
@@ -17,7 +19,7 @@ SENTENCE_SPLIT = re.compile(
 BLOCK_BOUNDARY = re.compile(r"<!--\s*kb_page|(?m:^[ \t]*(?:#{1,6} |!\[|\||~~~|[$][$]|\x60{3}|<table\b))", re.I)
 _FORMAL_NAMES = {"命题": "proposition", "引理": "lemma", "定理": "theorem", "推论": "corollary", "定义": "definition"}
 _NUMBERED = re.compile(
-    r"(?<![A-Za-z])(" + "|".join([*_FORMAL_NAMES, *_FORMAL_NAMES.values()])
+    "(" + "|".join(_FORMAL_NAMES) + r"|(?<![A-Za-z])(?:" + "|".join(_FORMAL_NAMES.values()) + ")"
     + r")\s*(\d{1,3}(?:\.\d{1,3}){0,2})(?![\dA-Za-z]|\.\d)", re.I,
 )
 _QUALIFIER = re.compile(
@@ -42,8 +44,56 @@ def numbered_labels(query: str) -> list[str]:
     return list(dict.fromkeys(map(_label, _NUMBERED.finditer(prompt))))[:4]
 
 
+def statement_sources(query: str, labels: list[str], hits: list[dict]) -> list[tuple[bool, list[str]]]:
+    """Resolve an explicitly named paper before promoting a shared theorem number.
+
+    Use metadata and the filename only. A directory name or a related-work
+    mention inside the passage cannot establish the paper's identity.
+    """
+    prompt = re.split(r"(?im)^QUERY SCOPE:", query[:1600], maxsplit=1)[0]
+    identifiers = {n.casefold() for n in re.findall(
+        r"(?<![A-Za-z0-9])[A-Za-z][A-Za-z0-9]*[A-Z0-9][A-Za-z0-9]+(?![A-Za-z0-9])", prompt,
+    )}
+    names = identifiers.copy()
+    named_labels: dict[str, set[str]] = {}
+    for match in _NUMBERED.finditer(prompt):
+        prefix = prompt[:match.start()].rstrip()
+        before = re.search(r"(?<![A-Za-z0-9])([A-Z][A-Za-z0-9]{2,})(?:\s*(?:['’]s|的|中))?$", prefix)
+        after = re.match(r"\s+(?:of|in|from)\s+([A-Z][A-Za-z0-9]{2,})\b", prompt[match.end():])
+        for owner in (before, after):
+            if owner:
+                names.add(owner[1].casefold())
+                named_labels.setdefault(_label(match), set()).add(owner[1].casefold())
+    if not names:
+        return [(True, labels)] * len(hits)
+    owners: dict[str, set[str]] = {name: set() for name in names}
+    sources = []
+    for hit in hits:
+        meta = hit.get("meta") or {}
+        key = source_path_key(meta.get("source_path") or meta.get("source_name"))
+        sources.append(key)
+        if key:
+            for field in (key, meta.get("title"), meta.get("source_name")):
+                title = source_path_key(field).rsplit("/", 1)[-1]
+                for name in owners.keys() & set(re.findall(r"[a-z0-9]+", title)):
+                    owners[name].add(key)
+    unique = {name: next(iter(paths)) for name, paths in owners.items() if len(paths) == 1}
+    requested = set(unique.values())
+    targets = {label: {unique[n] for n in tokens if n in unique}
+               for label, tokens in named_labels.items() if tokens & identifiers or any(owners[n] for n in tokens)}
+    if not requested:
+        # A missing or ambiguous named source must not confer its label on
+        # another paper. Ordinary unqualified requests still match by number.
+        usable = [label for label in labels if label not in targets]
+        return [(True, usable)] * len(hits)
+    return [(key in requested, [label for label in labels if key in targets.get(label, requested)])
+            for key in sources]
+
+
 def statement_start(text: str, labels: list[str]) -> int | None:
     """A sentence or heading boundary distinguishes a statement from 'see Theorem 1'."""
+    if not labels:
+        return None
     for match in _NUMBERED.finditer(text, 0, 32_000):
         if _label(match) not in labels:
             continue

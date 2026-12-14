@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
+from kb.evidence_rank_slots import basket_slots
 from kb.excerpt_boundaries import MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
@@ -509,6 +510,7 @@ def _retrieve_evidence_impl(
     hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
         query, retriever, limit, settings,
         allow_translate=True, allow_expand=False, local_terms=aliases, local_db_dir=db_root,
+        source_slots=basket_slots(groups, limit),
     )
     if requested_paths and (len(groups) > 1 or exact_lookup):
         hits = _balanced_scoped_hits(

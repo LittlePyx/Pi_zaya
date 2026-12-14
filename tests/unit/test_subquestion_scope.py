@@ -100,6 +100,61 @@ def test_numbered_statement_uses_its_actual_label_instead_of_a_nearby_mention(mo
     answer = tools._fallback_grounded_answer(q, hits)
     assert body.rstrip(".") in answer and "different population" not in answer
     assert numbered_labels("定理 1 和推论 3.2") == ["theorem 1", "corollary 3.2"]
+    assert numbered_labels("AsterNet命题1 与 posttheorem 7") == ["proposition 1"]
+
+
+def test_numbered_claim_prefers_its_named_paper_and_other_comparison_sources(monkeypatch):
+    from kb.agent.local_passage import prepare_local_passages
+    from kb.excerpt_boundaries import numbered_labels, statement_sources
+
+    query = "AsterNet 的命题 2 要求什么？OrbitNet 的实验设置相同吗？"
+    rows = [
+        _row("AsterNet/other.md", "other", "Proposition 2. We assume increasing variance. See AsterNet."),
+        _row("papers/OrbitNet.md", "comparison", "Proposition 2. The OrbitNet experiment used a blue source."),
+        _row("papers/2024-study.en.md", "primary", "Proposition 2. Assume all samples are independent."),
+    ]
+    rows[2]["meta"]["title"] = "AsterNet for independent samples"
+    original = copy.deepcopy(rows)
+    monkeypatch.setattr(product_query_policy, "deterministic_query_variants", lambda _: [])
+    hits, _, _, _, variants = search_hits_with_fallback(query, _Channel(rows, []), 3, None, allow_translate=False)
+    assert [h["id"] for h in hits] == ["primary", "comparison", "other"] and original == rows
+    prepared = prepare_local_passages(hits, query, variants, [])
+    assert [h["id"] for h in prepared if h["meta"].get("local_phrase_match")] == ["primary"]
+    en = "What does Proposition 2 in AsterNet assume? Compare this to OrbitNet."
+    for prompt in (query, query.replace(" 的", "的"), query.replace(" 的", ""), en, "AsterNet’s Proposition 2 and OrbitNet"):
+        assert statement_sources(prompt, numbered_labels(prompt), rows) == [
+            (False, []), (True, []), (True, ["proposition 2"]),
+        ]
+    assert statement_sources(query, numbered_labels(query), rows[:2]) == [(False, []), (True, [])]
+    duplicate = _row("elsewhere/AsterNet.md", "ambiguous", rows[2]["text"])
+    assert all(not labels for _, labels in statement_sources(query, numbered_labels(query), rows + [duplicate]))
+
+
+def test_basket_tie_break_protects_lead_and_other_sources_and_only_uses_last_slot():
+    from kb.evidence_rank_slots import balance_leaders, basket_slots
+
+    groups = [[_row("a.md", "a", "one")], [_row("b.md", "b", "two")]]
+    sources = {0: "a.md", 1: "a.md", 2: "b.md", 3: "a.md", 4: "a.md"}
+    strengths = {1: 1, 2: 2, 3: 2, 4: 3}
+    assert balance_leaders(strengths, sources, {}) == [0, 1, 2, 3, 4]
+    assert balance_leaders(strengths, sources, basket_slots(groups, 5)) == [0, 1, 2, 4, 3]
+    assert balance_leaders({**strengths, 4: 2}, sources, basket_slots(groups, 6)) == [0, 1, 2, 3, 4]
+    assert balance_leaders(strengths, sources, basket_slots(groups, 8)) == [0, 1, 2, 3, 4]
+
+
+def test_possessive_comparison_fills_spare_slots_from_an_existing_named_phrase():
+    from kb.evidence_rank_slots import coordinated_topics
+    from kb.multi_evidence_retrieval import _words, diversify_evidence
+
+    query = "Compare Alpha's pulse sensor and Vega’s noise floor. How was the pulse sensor calibrated?"
+    rows = [_row("a.md", str(i), "Alpha pulse sensor and Vega calibrated a pulse sensor.") for i in range(10)]
+    rows += [_row("b.md", "missing", "For Vega the noise floor was lower during cooling.")]
+    original = copy.deepcopy(rows)
+    order = diversify_evidence(query, rows, top_k=6)
+    assert order[0] == 0 and 10 in order[:6] and sorted(order) == list(range(11))
+    assert original == rows and coordinated_topics(["Alpha and Vega's noise floor"], _words) == []
+    assert coordinated_topics(["Alpha's pulse sensor and Vega's noise floor"], _words) == [["vega", "noise", "floor"]]
+    assert 10 not in diversify_evidence("How was the sensor calibrated?\nQUERY SCOPE: " + query, rows, top_k=6)[:6]
 
 
 def test_contextual_alias_reaches_local_index_only_in_both_modes(tmp_path, monkeypatch):
