@@ -6,7 +6,8 @@ import re
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.excerpt_boundaries import (
-    ELLIPSIS, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page, statement_sources, statement_window,
+    ELLIPSIS, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page,
+    statement_sources, statement_window,
 )
 from kb.multi_evidence_retrieval import excerpt_relevance
 from kb.retrieval_source_scope import source_path_key
@@ -21,7 +22,6 @@ _ABSENCE = re.compile(
     r"|\b(?:do not|don't)\s+(?:assume|substitute|infer|invent)\b", re.I,
 )
 _UNIVERSAL = re.compile(r"始终|任意条件|所有.{0,10}(?:都|均)|普遍优于|\b(?:universal(?:ly)?|always|every case)\b", re.I)
-_IDENTIFIER = re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,8}[-‐]?\d{2,10}[A-Za-z]?(?![A-Za-z0-9])")
 
 
 def local_scope_notice(query: str, visible: str, *, zh: bool) -> str:
@@ -31,7 +31,7 @@ def local_scope_notice(query: str, visible: str, *, zh: bool) -> str:
     universal = _UNIVERSAL.search(query)
     if not (universal or _ABSENCE.search(query)):
         return ""
-    for match in _IDENTIFIER.finditer(query):
+    for match in EXPLICIT_IDENTIFIER.finditer(query):
         label = match[0]
         if not re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", visible, re.I):
             if zh:

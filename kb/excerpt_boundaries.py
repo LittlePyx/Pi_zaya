@@ -9,6 +9,7 @@ MAX_PREVIEW = 340
 MAX_PAIRED_PREVIEW = 480
 MAX_BINDING = 900
 ELLIPSIS = " […] "
+EXPLICIT_IDENTIFIER = re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,8}[-‐]?\d{2,10}[A-Za-z]?(?![A-Za-z0-9])")
 # Include punctuation in the source interval. A reference like Fig. 2 does
 # not end the sentence.
 SENTENCE_SPLIT = re.compile(

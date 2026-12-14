@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable
+from decimal import Decimal
 
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, single_page
 from kb.retrieval_source_scope import source_path_key
 
 
@@ -55,3 +57,74 @@ def coordinated_topics(parts: list[str], tokenize: Callable[[str], list[str]]) -
             if len(words) >= 3:
                 topics.append(words)
     return topics[:4]
+
+
+def first_subject_passage(
+    part: str, tokenize: Callable[[str], list[str]], evidence: dict[int, tuple[str, set[str]]],
+    selected: list[int],
+) -> int | None:
+    """Use the best original rank in the same candidate pool as the second subject."""
+    first = _NEXT_OWNER.split(part, maxsplit=1)[0]
+    owner = _OWNER.search(first)
+    if not owner:
+        return None
+    name = set(tokenize(owner[0]))
+    terms = set(tokenize(first[owner.end():])) - name
+    if not name or len(terms) < 2:
+        return None
+    papers = {key for key, overlap in evidence.values() if name <= overlap and terms & overlap}
+    if len(papers) != 1:
+        return None
+    return next((rank for rank, (key, words) in evidence.items()
+                 if rank not in selected and key in papers and len(terms & words) >= 2), None)
+
+
+_RATING = re.compile(r"\b(?:nominal|rated|peak|maximum|up to)\b|标称|额定|最高|峰值", re.I)
+_OPERATION = re.compile(r"\b(?:actual|measured|observed|operat(?:ed|ing)|experiment)\b|实际|实测|运行", re.I)
+_VALUE_UNIT = re.compile(r"(?<![a-zA-Z0-9.,])(\d+(?:,\d{3})*(?:\.\d+)?)\s*([a-zA-Zμµ]+|[%℃])")
+_DEVICE = re.compile(r"(?<![a-zA-Z0-9])[A-Z][A-Z0-9]{1,9}(?![a-zA-Z0-9])")
+_REFERENCES = re.compile(r"(?im)^[ \t]*(?:references|bibliography|参考文献)[ \t]*$")
+
+
+def _rating_subjects(text: str, measures: list[re.Pattern]) -> set[str]:
+    """Both conditions and readings must refer to the same named device in one sentence."""
+    prose = _REFERENCES.split(text, maxsplit=1)[0]
+    for sentence in SENTENCE_SPLIT.split(prose):
+        if len(sentence) > MAX_PREVIEW or BLOCK_BOUNDARY.search(sentence):
+            continue
+        values = [m for m in _VALUE_UNIT.finditer(sentence) if any(p.search(m[0]) for p in measures)]
+        if len(values) != 2:
+            continue
+        a, b = values
+        if a[2] != b[2] or Decimal(a[1].replace(",", "")) == Decimal(b[1].replace(",", "")):
+            continue
+        left, right = sentence[:a.start()], sentence[a.end():b.start()]
+        if ((_RATING.search(left) and _OPERATION.search(right))
+                or (_OPERATION.search(left) and _RATING.search(right))):
+            common = set(_DEVICE.findall(left)) & set(_DEVICE.findall(right))
+            if common:
+                return {label.casefold() for label in common}
+    return set()
+
+
+def paired_setting_slot(
+    words: list[str], measures: list[re.Pattern], evidence: dict[int, tuple[str, set[str]]],
+    hits: list[dict], selected: list[int],
+) -> tuple[int, int] | None:
+    """Use a spare slot before a device description from an already selected paper."""
+    requested = " ".join(words)
+    if not measures or not _RATING.search(requested) or not _OPERATION.search(requested):
+        return None
+    for rank, (paper, terms) in evidence.items():
+        if rank in selected or not single_page(hits[rank].get("meta") or {}):
+            continue
+        shared = terms.intersection(words)
+        eligible = [(pos, evidence[i][1] & shared) for pos, i in enumerate(selected)
+                    if pos and i in evidence and evidence[i][0] == paper]
+        if not eligible:
+            continue
+        subjects = _rating_subjects(str(hits[rank].get("text") or "")[:6000], measures)
+        for pos, overlap in eligible:
+            if subjects & overlap:
+                return pos, rank
+    return None

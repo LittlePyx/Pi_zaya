@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
-from kb.evidence_rank_slots import balance_leaders, coordinated_topics
+from kb.evidence_rank_slots import balance_leaders, coordinated_topics, first_subject_passage, paired_setting_slot
 from kb.excerpt_boundaries import (
-    ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, statement_sources, statement_start,
+    ELLIPSIS, EXPLICIT_IDENTIFIER, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels,
+    statement_sources, statement_start,
 )
 from kb.product_query_policy import candidate_identity, merge_expanded_results, search_hits_with_fallback as _product_search
 from kb.retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
@@ -160,6 +161,7 @@ class _Excerpt:
     whole: bool
     specific: bool
     diagram: bool
+    identifiers: frozenset[str]
 
 
 def _diagram_labels(text: str) -> bool:
@@ -179,7 +181,7 @@ def _prefer_prose(
         return
     for pos in range(1, len(result)):
         current = candidates.get(result[pos][0])
-        if not current or not current.diagram or current.whole:
+        if not current or not current.diagram or current.whole or current.identifiers:
             continue
         shown = {i for i, _ in result}
         peers = [p for i, p in candidates.items() if i in shown and not p.diagram]
@@ -206,6 +208,40 @@ def _prefer_prose(
             result[pos] = (best, hits[best - 1])
 
 
+def _prefer_explicit_phrases(
+    prompt: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, _Excerpt],
+) -> None:
+    """In a library search, a generic third paper can crowd out the requested phrase."""
+    if len({p.source for p in candidates.values()}) < 3:
+        return
+    parts = [_words(part) for part in _parts(prompt)]
+    direct = {w for part in parts for w in part}
+    phrases = {pair for part in parts for pair in zip(part, part[1:])}
+    for pos in range(len(result) - 1, 0, -1):
+        index = result[pos][0]
+        current = candidates.get(index)
+        if not current or current.identifiers or current.pairs or current.whole:
+            continue
+        shown = {i for i, _ in result}
+        rest = [p for i, p in candidates.items() if i in shown and i != index]
+        sources = {p.source for p in rest}
+        if len(sources) < 2 or current.source in sources:
+            continue
+        covered = tuple(max(values) for values in zip(*(p.facets for p in rest)))
+        needed = (direct & current.terms).difference(*(p.terms for p in rest))
+        before = [max(a, b) for a, b in zip(covered, current.facets)]
+        for i, alt in candidates.items():
+            if i >= index or i in shown or alt.source not in sources or alt.diagram or not alt.pairs & phrases:
+                continue
+            if not needed <= alt.terms or any(alt.quote == p.quote for p in rest):
+                continue
+            # No subquestion may lose its best match. At least one must improve.
+            after = [max(a, b) for a, b in zip(covered, alt.facets)]
+            if before != after and all(a <= b for a, b in zip(before, after)):
+                result[pos] = (i, hits[i - 1])
+                break
+
+
 def complementary_excerpts(
     query: str, hits: list[dict], selected: list[tuple[int, dict]],
     *, full_library: bool = False,
@@ -216,6 +252,9 @@ def complementary_excerpts(
     facets = _facets(query)
     if not facets:
         return selected
+    prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0]
+    labels = [re.escape(m[0]) for m in EXPLICIT_IDENTIFIER.finditer(prompt)]
+    identifier = re.compile(r"(?<![a-z0-9])(?:" + "|".join(labels) + r")(?![a-z0-9])", re.I) if labels else None
     relevance = [_score_facets([part]) for part in facets]
     wanted = {word for words, _ in facets for word in words}
     phrases = {p for words, _ in facets for p in zip(words, words[1:])}
@@ -251,6 +290,7 @@ def complementary_excerpts(
             source, quote, wanted.intersection(_words(quote)), pairs,
             max(quality), any(pattern.search(quote) for pattern in (_MEASUREMENT, _RANGE, _ESTIMATE)),
             quality, raw.strip() == body.strip(), specific, _diagram_labels(preview),
+            frozenset(label.casefold() for label in identifier.findall(quote)) if identifier else frozenset(),
         )
 
     # Preserve the lead and work backwards. Other papers can't make a term
@@ -269,6 +309,10 @@ def complementary_excerpts(
         used = {p.quote for p in peers} | {current.quote}
         options = [i for i, p in candidates.items() if i not in shown and p.source == current.source
                    and p.quote not in used]
+        if current.identifiers:
+            # A large numerical overlap is not a substitute for the named dataset.
+            missing = current.identifiers.difference(*(p.identifiers for p in peers))
+            options = [i for i in options if missing <= candidates[i].identifiers]
         if current.specific:
             # Keep numerical evidence unless another measured excerpt from
             # this paper covers the same phrase and improves a subquestion
@@ -307,6 +351,8 @@ def complementary_excerpts(
             result[position] = (replacement, hits[replacement - 1])
     if any(p.diagram for p in candidates.values()):
         _prefer_prose(query, hits, result, candidates, full_library)
+    if full_library:
+        _prefer_explicit_phrases(prompt, hits, result, candidates)
     return result
 
 
@@ -434,15 +480,31 @@ def diversify_evidence(
         support = Counter(i for ranking in rankings for i in ranking[:4])
         shared = [i for i, count in support.most_common() if count > 1 and i not in selected]
         selected.extend(shared[:top_k - len(selected)])
+    for words, _ in facets:
+        if len(selected) >= top_k:
+            break
+        measures = [pattern for kinds, pattern in _MEASURE_TYPES if kinds.intersection(words)]
+        if slot := paired_setting_slot(words, measures, evidence, hits, selected):
+            selected.insert(*slot)
+            break
     # Fill spare slots only. A possessive name on its own is not an answer.
     if len(selected) < top_k:
         prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0].strip()
-        for topic in coordinated_topics(_parts(prompt), _words):
-            phrases = set(zip(topic, topic[1:]))
-            matches = [i for i, _, overlap, pairs, *_ in documents
-                       if i not in selected and topic[0] in overlap and phrases & pairs
-                       and len(overlap.intersection(topic)) >= 3]
-            selected.extend(matches[:min(2, top_k - len(selected))])
+        for part in _parts(prompt):
+            topics = coordinated_topics([part], _words)
+            for topic in topics:
+                if len(selected) >= top_k:
+                    break
+                phrases = set(zip(topic, topic[1:]))
+                match = next((i for i, _, overlap, pairs, *_ in documents
+                              if i not in selected and topic[0] in overlap and phrases & pairs
+                              and len(overlap.intersection(topic)) >= 3), None)
+                if match is not None:
+                    selected.append(match)
+            if topics and len(selected) < top_k:
+                first = first_subject_passage(part, _words, evidence, selected)
+                if first is not None:
+                    selected.append(first)
     return selected + [rank for rank in order if rank not in selected]
 
 
