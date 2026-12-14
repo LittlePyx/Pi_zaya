@@ -68,3 +68,30 @@ def test_reader_accepts_only_the_two_verified_document_layouts(tmp_path, monkeyp
     else:
         with pytest.raises(ValueError, match="source or page"):
             read()
+
+
+def test_ruled_table_audit_never_credits_prose_duplicate_grids_or_transposed_columns():
+    from tools.research_qa.audit_ruled_table_cells import _verify
+
+    marker = "<!-- kb_page: 2 -->\n\n"
+    grid = "| Location | Delay |\n| --- | --- |\n| East | 12 ms |\n| West | 7 ms |\n"
+    printed = [["Location", "Delay"], ["East", "12ms"], ["West", "7ms"]]
+    result = _verify(marker + grid, printed, 2)
+    assert result["cells"] == 6 and result["digits"] == 3
+    for broken in (grid.replace("12 ms", "21 ms"), grid.replace("West | 7 ms", "7 ms | West"),
+                   grid + "\n" + grid, "Location Delay East 12 ms West 7 ms"):
+        with pytest.raises(ValueError, match="cell sequence"):
+            _verify(marker + broken, printed, 2)
+    with pytest.raises(ValueError, match="physical page"):
+        _verify(marker + grid, printed, 3)
+
+
+def test_ruled_table_audit_preserves_an_empty_label_and_checks_the_divider_width():
+    from tools.research_qa.audit_ruled_table_cells import _verify
+
+    grid = "<!-- kb_page: 2 -->\n| Mode | Detail |\n| --- | --- |\n| A | 8 ms |\n|  | at 4 V |\n"
+    printed = [["Mode", "Detail"], ["A", "8ms"], ["", "at4V"]]
+    assert _verify(grid, printed, 2)["cells"] == 5
+    for broken in (grid.replace("|  | at 4 V |", "| at 4 V |  |"), grid.replace("| --- | --- |", "| --- |")):
+        with pytest.raises(ValueError, match="cell sequence"):
+            _verify(broken, printed, 2)
