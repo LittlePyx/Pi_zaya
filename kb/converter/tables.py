@@ -18,6 +18,7 @@ except ImportError:
 
 from .table_header_grid import HeaderGrid, header_grid
 from .table_horizontal_headers import horizontal_header_grids
+from .table_source_lines import simple_ruled_tables, swallows_prose
 from .text_utils import _normalize_text
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _overlap_1d
 
@@ -1444,6 +1445,7 @@ def _extract_tables_by_layout(
 
     # Heuristic: detect captions like "Table 1:" to anchor the table search.
     caption_rects: list[fitz.Rect] = []
+    d = {}
     try:
         d = page_dict if page_dict is not None else page.get_text("dict")
         for b in d.get("blocks", []):
@@ -1488,7 +1490,12 @@ def _extract_tables_by_layout(
         )
 
     candidates: list[tuple[fitz.Rect, str, float]] = []
+    ruled: list[tuple[fitz.Rect, str, float]] = []
     if caption_rects or has_table_hint:
+        for box, cells in simple_ruled_tables(page, d or {}):
+            md = _table_rows_to_markdown(cells)
+            if md:
+                ruled.append((fitz.Rect(box), md, _markdown_table_quality_score(md)))
         for grid in horizontal_header_grids(page):
             rect = fitz.Rect(grid.bbox)
             if not _has_nearby_table_caption(rect) and not has_table_hint:
@@ -1497,6 +1504,10 @@ def _extract_tables_by_layout(
             if md and _is_markdown_table_sane(md, confirmed_header=_has_nearby_table_caption(rect)):
                 # Prefer a verified parent/metric mapping to a text-only guess.
                 candidates.append((rect, md, _markdown_table_quality_score(md) + 1.0))
+    def overlaps_ruled(rect: "fitz.Rect") -> bool:
+        return any(_rect_intersection_area(rect, r) >= 0.5 * min(_rect_area(rect), _rect_area(r))
+                   for r, _, _ in ruled)
+
     kwargs_seq = primary_kwargs
     
     import time
@@ -1523,6 +1534,10 @@ def _extract_tables_by_layout(
                 print(f"      [Table extraction] Strategy {strategy_idx+1} FAILED after {strategy_time:.2f}s: {e}", flush=True)
             continue
         for rect, raw, grid in snapshots:
+            # Text-strategy columns can cut the digits of an aligned source
+            # cell in half. A complete grid has stronger physical evidence.
+            if uses_text_strategy and overlaps_ruled(rect):
+                continue
             md = None
             try:
                 # Retain the original cell values and line breaks below the header.
@@ -1572,10 +1587,13 @@ def _extract_tables_by_layout(
 
     if (not candidates) and use_pdfplumber_fallback and (pdf_path is not None) and has_table_hint:
         for rect, md in _extract_tables_by_pdfplumber(pdf_path, page_index):
+            if overlaps_ruled(rect) or swallows_prose(d or {}, rect, md):
+                continue
             score = _markdown_table_quality_score(md)
             if score > 0.0:
                 candidates.append((rect, md, score))
 
+    candidates.extend(ruled)
     if not candidates:
         return []
 

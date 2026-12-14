@@ -56,6 +56,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "scan_preprocessing.py",
     "table_header_grid.py",
     "table_horizontal_headers.py",
+    "table_source_lines.py",
     "page_table_calibration.py",
     "tables.py",
     "text_utils.py",

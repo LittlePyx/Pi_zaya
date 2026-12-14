@@ -52,15 +52,20 @@ def extract_text_blocks(
     W = float(page.rect.width)
     H = float(page.rect.height)
 
-    # Mask out tables and figures
-    ignore_rects = [r for r, _ in tables] + visual_rects
+    # MuPDF can return a single block for an entire grid and its caption.
+    # Exclude table lines before coalescing, keeping any prose outside the grid.
+    def inside_table(line: dict) -> bool:
+        if not tables or not line.get("bbox"):
+            return False
+        rect = fitz.Rect(line["bbox"])
+        return any(_rect_intersection_area(rect, box) > _rect_area(rect) * 0.5 for box, _ in tables)
 
     for b in raw_blocks:
         bbox = fitz.Rect(b["bbox"])
 
-        # Check overlap with tables/figures
+        # Check overlap with figures
         is_masked = False
-        for ig in ignore_rects:
+        for ig in visual_rects:
             if _rect_intersection_area(bbox, ig) > _rect_area(bbox) * 0.5:
                 is_masked = True
                 break
@@ -133,7 +138,7 @@ def extract_text_blocks(
                 return False
             return float(line_rect.width) <= W * 0.10
 
-        for l in coalesce_baseline_lines(b["lines"]):
+        for l in coalesce_baseline_lines([line for line in b["lines"] if not inside_table(line)]):
             spans = l.get("spans") or []
             parts: list[str] = []
             for s in spans:

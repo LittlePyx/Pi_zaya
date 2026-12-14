@@ -2632,7 +2632,7 @@ def _looks_like_post_intro_section_heading(line: str) -> bool:
 
 def _looks_like_frontmatter_metadata_line(text: str) -> bool:
     st = _normalize_text(text or "").strip()
-    if not st:
+    if not st or (st.startswith("|") and st.endswith("|")):
         return False
     if _looks_like_author_name_line(st, page_index=0, y0=0.0, page_height=1000.0):
         return True

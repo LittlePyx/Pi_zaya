@@ -1,0 +1,129 @@
+"""Source geometry checks for tables whose captions and prose share the same PDF block."""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import fitz
+import pytest
+
+from kb.converter import tables
+from kb.converter.post_processing import postprocess_markdown
+from kb.converter.table_source_lines import simple_ruled_tables, swallows_prose
+
+
+def _line(x, y, text, width=48):
+    return {"bbox": (x, y - 4, x + width, y + 4), "spans": [{"text": text}]}
+
+
+def _page(rules=(70, 84, 124), *, rotation=0):
+    drawings = [{"rect": fitz.Rect(80, y, 340, y)} for y in rules]
+    return SimpleNamespace(rect=fitz.Rect(0, 0, 420, 600), get_drawings=lambda: drawings,
+                           rotation=rotation, has_table_hint=True)
+
+
+def _example():
+    lines = [
+        _line(90, 77, "Domain"), _line(200, 77, "Measurement"),
+        _line(90, 91, "East"), _line(200, 91, "11.74 ms"),
+        _line(90, 103, "West"), _line(200, 103, "10.07 ms"),
+        _line(200, 115, "< 2 ms error"), _line(38, 132, "Table 4: Instrument response", 320),
+        _line(38, 147, "The training data contained records from three years.", 332),
+        _line(38, 160, "The testing data contained only recent results.", 332),
+    ]
+    return {"blocks": [{"lines": lines}]}
+
+
+def test_rectified_cells_keep_their_header_units_and_multiline_data_with_a_blank_label():
+    (rect, rows), = simple_ruled_tables(_page(), _example())
+    assert tuple(rect) == (80, 70, 340, 124)
+    assert rows == [["Domain", "Measurement"], ["East", "11.74 ms"], ["West", "10.07 ms"], ["", "< 2 ms error"]]
+
+
+def test_repeated_rules_have_one_line_of_cells_on_either_side():
+    page = _page((82, 83, 94, 106, 118))
+    lines = [_line(80, 58, "Table 8. Displacements")]
+    for pos, (name, value) in enumerate([("Trial", "Error"), ("A", "1.91"), ("B", "0.99"), ("C", "0.76"), ("D", "0.63")]):
+        y = 76 + pos * 12
+        lines += [_line(90, y, name), _line(230, y, value)]
+    (_, rows), = simple_ruled_tables(page, {"blocks": [{"lines": lines}]})
+    assert rows[-1] == ["D", "0.63"] and len(rows) == 5
+
+
+@pytest.mark.parametrize("change", ["off_grid", "uncaptioned", "incomplete", "untrusted", "rotated", "too_few_lines"])
+def test_ambiguous_physical_columns_do_not_replace_existing_table_detection(change):
+    data = _example()
+    lines = data["blocks"][0]["lines"]
+    page = _page()
+    if change == "off_grid":
+        lines[5] = _line(222, 103, "9.8 ms")
+    elif change == "uncaptioned":
+        lines[7] = _line(38, 132, "Table 4 shows the measurement.", 300)
+    elif change == "incomplete":
+        del lines[5]
+    elif change == "untrusted":
+        lines[0] = _line(90, 77, "<script>")
+    elif change == "rotated":
+        page = _page(rotation=90)
+    else:
+        page = _page((70, 84))
+    assert not simple_ruled_tables(page, data)
+
+
+def test_only_repeated_collapsed_phrases_inside_the_detector_rectangle_are_rejected():
+    rect = fitz.Rect(30, 70, 380, 180)
+    data = _example()
+    bad = "| Thetrainingdatacontained | records |\n| Thetestingdatacontained | only |"
+    assert swallows_prose(data, rect, bad)
+    assert not swallows_prose(data, fitz.Rect(80, 70, 340, 124), bad)
+    assert not swallows_prose(data, rect, bad.splitlines()[0])
+    assert not swallows_prose(data, rect, "| The | training | data | contained |\n| The | testing | data | contained |")
+
+
+def test_fallback_cannot_convert_the_whole_page_to_one_false_grid(tmp_path, monkeypatch):
+    data = _example()
+    wrong = "| Summary | Results |\n| --- | --- |\n| Thetrainingdatacontained | 1 |\n| Thetestingdatacontained | 2 |"
+    monkeypatch.setattr(tables, "_snapshot_page_tables", lambda *a, **kw: [])
+    monkeypatch.setattr(tables, "_extract_tables_by_pdfplumber", lambda *a: [(fitz.Rect(30, 70, 380, 180), wrong)])
+    args = {"pdf_path": tmp_path / "report.pdf", "page_dict": data, "use_pdfplumber_fallback": True}
+    assert not tables._extract_tables_by_layout(_page(()), **args)
+    (rect, grid), = tables._extract_tables_by_layout(_page(), **args)
+    assert rect.y1 == 124 and "| West | 10.07 ms |" in grid and "contained" not in grid
+
+
+@pytest.mark.parametrize("n", [1, 7])
+def test_technical_table_labels_are_not_author_names_in_frontmatter(n):
+    raw = (f"<!-- kb_page: {n} -->\n\n| Parameter | Setting |\n| --- | --- |\n"
+           "| Spectral Filters | 780/10 nm Bandpass, Optical Depth 6+ |\n| Imaging Lens Focal Length | 75 mm |")
+    fixed = postprocess_markdown(postprocess_markdown(raw))
+    assert "| Spectral Filters | 780/10 nm Bandpass, Optical Depth 6+ |" in fixed
+    assert "| Imaging Lens Focal Length | 75 mm |" in fixed
+
+
+def test_one_pdf_block_with_a_table_and_a_caption_preserves_text_outside_the_rules(tmp_path):
+    from kb.converter.config import ConvertConfig
+    from kb.converter.pipeline import PDFConverter
+
+    pdf = tmp_path / "response.pdf"
+    with fitz.open() as doc:
+        p = doc.new_page(width=420, height=600)
+        for y in (70, 82, 106):
+            p.draw_line((80, y), (340, y))
+        for y, label, value in [(80, "Direction", "Delay"), (92, "East", "17.36 ms"), (104, "West", "28.45 ms")]:
+            p.insert_text((90, y), label, fontsize=9)
+            p.insert_text((220, y), value, fontsize=9)
+        p.insert_text((38, 116), "Table 4: Instrument response for trials with fixed exposure.", fontsize=9)
+        p.insert_text((38, 144), "The training data contained records from three years.", fontsize=10)
+        doc.save(pdf)
+    folder = tmp_path / "converted"
+    config = ConvertConfig(
+        pdf_path=pdf, out_dir=folder, translate_zh=False, start_page=0, end_page=-1,
+        skip_existing=False, keep_debug=False, llm=None, speed_mode="no_llm",
+    )
+    PDFConverter(config).convert(str(pdf), str(folder))
+    text = (folder / "output.md").read_text(encoding="utf-8")
+    assert text.count("<!-- kb_page: 1 -->") == 1
+    assert text.count("17.36") == text.count("28.45") == 1
+    assert "| East | 17.36 ms |" in text and "| West | 28.45 ms |" in text
+    assert text.count("Instrument response for trials") == 1
+    assert "training data contained records" in text
