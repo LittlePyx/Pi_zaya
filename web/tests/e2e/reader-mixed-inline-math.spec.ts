@@ -1,5 +1,64 @@
 import { expect, test } from '@playwright/test'
 
+test('a local page quote matches complete inline powers without consuming the KaTeX node', async ({ page }) => {
+  await page.goto('/__message_list_test__?scenario=agent-answer-contract-source-precedence')
+  const result = await page.evaluate(async () => {
+    const { renderMixedInlineMathSource } = await import('/src/testing/readerMixedInlineMathSmoke.tsx')
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const quote = 'Temperature was 10$^{3}$ K and the density was 92 A cm$^{-2}$ under calibration.'
+    const source = 'Before. ' + quote + ' Afterwards.'
+    const root = document.createElement('article')
+    root.innerHTML = '<span data-kb-page-marker="1">p1</span><section></section><span data-kb-page-marker="2">p2</span>'
+    document.body.append(root)
+    const host = root.querySelector('section')!
+    const unmount = renderMixedInlineMathSource(host, source, {
+      block_id: 'page-1', anchor_id: 'p1', kind: 'paragraph', raw_text: source, text: source, line_start: 1, line_end: 1,
+    })
+    for (let i = 0; i < 150 && host.querySelectorAll('.katex').length !== 2; i++) {
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    const formula = host.querySelector<HTMLElement>('.katex')!
+    const before = host.innerHTML
+    const match = (s: string, n = 1) => Boolean(findPagePassage(root, n, s)?.matched)
+    const rejected = [
+      match(quote.replace('^{-2}', '^{2}')), match(quote.replace('$^{3}$', '')),
+      match('Temperature was 10'), match(quote, 2), match(quote.slice(0, quote.indexOf('3') + 1)),
+    ]
+    const found = findPagePassage(root, 1, quote)!
+    const mark = markPagePassage(found)
+    const powers = Array.from(mark?.querySelectorAll('annotation') || [], el => el.textContent)
+    const exact = Array.from(mark?.childNodes || [], child => {
+      if (child instanceof Text) return child.data
+      const tex = (child as Element).querySelector('annotation[encoding="application/x-tex"]')?.textContent
+      return tex ? '$' + tex + '$' : ''
+    }).join('') === quote
+    const replay = match(quote)
+    clearReaderInlineHits(root)
+    const restored = before === host.innerHTML && host.querySelector('.katex') === formula
+    const copy = host.cloneNode(true) as HTMLElement
+    host.after(copy)
+    rejected.push(match(quote))
+    copy.remove()
+    const link = document.createElement('a')
+    link.href = '#'
+    formula.append(link)
+    rejected.push(match(quote))
+    link.remove()
+    const annotation = formula.querySelector('annotation')!
+    const parent = annotation.parentElement!
+    annotation.remove()
+    rejected.push(match(quote))
+    parent.append(annotation)
+    unmount()
+    root.remove()
+    return { exact, powers, replay, restored, rejected }
+  })
+  expect(result).toEqual({
+    exact: true, powers: ['^{3}', '^{-2}'], replay: true, restored: true, rejected: Array(8).fill(false),
+  })
+})
+
 test('mixed source prose with inline mathematics retains its identity and quote target', async ({ page }, testInfo) => {
   await page.goto('/__message_list_test__?scenario=agent-answer-contract-source-precedence')
   const result = await page.evaluate(async () => {

@@ -69,15 +69,37 @@ try {
     const marks = reader.locator('mark.kb-reader-inline-hit')
     await check.poll(() => marks.evaluateAll((items, { text, pageNo }) => {
       const normalize = s => s.replace(/\s+/g, ' ').trim()
-      if (!items.length || normalize(items.map(m => m.textContent).join(' ')) !== normalize(text)) return false
+      const source = []
+      for (const mark of items) {
+        const copy = mark.cloneNode(true)
+        const math = Array.from(mark.querySelectorAll('.katex'))
+        for (const [n, node] of copy.querySelectorAll('.katex').entries()) {
+          // Check the displayed formula and its original TeX. Reading the
+          // combined visual and accessible text would count the math twice.
+          const annotations = node.querySelectorAll('annotation[encoding="application/x-tex"]')
+          const tex = annotations[0]?.textContent
+          const image = math[n]?.querySelector('.katex-html')
+          if (annotations.length !== 1 || !tex || !image?.getClientRects().length
+            || getComputedStyle(image).visibility !== 'visible') return false
+          node.replaceWith('$' + tex + '$')
+        }
+        source.push(copy.textContent)
+      }
+      if (!items.length || normalize(source.join(' ')) !== normalize(text)) return false
       const markers = [...items[0].closest('[data-testid="reader-content"]').querySelectorAll('[data-kb-page-marker]')]
       return items.every(mark => {
         const before = markers.filter(m => m.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING)
         return Number(before.at(-1)?.dataset.kbPageMarker) === pageNo
       })
     }, { text: card.reader_evidence_quote, pageNo: card.page_start })).toBe(true)
+    step = `card ${i + 1} - Markdown page controls`
     const expectedPage = new RegExp(`^P${card.page_start} /`)
-    await check(page.getByTestId('reader-page-indicator')).toHaveText(expectedPage)
+    // The page picker exists only on multi-page documents. Confirm a single
+    // page independently from the physical PDF before accepting that branch.
+    const single = card.page_start === 1 && await reader.locator('[data-kb-page-marker]').count() === 1
+    const picker = page.getByTestId('reader-page-indicator')
+    if (single) await check(picker).toHaveCount(0)
+    else await check(picker).toHaveText(expectedPage)
 
     const pdfStage = phase => { step = `card ${i + 1} - PDF ${phase}` }
     pdfCheck = { expectedPage: card.page_start }
@@ -96,6 +118,7 @@ try {
     pdfStage('source file')
     expect(info.pdf_name === paths.basename(card.source_path, '.md') + '.pdf').toBe(true)
     pdfStage('physical page and highlight match')
+    if (single) expect(info.page_count).toBe(1)
     expect(info.page === card.page_start && info.highlight_matched).toBe(true)
     expect(info.highlight_match_kind).toBe('passage')
     pdfStage('literal highlight query')

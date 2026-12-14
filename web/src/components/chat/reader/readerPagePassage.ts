@@ -10,6 +10,7 @@ interface Line {
   block: HTMLElement
   start: number
   text: string
+  source: string
 }
 
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
@@ -19,6 +20,37 @@ function readable(block: HTMLElement) {
   return !block.closest('[hidden], [aria-hidden="true"]') && block.getClientRects().length > 0
     && getComputedStyle(block).visibility === 'visible'
     && !block.querySelector('p,li,table,[data-kb-page-marker]')
+}
+
+// KaTeX renders a visual tree and a MathML tree. Only the source annotation
+// can be compared with the original TeX, and the entire formula is one unit.
+function inlineMathSource(node: HTMLElement) {
+  if (node.children.length !== 2 || node.closest('.katex-display')
+    || node.querySelector('a,button,input,select,textarea,[tabindex],[contenteditable],[hidden],.katex')) return ''
+  const annotations = node.querySelectorAll(':scope > .katex-mathml > math > semantics > annotation[encoding="application/x-tex"]')
+  const visual = node.querySelector<HTMLElement>(':scope > .katex-html[aria-hidden="true"]')
+  if (annotations.length !== 1 || !visual || !visual.getClientRects().length || getComputedStyle(visual).visibility !== 'visible') return ''
+  const tex = annotations[0].textContent
+  return tex ? '$' + tex + '$' : ''
+}
+
+function inlineSource(node: Node): string {
+  if (node instanceof HTMLElement) {
+    if (node.matches('span.katex')) return inlineMathSource(node) || '\uFFFC'
+    if (node.matches('mark.kb-reader-inline-hit')) return Array.from(node.childNodes, inlineSource).join('')
+  }
+  return node.textContent || ''
+}
+
+function passageText(block: HTMLElement, range?: Range) {
+  if (!block.querySelector('.katex')) return range ? range.toString() : block.textContent || ''
+  return Array.from(block.childNodes, child => {
+    if (range && !range.intersectsNode(child)) return ''
+    const text = inlineSource(child)
+    const start = range?.startContainer === child ? range.startOffset : 0
+    const end = range?.endContainer === child ? range.endOffset : text.length
+    return text.slice(start, end)
+  }).join('')
 }
 
 function adjacent(a: HTMLElement, b: HTMLElement) {
@@ -34,10 +66,10 @@ function adjacent(a: HTMLElement, b: HTMLElement) {
 
 // Convert offsets in whitespace-normalized text to DOM boundaries. Keep
 // whole citation chips intact. Never split or clone interactive elements.
-function boundary(block: HTMLElement, offset: number) {
+function boundary({ block, source }: Line, offset: number) {
   let position = 0
   let raw = -1
-  for (const word of (block.textContent || '').matchAll(/\S+/g)) {
+  for (const word of source.matchAll(/\S+/g)) {
     if (offset <= position + word[0].length) {
       raw = word.index! + offset - position
       break
@@ -46,7 +78,7 @@ function boundary(block: HTMLElement, offset: number) {
   }
   if (raw < 0) return null
   for (const [i, child] of Array.from(block.childNodes).entries()) {
-    const length = child.textContent?.length || 0
+    const length = inlineSource(child).length
     if (raw === 0) return { node: block, offset: i }
     if (raw < length) return child instanceof Text ? { node: child, offset: raw } : null
     raw -= length
@@ -54,12 +86,13 @@ function boundary(block: HTMLElement, offset: number) {
   return raw === 0 ? { node: block, offset: block.childNodes.length } : null
 }
 
-function rangesFor(lines: Line[], start: number, end: number): Range[] {
+function rangesFor(lines: Line[], start: number, end: number, needle: string): Range[] {
   const ranges: Range[] = []
+  const selected: string[] = []
   for (const line of lines) {
     if (line.start >= end || line.start + line.text.length <= start) continue
-    const a = boundary(line.block, Math.max(0, start - line.start))
-    const b = boundary(line.block, Math.min(line.text.length, end - line.start))
+    const a = boundary(line, Math.max(0, start - line.start))
+    const b = boundary(line, Math.min(line.text.length, end - line.start))
     if (!a || !b) return []
     const range = document.createRange()
     range.setStart(a.node, a.offset)
@@ -67,11 +100,18 @@ function rangesFor(lines: Line[], start: number, end: number): Range[] {
     // A text layer can put an entire physical page into one paragraph.
     // An unrelated link elsewhere in that paragraph must not invalidate it.
     for (const el of line.block.querySelectorAll<HTMLElement>('*')) {
-      if (range.intersectsNode(el) && (!el.matches(allowedInline) || !readable(el))) return []
+      if (!range.intersectsNode(el)) continue
+      const formula = el.closest<HTMLElement>('span.katex')
+      if (formula) {
+        if (el === formula && (!readable(formula) || !inlineMathSource(formula))) return []
+        continue
+      }
+      if (!el.matches(allowedInline) || !readable(el)) return []
     }
+    selected.push(passageText(line.block, range))
     ranges.push(range)
   }
-  return ranges
+  return normalize(selected.join(' ')) === needle ? ranges : []
 }
 
 export function findPagePassage(root: HTMLElement, page: number | undefined, quote: string): PagePassage | null {
@@ -90,12 +130,13 @@ export function findPagePassage(root: HTMLElement, page: number | undefined, quo
     if (!(marker.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
     if (next && !(next.compareDocumentPosition(block) & Node.DOCUMENT_POSITION_PRECEDING)) break
     if (!readable(block)) continue
-    const text = normalize(block.textContent || '')
+    const source = passageText(block)
+    const text = normalize(source)
     if (!text) continue
     const run = runs.at(-1)
     const last = run?.at(-1)
-    if (run && last && adjacent(last.block, block)) run.push({ block, text, start: last.start + last.text.length + 1 })
-    else runs.push([{ block, text, start: 0 }])
+    if (run && last && adjacent(last.block, block)) run.push({ block, source, text, start: last.start + last.text.length + 1 })
+    else runs.push([{ block, source, text, start: 0 }])
   }
   let found: PagePassage | null = null
   for (const run of runs) {
@@ -103,8 +144,10 @@ export function findPagePassage(root: HTMLElement, page: number | undefined, quo
     const start = full.indexOf(needle)
     if (start < 0) continue
     if (found || full.lastIndexOf(needle) !== start) return fallback
-    const ranges = rangesFor(run, start, start + needle.length)
-    if (!ranges.length || normalize(ranges.map(r => r.toString()).join(' ')) !== needle) return fallback
+    const end = start + needle.length
+    if (/[A-Za-z0-9]$/.test(needle) && /^\$\s*[\^_]/.test(full.slice(end))) return fallback
+    const ranges = rangesFor(run, start, end, needle)
+    if (!ranges.length) return fallback
     const target = run.find(line => line.start + line.text.length > start)!.block
     found = { target, ranges, matched: true }
   }
