@@ -819,6 +819,7 @@ export const S = {
   chat_missing_basket: 'The selected evidence set is unavailable. Select the basket items again before asking.',
   chat_retry_unavailable: 'The original question or scope could not be verified. Select sources and send again. Your draft is unchanged.',
   chat_retry_image_missing: 'An original image has changed or is unavailable. Check the images and send again.',
+  chat_retry_source_changed: 'An original paper or basket source changed. Check the sources and send again. Your draft is unchanged.',
   chat_retry_mode_changed: 'The original search or external source mode is unavailable. Review settings before retrying or ask again.',
   chat_missing_paper: 'The current paper is unavailable. Reopen the paper or choose another search scope.',
   chat_api_connection_failed: 'Model connection failed: {error}',

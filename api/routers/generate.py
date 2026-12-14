@@ -397,9 +397,10 @@ def start_generation(body: GenerateBody):
     settings = get_settings()
     chat_store = get_chat_store()
     retrying = body.retry_user_msg_id is not None or body.retry_assistant_msg_id is not None
+    expected_digests = None
     if retrying:
         try:
-            original = restore_generation(chat_store, body, resolve_source=_resolve_allowed_paper_guide_source_path)
+            original, expected_digests = restore_generation(chat_store, body)
             body = GenerateBody.model_validate(original)
         except (ValueError, TypeError, KeyError) as exc:
             raise HTTPException(409, "generation_retry_unavailable") from exc
@@ -476,6 +477,7 @@ def start_generation(body: GenerateBody):
     remember_generation(
         user_meta, body, user_store_text, image_attachments, guide=conv_mode == "paper_guide",
         source_path=bound_source_path, source_name=bound_source_name,
+        resolve_source=_resolve_allowed_paper_guide_source_path, expected_digests=expected_digests,
     )
     user_msg_id = chat_store.append_message(
         body.conv_id,

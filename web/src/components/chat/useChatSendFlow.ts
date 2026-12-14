@@ -113,6 +113,7 @@ export function useChatSendFlow({
       const detail = err instanceof Error ? err.message : String(err || '')
       if (detail.includes('selected_basket_unavailable')) message.warning(labels.chat_missing_basket)
       else if (detail.includes('selected_paper_unavailable')) message.warning(labels.chat_missing_paper)
+        else if (detail.includes('generation_retry_source_changed')) message.warning(labels.chat_retry_source_changed)
       else if (/invalid image attachment|generation_retry_image_unavailable/.test(detail)) message.warning(labels.chat_retry_image_missing)
       else if (detail.includes('generation_retry_unavailable')) message.warning(labels.chat_retry_unavailable)
       else message.error(detail || labels.chat_generation_start_failed)

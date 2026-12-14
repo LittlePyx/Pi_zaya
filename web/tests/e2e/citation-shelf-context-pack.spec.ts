@@ -295,6 +295,14 @@ test('timeout retry keeps original basket and leaves the next draft and image un
     name: attachment.name, mimeType: 'image/png', buffer: Buffer.from('test'),
   })
   await expect(page.locator('body')).toContainText(attachment.name)
+  await page.route('**/api/generate', route => route.fulfill({
+    status: 409, json: { detail: 'generation_retry_source_changed' },
+  }), { times: 1 })
+  await retry.click()
+  await expect(page.getByText(/original paper or basket source changed/i)).toBeVisible()
+  await expect(draft).toHaveValue('Different draft, unsent.')
+  await expect(page.locator('body')).toContainText(attachment.name)
+  await expect(retry).toBeEnabled()
   await retry.click()
   const replay = await backend.waitForGenerateCount(2)
   expect(replay).toEqual({ ...original, retry_user_msg_id: 10, retry_assistant_msg_id: 11 })

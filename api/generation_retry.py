@@ -21,14 +21,57 @@ def _fingerprint(text: str, attachments: list, meta: dict, options: dict) -> str
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _source_digest(resolved: str) -> str:
+    """Use only canonical paths returned by the library's allow-list resolver."""
+    digest = hashlib.sha256()
+    with Path(resolved).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def _source_digests(meta: dict, guide_path: str, resolve_source: Callable[[str], str],
+                    expected: dict | None) -> dict[str, str]:
+    # Hash each distinct source once before appending either message. Never guess
+    # an identity for a title-only basket selection or a formerly missing file.
+    sources: dict[str, str] = {}
+    if guide_path:
+        sources[guide_path] = "selected_paper_unavailable"
+    for item in (meta.get("prompt_context") or {}).get("items", []):
+        path = basket_source(item)
+        if path and path in (item.get("sourcePath"), item.get("libraryMatchPath")):
+            sources.setdefault(path, "selected_basket_unavailable")
+        elif expected is not None and meta.get("query_scope") == "basket":
+            raise HTTPException(409, "selected_basket_unavailable")
+    digests: dict[str, str] = {}
+    for source, error in sources.items():
+        try:
+            resolved = guide_path if source == guide_path else resolve_source(source)
+            if not resolved:
+                raise ValueError("missing source")
+            if resolved not in digests:
+                digests[resolved] = _source_digest(resolved)
+        except (HTTPException, OSError, ValueError, RuntimeError) as exc:
+            if expected is not None:
+                raise HTTPException(409, error) from exc
+            # Initial requests may still use a supplied excerpt. A retry must
+            # never silently switch to a later file at the same position.
+            digests[source] = ""
+    if expected is not None and (digests != expected or not all(digests.values())):
+        raise HTTPException(409, "generation_retry_source_changed")
+    return digests
+
+
 def remember_generation(meta: dict, body, text: str, attachments: list, *,
-                        guide: bool, source_path: str, source_name: str) -> None:
+                        guide: bool, source_path: str, source_name: str, resolve_source: Callable[[str], str],
+                        expected_digests: dict | None) -> None:
     # Never serialize model credentials, workspace settings, or a second copy of the excerpts.
     options = {
         "top_k": body.top_k, "temperature": body.temperature, "max_tokens": body.max_tokens,
         "deep_read": body.deep_read, "image_only": not body.prompt.strip(), "paper_guide": guide,
         "source_lock_path": source_path if guide else "", "source_lock_name": source_name if guide else "",
         "preferred_sources": body.preferred_sources,
+        "source_digests": _source_digests(meta, source_path if guide else "", resolve_source, expected_digests),
     }
     meta["_generation_retry"] = {
         "version": 1, "options": options, "digest": _fingerprint(text, attachments, meta, options),
@@ -65,7 +108,7 @@ def verify_retried_images(saved: list[dict], verified: list[dict]) -> None:
             raise invalid
 
 
-def restore_generation(store, request, *, resolve_source: Callable[[str], str]) -> dict:
+def restore_generation(store, request) -> tuple[dict, dict]:
     """Validate the same adjacent pair, including after a reload or deletion."""
     invalid = HTTPException(409, "generation_retry_unavailable")
     uid, aid = request.retry_user_msg_id, request.retry_assistant_msg_id
@@ -87,15 +130,9 @@ def restore_generation(store, request, *, resolve_source: Callable[[str], str]) 
     if options["paper_guide"] and not options["source_lock_path"]:
         raise HTTPException(409, "selected_paper_unavailable")
     context = meta.get("prompt_context") or {}
-    for item in context.get("items", []):
-        path = basket_source(item)
-        if not path or path not in (item.get("sourcePath"), item.get("libraryMatchPath")):
-            continue
-        try:
-            if not resolve_source(path):
-                raise invalid
-        except HTTPException as exc:
-            raise HTTPException(409, "selected_basket_unavailable") from exc
+    digests = options.get("source_digests")
+    if not isinstance(digests, dict):
+        raise invalid
     external = meta.get("external_supplement_mode", "disabled")
     if external != "disabled" and request.external_supplement_mode != external:
         raise invalid
@@ -107,4 +144,4 @@ def restore_generation(store, request, *, resolve_source: Callable[[str], str]) 
         "reasoning_mode": meta.get("reasoning_mode", "fast"),
         **{key: options[key] for key in ("source_lock_path", "source_lock_name", "preferred_sources",
                                          "top_k", "temperature", "max_tokens", "deep_read")},
-    }
+    }, digests

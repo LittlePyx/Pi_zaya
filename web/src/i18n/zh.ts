@@ -820,6 +820,7 @@ export const S = {
   chat_missing_basket: '所选证据集已不可用，请重新勾选文献篮条目后再提问。',
   chat_retry_unavailable: '无法确认原问题和检索范围。请重新选择来源并发送，当前草稿已保留。',
   chat_retry_image_missing: '原图片已变更或无法读取。请核对图片后重新发送。',
+  chat_retry_source_changed: '原论文或文献篮来源已变更。请重新核对来源后发送，当前草稿已保留。',
   chat_retry_mode_changed: '原检索或外部补充方式已停用。请核对设置后再重试，或重新提问。',
   chat_missing_paper: '当前论文还未就绪，请重新打开论文，或手动切换检索范围。',
   chat_api_connection_failed: '模型连接失败：{error}',

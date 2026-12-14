@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import os
 from types import SimpleNamespace
 
 import pytest
@@ -23,11 +24,14 @@ def turn(tmp_path, monkeypatch):
     monkeypatch.setattr(generate, "_gen_has_running_for_conversation", lambda *a, **kw: False)
     monkeypatch.setattr(generate, "_gen_start_task", lambda task: tasks.append(task) or True)
     sources = {"a.md", "b.md"}
+    for name in sources:
+        (tmp_path / name).write_text("Original", encoding="utf-8")
 
     def resolve(path):
-        if path not in sources:
+        name = next((s for s in sources if path in {s, str(tmp_path / s)}), None)
+        if not name:
             raise HTTPException(404, "source missing")
-        return path
+        return str(tmp_path / name)
 
     monkeypatch.setattr(generate, "_resolve_allowed_paper_guide_source_path", resolve)
 
@@ -49,6 +53,7 @@ def test_replay_pins_all_business_fields_and_ignores_new_draft(turn, monkeypatch
     turn.store.update_message_content(pair["retry_assistant_msg_id"], "Model request timed out.")
     public = chat.get_messages_page(turn.id)["messages"][0]["meta"]
     assert "_generation_retry" not in public and "preferred_sources" not in public["generation_retry"]
+    assert "source_digests" not in public["generation_retry"]
     assert public["generation_retry"]["top_k"] == 9
     assert public["prompt_context"]["itemCount"] == 1
     # An old web opt-in cannot turn web search back on after the user turns it off.
@@ -79,6 +84,42 @@ def test_source_rebinding_does_not_redirect_a_turn_and_absent_files_block_it(tur
     with pytest.raises(HTTPException, match="selected_(paper|basket)_unavailable"):
         turn.send(**pair)
     assert len(turn.tasks) == 2 and len(turn.store.get_messages(turn.id)) == 4
+
+
+@pytest.mark.parametrize("source", ["guide", "basket", "matched"])
+def test_retry_rejects_same_size_replacement_at_the_same_path(turn, tmp_path, source):
+    if source == "guide":
+        turn.store.set_conversation_guide(turn.id, mode="paper_guide", bound_source_path="a.md", bound_source_ready=True)
+        pair = turn.send(query_scope="current_paper")
+    else:
+        item = {"title": "Study", "sourcePath": "a.md"}
+        if source == "matched":
+            item.update(sourcePath="b.md", libraryMatchPath="a.md", libraryMatchStatus="exact")
+        pair = turn.send(query_scope="basket", prompt_context={"items": [item]})
+    path = tmp_path / "a.md"
+    stat = path.stat()
+    path.write_text("Replaced", encoding="utf-8")
+    os.utime(path, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+    with pytest.raises(HTTPException, match="generation_retry_source_changed") as error:
+        turn.send(**pair)
+    assert error.value.status_code == 409
+    assert len(turn.tasks) == 1 and len(turn.store.get_messages(turn.id)) == 2
+    path.write_text("Original", encoding="utf-8")
+    turn.send(**pair)
+    assert len(turn.tasks) == 2
+
+
+def test_unresolved_source_at_send_time_cannot_become_a_retry_target(turn):
+    item = {"title": "A", "sourcePath": "a.md"}
+    turn.sources.remove("a.md")
+    pair = turn.send(query_scope="basket", prompt_context={"items": [item]})
+    turn.sources.add("a.md")
+    with pytest.raises(HTTPException, match="generation_retry_source_changed"):
+        turn.send(**pair)
+    pair = turn.send(query_scope="basket", prompt_context={"items": [{"title": "A"}]})
+    with pytest.raises(HTTPException, match="selected_basket_unavailable"):
+        turn.send(**pair)
+    assert len(turn.tasks) == 2
 
 
 def test_original_image_only_turn_rejects_replaced_file(turn, tmp_path):
