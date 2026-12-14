@@ -98,6 +98,18 @@ def test_same_number_does_not_authorize_cross_document_or_unverified_prose(chang
     assert not meta["local_evidence_tables"][0]["prose_anchor"]
 
 
+def test_converter_emphasis_on_label_matches_only_the_same_caption_and_cells():
+    rows = _rows(PAPER.replace("Table 2:", "**Table 2.**"))
+    meta, _ = _reopen(rows)
+    table, = meta["local_evidence_tables"]
+    assert table["caption"] == "Table 2. Detector measurements."
+    assert table["values"] == ["Delta", "3.1", "120"] and table["prose_anchor"]
+
+    def alter(_record, hits):
+        hits[0]["text"] = hits[0]["text"].replace("measurements.", "measurements in seconds.")
+    assert "local_evidence_tables" not in _reopen(rows, corrupt=alter)[0]
+
+
 def test_replay_rejects_altered_headers_notes_numbers_and_hidden_bullets():
     rows = _rows()
     for old, new in [("Latency (ms)", "Latency (s)"), ("include", "exclude"), ("3.1", "5.2")]:

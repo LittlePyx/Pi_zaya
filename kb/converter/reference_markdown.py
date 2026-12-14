@@ -288,6 +288,27 @@ def _should_keep_reference_open_on_blank(
     return False
 
 
+def has_body_before_references(page_text: str) -> bool:
+    """Keep normal block and table rendering on the last page of the main text."""
+    prefix = []
+    for raw in page_text.splitlines():
+        line = _normalize_text(raw).strip()
+        if (_REF_HEADING_RE.fullmatch(line)
+                or re.fullmatch(r"bibliography|references and notes|literature cited", line, re.I)):
+            break
+        if (line and not _looks_like_reference_running_line(line)
+                and not re.fullmatch(r"(?:page\s+)?\d{1,5}(?:\s+of\s+\d+)?", line, re.I)):
+            prefix.append(line)
+    else:
+        return False
+    # Ignore an isolated running title but retain even a short final sentence
+    # or caption. Reference-only normalization discards the entire prefix.
+    return bool(prefix) and (
+        len(prefix) >= 3 or len(" ".join(prefix)) >= 120
+        or any(re.search(r"^(?:table|figure|fig\.?|表|图)\s*\d|[。！？.!?]$|\d\s*[%±]", s, re.I) for s in prefix)
+    )
+
+
 def normalize_references_page_text(page_text: str) -> str:
     lines_out: list[str] = []
     raw_lines = str(page_text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
@@ -335,6 +356,56 @@ def normalize_references_page_text(page_text: str) -> str:
     if saw_heading:
         return "# References\n\n" + "\n".join(lines_out)
     return "\n".join(lines_out)
+
+
+def restore_mixed_reference_tail(markdown: str, page_text: str) -> str:
+    """Recover reference line boundaries after rendering a mixed body page."""
+    headings = list(re.finditer(r"(?im)^[ \t]*(?:#{1,6}[ \t]+)?R[ \t]*eferences[ \t]*$", markdown))
+    source = re.split(r"(?im)^[ \t]*References[ \t]*\r?$", page_text)
+    if len(headings) != 1 or len(source) != 2:
+        return markdown
+    head = headings[0]
+    prefix, rendered = markdown[:head.start()].rstrip(), markdown[head.end():]
+    tail = source[1]
+    # Don't replace figures, other sections, or page boundaries. The normal
+    # renderer is also the safe fallback for ambiguous reading order.
+    if (not prefix or re.search(r"(?m)^[ \t]*(?:#|\||~~~|\x60{3})|!\[|<!--", rendered + "\n" + tail)
+            or any(_REF_SECTION_STOP_RE.match(s.strip()) or _POST_REFERENCE_BODY_SECTION_RE.match(s.strip())
+                   for s in tail.splitlines())):
+        return markdown
+
+    def letters(text: str) -> str:
+        return re.sub(r"[\W_]+", "", text.casefold())
+
+    rendered_key, source_key = letters(rendered), letters(tail)
+    if len(source_key) < 24 or rendered_key[:24] != source_key[:24]:
+        return markdown
+    # The block renderer can join many entries into a single line. Preserve
+    # the physical PDF lines only when the same numbered list starts in both.
+    start = re.compile(r"(?m)^[ \t]*\[(\d{1,4})\][ \t]+")
+    numbers = start.findall(tail)
+    clean = normalize_references_page_text("References\n" + tail)
+    if numbers:
+        if (numbers[:2] != ["1", "2"] or start.findall(clean) != numbers
+                or not re.match(r"^\s*(?:\$\$\s*)?\[1\]\s", rendered)
+                or not re.match(r"^\s*\[1\]\s", tail)):
+            return markdown
+    else:
+        # Unnumbered records need stronger evidence. Restore line breaks
+        # only for the same text in the same order with multiple author leads.
+        entries = clean.partition("\n")[2]
+        clean_key = letters(entries)
+        if (rendered_key not in {source_key, clean_key} or not source_key.startswith(clean_key)
+                or not re.fullmatch(r"\d{0,4}", source_key[len(clean_key):])
+                or len(re.findall(r"\b(?:19|20)\d{2}\b", tail)) < 2
+                or sum(_line_looks_like_author_year_entry_start(s) for s in tail.splitlines()) < 2):
+            return markdown
+        # A single author or a record continuing onto the next page can be
+        # skipped by the author/year formatter. Keep the original blocks then.
+        formatted = _format_author_year_references_block(list(enumerate(entries.splitlines())))
+        if letters(" ".join(formatted)) != clean_key:
+            return markdown
+    return prefix + "\n\n" + clean
 
 
 def fix_references_format(md: str) -> str:

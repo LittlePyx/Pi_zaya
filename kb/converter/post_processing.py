@@ -2322,12 +2322,17 @@ def _strip_frontmatter_metadata_lines(md: str) -> str:
     out: list[str] = []
     for idx, line in enumerate(lines):
         st = line.strip()
-        if idx < 30 and re.match(r"^#{1,6}\s+", st) and _looks_like_real_section_heading(st):
+        # A selected page may start in the middle of a paper. Its first 30
+        # lines can already include numbered authors, years and identifiers.
+        if idx >= 30 or _is_references_heading_line(st):
+            out.extend(lines[idx:])
+            break
+        if re.match(r"^#{1,6}\s+", st) and _looks_like_real_section_heading(st):
             out.append(line)
             continue
-        if idx < 30 and _looks_like_frontmatter_metadata_line(st) and not _looks_like_substantial_body_paragraph(st):
+        if _looks_like_frontmatter_metadata_line(st) and not _looks_like_substantial_body_paragraph(st):
             continue
-        if idx < 30 and st == "---":
+        if st == "---":
             continue
         out.append(line)
     return "\n".join(out)

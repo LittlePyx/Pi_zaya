@@ -1,16 +1,18 @@
 """Reproduce one public, duplicate-label table lookup and both real reader journeys.
 
-Use the frozen PDF text layer, replacing the flattened grid on page 10 with
-the local layout extractor's Markdown. No hand-edited cells or answer strings
-are added to the index. This is not a whole-converter quality measurement.
+By default, isolate the table extractor on the frozen PDF text layer.
+With --full-conversion, index the local converter's entire unedited output
+and verify the physical page, original cells and exception in the discussion.
 """
 from __future__ import annotations
 
 import argparse
 import json
 import os
+import re
 import shutil
 import sys
+from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -22,7 +24,7 @@ if str(ROOT) not in sys.path:
 from tools.research_qa import audit_default_local_turns as offline
 
 
-def _fixture(pdf: Path) -> str:
+def _fixture(pdf: Path, *, convert_into: Path | None = None) -> str:
     import fitz
 
     from kb.converter.tables import _extract_tables_by_layout
@@ -37,12 +39,34 @@ def _fixture(pdf: Path) -> str:
                     for v in line.strip().strip("|").split("|"))
     if " ".join(flat.split()) != blocks[1]:
         raise ValueError("Extracted cells differ from the page text")
+    if convert_into is not None:
+        from kb.converter.config import ConvertConfig
+        from kb.converter.pipeline import PDFConverter
+
+        config = ConvertConfig(
+            pdf_path=pdf, out_dir=convert_into, translate_zh=False, start_page=0, end_page=-1,
+            skip_existing=False, keep_debug=False, llm=None, speed_mode="no_llm",
+        )
+        with redirect_stdout(sys.stderr):
+            PDFConverter(config).convert(str(pdf), str(convert_into))
+        text = (convert_into / "output.md").read_text(encoding="utf-8")
+        pieces = re.split(r"<!-- kb_page: (\d+) -->", text)
+        if list(map(int, pieces[1::2])) != list(range(1, len(pages) + 1)):
+            raise ValueError("Missing, out-of-order or repeated physical page marker")
+        converted = pieces[2::2]
+        if grid.strip() not in converted[9] or any(
+            "WSJ 23 F1" in body or "Transformer (4 layers)" in body for i, body in enumerate(converted) if i != 9
+        ):
+            raise ValueError("The physical table moved, changed cells or leaked onto a different page")
+        if not re.search(r"with the exception of[\s\S]+?^#+ References\s*$", converted[9], re.M):
+            raise ValueError("Results and references must survive together on page 10")
+        return text
     blocks[1] = grid.strip()
     pages[9] = "\n\n".join(blocks)
     return "\n\n".join(f"<!-- kb_page: {i} -->\n\n{text}" for i, text in enumerate(pages, 1))
 
 
-def _audit(root: Path, source: Path) -> dict:
+def _audit(root: Path, source: Path, *, full_conversion: bool = False) -> dict:
     from fastapi.testclient import TestClient
 
     from api.main import app
@@ -56,7 +80,10 @@ def _audit(root: Path, source: Path) -> dict:
         raise ValueError("Expected the temporary profile")
     for folder in (db, md.parent, pdf.parent):
         folder.mkdir(exist_ok=True)
-    content = _fixture(source)
+    output = root / "converted" if full_conversion else None
+    content = _fixture(source, convert_into=output)
+    if output and (output / "assets").is_dir():
+        shutil.copytree(output / "assets", md.parent / "assets")
     md.write_text(content, encoding="utf-8")
     shutil.copyfile(source, pdf)
     rows = chunk_markdown(content, str(md))
@@ -94,12 +121,13 @@ def _audit(root: Path, source: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("pdf", type=Path, help="Frozen 1706.03762.pdf from the reading collection")
+    parser.add_argument("--full-conversion", action="store_true", help="Run the local no-LLM converter on all pages")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pi-zaya-table-") as name:
         root = Path(name).resolve()
         with patch.dict(os.environ, offline._environment(root), clear=True), offline._local_network():
             with patch("dotenv.load_dotenv", return_value=False):
-                result = _audit(root, args.pdf.resolve(strict=True))
+                result = _audit(root, args.pdf.resolve(strict=True), full_conversion=args.full_conversion)
     print(json.dumps(result))
 
 

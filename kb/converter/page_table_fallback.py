@@ -10,7 +10,7 @@ except ImportError:
     fitz = None
 
 from .geometry_utils import _rect_area, _rect_intersection_area, _overlap_1d
-from .tables import _page_maybe_has_table_from_dict
+from .tables import _PYMUPDF_TABLE_FINDER_LOCK, _page_maybe_has_table_from_dict
 from .text_utils import _normalize_text
 
 
@@ -88,15 +88,16 @@ def detect_table_rects_for_fallback(
     candidates: list[tuple["fitz.Rect", float]] = []
     for kwargs in kwargs_seq:
         try:
-            table_finder = page.find_tables(**kwargs)
+            # Even a bbox-only call resets the native table extraction state.
+            with _PYMUPDF_TABLE_FINDER_LOCK:
+                table_finder = page.find_tables(**kwargs)
+                tables = getattr(table_finder, "tables", table_finder)
+                boxes = [getattr(t, "bbox", None) for t in tables or ()]
         except Exception:
             continue
-        tables = getattr(table_finder, "tables", table_finder)
-        if not tables:
-            continue
-        for tb in tables:
+        for box in boxes:
             try:
-                rect = fitz.Rect(getattr(tb, "bbox", None))
+                rect = fitz.Rect(box)
             except Exception:
                 continue
             if rect.width <= 0 or rect.height <= 0:

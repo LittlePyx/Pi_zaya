@@ -17,7 +17,7 @@ from .heuristics import _page_has_references_heading, _page_looks_like_reference
 from .layout_analysis import _collect_visual_rects, detect_body_font_size, page_has_full_page_image_layer
 from .page_figure_metadata import infer_visual_rects_from_caption_candidates
 from .tables import _extract_tables_by_layout, _page_maybe_has_table_from_dict
-from .reference_markdown import normalize_references_page_text
+from .reference_markdown import has_body_before_references, normalize_references_page_text, restore_mixed_reference_tail
 from .pipeline_render_markdown import render_blocks_to_markdown
 
 
@@ -186,6 +186,8 @@ def prepare_page_render_input(
         page_text=page_text,
         page_dict=page_dict,
     ) or _page_looks_like_references_content(page, page_text=page_text)
+    reference_page_text = page_text if is_references_page else ""
+    is_references_page = is_references_page and not has_body_before_references(page_text)
     print(f"  [Page {page_index+1}] Step 2 (refs check): {time.time()-step_start:.2f}s", flush=True)
 
     # 3. Extract specific rects (excluding header/footer regions)
@@ -384,7 +386,7 @@ def prepare_page_render_input(
     prepared = {
         "blocks": blocks,
         "is_references_page": bool(is_references_page),
-        "reference_page_text": (page_text if bool(is_references_page) else ""),
+        "reference_page_text": reference_page_text,
         "image_names": image_names,
         "figure_meta_by_asset": figure_meta_by_asset,
         "pdf_path": str(pdf_path),
@@ -433,6 +435,8 @@ def render_prepared_page(
                 page_index,
                 **render_kwargs,
             )
+        if result and reference_page_text:
+            result = restore_mixed_reference_tail(result, reference_page_text)
     image_names = [str(x).strip() for x in list(prepared.get("image_names") or []) if str(x).strip()]
     figure_meta_by_asset = prepared.get("figure_meta_by_asset") if isinstance(prepared.get("figure_meta_by_asset"), dict) else None
     pdf_path_raw = str(prepared.get("pdf_path") or "").strip()

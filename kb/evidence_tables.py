@@ -11,7 +11,9 @@ from kb.table_index import _is_separator_row, _split_markdown_row
 
 _TABLE = re.compile(r"(?<![A-Za-z])(?:table|tab\.?)\s*(S?\d{1,3})(?![A-Za-z0-9]|\.\d)"
                     r"|表\s*(S?\d{1,3})(?![A-Za-z0-9]|\.\d)", re.I)
-_CAPTION = re.compile(r"^\s*(?:\*{1,2})?(?:table|tab\.?|表)\s*S?\d{1,3}\s*(?:[.:：。]|[-–—])", re.I)
+_CAPTION_LABEL = r"(?:table|tab\.?|表)\s*S?\d{1,3}\s*[.:：。–—-]"
+_CAPTION = re.compile(r"^\s*(?:\*{1,2})?" + _CAPTION_LABEL, re.I)
+_EMPHASIZED_LABEL = re.compile(r"^(\*{1,2})(" + _CAPTION_LABEL + r")\1(?=\s|$)", re.I)
 _JOINT = re.compile(r"正文|文中|表注|原文|说明|解释|解读|核对|对照|讨论|"
                     r"\b(?:text|prose|explain\w*|explanation\w*|discuss\w*|caption|footnotes?|notes?|interpret\w*)\b", re.I)
 _NOTE = re.compile(r"^(?:\*{0,2})(?:notes?\b|footnote\b|表注|注)[\s.:：]|^[†‡*]\s+", re.I)
@@ -91,7 +93,9 @@ def table_rows(text: str, label: str) -> list[TableRow]:
         captions = [j for j in (i - 1, end) if 0 <= j < len(lines) and _CAPTION.match(lines[j])]
         if len(captions) != 1 or _labels(lines[captions[0]]) != {label}:
             continue
-        caption = lines[captions[0]]
+        # The converter emphasizes the label, while source blocks store it
+        # as plain text. Leave the rest of the caption and every cell intact.
+        caption = _EMPHASIZED_LABEL.sub(r"\2", lines[captions[0]])
         rows = lines[i + 2:end]
         if found or len(caption) > 420 or not rows or any(
             len(_split_markdown_row(r)) != count or re.search(r"<br\b|<!--|<table\b", r, re.I) for r in rows

@@ -1337,16 +1337,9 @@ def _table_rows_to_markdown(rows_raw) -> Optional[str]:
 
 
 def _markdown_table_quality_score(md: str) -> float:
-    lines = [ln.strip() for ln in (md or "").splitlines() if ln.strip()]
-    if len(lines) < 3:
-        return 0.0
-    width = max(0, lines[0].count("|") - 1)
-    body_rows = max(0, len(lines) - 2)
-    non_empty_cells = 0
-    for ln in lines:
-        parts = [p.strip() for p in ln.strip("|").split("|")]
-        non_empty_cells += sum(1 for p in parts if p and p != "---")
-    return float(width * body_rows) + float(non_empty_cells) * 0.08
+    from kb.converter.tables import _markdown_table_quality_score as score_table
+
+    return score_table(md)
 
 
 def _is_markdown_table_sane(md: str) -> bool:
@@ -1582,34 +1575,21 @@ def _extract_tables_by_layout(
         )
 
     candidates: list[tuple[fitz.Rect, str, float]] = []
+    from kb.converter.tables import _snapshot_page_tables
+
     kwargs_seq = primary_kwargs
     for kwargs in kwargs_seq:
         uses_text_strategy = ("text" in str(kwargs.get("vertical_strategy", "")).lower()) or (
             "text" in str(kwargs.get("horizontal_strategy", "")).lower()
         )
         try:
-            table_finder = page.find_tables(**kwargs)
+            snapshots = _snapshot_page_tables(page, kwargs, page_w=page_w, page_h=page_h)
         except Exception:
             continue
-        tables = getattr(table_finder, "tables", table_finder)
-        if not tables:
-            continue
-
-        for tb in tables:
-            try:
-                rect = fitz.Rect(getattr(tb, "bbox", None))
-            except Exception:
-                continue
-            if _rect_area(rect) < page_area * 0.0035:
-                continue
-            if float(rect.width) < page_w * 0.12 or float(rect.height) < page_h * 0.04:
-                continue
-            if _rect_area(rect) > page_area * 0.55:
-                continue
-
+        for rect, raw, _ in snapshots:
             md = None
             try:
-                md = _table_rows_to_markdown(tb.extract())
+                md = _table_rows_to_markdown(raw) if raw else None
             except Exception:
                 md = None
             if not md:

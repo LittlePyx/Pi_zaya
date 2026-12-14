@@ -16,17 +16,41 @@ try:
 except ImportError:
     pdfplumber = None
 
-from .table_header_grid import header_grid
+from .table_header_grid import HeaderGrid, header_grid
 from .table_horizontal_headers import horizontal_header_grids
 from .text_utils import _normalize_text
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _overlap_1d
 
 
-# PyMuPDF's table finder uses shared native state and can fail with
-# ``not a textpage of this page`` when invoked concurrently, even when each
-# worker owns a separate document. Keep only the native finder call serialized;
-# the rest of page preparation and table rendering remains parallel.
+# PyMuPDF's find_tables resets module-level CHARS. A later Table.extract()
+# reads that same buffer, even on a page from a different document.
 _PYMUPDF_TABLE_FINDER_LOCK = threading.Lock()
+
+
+def _snapshot_page_tables(
+    page, kwargs: dict, *, page_w: float, page_h: float,
+) -> list[tuple["fitz.Rect", list | None, HeaderGrid | None]]:
+    """Detach cells and spans before another page can change the finder's character buffer."""
+    page_area = max(1.0, page_w * page_h)
+    snapshots = []
+    with _PYMUPDF_TABLE_FINDER_LOCK:
+        finder = page.find_tables(**kwargs)
+        for table in getattr(finder, "tables", finder) or ():
+            try:
+                rect = fitz.Rect(table.bbox)
+            except Exception:
+                continue
+            if not page_area * 0.0035 <= _rect_area(rect) <= page_area * 0.55:
+                continue
+            if rect.width < page_w * 0.12 or rect.height < page_h * 0.04:
+                continue
+            try:
+                raw = table.extract()
+                grid = header_grid(table, raw) if raw else None
+            except Exception:
+                raw, grid = None, None  # The caller can still read this page's clip.
+            snapshots.append((rect, raw, grid))
+    return snapshots
 
 
 def _ensure_pdfplumber_module():
@@ -106,13 +130,18 @@ def _markdown_table_quality_score(md: str) -> float:
     lines = [ln.strip() for ln in (md or "").splitlines() if ln.strip()]
     if len(lines) < 3:
         return 0.0
-    width = max(0, lines[0].count("|") - 1)
-    body_rows = max(0, len(lines) - 2)
-    non_empty_cells = 0
-    for ln in lines:
-        parts = [p.strip() for p in ln.strip("|").split("|")]
-        non_empty_cells += sum(1 for p in parts if p and p != "---")
-    return float(width * body_rows) + float(non_empty_cells) * 0.08
+    header, _, *body = [[c.strip() for c in line[1:-1].split("|")] for line in lines]
+    if any(len(row) != len(header) for row in body):
+        return 0.0
+    # Text-based detection can split "Rate (Hz)" into "Rate (Hz" and ")".
+    # Do not reward that extra column over a complete grid in the same place.
+    damaged = {i for i, column in enumerate(zip(*body)) if not any(column)}
+    label = "".join(header)
+    for left, right in (("(", ")"), ("[", "]"), ("（", "）")):
+        if left in label and label.count(left) == label.count(right):
+            damaged.update(i for i, cell in enumerate(header) if cell.count(left) != cell.count(right))
+    non_empty = sum(bool(c) for row in [header, *body] for c in row)
+    return (len(header) - len(damaged)) * len(body) + non_empty * 0.08
 
 
 def _is_markdown_table_sane(md: str, *, confirmed_header: bool = False) -> bool:
@@ -1484,8 +1513,7 @@ def _extract_tables_by_layout(
         )
         strategy_start = time.time()
         try:
-            with _PYMUPDF_TABLE_FINDER_LOCK:
-                table_finder = page.find_tables(**kwargs)
+            snapshots = _snapshot_page_tables(page, kwargs, page_w=page_w, page_h=page_h)
             strategy_time = time.time() - strategy_start
             if strategy_time > 1.0:
                 print(f"      [Table extraction] Strategy {strategy_idx+1} ({kwargs.get('vertical_strategy', '?')}/{kwargs.get('horizontal_strategy', '?')}): {strategy_time:.2f}s (SLOW!)", flush=True)
@@ -1494,30 +1522,12 @@ def _extract_tables_by_layout(
             if strategy_time > 0.5:
                 print(f"      [Table extraction] Strategy {strategy_idx+1} FAILED after {strategy_time:.2f}s: {e}", flush=True)
             continue
-        tables = getattr(table_finder, "tables", table_finder)
-        if not tables:
-            continue
-
-        for tb in tables:
-            try:
-                rect = fitz.Rect(getattr(tb, "bbox", None))
-            except Exception:
-                continue
-            if _rect_area(rect) < page_area * 0.0035:
-                continue
-            if float(rect.width) < page_w * 0.12 or float(rect.height) < page_h * 0.04:
-                continue
-            if _rect_area(rect) > page_area * 0.55:
-                continue
-
+        for rect, raw, grid in snapshots:
             md = None
-            grid = None
             try:
-                raw = tb.extract()
-                grid = header_grid(tb, raw)
                 # Retain the original cell values and line breaks below the header.
                 rows = [grid.columns, *raw[grid.depth:]] if grid else raw
-                md = _table_rows_to_markdown(rows)
+                md = _table_rows_to_markdown(rows) if rows else None
             except Exception:
                 md = None
             if not md:

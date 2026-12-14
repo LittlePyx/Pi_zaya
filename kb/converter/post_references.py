@@ -8,9 +8,23 @@ from .reference_markdown import (
     _is_plausible_reference_number,
     _is_year_backref_continuation_line,
     _join_reference_fragments,
+    _looks_like_author_list_prefix,
     _reference_lines_look_author_year,
     _strip_reference_backref_suffix,
 )
+
+
+def _after_author_year(text: str) -> int:
+    """Skip the leading year in numbered 'Authors. Year. Title. Venue.' citations."""
+    match = re.match(r"^\[\d{1,4}\]\s+([^\d;:?!]{3,360}?\.)\s+(?:19|20)\d{2}\.\s+(?=[A-Z])", text)
+    if not match:
+        return 0
+    names = match[1]
+    if (_looks_like_author_list_prefix(names) or re.search(r"\bet al\.$", names)
+            or re.fullmatch(r"(?:[A-Z][\w'’.-]*\s+){1,3}[A-Z][\w'’-]+\.", names)):
+        return match.end()
+    return 0
+
 
 def _is_references_heading_line(text: str) -> bool:
     st = (text or "").strip()
@@ -527,18 +541,19 @@ def _format_references(md: str) -> str:
         # Find a likely citation terminus (year, volume, page/article id).
         end = -1
         first_start = None
+        start_at = _after_author_year(s)
         end_pats = [
             r"\bhttps?://\S+,\s*(?:19|20)\d{2}\.",
             r"\bwww\.[^\s,]+,\s*(?:19|20)\d{2}\.",
             r"\b(?:19|20)\d{2}\s*,\s*\d+\s*,\s*[A-Za-z]?\d+[A-Za-z0-9\-]*\s*\.",
             r"\b(?:19|20)\d{2}\s*,\s*\d+\s*,\s*[A-Za-z]?\d+[A-Za-z0-9\-]*\b",
             r"\b(?:19|20)\d{2}\s*,\s*\d+\s*\.",
-            r"\b(?:19|20)\d{2}\.",
+            r"\b(?:19|20)\d{2}\.(?!\d)",
             r"\b\d+\s*\(\s*\d+\s*\)\s*,\s*[A-Za-z]?\d+[A-Za-z0-9\-]*\s*\\?\s*\(\s*(?:19|20)\d{2}\s*\)",
             r"\b\d+\s*\(\s*\d+\s*\)\s*,\s*[A-Za-z]?\d+[A-Za-z0-9\-]*\s*\(\s*(?:19|20)\d{2}\s*\)",
         ]
         for pat in end_pats:
-            for m in re.finditer(pat, s):
+            for m in re.compile(pat).finditer(s, start_at):
                 st = int(m.start())
                 ed = int(m.end())
                 if first_start is None or st < first_start:
@@ -622,7 +637,7 @@ def _format_references(md: str) -> str:
 
         # If no robust terminus was matched, use year-anchor fallback on very long entries.
         if cut_pos is None and end < 0 and len(s) >= 320:
-            ym = re.search(r"\(\s*(?:19|20)\d{2}\s*\)|\b(?:19|20)\d{2}\b", s)
+            ym = re.compile(r"\(\s*(?:19|20)\d{2}\s*\)|\b(?:19|20)\d{2}\b").search(s, start_at)
             if ym:
                 tail2 = s[ym.end() :].strip()
                 if len(tail2) >= 120 and not tail_keep.match(tail2):
