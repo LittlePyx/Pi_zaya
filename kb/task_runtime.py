@@ -4522,9 +4522,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         prompt = str(task.get("prompt") or "").strip()
         selected_research_context = task.get("selected_research_context") if isinstance(task.get("selected_research_context"), dict) else {}
         selected_research_context_items = _selected_research_context_items(selected_research_context)
-        selected_context_refs_source_paths = _selected_research_context_source_paths(
-            selected_research_context_items,
-        )
+        selected_context_refs_source_paths = _selected_research_context_source_paths(selected_research_context_items)
         selected_context_refs_guarded = bool(selected_context_refs_source_paths)
         selected_research_context_block = _format_selected_research_context_block(selected_research_context)
         selected_research_context_evidence_hits: list[dict] = []
@@ -4577,9 +4575,7 @@ def _gen_worker(session_id: str, task_id: str) -> None:
         )
         paper_guide_source_scoped = bool(paper_guide_mode and effective_query_scope == "current_paper")
         paper_guide_prompt_family = (
-            _paper_guide_prompt_family(prompt, intent=answer_intent)
-            if paper_guide_source_scoped
-            else ""
+            _paper_guide_prompt_family(prompt, intent=answer_intent) if paper_guide_source_scoped else ""
         )
         paper_guide_exact_preflight: dict = {}
         exact_preflight_elapsed_s = 0.0
@@ -6229,9 +6225,13 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                         "evidence_sources": _trace_summarize_hits(list(selected_research_context_evidence_hits or []), limit=6),
                     },
                 )
-        if not answer_audit_requested:
-            allowed = [p for p in [str((h.get("meta") or {}).get("source_path") or "") for h in (answer_hits or []) if isinstance(h, dict)] if p] if (paper_guide_source_scoped or conversational_exact_source_hint) else (_selected_research_context_source_paths(selected_research_context_items) if selected_research_context_items else None)
-            answer_hits = supplement_hits(answer_hits, db_dir, allowed, allow_scoped_companion=bool(paper_guide_source_scoped or conversational_exact_source_hint or selected_research_context_items))
+        if not answer_audit_requested and requested_query_scope != "current_paper" and not (paper_guide_source_scoped or conversational_exact_source_hint):
+            restrict_to_selection = bool(selected_research_context_items) or requested_query_scope == "basket"
+            answer_hits = supplement_hits(
+                answer_hits, db_dir,
+                selection=selected_research_context_items if restrict_to_selection else None,
+                library_db_path=getattr(settings_obj, "library_db_path", None),
+            )
             answer_hit_limit = max(answer_hit_limit, len(answer_hits))
         if answer_audit_requested and answer_audit_source_hints:
             audit_candidates = list(answer_audit_reference_hits or []) + list(hits_raw or [])
@@ -6266,10 +6266,10 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                 intent=answer_intent,
                 explicit_hint=(answer_output_mode_hint or answer_mode_hint),
             )
-        locked_source_candidates = list(answer_seed or answer_hits)
+        locked_source_candidates = list(answer_hits) if any((h.get("meta") or {}).get("supplementary_link") for h in answer_hits) else list(answer_seed or answer_hits)
         if effective_query_scope == "basket" and selected_research_context_evidence_hits:
             locked_source_candidates = [*selected_research_context_evidence_hits, *locked_source_candidates]
-        locked_citation_source = None if any((h.get("meta") or {}).get("supplementary_link") for h in (answer_hits or []) if isinstance(h, dict)) else _pick_locked_citation_source(locked_source_candidates)
+        locked_citation_source = _pick_locked_citation_source(locked_source_candidates)
         answer_hits = _ensure_locked_source_in_answer_hits(
             answer_hits,
             source_rec=locked_citation_source,

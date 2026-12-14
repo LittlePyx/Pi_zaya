@@ -1194,10 +1194,11 @@ def _answer_quality_gate(
     agent_notes: dict[str, Any] | None = None,
     answer_mode: str = "",
     raw_answer: str = "",
+    db_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     clean = clean_assistant_answer_presentation_text(answer).strip()
     raw = str(raw_answer if raw_answer else answer or "")
-    verification = _verify_answer_citations(clean, hits, answer_mode=answer_mode)
+    verification = _verify_answer_citations(clean, hits, answer_mode=answer_mode, db_dir=db_dir)
     hard_reasons: list[str] = []
     warnings: list[str] = []
     if raw.strip() and raw.strip() != clean:
@@ -1284,6 +1285,7 @@ def _repair_answer_once(
         repair_query,
         list(history or []),
         list(hits or []),
+        db_dir=getattr(settings, "db_dir", None),
         answer_contract=_answer_contract(agent_notes),
     )
     repaired = DeepSeekChat(settings).chat(
@@ -1333,7 +1335,8 @@ def _finalize_grounded_answer(
     clean = raw_clean
     if answer_mode == "hybrid_local_external":
         clean = _prepend_hybrid_notice(clean, query, web_used=web_used)
-    gate = _answer_quality_gate(clean, hits, agent_notes=agent_notes, answer_mode=answer_mode, raw_answer=clean)
+    db_dir = getattr(settings, "db_dir", None)
+    gate = _answer_quality_gate(clean, hits, agent_notes=agent_notes, answer_mode=answer_mode, raw_answer=clean, db_dir=db_dir)
     if debug_removed:
         gate["warnings"] = list(dict.fromkeys(list(gate.get("warnings") or []) + ["trace_debug_removed"]))
     if gate["ok"]:
@@ -1368,7 +1371,7 @@ def _finalize_grounded_answer(
     if repaired:
         if answer_mode == "hybrid_local_external":
             repaired = _prepend_hybrid_notice(repaired, query, web_used=web_used)
-        repaired_gate = _answer_quality_gate(repaired, hits, agent_notes=agent_notes, answer_mode=answer_mode, raw_answer=repaired)
+        repaired_gate = _answer_quality_gate(repaired, hits, agent_notes=agent_notes, answer_mode=answer_mode, raw_answer=repaired, db_dir=db_dir)
         if repaired_gate["ok"]:
             return {
                 "answer": repaired_gate["answer"],
@@ -1542,6 +1545,7 @@ def generate_grounded_answer(
                 answer_query,
                 list(history or []),
                 list(hits or []),
+                db_dir=getattr(settings, "db_dir", None),
                 answer_contract=_answer_contract(agent_notes),
             )
             web_generation = _verified_web_generation(
@@ -1625,6 +1629,7 @@ def generate_grounded_answer(
             answer_query,
             list(history or []),
             list(hits or []),
+            db_dir=getattr(settings, "db_dir", None),
             answer_contract=_answer_contract(agent_notes),
         )
         answer = DeepSeekChat(settings).chat(
@@ -1683,8 +1688,8 @@ def generate_grounded_answer(
         }
 
 
-def verify_answer_citations(answer: str, hits: list[dict[str, Any]], *, answer_mode: str = "") -> dict[str, Any]:
-    verification = _verify_answer_citations(answer, hits, answer_mode=answer_mode)
+def verify_answer_citations(answer: str, hits: list[dict[str, Any]], *, answer_mode: str = "", db_dir: Path | str | None = None) -> dict[str, Any]:
+    verification = _verify_answer_citations(answer, hits, answer_mode=answer_mode, db_dir=db_dir)
     return {
         "verification": verification.to_dict(),
         "observation": (

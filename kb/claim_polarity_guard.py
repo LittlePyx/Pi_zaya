@@ -1,11 +1,11 @@
 from __future__ import annotations
 
 import re
-from functools import lru_cache
 from dataclasses import dataclass
-
-
+from functools import lru_cache
 from pathlib import Path
+
+from kb.claim_subject import subject_compatible
 
 _WORD = re.compile(r"[a-z]+(?:-[a-z]+)?", re.I)
 _BREAK = re.compile(r"[,;，。！？\n]|(?<!\d)[.!?](?!\d)|\b(?:while|whereas|but)\b", re.I)
@@ -77,7 +77,7 @@ def _action_surface(text: str, extra_pairs: tuple[tuple[str, str], ...] = ()) ->
     value = text.lower()
     for source, target in extra_pairs:
         if source.isascii() and source.isalnum():
-            value = re.sub(rf"(?<![a-z0-9]){re.escape(source)}(?![a-z0-9])", f" {target} ", value)
+            value = re.sub(rf"(?<![a-z0-9]){re.escape(source)}(?![a-z0-9])", lambda _: f" {target} ", value)
         else:
             value = value.replace(source, f" {target} ")
     for source, target in _ZH_ALIASES:
@@ -143,7 +143,11 @@ def claim_polarity_conflicts(claim: str, evidence: str, *, db_dir: Path | str | 
     """
     clean_claim = re.sub(r"\[\d+\](?:\([^)]*\))?", " ", str(claim or ""))
     dyn_pairs = _extract_dynamic_pairs(evidence, db_dir)
-    claim_facts, evidence_facts = _facts(clean_claim, dyn_pairs), _facts(str(evidence or ""), dyn_pairs)
+    claim_facts = _facts(clean_claim, dyn_pairs)
+    if not claim_facts:
+        return False
+    evidence_facts = [fact for part in re.split(r"(?<=[.!?。！？])\s*|\n|\b(?:while|whereas|but)\b", str(evidence or ""))
+                      if subject_compatible(clean_claim, part) for fact in _facts(part, dyn_pairs)]
     for fact in claim_facts:
         aligned = [other for other in evidence_facts if other.kind == fact.kind and len(other.object_terms & fact.object_terms) >= 2]
         if aligned and all(other.positive != fact.positive for other in aligned):
@@ -186,10 +190,10 @@ def _operations(text: str, extra_pairs: tuple[tuple[str, str], ...] = ()) -> lis
             surface = re.split(r"(?:\b(?:to|for|with|in|from|by)\b|来|用于|以便)", obj, maxsplit=1, flags=re.I)[0]
             surface = " ".join(surface.split()[:6])[:64]
             for src_term, dst_term in extra_pairs:
-                surface = surface.replace(src_term, f" {dst_term} ")
+                surface = surface.lower().replace(src_term, f" {dst_term} ")
             for zh, english in _OPERATIONS:
                 surface = surface.replace(zh, f" {english} ")
-            terms = {t for t in evidence_alignment_tokens(surface) if len(t) > 2}
+            terms = {"shift" if t == "shifting" else t for t in evidence_alignment_tokens(surface) if len(t) > 2}
             if len(terms) >= 2:
                 facts.append((bool(match["no"]), terms))
     return facts
@@ -203,12 +207,31 @@ def explicit_operation_conflict(claim: str, evidence: str, *, db_dir: Path | str
     actions = _operations(claim, dyn_pairs)
     if not actions:
         return False
-    evidence_actions = _operations(evidence, dyn_pairs)
+    evidence_actions = [action for part in re.split(r"(?<=[.!?。！？])\s*|\n|\b(?:while|whereas|but)\b", evidence)
+                        if subject_compatible(claim, part) for action in _operations(part, dyn_pairs)]
     for omitted, terms in actions:
-        matches = [negative for negative, tokens in evidence_actions if len(terms & tokens) >= 2]
+        matches = [negative for negative, tokens in evidence_actions if terms == tokens]
         if matches and all(negative != omitted for negative in matches):
             return True
     return False
+
+
+def premise_stance(claim: str, sentence: str, *, db_dir: Path | str | None = None) -> bool | None:
+    """True supports, False contradicts, None means a comparison would be unsafe."""
+    if not subject_compatible(claim, sentence, strict=True):
+        return None
+    pairs = _extract_dynamic_pairs(sentence, db_dir)
+    results: set[bool] = set()
+    for left in _facts(claim, pairs):
+        for right in _facts(sentence, pairs):
+            if left.kind == right.kind and left.object_terms == right.object_terms:
+                results.add(left.positive == right.positive)
+    for omitted, terms in _operations(claim, pairs):
+        for other_omitted, other_terms in _operations(sentence, pairs):
+            if terms == other_terms:
+                results.add(omitted == other_omitted)
+    # Mixed support can never justify rewriting a response.
+    return True if True in results else False if results else None
 
 
 _LOADED_PREMISE_HEAD = re.compile(
@@ -231,29 +254,14 @@ def extract_presupposed_claim(prompt: str) -> str:
 
 def build_false_premise_guard_block(user_query: str, hits: list[dict], *, db_dir: Path | str | None = None) -> str:
     """Build a RAG prompt guard block when retrieved passages directly contradict a loaded question premise."""
-    premise = extract_presupposed_claim(user_query)
-    if len(premise) < 6 or not hits:
+    from kb.evidence_precision import premise_contradiction
+
+    conflict = premise_contradiction(user_query, hits, db_dir=db_dir)
+    if not conflict:
         return ""
-    conflicts: list[tuple[int, str]] = []
-    for idx, hit in enumerate(hits, start=1):
-        if not isinstance(hit, dict):
-            continue
-        body = str(hit.get("text") or "").strip()
-        if not body:
-            continue
-        for sent in re.split(r"(?<=[.!?])\s+|(?<=[。！？])|\n", body):
-            s = sent.strip()
-            if not s or len(s) > 320 or s.endswith(("?", "？")):
-                continue
-            if claim_polarity_conflicts(premise, s, db_dir=db_dir) or explicit_operation_conflict(premise, s, db_dir=db_dir):
-                conflicts.append((idx, s))
-                break
-        if len(conflicts) >= 2:
-            break
-    if not conflicts:
-        return ""
+    index, quote = conflict
     prefer_zh = sum(1 for c in user_query if "\u4e00" <= c <= "\u9fff") >= 2
-    ref_lines = "\n".join(f"- [{idx}] {quote}" for idx, quote in conflicts)
+    ref_lines = f"- [{index}] {quote}"
     if prefer_zh:
         return (
             "[前提核查提示]\n"

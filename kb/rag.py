@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from pathlib import PurePath, PureWindowsPath
+from pathlib import Path, PurePath, PureWindowsPath
 from typing import Any
 
 from kb.answer_constraint_guard import build_prompt_constraint_guard_block
@@ -238,6 +238,7 @@ def build_messages(
     hits: list[dict],
     *,
     answer_contract: str = "",
+    db_dir: str | Path | None = None,
 ) -> list[dict]:
     prefer_zh = _has_cjk(user_query)
     labels = _labels(prefer_zh)
@@ -262,7 +263,7 @@ def build_messages(
     constraint_guard_block = build_prompt_constraint_guard_block(user_query)
     if constraint_guard_block:
         user = f"{user.rstrip()}\n\n{constraint_guard_block}\n"
-    premise_guard_block = build_false_premise_guard_block(user_query, hits)
+    premise_guard_block = build_false_premise_guard_block(user_query, hits, db_dir=db_dir)
     if premise_guard_block:
         user = f"{user.rstrip()}\n\n{premise_guard_block}\n"
 

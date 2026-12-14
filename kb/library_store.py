@@ -1,6 +1,7 @@
 # -*- coding: utf-8 -*-
 from __future__ import annotations
 
+from contextlib import closing
 from dataclasses import replace
 import json
 import os
@@ -241,7 +242,8 @@ class LibraryStore:
             return False
         return f" {phrase_norm} " in f" {text_norm} "
 
-    def _decode_citation_meta(self, raw_meta: str | None) -> dict:
+    @staticmethod
+    def _decode_citation_meta(raw_meta: str | None) -> dict:
         if not raw_meta:
             return {}
         try:
@@ -1427,6 +1429,21 @@ class LibraryStore:
             return json.loads(record["citation_meta"])
         except Exception:
             return None
+
+    @classmethod
+    def citation_identities(cls, db_path: Path, stems: set[str]) -> list[tuple[str, str, str]]:
+        """Read title/DOI for indexed PDFs without initializing or migrating a user's store."""
+        if not stems or not db_path.is_file():
+            return []
+        uri = db_path.resolve().as_uri() + "?mode=ro"
+        result = []
+        with closing(sqlite3.connect(uri, uri=True, timeout=0.5)) as conn:
+            for path, raw in conn.execute("SELECT path, citation_meta FROM pdf_files"):
+                stem = Path(str(path or "").replace("\\", "/")).stem.casefold()
+                if stem in stems:
+                    meta = cls._decode_citation_meta(raw)
+                    result.append((stem, str(meta.get("title") or ""), str(meta.get("doi") or "")))
+        return result
 
     def list_citation_records(self, limit: int = 5000) -> list[dict]:
         """Return recent library PDF records with decoded citation metadata."""

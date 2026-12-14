@@ -9769,7 +9769,7 @@ def _finalize_generation_answer(
         if final_gate_has_grounded_system_a
         else None
     )
-    correction = counterexample(prompt_for_user or prompt, claim_evidence_hits, final_gate_allowed_numbers)
+    correction = counterexample(prompt_for_user or prompt, claim_evidence_hits, final_gate_allowed_numbers, db_dir=db_dir)
     if correction:
         answer = correction
     evidence_gate_initial_started = time.perf_counter()

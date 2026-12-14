@@ -1,9 +1,10 @@
-"""Per-library aliases for local candidate retrieval. Never alter an answer or citation."""
+"""Per-library aliases for local matching. Never insert private aliases into prompts or citations."""
 
 from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import threading
 import unicodedata
@@ -206,6 +207,11 @@ def local_contextual_term_queries(db_dir: Path | str | None, query: str) -> list
         if candidate and candidate.casefold() != surface.casefold() and candidate not in out:
             out.append(candidate)
     return out
+
+
+def active_terms_dir(db_dir: Path | str | None = None) -> Path:
+    """An explicitly bound request takes priority over the process default."""
+    return Path(db_dir or os.environ.get("KB_DB_DIR", "").strip() or Path(__file__).resolve().parents[1] / "db")
 
 
 def load_term_groups(db_dir: Path | str | None) -> list[list[str]]:

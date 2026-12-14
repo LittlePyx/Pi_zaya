@@ -6,7 +6,6 @@ requests a human check; passing these checks does not establish entailment.
 
 from __future__ import annotations
 
-import os
 import re
 from pathlib import Path
 from typing import Any
@@ -15,6 +14,7 @@ from kb.claim_polarity_guard import claim_polarity_conflicts, explicit_operation
 from kb.claim_quantity_review import copied_value_changed, exact_quantity_unverified, quantities_swap_conditions
 from kb.evidence_precision import cited_passage, claim_granularity, opposite_proposition
 from kb.numeric_condition_guard import check_claim_numeric_and_condition_support
+from kb.retrieval_terms import active_terms_dir
 
 from .types import AgentVerification
 from .verifier import (
@@ -26,15 +26,6 @@ from .verifier import (
 )
 
 _MARKER = re.compile(r"\[R?\d+(?:\s*[-–,，]\s*R?\d+)*\](?:\(#[^)]*\))?", re.I)
-
-
-def _active_db_dir() -> Path | None:
-    env_dir = os.environ.get("KB_DB_DIR", "").strip()
-    if env_dir:
-        p = Path(env_dir)
-        return p if p.is_dir() else None
-    default_p = Path(__file__).resolve().parents[2] / "db"
-    return default_p if default_p.is_dir() else None
 
 
 def _review_reason(claim: str, passages: list[str], *, literal: bool, db_dir: Path | None = None) -> str:
@@ -68,6 +59,7 @@ def _review_reason(claim: str, passages: list[str], *, literal: bool, db_dir: Pa
 
 def verify_answer_citations(
     answer: str, evidence_hits: list[dict[str, Any]] | None = None, *, answer_mode: str = "",
+    db_dir: Path | str | None = None,
 ) -> AgentVerification:
     hits = [h for h in evidence_hits or [] if isinstance(h, dict)]
     report = _lexical_verification(answer, hits, answer_mode=answer_mode)
@@ -77,7 +69,7 @@ def verify_answer_citations(
     full = None
     if any(len(row["text"]) == 280 for row in report.claims):
         full = [c.text for c in classify_answer_claims(answer, answer_mode=answer_mode) if c.kind != "source_notice"]
-    db_dir = _active_db_dir()
+    db_dir = active_terms_dir(db_dir)
     for position, row in enumerate(report.claims):
         claim = full[position] if full else row["text"]
         sources = row.get("matched_sources") or []

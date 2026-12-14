@@ -1133,11 +1133,13 @@ def run_research_agent(
                 context["answer"],
                 context["hits"],
                 answer_mode=answer_mode,
+                db_dir=db_dir,
             )
             trace.verification = verify_completed_answer(
                 context["answer"],
                 context["hits"],
                 answer_mode=answer_mode,
+                db_dir=db_dir,
             )
             if isinstance(result.get("verification"), dict):
                 # Keep the dataclass path authoritative while preserving tool output.
@@ -1195,7 +1197,7 @@ def build_agent_trace_for_completed_answer(
     elif prompt_requests_answer_audit(query) and hits:
         verification = _answer_audit_source_verification(answer, hits)
     else:
-        verification = verify_completed_answer(answer, hits, answer_mode=resolved_answer_mode)
+        verification = verify_completed_answer(answer, hits, answer_mode=resolved_answer_mode, db_dir=db_dir)
     verification_elapsed_ms = int(round((time.perf_counter() - verification_started_at) * 1000))
     final_status = _normalize_trace_status(status)
     context = dict(scope_context or {})

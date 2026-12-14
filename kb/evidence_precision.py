@@ -1,11 +1,15 @@
 """Local, source-bound evidence selection and literal quote checks."""
 from __future__ import annotations
 
+import os
 import re
+import sqlite3
+from collections import defaultdict
+from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
 
-from kb.retrieval_source_scope import source_path_key
+from kb.retrieval_source_scope import basket_source, selected_anchor_matches, source_path_key
 from kb.retriever_cache import get_cached_corpus_chunks
 from kb.source_filters import is_temporary_source_path
 
@@ -37,38 +41,52 @@ def _family(path: str) -> tuple[str, bool]:
     return re.sub(r"[\W_]+", "", name.casefold()), bool(count)
 
 
-def _metadata_family_overrides(db_dir: Path) -> dict[str, tuple[str, bool]]:
-    """Use library.sqlite3 citation_meta (when present) to pair publisher-named SI files with their main paper."""
-    lib_db = Path(db_dir).parent / "library.sqlite3"
-    if not lib_db.is_file():
-        return {}
-    try:
-        import json as _json
-        import sqlite3
-        from contextlib import closing
+@dataclass(frozen=True)
+class _Document:
+    family: str
+    supplement: bool
+    title: str = ""
+    doi: str = ""
 
-        overrides: dict[str, tuple[str, bool]] = {}
-        with closing(sqlite3.connect(lib_db.as_uri() + "?mode=ro", uri=True, timeout=1.0)) as conn:
-            rows = conn.execute("SELECT md_path, path, citation_meta_json FROM library_files").fetchall()
-        for md_path, pdf_path, raw_meta in rows:
-            meta = _json.loads(raw_meta) if raw_meta else {}
-            if not isinstance(meta, dict):
-                continue
-            title = str(meta.get("title") or "").strip()
-            if not title:
-                continue
-            stripped, n = _SUPP_TITLE_PREFIX.subn("", title)
-            clean_title = re.sub(r"[\W_]+", "", (stripped if n else title).casefold())
-            if len(clean_title) < 16:
-                continue
-            for p in (md_path, pdf_path):
-                pk = source_path_key(str(p or ""))
-                if pk:
-                    _, stem_supp = _family(pk)
-                    overrides[pk] = (f"title:{clean_title[:96]}", bool(n or stem_supp))
-        return overrides
-    except Exception:
-        return {}
+    def matches(self, other: _Document) -> bool:
+        if self.doi and other.doi:
+            return self.doi == other.doi
+        if self.title and other.title:
+            return self.title == other.title
+        return bool(self.family) and self.family == other.family
+
+
+def _document_identities(paths: set[str], library: Path) -> dict[str, _Document]:
+    """Map a PDF to its converted Markdown only when the stem is unique on both sides."""
+    docs = {path: _Document(*_family(path)) for path in paths}
+    if not library.is_file():
+        return docs
+    from kb.library_store import LibraryStore
+
+    by_stem: dict[str, list[str]] = defaultdict(list)
+    for path in paths:
+        stem = re.sub(r"(?:\.(?:en|zh))?\.md$|\.pdf$", "", path.rsplit("/", 1)[-1])
+        by_stem[stem].append(path)
+    try:
+        records = LibraryStore.citation_identities(library, set(by_stem))
+    except (sqlite3.Error, OSError, ValueError):
+        return docs
+    titles: dict[str, list[tuple[str, str]]] = defaultdict(list)
+    for stem, title, doi in records:
+        titles[stem].append((title, doi))
+    for stem, values in titles.items():
+        if len(values) != 1 or len(by_stem[stem]) != 1:
+            continue
+        path = by_stem[stem][0]
+        title, doi = values[0]
+        stripped, prefix = _SUPP_TITLE_PREFIX.subn("", title.strip())
+        clean = re.sub(r"[\W_]+", "", stripped.casefold())
+        doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", doi.strip().casefold())
+        if not re.fullmatch(r"10\.\d{4,9}/\S+", doi):
+            doi = ""
+        doc = docs[path]
+        docs[path] = _Document(doc.family, bool(prefix or doc.supplement), clean if len(clean) >= 16 else "", doi)
+    return docs
 
 
 def _chunk_sort_key(item: tuple[str, dict]) -> tuple[int, int, str]:
@@ -99,79 +117,82 @@ def supplement_hits(
     allowed: list[str] | None = None,
     *,
     allow_scoped_companion: bool = False,
+    selection: list[dict] | None = None,
+    library_db_path: Path | str | None = None,
 ) -> list[dict]:
-    """Add up to two independently citable SI captions or sections, never inline mentions."""
-    if not hits or db_dir is None or allowed == []:
+    """Add at most two SI excerpts. A selected source never implicitly selects its siblings."""
+    if not hits or db_dir is None:
         return hits
-    scope = {source_path_key(path) for path in allowed} if allowed is not None else None
-    meta_families = _metadata_family_overrides(Path(db_dir))
-
-    def resolve_family(path_key: str) -> tuple[str, bool]:
-        fam, is_supp = _family(path_key)
-        if path_key in meta_families:
-            m_fam, m_supp = meta_families[path_key]
-            return (fam or m_fam), (is_supp or m_supp), m_fam
-        return fam, is_supp, ""
-
-    pointers: dict[tuple[str, str, str], str] = {}
-    alt_family_to_primary: dict[str, str] = {}
-    mains: dict[str, set[str]] = {}
+    scope = {source_path_key(path) for path in allowed if path} if allowed is not None else None
+    items: dict[str, list[dict]] = defaultdict(list)
+    if selection is not None:
+        for item in selection:
+            if key := source_path_key(basket_source(item)):
+                items[key].append(item)
+        scope = set(items) if scope is None else scope & set(items)
+        allow_scoped_companion = False
+    if scope is not None and len(scope) < (1 if allow_scoped_companion else 2):
+        return hits
+    pointers: dict[tuple[str, str, str], None] = {}
     for hit in hits:
+        path = source_path_key(_path(hit))
+        if not path or (scope is not None and path not in scope) or is_temporary_source_path(path):
+            continue
         if (hit.get("meta") or {}).get("evidence_ready") is False:
             continue
-        path = source_path_key(_path(hit))
-        family, is_supp, alt_fam = resolve_family(path)
-        if is_supp or not family or (scope is not None and path not in scope):
-            continue
-        mains.setdefault(family, set()).add(path)
-        if alt_fam:
-            alt_family_to_primary[alt_fam] = family
         for match in _POINTER.finditer(str(hit.get("text") or "")):
+            kind = match[2].lower()
+            pointers[(path, "fig" if kind.startswith("fig") else kind, match[3])] = None
             if len(pointers) >= 8:
                 break
-            kind = match[2].lower()
-            pointers.setdefault((family, "fig" if kind.startswith("fig") else kind, match[3]), path)
+        if len(pointers) >= 8:
+            break
     if not pointers:
         return hits
-    families = {key[0] for key in pointers}
-    if scope is not None and not allow_scoped_companion:
-        scope_fams = set()
-        for sp in scope:
-            sf, s_supp, s_alt = resolve_family(sp)
-            if s_supp:
-                scope_fams.add(sf)
-                if s_alt and s_alt in alt_family_to_primary:
-                    scope_fams.add(alt_family_to_primary[s_alt])
-        if families.isdisjoint(scope_fams):
-            return hits
     try:
         chunks = get_cached_corpus_chunks(Path(db_dir))
     except (OSError, ValueError):
         return hits
-    companions: dict[str, list[tuple[str, dict]]] = {}
+    # Resolve ambiguity *before* automatic pairing. Explicitly selecting both
+    # papers disambiguates the source paths, but never bypasses anchor checks.
+    by_path: dict[str, list[dict]] = defaultdict(list)
     for row in chunks:
         path = source_path_key(_path(row))
-        raw_fam, is_supp, alt_fam = resolve_family(path)
-        family = raw_fam if raw_fam in families else alt_family_to_primary.get(alt_fam, raw_fam)
-        if family not in families:
+        if scope is not None and path not in scope and not allow_scoped_companion:
             continue
-        if scope is not None and path not in scope and not (allow_scoped_companion and is_supp):
+        if not path or (row.get("meta") or {}).get("evidence_ready") is False:
             continue
-        if is_supp:
-            # The cache includes quarantined chunks that BM25 normally skips.
-            if (row.get("meta") or {}).get("evidence_ready") is False or is_temporary_source_path(_path(row)):
-                continue
-            companions.setdefault(family, []).append((path, row))
-        else:
-            mains[family].add(path)
+        if selection is not None and not any(selected_anchor_matches(row, item) is not False for item in items[path]):
+            continue
+        by_path[path].append(row)
+    paths = {path for path in by_path if not is_temporary_source_path(path)}
+    paths.update(main for main, _, _ in pointers)
+    library = Path(library_db_path or os.environ.get("KB_LIBRARY_DB") or Path(db_dir).parent / "library.sqlite3")
+    docs = _document_identities(paths, library.expanduser())
+    owners: dict[str, set[str]] = defaultdict(set)
+    for path, doc in docs.items():
+        if not doc.supplement:
+            for key in (doc.family, doc.title, doc.doi):
+                if key:
+                    owners[key].add(path)
+    companions: dict[str, list[tuple[str, dict]]] = defaultdict(list)
+    for path, doc in docs.items():
+        if not doc.supplement:
+            continue
+        candidates = owners.get(doc.family, set()) | owners.get(doc.title, set()) | owners.get(doc.doi, set())
+        matches = [p for p in candidates if doc.matches(docs[p])]
+        if len(matches) != 1:
+            continue
+        main = matches[0]
+        if scope is not None and path not in scope and Path(path).parent != Path(main).parent:
+            continue
+        companions[main].extend((path, row) for row in by_path.get(path, ()))
     out = list(hits)
     seen = {(source_path_key(_path(h)), str(h.get("text") or "")) for h in hits}
-    for (family, kind, number), main in pointers.items():
-        if mains[family] != {main}:
-            continue
+    for main, kind, number in pointers:
         pattern = _supplement_label(kind, number)
         candidates: dict[str, dict[str, dict]] = {}
-        for path, row in companions.get(family, []):
+        for path, row in companions.get(main, []):
             meta = row.get("meta") or {}
             body = str(row.get("text") or "")
             heading = str(meta.get("heading_path") or "").rsplit(" / ", 1)[-1]
@@ -303,40 +324,51 @@ def opposite_proposition(claim: str, evidence: str) -> bool:
     return False
 
 
-def counterexample(prompt: str, hits: list[dict], allowed: set[int] | None = None, *, db_dir: Path | str | None = None) -> str:
-    """Refute unambiguous polarity flips of the same full proposition (including cross-lingual loaded premises)."""
-    from kb.claim_polarity_guard import claim_polarity_conflicts, explicit_operation_conflict, extract_presupposed_claim
+def premise_contradiction(
+    prompt: str, hits: list[dict], allowed: set[int] | None = None, *, db_dir: Path | str | None = None,
+) -> tuple[int, str] | None:
+    """Abstain if another admissible sentence supports the same premise."""
+    from kb.claim_polarity_guard import extract_presupposed_claim, premise_stance
+    from kb.retrieval_terms import active_terms_dir
 
-    if not re.match(r"^(?:why\b|how come\b|since\b|given that\b|为什么|为何|既然|难道不是)", prompt.strip(), re.I):
-        return ""
+    premise = extract_presupposed_claim(prompt)
+    if not premise:
+        return None
     key, negative = _proposition(prompt)
-    if len(key) < 6 or re.search(r"\b(?:only|unless|never|without|no|nor)\b|仅|并非|无法", key):
-        return ""
-    prompt_has_cjk = bool(re.search(r"[\u4e00-\u9fff]", prompt))
-    premise_stmt = extract_presupposed_claim(prompt)
-    evidence = ""
+    if len(key) < 6 or _UNCERTAIN.search(key) or re.search(r"\bwithout\b", key):
+        return None
+    zh = bool(re.search(r"[\u4e00-\u9fff]", prompt))
+    root = active_terms_dir(db_dir)
+    result = None
     for index, hit in enumerate(hits, 1):
-        if allowed is not None and index not in allowed:
+        if not isinstance(hit, dict) or (allowed is not None and index not in allowed):
             continue
-        for sentence in re.split(r"(?<=[.!?])\s+|(?<=[。！？])|\n", str(hit.get("text") or "")):
-            sentence = sentence.strip()
+        meta = hit.get("meta") or {}
+        if meta.get("evidence_ready") is False:
+            continue
+        body = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt") or hit.get("text") or ""
+        for raw in re.split(r"(?<=[.!?])\s+|(?<=[。！？])|\n", str(body)):
+            sentence = raw.strip()
             if not sentence or len(sentence) > 300 or re.search(r"[\[\]<>|#?？]|^(?:why|since|given|how come|为什么|既然|为何)", sentence, re.I):
                 continue
-            sent_has_cjk = bool(re.search(r"[\u4e00-\u9fff]", sentence))
-            if prompt_has_cjk == sent_has_cjk:
-                if len(key) < 8 and not prompt_has_cjk:
-                    continue
-                source_key, source_negative = _proposition(sentence)
-                if source_key != key:
-                    continue
-                if negative == source_negative:
-                    return ""
-                if not evidence:
-                    evidence = (f"原文与问题前提相反，“{sentence}” [{index}]。" if prompt_has_cjk
-                                else f'The source contradicts the premise with “{sentence}” [{index}].')
-            elif premise_stmt and not re.search(r"\b(?:under|when|if|unless|only|during|except)\b|在.{1,16}下|如果|仅在", sentence, re.I):
-                if claim_polarity_conflicts(premise_stmt, sentence, db_dir=db_dir) or explicit_operation_conflict(premise_stmt, sentence, db_dir=db_dir):
-                    if not evidence:
-                        evidence = (f"原文与问题前提相反，“{sentence}” [{index}]。" if prompt_has_cjk
-                                    else f'The source contradicts the premise with “{sentence}” [{index}].')
-    return evidence
+            same_language = zh == bool(re.search(r"[\u4e00-\u9fff]", sentence))
+            other, negated = _proposition(sentence)
+            if same_language and other == key and (zh or len(key) >= 8):
+                stance = negative == negated
+            else:
+                stance = premise_stance(premise, sentence, db_dir=root)
+            if stance is True:
+                return None
+            if stance is False and result is None:
+                result = (index, sentence)
+    return result
+
+
+def counterexample(prompt: str, hits: list[dict], allowed: set[int] | None = None, *, db_dir: Path | str | None = None) -> str:
+    conflict = premise_contradiction(prompt, hits, allowed, db_dir=db_dir)
+    if not conflict:
+        return ""
+    index, sentence = conflict
+    if re.search(r"[\u4e00-\u9fff]", prompt):
+        return f"原文与问题前提相反，“{sentence}” [{index}]。"
+    return f'The source contradicts the premise with “{sentence}” [{index}].'
