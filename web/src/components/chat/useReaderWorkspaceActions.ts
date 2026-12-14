@@ -95,6 +95,7 @@ export function useReaderWorkspaceActions({
       : undefined
     const nextPayload: ReaderOpenPayload = {
       sourcePath,
+      excerptPage: payload.excerptPage,
       sourceName: String(payload.sourceName || '').trim(),
       headingPath: String(payload.headingPath || '').trim(),
       snippet: String(payload.snippet || '').trim(),

@@ -744,6 +744,18 @@ test('reader structured blocks can be pinned to a sticky top dock while scrollin
   await expect(pinnedDock).toHaveCount(0)
 })
 
+test('local excerpt keeps bracket punctuation, individual links and a numbered section title together', async ({ page }) => {
+  await openHarness(page, 'local-reference-group')
+  const reader = page.getByTestId('reader-content')
+  const marks = reader.locator('mark.kb-reader-inline-hit')
+  await expect(marks).toHaveCount(3)
+  await expect(marks).toHaveText(['Depth Mapping', '3.1. Setup', 'We measured the intensities [1, 2].'])
+  const links = marks.locator('a.kb-cite-chip-sysb')
+  await expect(links).toHaveText(['1', '2'])
+  await links.nth(1).press('Enter')
+  await expect(page.getByTestId('citation-popover')).toContainText('Single-pixel imaging via compressive sampling')
+})
+
 test('reader hovers inline references to preview local-library status and opens PDF highlight from selected text', async ({ page }) => {
   await page.route('**/api/references/bibliometrics', async (route) => {
     await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ bibliometrics_checked: true }) })

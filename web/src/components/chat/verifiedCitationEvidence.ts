@@ -1,5 +1,12 @@
 import type { CiteDetail } from './citationState'
 
+export function literalExcerptPage(detail: CiteDetail): number | undefined {
+  return detail.evidenceSource === 'local_evidence_excerpt' && hasLiteralEvidence(detail)
+    && !detail.blockId && !detail.anchorId
+    && Number.isSafeInteger(detail.pageStart) && detail.pageStart > 0 && detail.pageEnd === detail.pageStart
+    ? detail.pageStart : undefined
+}
+
 export function hasLiteralEvidence(detail: CiteDetail): boolean {
   if (detail.isInpaper || detail.citationRoute !== 'system_a') return false
   if (detail.evidenceSource === 'verified_source_excerpt') return true

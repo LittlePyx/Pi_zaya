@@ -192,6 +192,7 @@ def _turns(
 
 def _audit(
     root: Path, pdf_dir: Path, collection: str, reader_scope: str | None = None, compare_parts: bool = False,
+    reader_cases: list[str] | None = None,
 ) -> dict:
     from fastapi.testclient import TestClient
 
@@ -207,6 +208,14 @@ def _audit(
     for folder in (db, md, root / "pdfs"):
         folder.mkdir(exist_ok=True)
     plan = qa.load_plan(qa.COLLECTIONS[collection])
+    tasks = plan["cases"]
+    if reader_cases:
+        by_id = {c["id"]: c for c in tasks}
+        if not reader_scope or not set(reader_cases).issubset(by_id):
+            raise ValueError("Reader case IDs must belong to the selected collection and require --reader-only")
+        tasks = [by_id[key] for key in dict.fromkeys(reader_cases)]
+    elif reader_scope:
+        tasks = tasks[:1]
     manifest, paths = {}, {}
     for key, spec in plan["sources"].items():
         source = pdf_dir / f"{key}.pdf"
@@ -227,9 +236,8 @@ def _audit(
     try:
         with patch.object(DeepSeekChat, "__init__", side_effect=AssertionError("Unexpected model call")) as init:
             if reader_scope:
-                # Browser checks use the same request, saved answer and fixture
-                # scorer as the default audit, limited to the first task.
-                results = {reader_scope: _turns(client, router, plan["cases"][:1], paths, reader_scope, limit, reader_root=root)}
+                # Use the same saved answers and scorer as the default audit.
+                results = {reader_scope: _turns(client, router, tasks, paths, reader_scope, limit, reader_root=root)}
             else:
                 results = {s: _turns(client, router, plan["cases"], paths, s, limit, compare_parts=compare_parts)
                            for s in ("library", "selected")}
@@ -249,8 +257,11 @@ def main() -> None:
     mode.add_argument("--compare-parts", action="store_true",
                       help="Also query explicit subquestions separately in the same source scope")
     mode.add_argument("--reader-only", choices=("library", "selected"),
-                        help="Verify the first question in Chromium using a local web build, then stop")
+                      help="Verify reader navigation in Chromium with a local web build (default: first question)")
+    parser.add_argument("--reader-case", action="append", help="Question ID to verify with --reader-only (repeatable)")
     args = parser.parse_args()
+    if args.reader_case and not args.reader_only:
+        parser.error("--reader-case requires --reader-only")
     pdf_dir = args.pdf_dir.resolve(strict=True)
     if "api.main" in sys.modules or "kb.config" in sys.modules:
         raise RuntimeError("Run the API audit in a fresh process")
@@ -269,7 +280,7 @@ def main() -> None:
         root = Path(tmp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), patch.object(socket.socket, "connect", loopback_only):
             with patch("dotenv.load_dotenv", return_value=False):
-                result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts)
+                result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case)
             if blocked or "openai" in sys.modules:
                 raise RuntimeError("The key-free audit attempted a connection or loaded the model SDK")
     print(json.dumps(result, indent=2))

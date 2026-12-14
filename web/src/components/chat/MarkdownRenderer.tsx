@@ -10,6 +10,7 @@ import remarkMath from 'remark-math'
 import rehypeKatex from 'rehype-katex'
 import rehypeHighlight from 'rehype-highlight'
 import { citationInlineLabel, type CiteDetail } from './citationState'
+import { linkifyPlainCitationSegment, readerReferenceLabel, resolvePlainCitationDetail } from './plainCitationLinks'
 import type { ReaderDocAnchor, ReaderDocBlock } from '../../api/references'
 import { readerNodeLineRange as _nodeLineRange, readerNodeText as _readerNodeText, mixedEquationProseMatches } from './reader/readerAstIdentity'
 
@@ -356,30 +357,9 @@ function normalize(text: string) {
     .replace(/\\\[/g, '$$').replace(/\\\]/g, '$$'))))
 }
 
-function resolvePlainCitationDetail(
-  marker: string,
-  byNum: Map<number, CiteDetail[]>,
-): CiteDetail | null {
-  const raw = String(marker || '').trim()
-  const wantsInpaper = /^r/i.test(raw)
-  const num = Number(raw.replace(/^r/i, ''))
-  if (!Number.isFinite(num) || num <= 0) return null
-  const candidates = byNum.get(num) || []
-  if (candidates.length <= 0) return null
-  if (wantsInpaper) {
-    return candidates.find((detail) => detail.isInpaper) || (candidates.length === 1 ? candidates[0] : null)
-  }
-  if (candidates.length === 1) return candidates[0]
-  const direct = candidates.filter((detail) => !detail.isInpaper)
-  if (direct.length === 1) return direct[0]
-  const inpaper = candidates.filter((detail) => detail.isInpaper)
-  if (direct.length <= 0 && inpaper.length === 1) return inpaper[0]
-  return null
-}
-
 function cleanCitationOccurrenceText(value: string): string {
   return String(value || '')
-    .replace(/\[[Rr]?\d{1,4}]/g, ' ')
+    .replace(/\[[Rr]?\d{1,4}(?:\s*[,，、;；]\s*[Rr]?\d{1,4})*]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }
@@ -588,84 +568,7 @@ function looksLikeBibliographyEntryText(text: string): boolean {
   return /\bet\s+al\./i.test(body) && sentenceDots >= 1
 }
 
-function citationLinkMarkdownForToken(token: string, byNum: Map<number, CiteDetail[]>): { text: string; linked: boolean } {
-  const raw = String(token || '').trim()
-  if (!raw) return { text: '', linked: false }
-  const detail = resolvePlainCitationDetail(raw, byNum)
-  if (!detail?.anchor) return { text: `[${raw}]`, linked: false }
-  return { text: `[${raw}](#${detail.anchor})`, linked: true }
-}
-
-function citationTokenNumber(token: string): number {
-  const num = Number(String(token || '').trim().replace(/^r/i, ''))
-  return Number.isFinite(num) ? num : 0
-}
-
-function citationTokenPrefix(token: string): string {
-  return /^r/i.test(String(token || '').trim()) ? 'R' : ''
-}
-
-function expandPlainCitationBody(body: string, byNum: Map<number, CiteDetail[]>): { text: string; changed: boolean } {
-  const rawBody = String(body || '')
-  const tokens = Array.from(rawBody.matchAll(/[Rr]?\d{1,4}/g)).map((match) => ({
-    raw: match[0],
-    start: match.index ?? 0,
-    end: (match.index ?? 0) + match[0].length,
-  }))
-  if (!tokens.length) return { text: rawBody, changed: false }
-
-  const pieces: Array<{ text: string; linked: boolean }> = []
-  for (let idx = 0; idx < tokens.length; idx += 1) {
-    const token = tokens[idx]
-    const next = tokens[idx + 1]
-
-    const sep = next ? rawBody.slice(token.end, next.start) : ''
-    const rangeSep = Boolean(next && /^\s*[-–—−]\s*$/.test(sep))
-    const startNum = citationTokenNumber(token.raw)
-    const endNum = next ? citationTokenNumber(next.raw) : 0
-    const rangePrefix = citationTokenPrefix(token.raw) || (next ? citationTokenPrefix(next.raw) : '')
-    const compatiblePrefix = !next || citationTokenPrefix(token.raw) === citationTokenPrefix(next.raw)
-    const rangeLen = endNum - startNum + 1
-
-    if (
-      rangeSep
-      && compatiblePrefix
-      && startNum > 0
-      && endNum >= startNum
-      && rangeLen >= 2
-      && rangeLen <= 64
-    ) {
-      for (let num = startNum; num <= endNum; num += 1) {
-        const rendered = citationLinkMarkdownForToken(`${rangePrefix}${num}`, byNum)
-        pieces.push(rendered)
-      }
-      idx += 1
-      continue
-    }
-
-    const rendered = citationLinkMarkdownForToken(token.raw, byNum)
-    pieces.push(rendered)
-  }
-  const linkedPieces = pieces.filter((piece) => piece.linked)
-  if (!linkedPieces.length) return { text: rawBody, changed: false }
-  return { text: linkedPieces.map((piece) => piece.text).join(''), changed: true }
-}
-
-function linkifyPlainCitationSegment(segment: string, byNum: Map<number, CiteDetail[]>): string {
-  if (!segment || byNum.size <= 0 || !/\[[Rr]?\d/.test(segment)) return segment
-  return segment.replace(
-    /(!?)\[([Rr]?\d{1,4}(?:\s*[,，、;；\-–—−]\s*[Rr]?\d{1,4})*)\](?!\()/g,
-    (match, imageBang: string, body: string, offset: number, full: string) => {
-      if (imageBang) return match
-      const prev = offset > 0 ? full[offset - 1] : ''
-      if (prev === '[' || prev === '\\') return match
-      const expanded = expandPlainCitationBody(body, byNum)
-      return expanded.changed ? expanded.text : match
-    },
-  )
-}
-
-function linkifyPlainCitationTextSegment(segment: string, byNum: Map<number, CiteDetail[]>): string {
+function linkifyPlainCitationTextSegment(segment: string, byNum: Map<number, CiteDetail[]>, reader: boolean): string {
   let inReferences = false
   let seenDocumentTitle = false
   let beforeFirstBodyHeading = false
@@ -691,7 +594,7 @@ function linkifyPlainCitationTextSegment(segment: string, byNum: Map<number, Cit
       }
     }
     if (seenDocumentTitle && beforeFirstBodyHeading && looksLikeAuthorAffiliationCitationLine(trimmed)) return line
-    return linkifyPlainCitationSegment(line, byNum)
+    return linkifyPlainCitationSegment(line, byNum, reader)
   }).join('\n')
 }
 
@@ -699,6 +602,7 @@ function linkifyPlainCitationMarkers(
   text: string,
   citeDetails: CiteDetail[],
   byNum = buildCitationNumberMap(citeDetails),
+  reader = false,
 ): string {
   if (!text || citeDetails.length <= 0 || !/\[[Rr]?\d/.test(text)) return text
   if (byNum.size <= 0) return text
@@ -711,11 +615,11 @@ function linkifyPlainCitationMarkers(
   let last = 0
   for (const match of text.matchAll(protectedRe)) {
     const index = match.index ?? 0
-    out += linkifyPlainCitationTextSegment(text.slice(last, index), byNum)
+    out += linkifyPlainCitationTextSegment(text.slice(last, index), byNum, reader)
     out += match[0]
     last = index + match[0].length
   }
-  out += linkifyPlainCitationTextSegment(text.slice(last), byNum)
+  out += linkifyPlainCitationTextSegment(text.slice(last), byNum, reader)
   return out
 }
 
@@ -838,6 +742,7 @@ interface Props {
   content: string
   citeDetails?: CiteDetail[]
   linkifyPlainCitations?: boolean
+  preserveReferenceGroups?: boolean
   onCitationClick?: (detail: CiteDetail, event: MouseEvent<HTMLElement>) => void
   onCitationAddToShelf?: (detail: CiteDetail) => void
   onCitationHover?: (detail: CiteDetail, event: MouseEvent<HTMLElement>) => void
@@ -2073,7 +1978,7 @@ function buildMarkdownComponents(
         : undefined
       return <h6 {...attrs}>{children}</h6>
     },
-    a: ({ href, children }: { href?: string; children?: ReactNode }) => {
+    a: ({ href, title, children }: { href?: string; title?: string; children?: ReactNode }) => {
       const key = typeof href === 'string' && href.startsWith('#') ? href.slice(1) : ''
       const pageMatch = variant === 'reader' ? key.match(PAGE_MARKER_HREF_RE) : null
       if (pageMatch) {
@@ -2103,7 +2008,7 @@ function buildMarkdownComponents(
           : undefined
         const readerMarkerText = variant === 'reader' ? markerText : ''
         const inlineLabel = variant === 'reader' && detail.isInpaper && readerMarkerText
-          ? `[${readerMarkerText}]`
+          ? readerReferenceLabel(readerMarkerText, title)
           : citationInlineLabel(detail, { includeSource: false })
         return (
           <a
@@ -2436,6 +2341,7 @@ export function MarkdownRenderer({
   content,
   citeDetails = [],
   linkifyPlainCitations = true,
+  preserveReferenceGroups = false,
   onCitationClick,
   onCitationAddToShelf,
   onCitationHover,
@@ -2462,7 +2368,7 @@ export function MarkdownRenderer({
     : normalize(rawContent)
   const citationByNum = buildCitationNumberMap(citeDetails)
   const renderContent = linkifyPlainCitations
-    ? linkifyPlainCitationMarkers(normalizedContent, citeDetails, citationByNum)
+    ? linkifyPlainCitationMarkers(normalizedContent, citeDetails, citationByNum, variant === 'reader' && preserveReferenceGroups)
     : normalizedContent
   const byAnchor = new Map(citeDetails.map((detail) => [detail.anchor, detail]))
   const duplicateCitationAnchors = new Set<string>()

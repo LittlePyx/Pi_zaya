@@ -30,6 +30,7 @@ export interface ReaderLocateClaimGroup {
 
 export interface ReaderOpenPayload {
   historyScrollTop?: number
+  excerptPage?: number
   sourcePath: string
   sourceName?: string
   headingPath?: string

@@ -323,6 +323,7 @@ export function PaperGuideReaderDrawer({
     equationBindingReady,
     equationBindingBoundCount,
   } = useReaderLocateEngine({
+    excerptPage: activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined,
     historyScrollTop: activeAltIndex === (initialAltIndex ?? 0) ? effectivePayload?.historyScrollTop : undefined,
     open,
     drawerReady,
@@ -605,6 +606,7 @@ export function PaperGuideReaderDrawer({
     <MarkdownRenderer
       content={markdown}
       variant="reader"
+      preserveReferenceGroups={Boolean(effectivePayload?.excerptPage)}
       citeDetails={citeDetails}
       onCitationClick={handleReaderCitationClick}
       onCitationAddToShelf={addReaderCitationToShelf}
@@ -618,6 +620,7 @@ export function PaperGuideReaderDrawer({
     addReaderBlockToResearchNote,
     addReaderCitationToShelf,
     citeDetails,
+    effectivePayload?.excerptPage,
     canAddReaderBlockToShelf,
     canAddReaderBlockToResearchNote,
     handleReaderCitationClick,

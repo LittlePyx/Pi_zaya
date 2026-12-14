@@ -166,6 +166,52 @@ test('reader prefers a complete source literal and can mark consecutive text wit
   expect(result).toEqual({ preferred: true, fallback: true, exact: true, count: 13, restored: true, rejected: Array(7).fill(true) })
 })
 
+test('a page-bound local excerpt matches only once on its own page, even with formula signals', async ({ page }) => {
+  await page.goto('/__message_list_test__?scenario=agent-answer-contract-source-precedence')
+  const result = await page.evaluate(async () => {
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { readerTargetPage } = await import('/src/components/chat/reader/readerPageMarkers.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const root = document.createElement('article')
+    document.body.append(root)
+    const marker = (pageNo: number) => '<p><span data-kb-page-marker="' + pageNo + '">Page ' + pageNo + '</span></p>'
+    const leading = 'For this run we used a drop rate = 0.1.'
+    const next = 'The label correction used ε = 0.2 [36].'
+    const both = leading + ' ' + next
+    const cite = '<a href="#kb-cite-reader-paper-36" class="kb-cite-chip-sysb">[36]</a>'
+    const content = '<p><a href="#">Outside the excerpt</a>. ' + leading + '</p><p>' + next.replace('[36]', cite) + ' After.</p>'
+    root.innerHTML = marker(1) + content + marker(2) + content + marker(3)
+    const html = root.innerHTML
+    const link = root.querySelectorAll<HTMLAnchorElement>('.kb-cite-chip-sysb')[1]!
+    let clicks = 0
+    link.onclick = e => { e.preventDefault(); clicks++ }
+    const found = findPagePassage(root, 2, both)
+    const excerpt = found?.matched && markPagePassage(found)
+    const marks = Array.from(root.querySelectorAll('mark'))
+    const exact = Boolean(excerpt) && marks.length === 2 && marks.map(m => m.textContent).join(' ') === both
+    const second = root.querySelector('[data-kb-page-marker="2"]')!
+    const rightPage = marks.every(m => second.compareDocumentPosition(m) & Node.DOCUMENT_POSITION_FOLLOWING)
+    root.querySelector<HTMLAnchorElement>('mark a')?.click()
+    clearReaderInlineHits(root)
+    root.querySelectorAll<HTMLAnchorElement>('.kb-cite-chip-sysb')[1]?.click()
+    const restored = root.innerHTML === html && root.querySelectorAll('.kb-cite-chip-sysb')[1] === link
+    root.innerHTML = marker(1) + content.replace(cite, '<a href="#">[36]</a>')
+    const untrustedLink = findPagePassage(root, 1, both)?.matched
+    root.innerHTML = marker(1) + content + marker(2) + content + content
+    const ambiguous = findPagePassage(root, 2, both)
+    const fallbackPage = readerTargetPage(root, ambiguous!.target, 1)
+    const fallbackHighlight = markPagePassage(ambiguous!)
+    const missing = findPagePassage(root, 3, both)
+    root.innerHTML = marker(1) + '<p>' + leading + '</p>' + marker(2) + '<p>' + next + '</p>'
+    const across = findPagePassage(root, 1, both)
+    root.remove()
+    return { exact, rightPage, clicks, restored, untrustedLink, duplicate: ambiguous?.matched,
+      fallbackPage, fallbackHighlight, missing, across: across?.matched }
+  })
+  expect(result).toEqual({ exact: true, rightPage: true, clicks: 2, restored: true, untrustedLink: false,
+    duplicate: false, fallbackPage: 2, fallbackHighlight: null, missing: null, across: false })
+})
+
 test('local evidence cards keep the decimal literal and page when metadata arrives', () => {
   const literal = 'The per-pattern dwell time was 1/1440 seconds, so each depth map was acquired in .07 seconds.'
     + '\n' + 'Data [11] and |x| remain part of the same source passage. '.repeat(9).trimEnd()

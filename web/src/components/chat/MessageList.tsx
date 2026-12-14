@@ -22,6 +22,7 @@ import { buildShelfPendingSave, reconcileShelfHydration, shelfHydrationIsCurrent
 import { applyShelfMutationIntent, readShelfMutationIntent, recordShelfMutation } from './citeShelfMutationJournal'
 import { enqueueShelfSave, loadShelfWithRetry, saveShelfForWorkspace } from './citeShelfSaveQueue'
 import { buildBasicReaderOpenPayload } from './reader/readerOpenPayloadUtils'
+import { literalExcerptPage } from './verifiedCitationEvidence'
 import {
   buildGuideLocateCandidates,
   type LocateCandidate,
@@ -1780,13 +1781,7 @@ export function MessageList({
       message.info(S.reader_missing_path)
       return
     }
-    const readerEvidence = String(
-      detail.readerEvidenceQuote
-      || detail.evidenceQuote
-      || detail.summaryLine
-      || detail.raw
-      || '',
-    ).trim()
+    const readerEvidence = String(detail.readerEvidenceQuote || detail.evidenceQuote || detail.summaryLine || detail.raw || '').trim()
     const payload = buildBasicReaderOpenPayload({
       sourcePath,
       sourceName: String(detail.sourceName || detail.title || '').trim(),
@@ -1801,7 +1796,7 @@ export function MessageList({
     })
     if (!payload) return
     closeCitationPopoverState()
-    onOpenReader(payload)
+    onOpenReader({ ...payload, excerptPage: literalExcerptPage(detail) })
   }, [S.reader_missing_path, closeCitationPopoverState, onOpenReader])
 
   const openMessageFromShelfItem = (item: CiteShelfItem) => {

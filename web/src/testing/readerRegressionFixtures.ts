@@ -19,6 +19,7 @@ export type ReaderRegressionScenario =
   | 'multi-panel'
   | 'render-polish'
   | 'citation-links'
+  | 'local-reference-group'
   | 'citation-links-identity-conflict'
   | 'adjacent-tables'
 
@@ -464,7 +465,7 @@ export function buildReaderRegressionDocResponse(scenario: ReaderRegressionScena
   if (scenario === 'mixed-complete-equation') {
     return { ok: true, source_path: READER_REGRESSION_SOURCE_PATH, source_name: READER_REGRESSION_SOURCE_NAME, md_path: 'fixture-mixed-equation.md', markdown: `# Fixture Paper\n\n## 2. Method\n\n${MIXED_COMPLETE_QUOTE}`, anchors: [] as ReaderDocAnchor[], blocks: [MIXED_COMPLETE_BLOCK] }
   }
-  if (scenario === 'citation-links' || scenario === 'citation-links-identity-conflict') {
+  if (scenario === 'local-reference-group' || scenario === 'citation-links' || scenario === 'citation-links-identity-conflict') {
     const citationDetails = scenario === 'citation-links-identity-conflict'
       ? readerRegressionCitationDetails.map((detail, index) => index === 0
         ? {
@@ -479,7 +480,9 @@ export function buildReaderRegressionDocResponse(scenario: ReaderRegressionScena
       source_path: READER_REGRESSION_SOURCE_PATH,
       source_name: READER_REGRESSION_SOURCE_NAME,
       md_path: 'fixture-citation-links.md',
-      markdown: readerRegressionCitationMarkdown,
+      markdown: scenario === 'local-reference-group'
+        ? '# Fixture Paper\n\n<!-- kb_page: 1 -->\n\n3. Depth Mapping\n\n3.1. Setup\n\nWe measured the intensities [1, 2].'
+        : readerRegressionCitationMarkdown,
       anchors: [] as ReaderDocAnchor[],
       blocks: [] as ReaderDocBlock[],
       cite_details: citationDetails,
@@ -570,6 +573,11 @@ export function buildReaderRegressionDocResponse(scenario: ReaderRegressionScena
 }
 
 export function buildReaderRegressionPayload(scenario: ReaderRegressionScenario): ReaderOpenPayload {
+  if (scenario === 'local-reference-group') {
+    const quote = 'Depth Mapping\n3.1. Setup\nWe measured the intensities [1, 2].'
+    return { sourcePath: READER_REGRESSION_SOURCE_PATH, sourceName: READER_REGRESSION_SOURCE_NAME,
+      excerptPage: 1, snippet: quote, highlightSnippet: quote, strictLocate: false }
+  }
   if (scenario === 'mixed-complete-equation') {
     const focus = { headingPath: MIXED_COMPLETE_BLOCK.heading_path, snippet: MIXED_COMPLETE_QUOTE, highlightSnippet: MIXED_COMPLETE_QUOTE, evidenceQuote: MIXED_COMPLETE_QUOTE, blockId: MIXED_COMPLETE_BLOCK.block_id, anchorId: MIXED_COMPLETE_BLOCK.anchor_id, anchorKind: 'equation' as const, anchorNumber: 6 }
     return { sourcePath: READER_REGRESSION_SOURCE_PATH, sourceName: READER_REGRESSION_SOURCE_NAME, ...focus, strictLocate: true, locateTarget: { ...focus, segmentId: 'mixed-equation-6', sourceSegmentId: 'mixed-equation-6', hitLevel: 'exact', claimType: 'formula_claim', locatePolicy: 'required', locateSurfacePolicy: 'primary' } }

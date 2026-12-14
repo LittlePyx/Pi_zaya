@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
+import { findPagePassage, markPagePassage } from './readerPagePassage'
 import { readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
@@ -41,6 +42,7 @@ import {
 } from './readerDomUtils'
 
 interface StickyLocateHighlight {
+  excerptPage?: number
   blockId: string
   anchorId: string
   anchorKind: string
@@ -53,6 +55,7 @@ interface StickyLocateHighlight {
 }
 
 interface UseReaderLocateEngineArgs {
+  excerptPage?: number
   historyScrollTop?: number
   open: boolean
   drawerReady: boolean
@@ -90,6 +93,7 @@ function highlightReaderQueries(root: HTMLElement, block: HTMLElement, queries: 
 }
 
 export function useReaderLocateEngine({
+  excerptPage,
   historyScrollTop,
   open,
   drawerReady,
@@ -140,9 +144,10 @@ export function useReaderLocateEngine({
     const restoreStickyFocus = (scroll = false) => {
       const sticky = stickyLocateHighlightRef.current
       if (!sticky || !root.isConnected) return
-      const target = resolveStickyHighlightTarget(root, readerBlocks, sticky)
+      const pageHit = findPagePassage(root, sticky.excerptPage, sticky.highlightSeed)
+      const target = pageHit?.target || resolveStickyHighlightTarget(root, readerBlocks, sticky)
       if (!target) return
-      const focusedBlock = closestReadableBlock(target) || target
+      const focusedBlock = pageHit?.target || closestReadableBlock(target) || target
       if (focusedBlock.classList.contains('kb-reader-focus')) return
 
       clearReaderFocusClasses(root)
@@ -156,7 +161,8 @@ export function useReaderLocateEngine({
       resolveRelatedTargetNodes(root, readerBlocks, sticky.relatedBlockIds || [], focusedBlock)
         .forEach((node) => node.classList.add('kb-reader-focus-secondary'))
       if (sticky.highlightQueries.length > 0 && !root.querySelector('.kb-reader-inline-hit')) {
-        highlightReaderQueries(root, focusedBlock, sticky.highlightQueries)
+        if (pageHit) markPagePassage(pageHit)
+        else highlightReaderQueries(root, focusedBlock, sticky.highlightQueries)
       }
       const scrollTarget = inlineFormulaTarget || focusedBlock
       if (scroll) raf = window.requestAnimationFrame(() => {
@@ -417,8 +423,8 @@ export function useReaderLocateEngine({
         hint: String(hint || '').trim(),
         reason: String(options.reason || hint || '').trim(),
         activeAltIndex,
-        blockId: targetBlockId || activeBlockId || undefined,
-        anchorId: targetAnchorId || activeAnchorId || undefined,
+        blockId: targetBlockId || (status !== 'source_only' && activeBlockId) || undefined,
+        anchorId: targetAnchorId || (status !== 'source_only' && activeAnchorId) || undefined,
         anchorKind: String(matchedBlock?.kind || activeAnchorKind || '').trim() || undefined,
         headingPath: String(matchedBlock?.heading_path || activeHeadingPath || '').trim() || undefined,
       })
@@ -440,7 +446,12 @@ export function useReaderLocateEngine({
         anchorKind: activeAnchorKind,
         evidenceQuote: activeHighlightSnippet || activeFocusSnippet,
       })
-      let target: HTMLElement | null = directResolved.target
+      // A non-strict block may be inferred from only one sentence. Give
+      // the complete page-bound literal priority over that inferred hint.
+      const pageHit = !strictLocate
+        ? findPagePassage(root, excerptPage, activeHighlightSnippet || activeFocusSnippet)
+        : null
+      let target: HTMLElement | null = pageHit?.target || directResolved.target
       let headingTarget: HTMLElement | null = null
       const readerBlockHint = directResolved.hintBlock
       const hasDirectIdentityHint = Boolean(
@@ -730,20 +741,21 @@ export function useReaderLocateEngine({
         return
       }
 
-      const anchorKindForLocate = target.getAttribute('data-kb-source-prose') === '1'
+      const anchorKindForLocate = pageHit || target.getAttribute('data-kb-source-prose') === '1'
         ? 'paragraph'
         : String(activeAnchorKind || readerBlockHint?.kind || '').trim().toLowerCase()
       const anchorNumberForLocate = Number.isFinite(Number(activeAnchorNumber || readerBlockHint?.number || 0))
         ? Math.floor(Number(activeAnchorNumber || readerBlockHint?.number || 0))
         : 0
       let nextLocateHint = ''
-      const highlightSeed = mixedProseHighlightSeed(target, String(activeHighlightSnippet || activeFocusSnippet || readerBlockHint?.text || '').trim(), root)
-      const highlightQueries = buildHighlightQueries(highlightSeed, {
+      const seed = String(activeHighlightSnippet || activeFocusSnippet || readerBlockHint?.text || '').trim()
+      const highlightSeed = pageHit ? seed : mixedProseHighlightSeed(target, seed, root)
+      const highlightQueries = pageHit ? (pageHit.matched ? [seed] : []) : buildHighlightQueries(highlightSeed, {
         anchorKind: anchorKindForLocate,
         anchorNumber: anchorNumberForLocate,
       })
 
-      let focusedBlock = closestReadableBlock(target) || target
+      let focusedBlock = pageHit?.target || closestReadableBlock(target) || target
       let exactHit: HTMLElement | null = null
       let inlineFormulaHit: HTMLElement | null = null
       let usedNeighbor = false
@@ -760,7 +772,7 @@ export function useReaderLocateEngine({
           }
         }
       } else if (anchorKindForLocate !== 'figure' && anchorKindForLocate !== 'equation' && highlightQueries.length > 0) {
-        exactHit = highlightReaderQueries(root, focusedBlock, highlightQueries)
+        exactHit = pageHit ? markPagePassage(pageHit) : highlightReaderQueries(root, focusedBlock, highlightQueries)
         if (!exactHit && strictLocate && lockPrimaryToDirectIdentity) {
           for (const candidate of readableBlocks(root)) {
             if (candidate === focusedBlock) continue
@@ -792,6 +804,7 @@ export function useReaderLocateEngine({
       relatedTargets.forEach((node) => node.classList.add('kb-reader-focus-secondary'))
       const focusNode = exactHit || inlineFormulaHit || focusedBlock
       stickyLocateHighlightRef.current = {
+        excerptPage: pageHit ? excerptPage : undefined,
         blockId: String(focusedBlock.getAttribute('data-kb-block-id') || target.getAttribute('data-kb-block-id') || activeBlockId || readerBlockHint?.block_id || '').trim(),
         anchorId: String(focusedBlock.getAttribute('data-kb-anchor-id') || target.getAttribute('data-kb-anchor-id') || activeAnchorId || readerBlockHint?.anchor_id || '').trim(),
         anchorKind: anchorKindForLocate,
@@ -848,7 +861,7 @@ export function useReaderLocateEngine({
       )
       let resultStatus: ReaderLocateResultStatus = 'block'
       let resultPrecision: ReaderLocateResultPrecision = 'block'
-      if (!activeFocusSnippet && !activeHeadingPath && !hasDirectIdentityHint) {
+      if (pageHit?.matched === false || (!activeFocusSnippet && !activeHeadingPath && !hasDirectIdentityHint)) {
         resultStatus = 'source_only'
         resultPrecision = 'source_only'
       } else if (usedHeadingFallback || (headingTarget && target === headingTarget)) {
@@ -913,6 +926,7 @@ export function useReaderLocateEngine({
     }
   }, [
     historyScrollTop,
+    excerptPage,
     open,
     drawerReady,
     markdown,
