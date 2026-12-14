@@ -112,3 +112,44 @@ def test_source_citation_meta_keeps_running_when_store_write_fails(tmp_path: Pat
 
     assert out["doi"] == "10.1000/demo"
     assert out["summary_line"] == "Summary"
+
+
+def test_opening_a_source_uses_local_metadata_even_if_an_abstract_needs_translation(monkeypatch, tmp_path):
+    from api import reference_ui
+
+    def forbidden(*_args, **_kwargs):
+        raise AssertionError("Opening a local citation must not trigger enrichment or translation")
+
+    for name in ("fetch_crossref_meta", "fetch_best_crossref_meta", "_enrich_bibliometrics", "_ensure_summary_line"):
+        monkeypatch.setattr(reference_ui, name, forbidden)
+    md = tmp_path / "paper.en.md"
+    md.write_text("<!-- kb_page: 1 -->\n# Local optical character recognition", encoding="utf8")
+    monkeypatch.setattr(reference_ui, "_resolve_pdf_for_source", lambda *_: tmp_path / "paper.pdf")
+    for stored in (None, {"title": "", "doi": "10.1000/test"}, {
+        "title": "My stored title", "summary_line": "A cached English abstract.",
+        "citation_count": 18, "citation_source": "crossref", "_kb_storage_filename": "internal.pdf",
+    }):
+        store = Store(stored)
+        result = reference_ui.ensure_source_citation_meta(
+            source_path=str(md), pdf_root=tmp_path, md_root=tmp_path, lib_store=store,
+        )
+        assert not store.saved and "_kb_storage_filename" not in result
+        assert result["title"] == ((stored or {}).get("title") or "Local optical character recognition")
+        for key in ("doi", "summary_line", "citation_count"):
+            assert result.get(key) == (stored or {}).get(key)
+
+
+def test_local_reader_never_inherits_a_fuzzy_or_ambiguous_source_identity(tmp_path):
+    class LocalStore(Store):
+        matches = [{"path": "a/Paper.pdf", "citation_meta": {"doi": "10.1000/paper"}}]
+
+        def list_citation_records(self, limit):
+            return self.matches
+
+    store = LocalStore({"doi": "10.1000/paper-extra"})
+    options = {**_base_kwargs(tmp_path), "local_only": True, "lib_store": store,
+               "resolve_pdf_for_source": lambda *_: tmp_path / "paper-extra.pdf"}
+    assert source_meta.ensure_source_citation_meta(**options)["doi"] == "10.1000/paper"
+    store.matches.append({"path": "b/paper.pdf", "citation_meta": {}})
+    assert "doi" not in source_meta.ensure_source_citation_meta(**options)
+    assert store.saved == []

@@ -1008,7 +1008,6 @@ def _kickoff_paper_guide_prefetch_if_needed(
             db_dir=(getattr(settings, "db_dir", None) if settings is not None else None),
             md_root=md_root,
             pdf_root=pdf_root,
-            library_db_path=(getattr(settings, "library_db_path", None) if settings is not None else None),
         )
     except Exception:
         return

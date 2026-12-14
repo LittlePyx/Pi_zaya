@@ -580,71 +580,6 @@ def _format_llm_failure_message(*, err: object, settings_obj: object | None) -> 
     return f"{base}\n\n" + "；".join(detail) + "。"
 
 
-def _warm_refs_citation_meta_background(source_paths: list[str], *, library_db_path: Path | str | None) -> None:
-    uniq_paths: list[str] = []
-    seen: set[str] = set()
-    for src in source_paths or []:
-        s = str(src or "").strip()
-        if (not s) or (s in seen):
-            continue
-        seen.add(s)
-        uniq_paths.append(s)
-        if len(uniq_paths) >= 8:
-            break
-    if not uniq_paths:
-        return
-
-    def _run() -> None:
-        try:
-            from api.reference_ui import ensure_source_citation_meta
-            from api.routers.library import _md_dir, _pdf_dir
-            from kb.library_store import LibraryStore
-        except Exception:
-            return
-
-        try:
-            pdf_root = _pdf_dir()
-        except Exception:
-            pdf_root = None
-        try:
-            md_root = _md_dir()
-        except Exception:
-            md_root = None
-        try:
-            lib_store = LibraryStore(library_db_path) if library_db_path else None
-        except Exception:
-            lib_store = None
-
-        def _one(src: str) -> None:
-            try:
-                ensure_source_citation_meta(
-                    source_path=src,
-                    pdf_root=pdf_root,
-                    md_root=md_root,
-                    lib_store=lib_store,
-                )
-            except Exception:
-                return
-
-        max_workers = max(1, min(4, len(uniq_paths)))
-        try:
-            with ThreadPoolExecutor(max_workers=max_workers) as ex:
-                futs = [ex.submit(_one, src) for src in uniq_paths]
-                for fu in as_completed(futs):
-                    try:
-                        fu.result()
-                    except Exception:
-                        continue
-        except Exception:
-            for src in uniq_paths:
-                _one(src)
-
-    try:
-        threading.Thread(target=_run, daemon=True, name="kb_refs_meta_warm").start()
-    except Exception:
-        pass
-
-
 def _retrieval_query_expansion_allowed(*, current_paper_scoped: bool, cross_paper_requested: bool) -> bool:
     return bool((not current_paper_scoped) or cross_paper_requested)
 
@@ -2142,7 +2077,6 @@ def kickoff_paper_guide_prefetch(
     db_dir: Path | str | None = None,
     md_root: Path | str | None = None,
     pdf_root: Path | str | None = None,
-    library_db_path: Path | str | None = None,
 ) -> bool:
     raw_source = str(source_path or "").strip()
     if not raw_source:
@@ -2214,10 +2148,6 @@ def kickoff_paper_guide_prefetch(
                             except Exception:
                                 continue
 
-            warm_paths = [raw_source]
-            if md_path is not None:
-                warm_paths.insert(0, str(md_path))
-            _warm_refs_citation_meta_background(warm_paths, library_db_path=library_db_path)
             _perf_log(
                 "paper_guide.prefetch",
                 elapsed=time.perf_counter() - t0,
@@ -4713,7 +4643,6 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                     db_dir=db_dir,
                     md_root=prefetch_md_root,
                     pdf_root=prefetch_pdf_root,
-                    library_db_path=getattr(settings_obj, "library_db_path", None),
                 )
             except Exception:
                 pass
@@ -5965,21 +5894,6 @@ def _gen_worker(session_id: str, task_id: str) -> None:
                         refs_async_state=refs_async_state,
                         refs_async_docs=int(len(enriched)),
                     )
-                    try:
-                        warm_paths: list[str] = []
-                        for d in list(enriched or []):
-                            if not isinstance(d, dict):
-                                continue
-                            meta_d = d.get("meta", {}) or {}
-                            src = str(meta_d.get("source_path") or "").strip()
-                            if src:
-                                warm_paths.append(src)
-                        _warm_refs_citation_meta_background(
-                            warm_paths,
-                            library_db_path=getattr(settings_obj, "library_db_path", None),
-                        )
-                    except Exception:
-                        pass
                 elif refs_async_guard_blocked:
                     _gen_update_task(
                         session_id,

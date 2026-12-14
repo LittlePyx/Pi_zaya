@@ -10915,8 +10915,8 @@ def _contextual_summary_line(meta: dict) -> str:
 def ensure_source_citation_meta(*, source_path: str, pdf_root: Path | None, md_root: Path | None, lib_store: LibraryStore | None) -> dict:
     return _external_ensure_source_citation_meta(
         source_path=source_path,
-        pdf_root=pdf_root,
-        md_root=md_root,
+        pdf_root=pdf_root, md_root=md_root,
+        local_only=True,
         lib_store=lib_store,
         resolve_pdf_for_source=_resolve_pdf_for_source,
         has_metrics_payload=_has_metrics_payload,
