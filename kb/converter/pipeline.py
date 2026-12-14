@@ -172,6 +172,8 @@ from .formula_markdown import (
     fix_vision_formula_errors,
     formula_to_plain_text,
 )
+from .post_references import _is_post_references_resume_heading_line
+from .reference_integrity import include_boundary_markers, reference_recovery_regression_reasons
 from .reference_markdown import (
     fix_references_format,
     format_references_block,
@@ -1397,11 +1399,9 @@ class PDFConverter:
             end = len(lines)
             for j in range(idx + 1, len(lines)):
                 stripped = str(lines[j] or "").strip()
-                if not stripped.startswith("#"):
-                    continue
                 heading_match = re.match(r"^(#{1,6})\s+", stripped)
-                if heading_match and len(heading_match.group(1)) <= level:
-                    end = j
+                if (heading_match and len(heading_match.group(1)) <= level) or _is_post_references_resume_heading_line(stripped):
+                    end = include_boundary_markers(lines, j, idx + 1)
                     break
             current_refs = "\n".join(lines[idx:end])
             if (
@@ -1491,64 +1491,6 @@ class PDFConverter:
             return "", entry_count
         return formatted.strip(), entry_count
 
-    @staticmethod
-    def _reference_recovery_regression_reasons(before: str, candidate: str) -> list[str]:
-        """Protect non-reference structure during a bibliography replacement."""
-        before_text = str(before or "")
-        candidate_text = str(candidate or "")
-        reasons: list[str] = []
-
-        marker_re = re.compile(r"<!--\s*kb_page:\s*(\d+)\s*-->", re.IGNORECASE)
-        before_markers = [int(value) for value in marker_re.findall(before_text)]
-        after_markers = [int(value) for value in marker_re.findall(candidate_text)]
-        if before_markers:
-            if not set(before_markers).issubset(set(after_markers)):
-                reasons.append("page_markers_dropped")
-            if after_markers != sorted(set(after_markers)):
-                reasons.append("page_marker_sequence_regressed")
-
-        image_re = re.compile(r"!\[[^\]]*\]\(([^)]+)\)")
-
-        def _image_targets(text: str) -> set[str]:
-            targets: set[str] = set()
-            for raw in image_re.findall(text):
-                target = str(raw or "").strip()
-                if target.startswith("<") and ">" in target:
-                    target = target[1 : target.index(">")].strip()
-                else:
-                    target = re.split(r"\s+[\"']", target, maxsplit=1)[0].strip()
-                if target:
-                    targets.add(target)
-            return targets
-
-        if not _image_targets(before_text).issubset(_image_targets(candidate_text)):
-            reasons.append("image_links_dropped")
-
-        strong_heading_re = re.compile(
-            r"^(?:\d+(?:\.\d+)*\.?\s+|abstract\b|introduction\b|background\b|"
-            r"related\s+work\b|method(?:s|ology)?\b|experiment(?:s|al)?\b|results?\b|"
-            r"discussion\b|conclusions?\b|challenges?\b|outlooks?\b|future\s+work\b|"
-            r"acknowledg(?:e)?ments?\b|conflict\s+of\s+interest\b|keywords?\b)",
-            re.IGNORECASE,
-        )
-
-        def _strong_headings(text: str) -> set[str]:
-            headings: set[str] = set()
-            for line in text.splitlines():
-                match = re.match(r"^#{1,6}\s+(.+?)\s*$", str(line or "").strip())
-                if not match:
-                    continue
-                title = re.sub(r"\s+", " ", str(match.group(1) or "")).strip().lower()
-                if title in {"references", "bibliography"}:
-                    continue
-                if strong_heading_re.match(title):
-                    headings.add(title)
-            return headings
-
-        if not _strong_headings(before_text).issubset(_strong_headings(candidate_text)):
-            reasons.append("body_headings_dropped")
-        return list(dict.fromkeys(reasons))
-
     def _recover_references_from_pdf_if_needed(self, md: str, doc) -> tuple[str, dict[str, Any]]:
         if not self._references_recovery_enabled():
             return md, {}
@@ -1583,7 +1525,7 @@ class PDFConverter:
             force_replace=truncated or gapped or short_truncated or inflated_tail,
         )
         changed = fixed != str(md or "")
-        regression_reasons = self._reference_recovery_regression_reasons(str(md or ""), fixed) if changed else []
+        regression_reasons = reference_recovery_regression_reasons(str(md or ""), fixed) if changed else []
         if regression_reasons:
             print(
                 "[WARN] rejected PDF References recovery because document structure would regress: "

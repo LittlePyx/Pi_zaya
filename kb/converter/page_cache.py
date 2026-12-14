@@ -50,6 +50,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "post_heading_rules.py",
     "post_math_rules.py",
     "post_references.py",
+    "reference_integrity.py",
     "reference_markdown.py",
     "reference_page_vl.py",
     "scan_preprocessing.py",

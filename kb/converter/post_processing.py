@@ -32,6 +32,7 @@ from .post_references import (
     _format_references,
     _is_post_references_resume_heading_line,
     _is_references_heading_line,
+    can_relocate_early_references,
 )
 from .post_layout_repairs import (
     _extract_box_sidebars,
@@ -2916,7 +2917,7 @@ def _move_early_references_block_to_end(md: str) -> str:
         if body_heading_re.match(lines[i].strip()):
             end_idx = i
             break
-    if end_idx is None:
+    if end_idx is None or not can_relocate_early_references(lines, ref_idx, end_idx):
         return md
     ref_payload_n = sum(1 for ln in lines[ref_idx + 1 : end_idx] if re.match(r"^\[\d{1,4}\]", ln.strip()))
     if ref_payload_n < 5:

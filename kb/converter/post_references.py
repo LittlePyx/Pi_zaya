@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from .post_heading_rules import _parse_appendix_heading_level
+from .reference_integrity import has_body_object, include_boundary_markers
 from .reference_markdown import (
     _format_author_year_references_block,
     _is_plausible_reference_number,
@@ -46,6 +47,15 @@ def _is_post_references_resume_heading_line(text: str) -> bool:
         return False
     if _is_references_heading_line(st):
         return False
+    # A short numbered appendix can share a number with a real citation. Only
+    # match a whole heading, never an entry whose title mentions an appendix.
+    if re.fullmatch(
+        r"(?:#{1,6}\s+)?(?:\d{1,3}(?:\.\d+)*|[IVXLCM]+)\.?\s+"
+        r"(?:appendix|appendices|annex|supplement(?:ary|al)(?:\s+(?:materials?|information|notes?))?)"
+        r"(?:\s+(?:[A-Z]|\d{1,2}|[IVXLCM]+))?\.?",
+        st, re.IGNORECASE,
+    ):
+        return True
     ref_start_match = bool(re.match(r"^\s*(?:\[\s*\d{1,4}\s*\]|\d{1,4}\.\s+[A-Z])", st))
 
     # Markdown headings: any explicit appendix/supplementary heading should end refs mode.
@@ -110,6 +120,14 @@ def _is_post_references_resume_heading_line(text: str) -> bool:
     ):
         return True
     return False
+
+
+def can_relocate_early_references(lines: list[str], start: int, end: int) -> bool:
+    """Only correct reading order inside one physical page, before ordinary body text."""
+    if any(re.search(r"<!--\s*kb_page:", line, re.I) for line in lines[start:]):
+        return False
+    return not any(_is_post_references_resume_heading_line(line) for line in lines[start + 1 : end + 1])
+
 
 def _format_references(md: str) -> str:
     """
@@ -364,8 +382,8 @@ def _format_references(md: str) -> str:
                 tail_end = non_ref_start
                 break
 
-    if tail_end < tail_start:
-        tail_end = tail_start
+    if tail_end < len(lines):
+        tail_end = include_boundary_markers(lines, tail_end, tail_start)
     body_tail = lines[tail_end:]
     # A resume section is a sibling of References, even if earlier heading
     # normalization demoted it while the References heading was still missing.
@@ -391,13 +409,24 @@ def _format_references(md: str) -> str:
             return "\n".join(head + [""] + body_tail)
         return "\n".join(head)
 
+    page_marker_pat = r"<!--\s*kb_page:\s*\d+\s*-->"
+    original_markers = re.findall(page_marker_pat, blob, re.I)
+
+    def render(entries: list[str]) -> str:
+        # A number sort or deduplication must never reshuffle physical pages.
+        rendered = "\n".join(entries).strip("\n")
+        if re.findall(page_marker_pat, rendered, re.I) != original_markers:
+            rendered = "\n".join(tail).strip("\n")
+        return "\n".join(head + ["", rendered] + ([""] + body_tail if body_tail else []))
+
+    if has_body_object(tail):
+        # Floats often continue across bibliography pages. Flattening this
+        # mixed block into reference entries destroys the figures and captions.
+        return render(tail)
     author_year_ref_lines = list(enumerate(tail))
     if _reference_lines_look_author_year(author_year_ref_lines):
         author_year_refs = _format_author_year_references_block(author_year_ref_lines)
-        out_author_year = head + [""] + author_year_refs
-        if body_tail:
-            out_author_year.extend([""] + body_tail)
-        return "\n".join(out_author_year)
+        return render(author_year_refs)
 
     # Normalize superscript-citation wrappers before reference parsing.
     blob = _unwrap_sup_cites(blob)
@@ -416,7 +445,6 @@ def _format_references(md: str) -> str:
     # Page anchors are structural metadata, not part of a bibliography entry.
     # Put inline anchors on their own line before parsing so wrapped reference
     # text cannot absorb and later discard them.
-    page_marker_pat = r"<!--\s*kb_page:\s*\d+\s*-->"
     blob = re.sub(
         rf"\s*({page_marker_pat})\s*",
         lambda match: f"\n{(match.group(1) or '').strip()}\n",
@@ -680,6 +708,8 @@ def _format_references(md: str) -> str:
 
     entries: list[str] = []
     page_markers_by_ref: dict[int, list[str]] = {}
+    source_page_by_ref: dict[int, str] = {}
+    source_page = ""
     pending_page_markers: list[str] = []
     trailing_page_markers: list[str] = []
     cur: list[str] | None = None
@@ -702,6 +732,7 @@ def _format_references(md: str) -> str:
         if re.fullmatch(page_marker_pat, s, flags=re.IGNORECASE):
             _flush_current_reference()
             pending_page_markers.append(s)
+            source_page = s
             continue
         if re.fullmatch(r"\d{1,4}", s):
             continue
@@ -710,8 +741,10 @@ def _format_references(md: str) -> str:
         m = start_re.match(s)
         if m:
             _flush_current_reference()
+            ref_no = int(m.group(1))
+            if source_page_by_ref.setdefault(ref_no, source_page) != source_page:
+                return render(tail)
             if pending_page_markers:
-                ref_no = int(m.group(1))
                 page_markers_by_ref.setdefault(ref_no, []).extend(pending_page_markers)
                 pending_page_markers = []
             cur = [s]
@@ -724,10 +757,7 @@ def _format_references(md: str) -> str:
     trailing_page_markers = list(pending_page_markers)
 
     if not entries:
-        out0 = head + [""] + tail
-        if body_tail:
-            out0.extend([""] + body_tail)
-        return "\n".join(out0)
+        return render(tail)
 
     entries = [_trim_reference_noise(e) for e in entries if (e or "").strip()]
     entries = [e for e in entries if (e or "").strip()]
@@ -757,6 +787,7 @@ def _format_references(md: str) -> str:
     seen_nums: set[int] = set()
     out_refs: list[str] = []
     used_marker_anchors: set[int] = set()
+    output_page = ""
     for n, e in parsed:
         if n in seen_nums:
             continue
@@ -764,6 +795,11 @@ def _format_references(md: str) -> str:
         for marker in page_markers_by_ref.get(n, []):
             if marker not in out_refs:
                 out_refs.append(marker)
+                output_page = marker
+        if source_page_by_ref.get(n, output_page) != output_page:
+            # The sequence of page numbers can be intact while a global sort
+            # silently assigns a citation to the next or previous page.
+            return render(tail)
         used_marker_anchors.add(n)
         out_refs.append(e)
     # Keep any unknown tail lines at the end (rare)
@@ -778,7 +814,4 @@ def _format_references(md: str) -> str:
         if marker not in out_refs:
             out_refs.append(marker)
 
-    out1 = head + [""] + out_refs
-    if body_tail:
-        out1.extend([""] + body_tail)
-    return "\n".join(out1)
+    return render(out_refs)

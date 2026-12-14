@@ -21,7 +21,8 @@ from .prose_fidelity import notation_review, repair_prose_fidelity
 from .post_processing import postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
 from .page_math_boundaries import repair_page_display_math_boundaries
-from .post_references import _is_post_references_resume_heading_line
+from .post_references import _is_post_references_resume_heading_line, can_relocate_early_references
+from .reference_integrity import include_boundary_markers, reference_recovery_regression_reasons
 from .quality_acceptance import (
     is_prose_dominant_display_math_block,
     summarize_conversion_quality,
@@ -2639,7 +2640,7 @@ def _move_early_references_to_end(md: str) -> tuple[str, bool]:
         if BODY_SECTION_HEADING_RE.match(st):
             body_idx = idx
             break
-    if body_idx <= ref_idx or ref_count < 3:
+    if body_idx <= ref_idx or ref_count < 3 or not can_relocate_early_references(lines, ref_idx, body_idx):
         return str(md or ""), False
     char_pos = len("\n".join(lines[:ref_idx]))
     if char_pos > int(max(1, len(str(md or ""))) * 0.2):
@@ -4667,14 +4668,8 @@ def _post_reference_preserved_tail_start(lines: list[str], start: int) -> int:
                 re.IGNORECASE,
             )
         )
-        if not (is_biography_heading or is_biography_prose):
-            continue
-        begin = idx
-        while begin > start and not str(lines[begin - 1] or "").strip():
-            begin -= 1
-        if begin > start and PAGE_MARKER_RE.fullmatch(str(lines[begin - 1] or "").strip()):
-            begin -= 1
-        return begin
+        if is_biography_heading or is_biography_prose or _is_post_references_resume_heading_line(st):
+            return include_boundary_markers(lines, idx, start)
     return len(lines)
 
 
@@ -4744,13 +4739,7 @@ def _replace_references_section(md: str, references_md: str) -> str:
     non_ref_start = -1
 
     def include_preceding_page_marker(index: int) -> int:
-        begin = max(ref_idx + 1, int(index))
-        probe = begin - 1
-        while probe > ref_idx and not str(lines[probe] or "").strip():
-            probe -= 1
-        if probe > ref_idx and PAGE_MARKER_RE.fullmatch(str(lines[probe] or "").strip()):
-            return probe
-        return begin
+        return include_boundary_markers(lines, index, ref_idx + 1)
 
     for idx in range(ref_idx + 1, len(lines)):
         st = (lines[idx] or "").strip()
@@ -4758,14 +4747,14 @@ def _replace_references_section(md: str, references_md: str) -> str:
             continue
         if REFERENCES_HEADING_RE.match(st):
             continue
+        if ref_signal >= 1 and _is_post_references_resume_heading_line(st):
+            tail_idx = include_preceding_page_marker(idx)
+            break
         if _looks_markdown_reference_payload_line(st):
             ref_signal += 1
             non_ref_run = 0
             non_ref_start = -1
             continue
-        if ref_signal >= 1 and _is_post_references_resume_heading_line(st):
-            tail_idx = include_preceding_page_marker(idx)
-            break
         if ref_signal >= 3 and _post_reference_body_heading_line(st):
             tail_idx = include_preceding_page_marker(non_ref_start if non_ref_start >= 0 else idx)
             break
@@ -4980,7 +4969,9 @@ def _backfill_references_from_pdf_text(md_text: str, md_path: Path, source_pdf_p
         _last_page_marker_before_references(text),
     )
     fixed = _replace_references_section(text, references_md)
-    return fixed, fixed != text
+    if fixed == text or reference_recovery_regression_reasons(text, fixed):
+        return text, False
+    return fixed, True
 
 
 def repair_markdown_text(
