@@ -5,9 +5,11 @@ from dataclasses import dataclass
 import math
 import re
 
+import numpy as np
 from rank_bm25 import BM25Okapi
 
 from .acronym_glossary import build_corpus_acronym_glossary, expand_query_with_acronym_glossary
+from .bm25_postings import BM25Postings
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .tokenize import tokenize
 
@@ -153,11 +155,12 @@ class BM25Retriever:
         # New users may run the app before ingesting any Markdown into the DB.
         # BM25Okapi cannot be initialized with an empty corpus, so we treat empty DB as "no hits".
         self._chunks = list(chunks or [])
-        self._corpus_tokens = [tokenize(c.get("text", "")) for c in self._chunks]
-        self._bm25 = BM25Okapi(self._corpus_tokens) if any(self._corpus_tokens) else None
+        tokens = [tokenize(c.get("text", "")) for c in self._chunks]
+        self._bm25 = BM25Okapi(tokens) if any(tokens) else None
+        del tokens  # The Okapi index already holds per-document frequencies.
         self._acronym_glossary: dict | None = None
         if self._bm25 is not None and float(getattr(self._bm25, "average_idf", 0.0) or 0.0) <= 0.0:
-            corpus_size = len(self._corpus_tokens)
+            corpus_size = len(self._chunks)
             doc_freqs = getattr(self._bm25, "doc_freqs", [])
             df_by_term: dict[str, int] = {}
             for doc_freq in doc_freqs:
@@ -167,6 +170,15 @@ class BM25Retriever:
                 term: math.log(1.0 + (corpus_size + 0.5) / (df + 0.5))
                 for term, df in df_by_term.items()
             }
+        self._postings = BM25Postings(self._bm25) if self._bm25 is not None and len(self._chunks) >= 512 else None
+        self._unready = []
+        self._tables = []
+        for i, chunk in enumerate(self._chunks):
+            meta = chunk.get("meta") or {}
+            if meta.get("evidence_ready") is False:
+                self._unready.append(i)
+            elif str(meta.get("structured_kind") or "").strip().lower() in {"table_row", "table_metric"}:
+                self._tables.append(i)
 
     @property
     def is_empty(self) -> bool:
@@ -186,19 +198,21 @@ class BM25Retriever:
         if not q:
             return []
         recovered = _half_corpus_scores(self._bm25, q, query, self._chunks)
-        scores = self._bm25.get_scores(q) if recovered is None else recovered
-        adjusted_scores = [float(score) for score in scores]
-        for idx, chunk in enumerate(self._chunks):
-            meta = chunk.get("meta") or {}
-            if meta.get("evidence_ready") is False:
-                adjusted_scores[idx] = float("-inf")
+        if recovered is not None:
+            adjusted_scores = recovered
+        elif self._postings is not None:
+            adjusted_scores = self._postings.scores(q)
+        else:
+            adjusted_scores = self._bm25.get_scores(q)
+        adjusted_scores[self._unready] = -np.inf
         query_tokens = {str(token or "").lower() for token in q if str(token or "").strip()}
         excludes_metrics = query_excludes_table_metrics(query)
         prefers_prose = query_prefers_prose_over_table_metrics(query)
         if prefers_prose:
             metric_damp = 0.28 if excludes_metrics else 0.45
             row_damp = 0.38 if excludes_metrics else 0.60
-            for idx, chunk in enumerate(self._chunks):
+            for idx in self._tables:
+                chunk = self._chunks[idx]
                 if adjusted_scores[idx] <= 0.0:
                     continue
                 meta = chunk.get("meta") or {}
@@ -214,7 +228,8 @@ class BM25Retriever:
             method_intent = bool(_TABLE_METHOD_QUERY_RE.search(str(query or "")))
             benchmark_intent = bool(_TABLE_BENCHMARK_QUERY_RE.search(str(query or "")))
             variant_intent = bool(_TABLE_VARIANT_QUERY_RE.search(str(query or "")))
-            for idx, chunk in enumerate(self._chunks):
+            for idx in self._tables:
+                chunk = self._chunks[idx]
                 meta = chunk.get("meta") or {}
                 if meta.get("evidence_ready") is False:
                     continue
@@ -278,7 +293,8 @@ class BM25Retriever:
                         if _query_names_table_row(query, meta.get("table_row_label") or ""):
                             adjusted_scores[idx] += 2.0
         # Domain-agnostic exact row + column-header joint lookup across all scientific tables
-        for idx, chunk in enumerate(self._chunks if not excludes_metrics else ()):
+        for idx in self._tables if not excludes_metrics else ():
+            chunk = self._chunks[idx]
             if adjusted_scores[idx] <= 0.0:
                 continue
             meta = chunk.get("meta") or {}
@@ -307,23 +323,18 @@ class BM25Retriever:
                     header_boost += 2.0 * ratio
             if header_boost > 0.0:
                 adjusted_scores[idx] = adjusted_scores[idx] * 1.15 + min(11.0, header_boost)
-        try:
-            best = float(max(adjusted_scores)) if adjusted_scores else 0.0
-        except Exception:
-            best = 0.0
         # If nothing matches (common for cross-lingual queries), don't return arbitrary documents.
-        if best <= 0.0:
+        if np.max(adjusted_scores) <= 0.0:
             return []
-        eligible_idxs = [
-            idx
-            for idx, _score in enumerate(adjusted_scores)
-            if (self._chunks[idx].get("meta") or {}).get("evidence_ready") is not False
-            and (recovered is None or _score > 0.0)
-        ]
-        idxs = sorted(eligible_idxs, key=lambda i: adjusted_scores[i], reverse=True)[: max(1, top_k)]
+        # Stable sorting keeps the previous ordering of ties and zero-score tails.
+        idxs = np.argsort(-adjusted_scores, kind="stable")[:max(1, top_k)].tolist()
         hits: list[dict] = []
         for i in idxs:
+            if not math.isfinite(adjusted_scores[i]) or (recovered is not None and adjusted_scores[i] <= 0.0):
+                break
             c = self._chunks[i]
+            if (c.get("meta") or {}).get("evidence_ready") is False:
+                continue
             hits.append(
                 {
                     "score": float(adjusted_scores[i]),
