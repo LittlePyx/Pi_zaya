@@ -60,20 +60,24 @@ def _match(words: list[_Word], box: tuple[float, ...]) -> HeaderGrid | None:
     if pitch < 10:
         return None
     names = [w[2] for w in leaves]
-    width = next((n for n in range(2, count // 2 + 1)
-                  if count % n == 0 and names == names[:n] * (count // n)), None)
-    if not width or len(set(names[:width])) != width:
+    # A repeated first child can start groups of different sizes (a single
+    # measurement and three variants of another). Independently require a
+    # centred parent above each group and a complete aligned numeric body.
+    starts = [i for i, name in enumerate(names) if name == names[0]]
+    if not 2 <= len(starts) < count:
         return None
     boundary = leaves[0][0] - 0.5 * pitch
     labels = [w[2] for row in headers for w in row if w[0] < boundary]
     parents = [w for w in headers[0] if w[0] >= boundary]
-    if len(labels) != 1 or len(parents) != count // width:
+    if len(labels) != 1 or len(parents) != len(starts):
         return None
     if sum(map(len, headers)) != len(labels) + len(parents) + count:
         return None
     cols = [labels[0]]
-    for i, (x, _, title) in enumerate(parents):
-        group = leaves[i * width:(i + 1) * width]
+    for (x, _, title), start, stop in zip(parents, starts, [*starts[1:], count]):
+        group = leaves[start:stop]
+        if _VALUE.fullmatch(title) or len(set(names[start:stop])) != len(group):
+            return None
         if abs(x - (group[0][0] + group[-1][0]) / 2) > 0.25 * pitch:
             return None
         cols.extend(f"{title} / {name}" for _, _, name in group)

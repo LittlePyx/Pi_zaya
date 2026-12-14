@@ -115,3 +115,42 @@ def test_repeated_subcolumns_need_complete_row_alignment(missing):
             assert horizontal_header_grids(p) == []
         else:
             assert "| Method | One / AUC | One / F1 | Two / AUC | Two / F1 |" in _extract_tables_by_layout(p)[0][1]
+
+
+@pytest.mark.parametrize("fault", ["", "parent", "label", "duplicate", "misaligned", "missing", "numeric"])
+def test_unequal_groups_need_independent_header_and_data_alignment(fault, monkeypatch):
+    with fitz.open() as doc:
+        p = doc.new_page(width=390, height=260)
+        p.insert_text((30, 33), "Table 1. Scores")
+        for y in (40, 70, 115):
+            p.draw_line((30, y), (340, y))
+
+        def word(center, y, text):
+            x = center - fitz.get_text_length(text, fontsize=8) / 2
+            p.insert_text((x, y), text, fontsize=8)
+
+        word(65, 52, "Model")
+        word(130, 52, "2" if fault == "numeric" else "Loss")
+        word(225 if fault == "parent" else 250, 52, "Score")
+        for y, cells in [
+            (65, ["Base", "New" if fault == "label" else "Base", "Tuned", "Tuned" if fault == "duplicate" else "Raw"]),
+            (83, ["0.0107", "25.4", "26.0", "23.5"]),
+            (98, ["0.0098", "26.1", "26.8", "24.9"]),
+        ]:
+            if y > 70:
+                word(65, y, "North" if y == 83 else "South")
+            for i, cell in enumerate(cells):
+                last = i == 3 and y == 98
+                if last and fault == "missing":
+                    continue
+                word(130 + 60 * i - (23 if last and fault == "misaligned" else 0), y, cell)
+        if fault:
+            assert horizontal_header_grids(p) == []
+        else:
+            # Even when no native strategy returns a candidate, the original
+            # words and three horizontal rules can establish all five columns.
+            monkeypatch.setattr("kb.converter.tables._snapshot_page_tables", lambda *a, **kw: [])
+            (_, table), = _extract_tables_by_layout(p)
+            assert table.splitlines()[0] == "| Model | Loss / Base | Score / Base | Score / Tuned | Score / Raw |"
+            assert "| North | 0.0107 | 25.4 | 26.0 | 23.5 |" in table
+            assert "| South | 0.0098 | 26.1 | 26.8 | 24.9 |" in table
