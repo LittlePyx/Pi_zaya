@@ -11,7 +11,9 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
-from kb.excerpt_boundaries import ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, statement_start
+from kb.excerpt_boundaries import (
+    ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, statement_start,
+)
 from kb.product_query_policy import candidate_identity, merge_expanded_results, search_hits_with_fallback as _product_search
 from kb.retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from kb.retrieval_source_scope import source_path_key
@@ -156,12 +158,58 @@ class _Excerpt:
     facets: tuple[float, ...]
     whole: bool
     specific: bool
+    diagram: bool
+
+
+def _diagram_labels(text: str) -> bool:
+    """PDF text layers can turn an illustration into dozens of single-line labels."""
+    if not re.search(r"\b(?:fig(?:ure)?\.?)\s*\d|图\s*\d", text, re.I):
+        return False
+    lines = [line for line in text.splitlines() if line.strip()]
+    return len(lines) >= 8 and sum(len(line.split()) <= 4 for line in lines) >= 0.8 * len(lines)
+
+
+def _prefer_prose(
+    query: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, _Excerpt],
+    full_library: bool,
+) -> None:
+    if re.search(r"\b(?:figs?|figures?|tables?|legends?|diagrams?|plots?|labels?|axes|captions?|compare|comparison|contrast|vs)\b"
+                 r"|图(?!案)|表格|表\s*\d|对比|比较|分别", query, re.I):
+        return
+    for pos in range(1, len(result)):
+        current = candidates.get(result[pos][0])
+        if not current or not current.diagram or current.whole:
+            continue
+        shown = {i for i, _ in result}
+        peers = [p for i, p in candidates.items() if i in shown and not p.diagram]
+        if not peers:
+            continue
+        # Preserve the last item of a requested source. In library searches
+        # a label without a matching phrase can give way to a missing detail.
+        sources = {p.source for p in peers}
+        covered = tuple(max(values) for values in zip(*(p.facets for p in peers)))
+        options = {}
+        for i, alt in candidates.items():
+            if i in shown or alt.diagram or not alt.pairs or any(p.quote == alt.quote for p in peers):
+                continue
+            gain = sum(max(0, a - b) for a, b in zip(alt.facets, covered))
+            if alt.source == current.source:
+                if len(alt.pairs) <= len(current.pairs) or alt.score < current.score:
+                    continue
+            elif (not full_library or current.pairs or alt.source not in sources or not alt.measured
+                  or alt.score <= current.score or not gain):
+                continue
+            options[i] = (gain, alt.source == current.source, alt.score)
+        if options:
+            best = max(options, key=options.get)
+            result[pos] = (best, hits[best - 1])
 
 
 def complementary_excerpts(
     query: str, hits: list[dict], selected: list[tuple[int, dict]],
+    *, full_library: bool = False,
 ) -> list[tuple[int, dict]]:
-    """Use a redundant same-paper slot for a stronger measured result, keeping its own citation number."""
+    """Prefer complementary evidence and keep each excerpt's original citation number."""
     if not 1 < len(selected) < len(hits) <= 160:
         return selected
     facets = _facets(query)
@@ -182,7 +230,9 @@ def complementary_excerpts(
         preview = displayed_excerpt(raw, meta) if meta.get("local_excerpt_joined") else raw
         quote = " ".join(preview.split())
         body = str(hit.get("text") or "")[:32_000]
-        if not source or not quote or len(quote) > MAX_PREVIEW or raw not in body:
+        if not source or not quote or raw not in body:
+            continue
+        if len(quote) > MAX_PREVIEW and not meta.get("local_excerpt_joined"):
             continue
         # Match terms and units in the same visible sentence. Neither a
         # hidden sentence nor the other side of an omission can supply them.
@@ -199,7 +249,7 @@ def complementary_excerpts(
         candidates[index] = _Excerpt(
             source, quote, wanted.intersection(_words(quote)), pairs,
             max(quality), any(pattern.search(quote) for pattern in (_MEASUREMENT, _RANGE, _ESTIMATE)),
-            quality, raw.strip() == body.strip(), specific,
+            quality, raw.strip() == body.strip(), specific, _diagram_labels(preview),
         )
 
     # Preserve the lead and work backwards. Other papers can't make a term
@@ -209,7 +259,7 @@ def complementary_excerpts(
     for position in range(len(result) - 1, 0, -1):
         index = result[position][0]
         current = candidates.get(index)
-        if not current or current.specific:
+        if not current or (current.specific and current.whole):
             continue
         shown = {i for i, _ in result}
         peers = [p for i, p in candidates.items() if i in shown and i != index and p.source == current.source]
@@ -218,7 +268,18 @@ def complementary_excerpts(
         used = {p.quote for p in peers} | {current.quote}
         options = [i for i, p in candidates.items() if i not in shown and p.source == current.source
                    and p.quote not in used]
-        if current.whole:
+        if current.specific:
+            # Keep numerical evidence unless another measured excerpt from
+            # this paper covers the same phrase and improves a subquestion
+            # without losing any of this excerpt's terms or facet scores.
+            if not any(p.specific and current.pairs <= p.pairs for p in peers):
+                continue
+            better = [i for i in options if candidates[i].specific and candidates[i].measured
+                      and current.pairs <= candidates[i].pairs and current.terms <= candidates[i].terms
+                      and all(a <= b for a, b in zip(current.facets, candidates[i].facets))
+                      and current.facets != candidates[i].facets]
+            replacement = max(better, key=lambda i: sum(candidates[i].facets), default=None)
+        elif current.whole:
             if (not current.terms or current.measured or re.search(r"(?<![\w,])\d+\b", current.quote)
                     or not current.terms.issubset(word for p in peers for word in p.terms)
                     or not current.pairs.issubset(pair for p in peers for pair in p.pairs)):
@@ -240,6 +301,8 @@ def complementary_excerpts(
                 continue
         if replacement is not None:
             result[position] = (replacement, hits[replacement - 1])
+    if any(p.diagram for p in candidates.values()):
+        _prefer_prose(query, hits, result, candidates, full_library)
     return result
 
 

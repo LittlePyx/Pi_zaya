@@ -258,6 +258,78 @@ def test_excerpt_never_elides_a_qualification_structural_boundary_or_unknown_pag
     assert " […] " not in tools._fallback_grounded_answer(query, [item])
 
 
+def test_two_conditions_keep_both_measurements_and_bind_the_original_interval():
+    from kb.excerpt_boundaries import displayed_excerpt
+
+    query = "Which pulse width and batch size were used for calibration? How did the batch size change for acquisition?"
+    first = ("For calibration we used a pulse width of 10 ms and a batch size of 512 samples "
+             "to measure the average response of the detector in the reference laboratory setup "
+             "across several different instrument configurations before the final series of recorded observations.")
+    second = ("For acquisition we used a batch size of 64 samples to reduce the time between "
+              "frame updates during continuous operation.")
+    gap = "The additional instrument specifications are listed separately."
+    text = f"{first} {gap} {second}"
+    hit, = prepare_local_passages([_hit(1, 'a.md', text, 7, 7)], query, [], [])
+    visible = displayed_excerpt(text, hit["meta"])
+    assert 340 < len(visible) <= 480 and visible == first + " […] " + second
+    packet = _local_message_packet(query, [hit])
+    assert visible.rstrip(".") in packet["rendered_body"]
+    assert packet["cite_details"][0]["reader_evidence_quote"] == text
+    assert len(tools._extract_readable_evidence_sentence(hit, max_chars=140)) <= 141
+    for gap in ("This does not apply at high temperatures.", "<!-- kb_page: 8 -->"):
+        blocked = f"{first} {gap} {second}"
+        item, = prepare_local_passages([_hit(1, 'a.md', blocked, 7, 7)], query, [], [])
+        assert not item["meta"].get("local_excerpt_joined")
+    across, = prepare_local_passages([_hit(1, 'a.md', text, 7, 8)], query, [], [])
+    assert not across["meta"].get("local_excerpt_joined")
+
+
+def test_illustration_labels_do_not_displace_a_more_specific_result_or_an_explicit_source():
+    query = "What pulse repetition rate was used? What was the detector latency?"
+    labels = "Emitter\nTarget\nMirror\nPulse\nDetector\nLens\nDriver\nLens\nControl\nFig. 2."
+    rows = [
+        _hit(1, "a.md", "The pulse repetition rate was 12 MHz."),
+        _hit(2, "b.md", labels + " Diagram of power connections."),
+        _hit(3, "a.md", "Only 13 detector channels were used."),
+        _hit(4, "a.md", "The pulse repetition rate was 15 MHz in the other setting."),
+        _hit(5, "a.md", "The detector latency was 92 ms when the array was operated continuously."),
+    ]
+    for hit in rows:
+        hit["meta"]["local_evidence_excerpt"] = hit["text"]
+    rows[1]["meta"]["local_evidence_excerpt"] = labels
+    original = copy.deepcopy(rows)
+
+    def render(scope, question=query):
+        return tools._fallback_grounded_answer(question, rows, agent_notes={"research_run": {"query_scope": scope}})
+
+    answer = render("library")
+    assert "[5]" in answer and "[2]" not in answer and rows == original
+    assert "[2]" in render("basket") and "[2]" in render("")
+    for prefix in ("In Figure 2, ", "Compare these studies. ", "按图 2 核对。"):
+        assert "[2]" in render("library", prefix + query)
+    rows[1]["meta"]["local_phrase_match"] = True
+    assert "[2]" in render("library")
+
+
+def test_specific_measurement_requires_duplicate_phrase_and_strictly_better_facet_coverage():
+    query = "What was the frame rate? What was the sensor latency?"
+    rows = [
+        _hit(1, "a.md", "The frame rate was 75 Hz."),
+        _hit(2, "a.md", "The sensor was mounted on 15 rails."),
+        _hit(3, "a.md", "The sensor was attached to 12 connectors."),
+        _hit(4, "a.md", "The frame rate was 40 Hz."),
+        _hit(5, "a.md", "The frame rate was 89 Hz with a sensor latency of 42 ms."),
+    ]
+    for hit in rows:
+        hit["meta"]["local_evidence_excerpt"] = hit["text"]
+    assert "[4]" in tools._fallback_grounded_answer(query, rows)
+    rows[3]["text"] += " The calibration procedure followed."
+    answer = tools._fallback_grounded_answer(query, rows)
+    assert "[1]" in answer and "[5]" in answer and "[4]" not in answer
+    rows[0] = _hit(1, "a.md", "A prior article reported other measurements.")
+    assert "[4]" in tools._fallback_grounded_answer(query, rows)
+
+
 def test_long_multi_question_preview_keeps_the_measured_words_and_clipping_flags():
     query = "What was the sampling rate? What was the sensor latency?"
     text = ("We evaluated several different reference devices " * 11

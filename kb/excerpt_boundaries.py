@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 MAX_PREVIEW = 340
+MAX_PAIRED_PREVIEW = 480
 MAX_BINDING = 900
 ELLIPSIS = " […] "
 # Include punctuation in the source interval. A reference like Fig. 2 does
@@ -98,7 +99,11 @@ def displayed_excerpt(raw: str, meta: dict) -> str:
         parts.append(raw[start:a])
         start = b
     visible = ELLIPSIS.join([*parts, raw[start:]])
-    if len(visible) > MAX_PREVIEW:
+    if len(visible) > MAX_PAIRED_PREVIEW:
         return ""
     sentences = [s.strip() for s in SENTENCE_SPLIT.split(visible.replace(ELLIPSIS, " ")) if s.strip()]
+    if len(visible) > MAX_PREVIEW:
+        # Only two complete numerical statements may share the extra space.
+        if len(sentences) != 2 or any(len(s) > MAX_PREVIEW or not re.search(r"\d", s) for s in sentences):
+            return ""
     return visible if 2 <= len(sentences) <= 3 else ""

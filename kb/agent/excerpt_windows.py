@@ -5,7 +5,9 @@ import math
 import re
 from dataclasses import dataclass
 
-from kb.excerpt_boundaries import BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PREVIEW, SENTENCE_SPLIT, safe_gap
+from kb.excerpt_boundaries import (
+    BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, safe_gap,
+)
 from kb.multi_evidence_retrieval import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _facets, _words
 
 _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d+(?:[.,]\d+)*(?![\w.]\d)")
@@ -36,7 +38,7 @@ class _Sentence:
         return primary + (sum(self.scores) - primary) * 0.3
 
 
-def _span(text: str, items: list[_Sentence]) -> dict | None:
+def _span(text: str, items: list[_Sentence], *, paired: bool) -> dict | None:
     items = sorted(items, key=lambda s: s.start)
     start, end = items[0].start, items[-1].end
     if end - start > MAX_BINDING:
@@ -54,7 +56,7 @@ def _span(text: str, items: list[_Sentence]) -> dict | None:
         size += len(ELLIPSIS) - len(gap)
     if omissions:
         window["local_excerpt_gaps"] = [list(pair) for pair in omissions]
-    return window if size <= MAX_PREVIEW else None
+    return window if size <= (MAX_PAIRED_PREVIEW if paired else MAX_PREVIEW) else None
 
 
 class ExcerptFocus:
@@ -117,6 +119,19 @@ class ExcerptFocus:
             scores.append(quality * value / math.sqrt(max(2, len(terms))))
         return _Sentence(start, end, tuple(scores), bool(numbers), " ".join(sentence.split()) in seen, clipped)
 
+    def _paired_measurements(self, text: str, first: _Sentence, second: _Sentence) -> bool:
+        """The same quantity is reported under two different queried conditions."""
+        if not first.numbers or not second.numbers or min(first.best, second.best) < 2:
+            return False
+        a = self.direct.intersection(_words(text[first.start:first.end]))
+        b = self.direct.intersection(_words(text[second.start:second.end]))
+        if len(a & b) < 2 or not a - b or not b - a:
+            return False
+        # A unit in the first sentence can inflate both facet scores. Count
+        # distinct terms that occur only on their own side of the comparison.
+        return any((a - b) & (left - right) and (b - a) & (right - left)
+                   for left, *_ in self.facets for right, *_ in self.facets)
+
     def select(self, text: str, seen: set[str], *, same_page: bool) -> dict | None:
         text = text[:32_000]
         start = 0
@@ -161,13 +176,14 @@ class ExcerptFocus:
                 if not other.numbers and not any(s.numbers for s in chosen):
                     continue
                 gains = [max(0, b - a) for a, b in zip(scores, other.scores)]
-                if not any(gains):
+                paired = len(chosen) == 1 and self._paired_measurements(text, lead, other)
+                if not any(gains) and not paired:
                     continue
-                proposed = _span(text, [*chosen, other])
+                proposed = _span(text, [*chosen, other], paired=paired)
                 if not proposed:
                     continue
                 penalty = 0.65 if len(proposed.get("local_excerpt_gaps", [])) > gaps else 0.25
-                gain = sum(gains) - penalty
+                gain = sum(gains) - penalty + (0.75 if paired else 0)
                 if gain > best_gain:
                     next_item, best_gain, result = other, gain, proposed
             if not next_item:

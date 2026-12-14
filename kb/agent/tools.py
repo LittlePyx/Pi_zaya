@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
-from kb.excerpt_boundaries import SENTENCE_SPLIT, displayed_excerpt
+from kb.excerpt_boundaries import MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
 from kb.turn_performance import measure_phase
@@ -758,11 +758,13 @@ def _sanitize_label_for_single_claim(value: Any, *, max_chars: int = 96) -> str:
     return f"{clipped}…" if clipped else f"{clean[:max_chars]}…"
 
 
-def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int = 340) -> str:
+def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int | None = None) -> str:
     meta = _hit_meta(hit)
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
     raw_text = local_evidence_quote(hit).strip()
     pair = displayed_excerpt(raw_text, meta)
+    if max_chars is None:
+        max_chars = MAX_PAIRED_PREVIEW if pair else MAX_PREVIEW
     if pair:
         raw_text = pair
     # Strip internal prompt/source wrappers and in-paper citation markers like (ref. 12), [9,10], $^{9,10}$
@@ -867,7 +869,9 @@ def _fallback_grounded_answer(
     source_limit = 8 if _answer_contract(agent_notes) == "research_brief" else 4
     selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
     if source_limit == 4:
-        selected_hits = complementary_excerpts(query, hits, selected_hits)
+        run = (agent_notes or {}).get("research_run")
+        full_library = isinstance(run, dict) and run.get("query_scope") == "library"
+        selected_hits = complementary_excerpts(query, hits, selected_hits, full_library=full_library)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
     for index, hit in selected_hits:
         bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)
