@@ -1,0 +1,209 @@
+"""Bounded, bilingual subquestion analysis shared by retrieval, excerpt selection and the reader."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from dataclasses import dataclass
+
+from kb.retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
+
+_SPLIT = re.compile(
+    r"[?？；;！。\n]+|(?<!\d)\.\s+(?=[A-Z])|"
+    r"\s+(?:and|while|but|whereas)\s+(?=(?i:what|how|which|when|where|why|who|did|is|are|can|does)\b)"
+    r"|，(?=[^。？！]{1,72}(?:什么|怎样|如何|多少|哪|是否))", re.I,
+)
+_STOP = DIRECT_PROMPT_STOP_TOKENS | {
+    "was", "were", "being", "did", "they", "these", "those", "this", "them", "their", "then", "than",
+    "use", "uses", "using", "used", "based", "compare", "comparison", "contrast", "between", "also", "both",
+    "different", "each", "such", "through", "many", "much", "other", "during", "across", "far", "supply",
+    "provide", "provides", "do", "away", "there", "under", "may", "its", "can", "been", "could", "result", "results",
+}
+# Small local vocabulary for measurements and experimental settings.
+# These aliases never enter a translation or generation prompt.
+_ROLES = (
+    (r"多少|数值|取值|大小|多大|多久|多远|频率|温度|不确定度|尺寸|评估结果|得分|\b(?:how (?:many|much|far|fast|long)|rate|interval|fraction|accuracy|size|inferred|estimated|measured|value|magnitude|error|delay|width|duration|distance)\b", "quantity"),
+    (r"步数|步长|迭代步", "step"), (r"预热", "warmup"), (r"预训练", "pretraining"), (r"训练", "training"),
+    (r"时间|时刻|日期", "time date"), (r"时长|多久|用时", "duration time"), (r"延迟|时延", "delay latency"),
+    (r"不确定|误差|精度", "uncertainty error accuracy"), (r"振幅|幅度", "amplitude"),
+    (r"\bhow far\b|距离|多远", "distance"), (r"偏差|偏置", "bias"), (r"频率|频段", "frequency"),
+    (r"测量|测得", "measurement"), (r"波长", "wavelength"), (r"光源", "light source"),
+    (r"图案", "pattern"), (r"互补", "complementary"), (r"调制", "modulation"), (r"采样", "sampling"),
+    (r"投影", "projection"), (r"重建", "reconstruction"), (r"帧率", "frame rate"),
+    (r"分辨率", "resolution"), (r"微镜阵列|微镜器件", "digital micromirror device dmd"),
+    (r"位置", "position"), (r"向量", "vector"), (r"卷积", "convolution"), (r"噪声", "noise"),
+    (r"批量|批次", "batch size"), (r"权重", "weight"), (r"衰减", "decay"), (r"动量", "momentum"),
+    (r"迭代", "iteration"), (r"初始化", "initialization"), (r"优化器", "optimizer"), (r"默认", "default"),
+    (r"统计|方差|均值", "statistics variance mean"), (r"估计|估算", "estimate"),
+    (r"学习率", "learning rate"), (r"消融", "ablation"), (r"实验|测试|评估", "experiment test evaluation"),
+)
+_MEASUREMENT = re.compile(
+    r"(?:^|[^\w])\d+(?:\.\d+)?\s*(?:[%°±]|(?:[kKMGmunpμ]?(?:Hz|m|s|g|eV|W|V|Pa|J|pc|h)|dB|[hH]ours?|steps?|epochs?|years?)\b)"
+    r"|[A-Za-zα-ω]\s*=\s*\d"
+)
+_RANGE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:to\b|[-–—]|至|到)\s*\d", re.I)
+_MEASURE_TYPES = (
+    ({"frequency", "频率", "频段"}, re.compile(r"\d\s*[mMkKGT]?Hz\b", re.I)),
+    ({"length", "distance", "wavelength", "距离", "长度", "波长"}, re.compile(r"\d\s*(?:[a-zA-Zμµ]?m|[kMG]?pc|ly|AU)\b")),
+    ({"duration", "elapsed", "latency", "delay", "用时", "时延"}, re.compile(r"\d\s*(?:[fpnμµum]?s|seconds?|minutes?|hours?)\b")),
+    ({"accuracy", "error", "fraction", "percent", "percentage"}, re.compile(r"\d\s*%")),
+    ({"repetition", "modulation"}, re.compile(r"\d\s*[mMkKGT]?Hz\b", re.I)),
+    ({"temperature", "温度"}, re.compile(r"\d\s*(?:°[CF]|K|kelvin|摄氏度)\b")),
+)
+_EXPERIMENT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,9}\d{3,10}(?![A-Za-z0-9])")
+_ESTIMATE = re.compile(r"\d\s*(?:±|\+/-)\s*\d")
+_WORD = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
+_CJK_STOP = re.compile(r"什么|多少|分别|如何|为何|怎么|怎样|哪些|哪个|是否|为什么|什么样|[的与和及是为在了]")
+_INSTRUCTION = re.compile(
+    r"^(?:请(?:核对|注意|区分|勿)|不要|不能用|若无|如果没有|"
+    r"(?:do not|don't|keep the|avoid|use only|if (?:not|missing)|cite the|give (?:the )?sources?)\b)", re.I,
+)
+
+
+def _parts(query: str) -> list[str]:
+    parts = [part.strip() for part in _SPLIT.split(query) if part.strip()]
+    return [p for i, p in enumerate(parts) if not i or not _INSTRUCTION.match(p)]
+
+
+def _words(text: str) -> list[str]:
+    value = unicodedata.normalize("NFKC", text).casefold()
+    value = re.sub(r"\b(?:pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b",
+                   lambda m: m[0].replace(" ", "").replace("-", ""), value)
+    out = []
+    for token in _WORD.findall(value):
+        if not token.isascii():
+            for unit in _CJK_STOP.split(token):
+                out.extend(unit[start:start + 2] for start in range(len(unit) - 1))
+        elif token not in _STOP and (len(token) >= 2 or token.isdigit()):
+            out.append(token[:-1] if len(token) >= 5 and token.endswith("s") and not token.endswith(("ss", "us", "is")) else token)
+    return out
+
+
+def _roles(part: str) -> tuple[list[str], bool]:
+    roles = [tokens for pattern, tokens in _ROLES if re.search(pattern, part, re.I)]
+    return [w for role in roles if role != "quantity" for w in role.split()], "quantity" in roles
+
+
+
+_PHASES = {
+    "pretraining": r"\bpre[ -]?train(?:ing|ed)?\b|预训练",
+    "finetuning": r"\bfine[ -]?tun(?:e[ds]?|ing)\b|微调",
+    "training": r"(?<!pre[ -])\btrain(?:ing|ed)?\b|(?<!预)训练",
+    "inference": r"\binference\b|推理阶段",
+    "validation": r"\bvalidation\b|验证集",
+    "test": r"\btest(?:ing)?\b|测试集",
+    "rated": r"\b(?:theoretical|nominal|rated|maximum|up to|peak)\b|理论|标称|额定|最高|峰值",
+    "actual": r"\b(?:actual|observed|measured|operat(?:e[ds]?|ing)|in this experiment)\b|实际|实测|运行",
+    "initial": r"\b(?:initial(?:ly)?|original(?:ly)?|baseline)\b|最初|初始|基线",
+    "optimized": r"\b(?:optimi[sz]ed|tuned)\b|优化后|调优后",
+}
+_PHASE_PATTERNS = {k: re.compile(v, re.I) for k, v in _PHASES.items()}
+_NAME = re.compile(r"(?<![a-zA-Z0-9])[A-Z][A-Za-z0-9]+(?:[-‐][A-Za-z0-9]+)*")
+_GENERIC = frozenset("compare contrast describe explain according given using give show experiment what why how where "
+                     "which when who in on if at under for did during the and this use is was were are does do can "
+                     "from after before with table figure section model training data learning".split())
+_SETTING = re.compile(
+    r"\b(?:steps?|epochs?|batch|size|weights?|ratio|count|delay|error|width|scale|values?|default|decay|"
+    r"momentum|warm[ -]?up|lr|limit|speed|resolution|dimension|heads?|channels?|gain|threshold|pairs?)\b"
+    r"|取值|多远|设置|初始|频率|批量|衰减|几个|多少|阈值|比例|多大|步数|速率", re.I,
+)
+# Additional local cues do not alter the literal query, prompt, or private glossary.
+_CUES = (
+    (r"微调", "finetuning"), (r"负例|负样本", "negative random"), (r"高强度", "high intensity"),
+    (r"最高|最大", "maximum higher"), (r"速率", "rate"), (r"核大小", "kernel size"),
+    (r"投影|投射", "projection"), (r"顺序|交替", "alternate order"),
+    (r"正负|正和负", "positive negative"), (r"哪种|类型", "type"),
+    (r"通道", "channel"), (r"掩码", "mask"), (r"稳定", "stable"),
+    (r"尺寸", "size"), (r"补丁|图块", "patch"), (r"训练集", "training data"),
+    (r"总时长", "total time"), (r"衰减|降低", "decay reduce"), (r"默认", "default"),
+    (r"阶段", "stage"), (r"两种|三种", "different"), (r"限制", "limit"),
+    (r"总步数", "total step"), (r"对比|比较", "comparison"), (r"调整", "adjust"),
+    (r"初始化", "initial"), (r"用时|总时长", "duration"), (r"参数", "parameter"),
+    (r"准确率", "accuracy"), (r"改进|提升", "improvement"),
+)
+# Group only close morphological variants. Do not edit source text, numbers or identifiers.
+_FORMS = (
+    ("train", "training", "trained", "trainable"),
+    ("pretraining", "pretrain", "pretrained"), ("finetuning", "finetune", "finetuned"),
+    ("saturation", "saturate", "saturated", "saturates"), ("alternate", "alternating", "alternately"),
+    ("concentrate", "concentration", "concentrated"), ("robust", "robustness"),
+    ("illumination", "illuminate", "illuminated", "illuminating"),
+    ("correction", "corrected", "correcting"), ("convolution", "convolutional"),
+    ("merge", "merging", "merged"), ("shift", "shifting", "shifted"),
+    ("cyclic", "cyclically"), ("mask", "masking", "masked"), ("stability", "stable", "stabilize"),
+    ("achieve", "achieved"), ("estimate", "estimation", "estimated"), ("improvement", "improve", "improved"),
+    ("measure", "measured", "measurement", "measuring"), ("scale", "scaling", "scaled"),
+    ("projection", "projected", "projecting", "project"), ("inference", "inferred"),
+    ("removal", "remove", "removed", "removing"), ("reduce", "reducing", "reduction", "reduced"),
+    ("reconstruction", "reconstructed", "reconstruct"), ("classification", "classify", "classifier"),
+    ("sample", "sampling", "sampled"), ("select", "selected", "selection"),
+    ("default", "defaults"), ("initial", "initialization", "initialize", "initialized"),
+    ("position", "positional"), ("representation", "represent", "represented", "representational"),
+)
+_ROOT = {form: group[0] for group in _FORMS for form in group}
+
+
+def concepts(words: list[str]) -> list[str]:
+    return [_ROOT.get(w, w) for w in words]
+
+
+def settings(text: str) -> frozenset[str]:
+    return frozenset(key for key, pattern in _PHASE_PATTERNS.items() if pattern.search(text))
+
+
+def _names(text: str) -> tuple[str, ...]:
+    return tuple(dict.fromkeys(
+        m[0].casefold() for m in _NAME.finditer(text)
+        if m[0].casefold() not in _GENERIC | _STOP and (m.start() or not m[0].istitle() or
+            re.match(r"(?:['’]s|[ \t]*[\u4e00-\u9fff]| [A-Z])", text[m.end():]))
+    ))
+
+
+@dataclass(frozen=True)
+class QuestionPart:
+    text: str
+    terms: tuple[str, ...]
+    quantity: bool
+    names: tuple[str, ...]
+    context: tuple[str, ...]
+    conditions: frozenset[str]
+    keywords: frozenset[str]
+    direct: tuple[str, ...]
+    numeric: bool
+
+
+def question_parts(query: str) -> list[QuestionPart]:
+    """Use only the user's question. Never infer scope or eligibility from a term match."""
+    query = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0].strip()
+    if len(query) > 1600 or not re.search(r"[?？；;]|(?:如何|多少|怎样|什么)|\b(?:how|what|which|where|why|compare|contrast)\b", query, re.I):
+        return []
+    parts = _parts(query)
+    if len(parts) < 2 or len(parts) > 6:
+        return []
+    result = []
+    previous: tuple[str, ...] = ()
+    seen = set()
+    for part in parts:
+        words = _words(part)
+        if not words:
+            continue
+        labels, quantity = _roles(part)
+        terms = tuple(dict.fromkeys([*words, *labels]))[:26]
+        if (terms, quantity) in seen:
+            continue
+        seen.add((terms, quantity))
+        names = _names(part)
+        # Carry an unambiguous subject over an ellipsis. A new name or
+        # comparison ends that hint. It never becomes a mandatory paper filter.
+        context = () if names or re.search(r"\b(?:contrast|compare|other)\b|对比|另一", part, re.I) else previous
+        previous = names if names and " ".join(names) in part.casefold() else context
+        cues = [w for pattern, phrase in _CUES if re.search(pattern, part) for w in phrase.split()]
+        result.append(QuestionPart(
+            part, terms, quantity, names, context, settings(part),
+            frozenset(concepts([*terms, *cues])), tuple(concepts(words[:26])),
+            quantity or bool(_SETTING.search(part)),
+        ))
+    return result if len(result) > 1 else []
+
+
+def _facets(query: str) -> list[tuple[list[str], bool]]:
+    return [(list(part.terms), part.quantity) for part in question_parts(query)]

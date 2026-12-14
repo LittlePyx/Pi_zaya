@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
-from kb.multi_evidence_retrieval import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _facets, _words
+from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _facets, _words
 
 _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d+(?:[.,]\d+)*(?![\w.]\d)")
 _CITATION = re.compile(

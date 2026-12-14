@@ -1,0 +1,169 @@
+"""Compare only the text that will be visible. A match is a lexical cue, not a claim of support."""
+from __future__ import annotations
+
+import re
+from collections import Counter
+from dataclasses import dataclass
+
+from kb.evidence_questions import QuestionPart, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings
+from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT
+
+
+@dataclass(frozen=True)
+class Excerpt:
+    source: str
+    quote: str
+    terms: set[str]
+    pairs: set[tuple[str, str]]
+    score: float
+    measured: bool
+    facets: tuple[float, ...]
+    whole: bool
+    specific: bool
+    diagram: bool
+    identifiers: frozenset[str]
+
+
+_NUMERIC = re.compile(
+    r"(?<![\w.])(?:\d+(?:,\d{3})*(?:\.\d+)?|one|two|three|four|five|six|seven|eight|nine|ten)\b"
+    r"|[零一二三四五六七八九十百]+(?:个|次|对|组|层|步)|\d\s*[%°±×]", re.I,
+)
+_REFERENCE = re.compile(
+    r"\[\s*\d+[\d,\s–-]*\]|\b(?:figure|fig|table|eq|section|sec)\.?\s*\d+(?:\.\d+)*"
+    r"|\b(?:19|20)\d{2}[a-z]?\b", re.I,
+)
+_BROAD = frozenset("experiment test evaluation result model data paper method study parameter example value change "
+                   "comparison more better against same different provide use how table figure show question".split())
+_ASSIGNMENT = re.compile(r"\b\w{1,9}\s*=\s*[-+−]?\s*\d|\b(?:used?|set to|employ\w*)\s+\d", re.I)
+_CAPTION = re.compile(r"\b(?:figure|fig\.|table)\s*\d+\s*[:.]|(?:表|图)\s*\d+\s*[:：.]", re.I)
+
+
+def _label_block(text: str) -> bool:
+    return len(_NUMERIC.findall(text)) >= 8 and not re.search(
+        r"\b(?:is|was|were|use[sd]?|employ\w*|report\w*|measured|result\w*|achieved?)\b|为|是|采用|使用|达到", text, re.I,
+    )
+
+
+@dataclass(frozen=True)
+class Cue:
+    score: float
+    terms: frozenset[str]
+    pairs: int
+    number: bool
+    condition: bool
+
+
+def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
+    """Score each part independently, within a single displayed sentence."""
+    best = [Cue(0.0, frozenset(), 0, False, False) for _ in parts]
+    for sentence in SENTENCE_SPLIT.split(preview.replace(ELLIPSIS, "\n\n")):
+        value = _REFERENCE.sub(" ", sentence)
+        tokens = concepts(_words(value))
+        words = set(tokens)
+        if not words:
+            continue
+        pairs = set(zip(tokens, tokens[1:]))
+        number = bool(_NUMERIC.search(value) or _MEASUREMENT.search(value))
+        conditions = settings(value)
+        for i, part in enumerate(parts):
+            common = part.keywords & words
+            if not common:
+                continue
+            specific = common - _BROAD
+            direct = specific.intersection(part.direct)
+            phrase_count = sum((a, b) in pairs and (a in specific or b in specific)
+                               for a, b in zip(part.direct, part.direct[1:]))
+            score = len(specific) + len(direct) * 0.5 + 1.5 * phrase_count
+            if len(specific) >= 2:
+                score += len(specific.intersection(part.names))
+            if part.numeric and number and specific:
+                score += 1.0 + 1.5 * any(p.search(value) for kinds, p in _MEASURE_TYPES if kinds & part.keywords)
+                if _ASSIGNMENT.search(value) and len(specific) >= 2:
+                    score += 2.0
+            condition = bool(part.conditions & conditions)
+            if condition and specific:
+                score += 1
+            if score > best[i].score:
+                best[i] = Cue(score, specific, phrase_count, number, condition)
+    return best
+
+
+def prioritize_coverage(
+    prompt: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
+    *, full_library: bool,
+) -> None:
+    """Replace a redundant preview when a stronger answer is available in the same result set."""
+    if not candidates or len(result) < 2:
+        return
+    parts = question_parts(prompt)
+    cues = {i: excerpt_cues(parts, c.quote) for i, c in candidates.items()}
+    counts = Counter(c.source for c in candidates.values())
+    owners = {name for part in parts for name in part.names}
+    source_names = {s: set().union(*(set(c.terms) & owners for c in candidates.values() if c.source == s))
+                    for s in counts}
+    wanted = set().union(*(p.keywords for p in parts)) - _BROAD
+    concepts_by_hit = {i: wanted.intersection(concepts(_words(item.quote))) for i, item in candidates.items()}
+    compare = bool(re.search(r"\b(?:compare|contrast|vs)\b|对比|比较", prompt, re.I))
+    # A repeated paper with several relevant passages is a better context
+    # for an elliptical follow-up than a lone match on a shared keyword.
+    def support(i: int) -> list[float]:
+        item = candidates[i]
+        topic = source_names[item.source]
+        strong = min(2, counts[item.source] - 1)
+        quality = 0.7 if _label_block(item.quote) else 1.0
+        return [
+            quality * cue.score * (1 + strong * 0.1 + 0.35 * bool(topic.intersection((*part.names, *part.context))))
+            for part, cue in zip(parts, cues[i])
+        ]
+
+    scores = {i: support(i) for i in candidates}
+    for pos in range(len(result) - 1, 0, -1):
+        index = result[pos][0]
+        current = candidates.get(index)
+        if not current or current.whole or current.identifiers or current.diagram or _CAPTION.search(current.quote):
+            continue
+        shown = {i for i, _ in result}
+        others = [i for i in candidates if i in shown and i != index]
+        if not others:
+            continue
+        sources = {candidates[i].source for i in others}
+        peers = [candidates[i] for i in others if candidates[i].source == current.source]
+        covered = tuple(max(values) for values in zip(*(scores[i] for i in others)))
+        keywords = concepts_by_hit[index].difference(*(concepts_by_hit[i] for i in others))
+        duplicate = any(current.pairs <= c.pairs and c.specific for c in peers)
+        if current.specific and current.measured and not duplicate and not (compare and _label_block(current.quote)):
+            continue
+        # Named objects and the last item of a selected source are protected.
+        options = {}
+        for i, item in candidates.items():
+            if i in shown or any(item.quote == candidates[j].quote for j in shown if j in candidates):
+                continue
+            if _label_block(item.quote):
+                continue
+            extra = concepts_by_hit[i].difference(*(concepts_by_hit[j] for j in shown if j in candidates))
+            if item.source != current.source:
+                if not full_library or item.source not in sources or counts[item.source] < counts[current.source]:
+                    continue
+                if not keywords <= concepts_by_hit[i]:
+                    continue
+            elif not keywords <= concepts_by_hit[i] and not (compare and owners & extra and keywords <= owners):
+                continue
+            if item.diagram and not (item.source == current.source and len(item.terms & owners) >= 2):
+                continue
+            improvements = [max(a, c) - max(a, b) for a, b, c in zip(covered, scores[index], scores[i])]
+            added_name = compare and bool(owners & extra) and len(item.terms) >= 2
+            if min(improvements) < -0.5 and not added_name:
+                continue
+            gain = sum(improvements) + 2 * added_name
+            if (len(counts) >= 2 and counts[item.source] > counts[current.source]
+                    and max(scores[i]) >= 6 and (max(scores[i]) > max(scores[index]) * 1.5
+                        or (not keywords and item.measured and not current.measured and _ASSIGNMENT.search(item.quote)))):
+                gain += 1
+            if item.source == current.source and not (extra or added_name or item.measured and not current.measured):
+                continue
+            if gain >= 1 and any(len(c.terms) >= 2 and (delta > 0 or added_name or item.source != current.source)
+                                 for c, delta in zip(cues[i], improvements)):
+                options[i] = (gain, item.source == current.source, -i)
+        if options:
+            best = max(options, key=options.get)
+            result[pos] = best, hits[best - 1]
