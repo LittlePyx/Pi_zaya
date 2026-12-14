@@ -20,6 +20,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from api.chat_render import enrich_messages_with_reference_render
 from api.contracts.research_agent import ResearchAgentRequest, ResearchAgentResponse
 from api.deps import get_chat_store, get_settings, load_prefs
+from api.generation_retry import public_retry_meta
 from api.internal_access import require_management_api
 from api.local_evidence_render import build_local_evidence_system_a_plan as _build_local_evidence_system_a_plan
 from api.rate_limit import require_generation_rate_limit
@@ -785,6 +786,8 @@ def _normalize_chat_image_attachment(item: dict) -> dict:
 
 def _normalize_message_attachments(message: dict) -> dict:
     rec = dict(message or {})
+    if isinstance(rec.get("meta"), dict):
+        rec["meta"] = public_retry_meta(rec["meta"])
     attachments = []
     for item in list(rec.get("attachments") or []):
         if not isinstance(item, dict):

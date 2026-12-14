@@ -9,6 +9,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from api.contracts.generation import GenerationStreamEvent
+from api.generation_retry import remember_generation, restore_generation, verify_retried_images
 from api.deps import get_settings, get_chat_store, load_prefs
 from api.internal_access import internal_api_allowed, require_internal_api
 from api.rate_limit import require_generation_rate_limit
@@ -337,6 +338,8 @@ class GenerateBody(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
     conv_id: str = Field(..., max_length=_GENERATE_CONV_ID_MAX_CHARS)
+    retry_user_msg_id: int | None = Field(None, ge=1, lt=2**53)
+    retry_assistant_msg_id: int | None = Field(None, ge=1, lt=2**53)
     prompt: str = Field("", max_length=_GENERATE_PROMPT_MAX_CHARS)
     top_k: int = Field(6, ge=1, le=20)
     temperature: float = Field(0.2, ge=0.0, le=2.0)
@@ -393,6 +396,13 @@ class CancelGenerationBody(BaseModel):
 def start_generation(body: GenerateBody):
     settings = get_settings()
     chat_store = get_chat_store()
+    retrying = body.retry_user_msg_id is not None or body.retry_assistant_msg_id is not None
+    if retrying:
+        try:
+            original = restore_generation(chat_store, body, resolve_source=_resolve_allowed_paper_guide_source_path)
+            body = GenerateBody.model_validate(original)
+        except (ValueError, TypeError, KeyError) as exc:
+            raise HTTPException(409, "generation_retry_unavailable") from exc
     prefs = load_prefs()
     session_id = uuid.uuid4().hex
     task_id = uuid.uuid4().hex
@@ -403,6 +413,8 @@ def start_generation(body: GenerateBody):
         [it for it in list(body.image_attachments or []) if isinstance(it, dict)],
         db_dir=settings.db_dir,
     )
+    if retrying:
+        verify_retried_images(body.image_attachments, image_attachments)
     prompt_context = _sanitize_prompt_context(body.prompt_context)
     query_scope = _normalize_query_scope(body.query_scope)
     if (not prompt) and (not image_attachments):
@@ -421,8 +433,16 @@ def start_generation(body: GenerateBody):
         bound_source_ready = False
     source_lock_path = str(body.source_lock_path or "").strip()
     source_lock_name = str(body.source_lock_name or "").strip()
+    if retrying:
+        # A later change to this conversation must not bind the earlier turn to another paper.
+        conv_mode, bound_source_path, bound_source_name, bound_source_ready = "normal", "", "", False
     if source_lock_path:
-        source_lock_path = _resolve_allowed_paper_guide_source_path(source_lock_path)
+        try:
+            source_lock_path = _resolve_allowed_paper_guide_source_path(source_lock_path)
+        except HTTPException as exc:
+            if retrying:
+                raise HTTPException(409, "selected_paper_unavailable") from exc
+            raise
         conv_mode = "paper_guide"
         bound_source_path = source_lock_path
         if source_lock_name:
@@ -452,6 +472,10 @@ def start_generation(body: GenerateBody):
         external_supplement_mode,
         retrieval_mode,
         reasoning_mode,
+    )
+    remember_generation(
+        user_meta, body, user_store_text, image_attachments, guide=conv_mode == "paper_guide",
+        source_path=bound_source_path, source_name=bound_source_name,
     )
     user_msg_id = chat_store.append_message(
         body.conv_id,

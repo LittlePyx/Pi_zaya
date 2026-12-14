@@ -4,14 +4,14 @@ import {
   type ChatImageAttachment,
   type ChatUploadItem,
   type Conversation,
-  type ExternalSupplementMode,
-  type QueryScope,
   type Message,
   type MessagePage,
   type Project,
   type SidebarSnapshot,
 } from '../api/chat'
 import { api, authFetch, responseError } from '../api/client'
+import type { GenerationOptions, RetryRequest } from '../api/generation'
+import { draftRequest, generationMeta } from './generationRequest'
 import { S as zh } from '../i18n/zh'
 import { S as en } from '../i18n/en'
 import { useSettingsStore } from './settingsStore'
@@ -1408,9 +1408,7 @@ interface ChatState {
   cancelUploadItem: (key: string) => Promise<void>
   removePendingImage: (key: string) => void
   dismissUploadItem: (key: string) => void
-  sendMessage: (prompt: string, opts: {
-    topK: number; temperature: number; maxTokens: number; deepRead: boolean; promptContext?: unknown; queryScope?: QueryScope; agentMode?: boolean; externalSupplementMode?: ExternalSupplementMode; retrievalMode?: 'bm25' | 'hybrid_local'; reasoningMode?: 'fast' | 'deep'
-  }) => Promise<void>
+  sendMessage: (prompt: string, opts: GenerationOptions | { retry: RetryRequest }) => Promise<void>
   cancelGeneration: () => void
   clearGeneration: () => void
 }
@@ -2468,8 +2466,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
   },
 
   sendMessage: async (prompt, opts) => {
-    stopMessagePostprocessPolling()
     let convId = get().activeConvId
+    const retry = 'retry' in opts ? opts.retry : undefined
+    if (retry && (!convId || retry.conv_id !== convId)) throw new Error('generation_retry_unavailable')
+    stopMessagePostprocessPolling()
     let provisionalNewConversationLock = false
     if (!convId) {
       if (generationStartLocks.has(NEW_CONVERSATION_GENERATION_LOCK)) return
@@ -2502,28 +2502,13 @@ export const useChatStore = create<ChatState>((set, get) => ({
       generationStartLocks.delete(convId!)
       if (provisionalNewConversationLock) generationStartLocks.delete(NEW_CONVERSATION_GENERATION_LOCK)
     }
-    const pendingImages = stateNow.pendingImages
-    const localGuide = (convId ? stateNow.guideBindings?.[convId] : undefined)
-    const boundSourcePath = String(stateNow.activeConversation?.bound_source_path || localGuide?.sourcePath || '').trim()
-    const boundSourceName = String(stateNow.activeConversation?.bound_source_name || localGuide?.sourceName || '').trim()
-    const preferredSources = stateNow.uploadItems
-      .filter((item) => item.kind === 'pdf' && (item.status === 'duplicate' || item.ingest_status === 'ready'))
-      .flatMap((item) => [String(item.path || '').trim(), String(item.name || '').trim()])
-      .filter(Boolean)
-    for (const hint of [boundSourcePath, boundSourceName]) {
-      const v = String(hint || '').trim()
-      if (!v) continue
-      if (!preferredSources.includes(v)) preferredSources.unshift(v)
-    }
-    const preferredSourcesFinal = preferredSources.slice(0, 4)
-    const trimmedPrompt = prompt.trim()
-    const userStoreText = trimmedPrompt || `[Image attachment x${pendingImages.length}]`
-    const sentImageKeys = new Set(pendingImages.map((item) => attachmentKey(item)))
-    const requestPaperGuideMode = Boolean(
-      stateNow.activeConversation?.mode === 'paper_guide'
-      || localGuide?.sourcePath
-      || boundSourcePath
-    )
+    const request = 'retry' in opts ? opts.retry : draftRequest(convId, prompt, opts, stateNow)
+    const pendingImages = request.image_attachments
+    const boundSourcePath = request.source_lock_path
+    const userStoreText = request.prompt || `[Image attachment x${pendingImages.length}]`
+    const sentImageKeys = new Set(retry ? [] : pendingImages.map(attachmentKey))
+    const requestPaperGuideMode = Boolean(boundSourcePath || request.query_scope === 'current_paper'
+      || (!retry && stateNow.activeConversation?.mode === 'paper_guide'))
 
     let res: {
       session_id: string
@@ -2536,22 +2521,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       start_error?: string
     }
     try {
-      res = await api.post<typeof res>('/api/generate', {
-        conv_id: convId,
-        prompt: trimmedPrompt,
-        image_attachments: pendingImages,
-        preferred_sources: preferredSourcesFinal,
-        source_lock_path: boundSourcePath,
-        source_lock_name: boundSourceName,
-        query_scope: opts.queryScope || undefined,
-        top_k: opts.topK,
-        temperature: opts.temperature,
-        max_tokens: opts.maxTokens,
-        deep_read: opts.deepRead,
-        agent_mode: opts.agentMode || undefined,
-        external_supplement_mode: opts.externalSupplementMode || 'disabled', retrieval_mode: opts.retrievalMode || 'bm25', reasoning_mode: opts.reasoningMode || 'fast',
-        prompt_context: opts.promptContext || undefined,
-      })
+      res = await api.post<typeof res>('/api/generate', request)
     } catch (err) {
       releaseGenerationStartLock()
       throw err
@@ -2567,12 +2537,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
       content: userStoreText,
       created_at: Date.now() / 1000,
       attachments: pendingImages,
-      meta: {
-        ...(opts.promptContext ? { prompt_context: opts.promptContext } : {}),
-        ...(opts.queryScope ? { query_scope: opts.queryScope } : {}),
-        ...(opts.agentMode ? { agent_mode: 'research_agent', agent_mode_requested: true } : {}),
-        ...(opts.agentMode ? { external_supplement_mode: opts.externalSupplementMode || 'disabled' } : {}), retrieval_mode: opts.retrievalMode || 'bm25', reasoning_mode: opts.reasoningMode || 'fast',
-      },
+      meta: generationMeta(request, requestPaperGuideMode),
     }
     const startFailureAssistantMessage: Message | null = generationStarted
       ? null
@@ -2583,7 +2548,7 @@ export const useChatStore = create<ChatState>((set, get) => ({
           created_at: Date.now() / 1000,
           meta: {
             trace_id: res.trace_id,
-            ...(opts.agentMode ? { agent_mode: 'research_agent' } : {}),
+            ...(request.agent_mode ? { agent_mode: 'research_agent' } : {}),
           },
         }
     const currentGeneration = {

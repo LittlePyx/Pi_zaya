@@ -11,6 +11,7 @@ import {
 import type { Message } from '../../api/chat'
 import { settingsApi } from '../../api/settings'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { generationRetryPrompt } from './generationFailureUi'
 
 export function ModelRecovery({
   messages,
@@ -25,7 +26,7 @@ export function ModelRecovery({
   onLocal: (prompt: string) => Promise<boolean>
   onFast: () => void
   onSettings: () => void
-  onRetry?: (prompt: string) => unknown
+  onRetry?: (prompt: string, assistantId: number) => unknown
   busy: boolean
   fast: boolean
 }) {
@@ -42,7 +43,8 @@ export function ModelRecovery({
   ) {
     return null
   }
-  const prompt = messages.slice(0, -1).reverse().find(item => item.role === 'user')?.content
+  const assistantId = last.id
+  const prompt = generationRetryPrompt(messages, assistantId)
   const isQuota = /quota|balance|额度|余额/i.test(text)
   const isRateLimit = /429|rate.limit|限流/i.test(text)
   const isTimeout = /timeout|timed out|超时/i.test(text)
@@ -78,7 +80,7 @@ export function ModelRecovery({
     if (!prompt || !onRetry || retrying || busy) return
     setRetrying(true)
     try {
-      await onRetry(prompt)
+      await onRetry(prompt, assistantId)
     } finally {
       setRetrying(false)
     }

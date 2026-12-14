@@ -19,23 +19,19 @@ export function NoteBatchRebind({
   disabled,
   canUpdate,
   onUpdate,
+  onOpenNote,
 }: {
   notes: ResearchNoteRecord[]
   disabled: boolean
   canUpdate: (id: string) => boolean
   onUpdate: (record: ResearchNoteRecord) => void
+  onOpenNote: (id: string) => Promise<void>
 }) {
   const [running, setRunning] = useState(false)
   const [diagnostics, setDiagnostics] = useState<RebindNoteDiagnostic[]>([])
   const S = useT()
 
-  const focusNoteInDirectory = (noteId: string) => {
-    const el = document.querySelector<HTMLElement>(`[data-testid="workspace-note-${CSS.escape(noteId)}"]`)
-    if (!el) return
-    el.scrollIntoView({ behavior: 'smooth', block: 'nearest' })
-    const clickable = el.querySelector<HTMLElement>('button, [role="button"]') || el
-    clickable.click()
-  }
+  const [resultsOpen, setResultsOpen] = useState(false)
 
   const rebind = async () => {
     setRunning(true)
@@ -44,7 +40,7 @@ export function NoteBatchRebind({
     let skipped = 0
     const nextDiagnostics: RebindNoteDiagnostic[] = []
     try {
-      // Bounded concurrency (3 workers) preserves server revision safety while speeding up 20+ notes by ~3x.
+      // Limit concurrent requests. Each update still checks the expected revision.
       let cursor = 0
       const worker = async () => {
         while (cursor < notes.length) {
@@ -58,7 +54,7 @@ export function NoteBatchRebind({
               id: note.id,
               title: note.title || note.id,
               status: 'skipped',
-              detail: '存在未保存草稿，已保护跳过',
+              detail: S.notes_rebind_draft,
             })
             continue
           }
@@ -70,7 +66,7 @@ export function NoteBatchRebind({
                 id: note.id,
                 title: note.title || note.id,
                 status: 'skipped',
-                detail: '修订号已变化，已保护跳过',
+                detail: S.notes_rebind_changed,
               })
               continue
             }
@@ -83,7 +79,7 @@ export function NoteBatchRebind({
                 id: note.id,
                 title: updated.title || note.title || note.id,
                 status: 'pending',
-                detail: `${notePending} 处锚点存在多候选或跨页变更待确认`,
+                detail: S.notes_rebind_anchors.replace('{n}', String(notePending)),
               })
             }
             onUpdate(updated)
@@ -93,13 +89,14 @@ export function NoteBatchRebind({
               id: note.id,
               title: note.title || note.id,
               status: 'skipped',
-              detail: '请求失败或冲突，已跳过',
+              detail: S.notes_rebind_failure,
             })
           }
         }
       }
       await Promise.all(Array.from({ length: Math.min(REBIND_CONCURRENCY, Math.max(1, notes.length)) }, () => worker()))
-      setDiagnostics(nextDiagnostics)
+      const order = new Map(notes.map((note, i) => [note.id, i]))
+      setDiagnostics(nextDiagnostics.sort((a, b) => (order.get(a.id) ?? 0) - (order.get(b.id) ?? 0)))
       message.open({
         type: skipped || pending ? 'warning' : 'success',
         content: S.notes_rebound
@@ -114,14 +111,16 @@ export function NoteBatchRebind({
 
   return (
     <span className="inline-flex items-center gap-1.5">
-      <Button loading={running} disabled={disabled} onClick={() => void rebind()} data-testid="notes-rebind">
+      <Button loading={running} disabled={disabled || !notes.length} onClick={() => void rebind()} data-testid="notes-rebind">
         {S.notes_rebind}
       </Button>
       {diagnostics.length > 0 ? (
         <Popover
           trigger="click"
           placement="bottomRight"
-          title={`待人工核对或已跳过的笔记 (${diagnostics.length})`}
+          title={S.notes_rebind_title}
+          open={resultsOpen}
+          onOpenChange={setResultsOpen}
           content={(
             <div className="flex max-h-64 w-80 flex-col gap-2 overflow-y-auto text-xs" data-testid="notes-rebind-diagnostics-list">
               {diagnostics.map(item => (
@@ -135,10 +134,15 @@ export function NoteBatchRebind({
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
                     <Tag color={item.status === 'pending' ? 'gold' : 'default'} style={{ marginInlineEnd: 0 }}>
-                      {item.status === 'pending' ? '待核对' : '已跳过'}
+                      {item.status === 'pending' ? S.notes_rebind_pending : S.notes_rebind_skipped}
                     </Tag>
-                    <Button size="small" type="link" onClick={() => focusNoteInDirectory(item.id)}>
-                      查看
+                    <Button size="small" type="link" disabled={disabled || running}
+                      aria-label={S.notes_rebind_view + ' ' + item.title}
+                      onClick={() => {
+                        setResultsOpen(false)
+                        void onOpenNote(item.id)
+                      }}>
+                      {S.notes_rebind_view}
                     </Button>
                   </div>
                 </div>
@@ -151,7 +155,7 @@ export function NoteBatchRebind({
             icon={diagnostics.some(d => d.status === 'pending') ? <ExclamationCircleOutlined /> : <CheckCircleOutlined />}
             data-testid="notes-rebind-diagnostics-trigger"
           >
-            核对结果 ({diagnostics.length})
+            {S.notes_rebind_results} ({diagnostics.length})
           </Button>
         </Popover>
       ) : null}

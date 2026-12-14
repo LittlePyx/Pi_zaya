@@ -1,4 +1,4 @@
-import { Suspense, lazy, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useState } from 'react'
+import { Suspense, lazy, type KeyboardEvent, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Layout,
   Menu,
@@ -398,6 +398,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   const createConv = useChatStore((s) => s.createConversation)
   const renameConv = useChatStore((s) => s.renameConversation)
   const deleteConv = useChatStore((s) => s.deleteConversation)
+  const removingLinkedId = useRef('')
   const moveConversation = useChatStore((s) => s.moveConversation)
   const theme = useSettingsStore((s) => s.theme)
   const toggleTheme = useSettingsStore((s) => s.toggleTheme)
@@ -493,6 +494,10 @@ export function AppLayout({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (loc.pathname !== '/') return
     const linkedConversationId = linkedConversationIdFromSearch(loc.search)
+    // The store clears the active conversation synchronously. The router can still
+    // carry its old query during this render and must not reopen a deleted turn.
+    if (removingLinkedId.current && linkedConversationId === removingLinkedId.current) return
+    if (removingLinkedId.current !== activeConvId) removingLinkedId.current = ''
     if (!linkedConversationId) return
     // selectConversation fetches metadata for IDs outside the sidebar window.
     if (activeConvId !== linkedConversationId) {
@@ -505,7 +510,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
   }, [activeConvId, loc.pathname, loc.search, nav, selectConv])
 
   useEffect(() => {
-    if (loc.pathname !== '/' || !activeConvId) return
+    if (loc.pathname !== '/' || !activeConvId || removingLinkedId.current === activeConvId) return
     const linkedConversationId = linkedConversationIdFromSearch(loc.search)
     if (linkedConversationId) return
     nav({ pathname: '/', search: conversationSearch(loc.search, activeConvId) }, { replace: true })
@@ -736,6 +741,7 @@ export function AppLayout({ children }: { children: ReactNode }) {
 
   const removeConversation = useCallback(async (conversationId: string) => {
     const wasActive = String(conversationId || '').trim() === String(activeConvId || '').trim()
+    if (wasActive) removingLinkedId.current = conversationId
     const deletion = deleteConv(conversationId)
     if (wasActive) {
       nav({ pathname: '/', search: conversationSearch(loc.search, '') }, { replace: true })

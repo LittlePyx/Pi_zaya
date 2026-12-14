@@ -24,6 +24,14 @@ test('batch19 retries a timed out question as a scoped local evidence turn', asy
   const recovery = page.getByTestId('model-recovery')
   await expect(recovery).toContainText(/超时|timed out/)
   await expect(page.getByTestId('model-recovery-retry')).toBeVisible()
+  const attempted: string[] = []
+  await page.route('**/api/generate', route => {
+    attempted.push(route.request().url())
+    return route.abort()
+  })
+  await page.getByTestId('model-recovery-retry').click()
+  await expect(page.locator('body')).toContainText(/无法确认原问题|original question or scope could not be verified/)
+  expect(attempted).toEqual([])
   await recovery.getByRole('button', { name: /免 Key|Search locally/ }).click()
   await expect.poll(() => local).toMatchObject({ prompt, query_scope: 'library' })
 })
@@ -54,14 +62,17 @@ test('batch19 batch rebind submits selected note revisions and preserves ambiguo
       source_path: 'optics.en.md', evidence_quote: 'The original source sentence.', page_start: 1 }] },
   }))
   const calls: number[] = []
+  let deletedId = ''
   await page.route('**/api/chat/research-notes**', route => {
-    const path = new URL(route.request().url()).pathname
+    const { pathname: path, searchParams } = new URL(route.request().url())
     const note = notes.find(n => path.split('/').includes(n.id))
+    if (note?.id === deletedId) return route.fulfill({ status: 404, json: { detail: 'missing' } })
     if (note && path.endsWith('/evidence-health')) {
       calls.push(route.request().postDataJSON().expected_revision)
       return route.fulfill({ json: { note, items: [], summary: { total: 1, created: 0, skipped: 1, failed: 0, reasons: { candidate: 1 } } } })
     }
-    return route.fulfill({ json: note || notes })
+    const query = searchParams.get('query') || ''
+    return route.fulfill({ json: note || notes.filter(n => n.title.includes(query)) })
   })
   await page.goto('/notes')
   // Opening the active note refreshes its evidence and sorts the list by date.
@@ -78,4 +89,21 @@ test('batch19 batch rebind submits selected note revisions and preserves ambiguo
   await expect(diagBtn).toContainText('2')
   await diagBtn.click()
   await expect(page.getByTestId('notes-rebind-diagnostics-list')).toContainText('Evidence a')
+  await diagBtn.click()
+  const editor = page.locator('.kb-notes-editor-body textarea')
+  const current = (await editor.inputValue()).slice(-1)
+  const hidden = current === 'a' ? 'b' : 'a'
+  const search = page.locator('.kb-notes-directory input[placeholder]').first()
+  await search.fill('Evidence ' + current)
+  await expect(page.getByTestId('workspace-note-' + hidden)).toHaveCount(0)
+  await diagBtn.click()
+  await page.getByRole('button', { name: new RegExp('(View|查看) Evidence ' + hidden) }).click()
+  await expect(editor).toHaveValue('Original ' + hidden)
+  await expect(search).toHaveValue('Evidence ' + current)
+  await expect(page.getByTestId('workspace-note-' + hidden)).toHaveCount(0)
+  deletedId = current
+  await diagBtn.click()
+  await page.getByRole('button', { name: new RegExp('(View|查看) Evidence ' + current) }).click()
+  await expect(page.locator('body')).toContainText(/这篇笔记已不可用|This note is no longer available/)
+  await expect(editor).toHaveValue('Original ' + hidden)
 })

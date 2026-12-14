@@ -39,12 +39,13 @@ export function ShelfSnapshotSave({
         onBlur={() => setFocused(false)}
         onChange={e => setSnapshotName(e.target.value)}
         onKeyDown={e => {
+          if (e.nativeEvent.isComposing || e.nativeEvent.keyCode === 229) return
           if (e.key === 'Enter') {
             e.preventDefault()
             submit()
           } else if (e.key === 'Escape') {
             setSnapshotName('')
-            ;(e.currentTarget as HTMLInputElement).blur()
+            e.currentTarget.blur()
           }
         }}
         aria-label={S.shelf_snapshot_name}

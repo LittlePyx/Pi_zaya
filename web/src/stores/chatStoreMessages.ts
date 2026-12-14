@@ -24,7 +24,15 @@ export function mergeLatestMessagePage(
     if (latestIds.has(id)) return false
     return hasLatestOldestId ? id < latestOldestId : false
   })
-  const merged = [...retainedOlder, ...latestMessages]
+  // A stream can finish before the server has hydrated the user's generation options.
+  const pending = new Map(currentMessages
+    .filter(item => item.role === 'user' && item.meta?.generation_retry)
+    .map(item => [item.id, item]))
+  const merged = [...retainedOlder, ...latestMessages.map(item => {
+    const prior = pending.get(item.id)
+    if (!prior || item.role !== 'user' || item.content !== prior.content || item.meta?.generation_retry) return item
+    return { ...item, meta: { ...prior.meta, ...item.meta }, attachments: item.attachments ?? prior.attachments }
+  })]
   return {
     messages: merged,
     hasMoreBefore: retainedOlder.length > 0 ? currentHasMoreBefore : Boolean(page?.has_more_before),

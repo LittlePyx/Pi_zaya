@@ -2,6 +2,8 @@ import { useCallback } from 'react'
 import { message } from 'antd'
 import type { ExternalSupplementMode, QueryScope } from '../../api/chat'
 import { useChatStore } from '../../stores/chatStore'
+import { retryRequest } from '../../stores/generationRequest'
+import { generationRetryUser } from './generationFailureUi'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { reportUserIssue } from '../../userIssueReporter'
 import type { ApiSettingsTarget } from '../layout/settingsEvents'
@@ -48,6 +50,7 @@ export function useChatSendFlow({
   selectedResearchContext,
   externalSupplementMode,
   retrievalMode,
+  hybridEnabled,
   reasoningMode = 'fast',
   onOpenApiSettings,
   onSelectedResearchContextConsumed,
@@ -58,6 +61,7 @@ export function useChatSendFlow({
   selectedResearchContext?: SelectedResearchContextPack | null
   externalSupplementMode: ExternalSupplementMode
   retrievalMode: LocalRetrievalMode
+  hybridEnabled: boolean
   reasoningMode?: ReasoningMode
   onOpenApiSettings: (target: ApiSettingsTarget | '') => void
   onSelectedResearchContextConsumed?: (packId: string) => void
@@ -77,7 +81,46 @@ export function useChatSendFlow({
   const refreshReadiness = useSettingsStore((s) => s.refreshReadiness)
   const webSearchAvailable = useSettingsStore((s) => s.webSearchAvailable)
 
-  return useCallback((text: string) => {
+  const onRetry = useCallback(async (prompt: string, assistantId: number, linkedUserId?: number) => {
+    const state = useChatStore.getState()
+    const user = generationRetryUser(state.messages, assistantId, linkedUserId)
+    const request = activeConvId && activeConvId === state.activeConvId && user?.content.trim() === prompt
+      ? retryRequest(activeConvId, user, assistantId) : null
+    if (!request) {
+      message.warning(labels.chat_retry_unavailable)
+      return
+    }
+    const external = request.external_supplement_mode
+    if ((external !== 'disabled' && external !== externalSupplementMode)
+      || (request.retrieval_mode === 'hybrid_local' && !hybridEnabled)) {
+      message.warning(labels.chat_retry_mode_changed)
+      return
+    }
+    if (external === 'web' && !webSearchAvailable) {
+      message.warning(labels.chat_external_web_unavailable_toast)
+      onOpenApiSettings('web')
+      return
+    }
+    if (researchContext.api.text.blocked || (request.image_attachments.length && researchContext.api.vision.blocked)) {
+      const target = researchContext.api.text.blocked ? 'text' : 'vision'
+      message.warning(target === 'text' ? labels.chat_api_missing_toast : labels.chat_vision_api_missing_toast)
+      onOpenApiSettings(target)
+      return
+    }
+    try {
+      await sendMessage(request.prompt, { retry: request })
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err || '')
+      if (detail.includes('selected_basket_unavailable')) message.warning(labels.chat_missing_basket)
+      else if (detail.includes('selected_paper_unavailable')) message.warning(labels.chat_missing_paper)
+      else if (/invalid image attachment|generation_retry_image_unavailable/.test(detail)) message.warning(labels.chat_retry_image_missing)
+      else if (detail.includes('generation_retry_unavailable')) message.warning(labels.chat_retry_unavailable)
+      else message.error(detail || labels.chat_generation_start_failed)
+    }
+  }, [activeConvId, externalSupplementMode, hybridEnabled, labels, onOpenApiSettings, researchContext.api,
+    sendMessage, webSearchAvailable])
+
+  const onSend = useCallback((text: string) => {
     if (researchContext.api.sendBlockTarget === 'text') {
       message.warning(labels.chat_api_missing_toast)
       onOpenApiSettings('text')
@@ -195,4 +238,5 @@ export function useChatSendFlow({
     uploadItems,
     webSearchAvailable,
   ])
+  return { onSend, onRetry }
 }

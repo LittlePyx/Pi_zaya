@@ -260,7 +260,7 @@ interface Props {
   selectedResearchContextKeys?: Record<string, boolean>
   onResearchContextPackChange?: (pack: SelectedResearchContextPack | null) => void
   onResearchContextFollowUp?: (pack: SelectedResearchContextPack, promptText: string) => void
-  onRetryMessage?: (promptText: string) => void
+  onRetryMessage?: (promptText: string, assistantId: number, linkedUserId?: number) => void
 }
 
 interface RefEntryLite {
@@ -2579,7 +2579,7 @@ export function MessageList({
                         copyText={getMessageCopyTextValue(message)}
                         messageId={message.id}
                         onOpenEvidenceNote={openResearchNoteEditor}
-                        onRetry={onRetryMessage}
+                        onRetry={onRetryMessage && (text => onRetryMessage(text, message.id, trace?.userMsgId))}
                         retryDisabled={answerRunning}
                         retryLabel={S.chat_retry_answer}
                         retryPrompt={retryPrompt}

@@ -17,22 +17,18 @@ export function isGenerationFailureAnswer(text: string) {
     && /(?:error|failed|failure|invalid|missing|失败|错误|超时|未配置)/i.test(clean)
 }
 
-export function generationRetryPrompt(
+export function generationRetryUser(
   messages: Message[],
   assistantMessageId: number,
   linkedUserMessageId?: number,
 ) {
-  const linkedId = Number(linkedUserMessageId || 0)
-  if (linkedId > 0) {
-    const linked = messages.find((item) => item.id === linkedId && item.role === 'user')
-    if (linked?.content.trim()) return linked.content.trim()
-  }
+  const index = messages.findIndex(item => item.id === assistantMessageId && item.role === 'assistant')
+  const user = messages[index - 1]
+  if (!user || user.role !== 'user') return null
+  const linked = linkedUserMessageId || messages[index]?.refs_user_msg_id
+  return linked && linked !== user.id ? null : user
+}
 
-  const assistantIndex = messages.findIndex((item) => item.id === assistantMessageId)
-  if (assistantIndex <= 0) return ''
-  for (let index = assistantIndex - 1; index >= 0; index -= 1) {
-    const candidate = messages[index]
-    if (candidate.role === 'user' && candidate.content.trim()) return candidate.content.trim()
-  }
-  return ''
+export function generationRetryPrompt(messages: Message[], assistantId: number, linkedUserMessageId?: number) {
+  return generationRetryUser(messages, assistantId, linkedUserMessageId)?.content.trim() || ''
 }

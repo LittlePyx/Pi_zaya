@@ -562,13 +562,15 @@ export default function ChatPage() {
     && localSemanticRetrieval.status?.hybrid_local?.state === 'ready'
   ) ? 'hybrid_local' : 'bm25'
 
-  const onSend = useChatSendFlow({
+  const { onSend, onRetry } = useChatSendFlow({
     labels: S,
     researchContext,
     queryScope,
     selectedResearchContext: currentSelectedResearchContext,
     externalSupplementMode,
     retrievalMode: effectiveRetrievalMode,
+    hybridEnabled: localSemanticRetrieval.preferredMode === 'hybrid_local'
+      && localSemanticRetrieval.status?.hybrid_local?.state === 'ready',
     reasoningMode,
     onOpenApiSettings: openApiSettings,
     onSelectedResearchContextConsumed: clearSelectedResearchContextIfCurrent,
@@ -859,7 +861,7 @@ export default function ChatPage() {
       ) : (
         <>
           {connectionAlert}
-          {!liveRunning && <ModelRecovery messages={messages} onLocal={onSendLocalEvidenceOnly} onRetry={onSend}
+          {!liveRunning && <ModelRecovery messages={messages} onLocal={onSendLocalEvidenceOnly} onRetry={onRetry}
             onFast={() => setReasoningMode('fast')} fast={reasoningMode === 'fast'}
             busy={localEvidenceSearching} onSettings={() => openApiSettings('text')} />}
           {chatActivityStrip}
@@ -999,7 +1001,7 @@ export default function ChatPage() {
                     selectedResearchContextKeys={selectedResearchContextKeys}
                     onResearchContextPackChange={handleResearchContextPackChange}
                     onResearchContextFollowUp={handleResearchContextFollowUp}
-                    onRetryMessage={onSend}
+                    onRetryMessage={onRetry}
                   />
                 )}
               </div>

@@ -800,6 +800,10 @@ test('deleting an in-flight generation cancels the backend task', async ({ page 
 
   backend.releaseStream()
   await expect(page.locator('body')).not.toContainText(A_GENERATED_ANSWER)
+  await expect(page).not.toHaveURL(new RegExp(CONV_A_ID))
+  await page.locator('.kb-conv-row', { hasText: 'Generation Race B' }).click()
+  await expect(page.locator('body')).toContainText(B_STABLE_ANSWER)
+  await expect(page.locator('body')).not.toContainText('Question for A')
 })
 
 test('canceling an in-flight generation refreshes the stored canceled assistant message', async ({ page }) => {
@@ -1327,9 +1331,15 @@ test('terminal error event is not treated as a successful answer and can retry t
   await expect(page.locator('button.kb-generation-retry-btn')).toHaveText('Retry this question')
   expect(backend.getConvADonePageLoads()).toBe(0)
 
+  const nextDraft = page.locator('textarea.kb-chat-textarea, .kb-chat-textarea textarea')
+  await nextDraft.fill('Unsent next question')
   await page.locator('button.kb-generation-retry-btn').click()
   await expect.poll(() => backend.getGeneratePayloads().length, { timeout: 5_000 }).toBe(2)
-  expect(backend.getGeneratePayloads()[1].prompt).toBe(prompt)
+  expect(backend.getGeneratePayloads()[1]).toMatchObject({
+    ...backend.getGeneratePayloads()[0], prompt,
+    retry_user_msg_id: expect.any(Number), retry_assistant_msg_id: expect.any(Number),
+  })
+  await expect(nextDraft).toHaveValue('Unsent next question')
 })
 
 test('chat store ignores duplicate send while generation start is still pending', async ({ page }) => {

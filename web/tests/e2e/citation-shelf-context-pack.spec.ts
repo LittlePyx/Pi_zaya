@@ -71,6 +71,7 @@ async function installBackend(
     initialShelfOpen?: boolean
     initialShelfRevision?: number
     settingsGate?: Promise<void>
+    timedOut?: boolean
   } = {},
 ) {
   let created = true
@@ -182,12 +183,24 @@ async function installBackend(
           role: 'user',
           content: String(generatePayload.prompt || ''),
           created_at: 3,
-          meta: { prompt_context: generatePayload.prompt_context },
+          meta: {
+            prompt_context: generatePayload.prompt_context,
+            ...(options.timedOut ? {
+              generation_retry: {
+                top_k: generatePayload.top_k, temperature: generatePayload.temperature,
+                max_tokens: generatePayload.max_tokens, deep_read: generatePayload.deep_read,
+                image_only: false, paper_guide: false,
+              },
+              query_scope: generatePayload.query_scope, retrieval_mode: generatePayload.retrieval_mode,
+              reasoning_mode: generatePayload.reasoning_mode, agent_mode_requested: generatePayload.agent_mode,
+              external_supplement_mode: generatePayload.external_supplement_mode,
+            } : {}),
+          },
         },
         {
           id: 11,
           role: 'assistant',
-          content: 'The selected baseline is useful for comparison.',
+          content: options.timedOut ? 'Model request timed out.' : 'The selected baseline is useful for comparison.',
           created_at: 4,
           meta: {
             paper_guide_contracts: {
@@ -241,7 +254,9 @@ async function installBackend(
     await route.fulfill({
       status: 200,
       contentType: 'text/event-stream',
-      body: 'data: {"done":true,"status":"done","stage":"done","partial":"ok","answer":"ok","research_trace":{}}\n\n',
+      body: options.timedOut
+        ? 'data: {"done":true,"status":"done","stage":"done","answer":"Model request timed out."}\n\n'
+        : 'data: {"done":true,"status":"done","stage":"done","partial":"ok","answer":"ok","research_trace":{}}\n\n',
     })
   })
 
@@ -253,6 +268,61 @@ async function installBackend(
     getResearchState: () => researchState,
   }
 }
+
+test('timeout retry keeps original basket and leaves the next draft and image unsent', async ({ page }) => {
+  const backend = await installBackend(page, { timedOut: true })
+  await page.goto('/?conversation=conv-context-pack')
+  await expect(page.getByTestId('citation-shelf-item')).toHaveCount(1)
+  await page.locator('.kb-shelf-check').first().check()
+  await page.getByTestId('citation-shelf-use-context').click()
+  await expect(page.getByTestId('chat-context-pack')).toContainText('1 excerpts')
+  const draft = page.locator('textarea.kb-chat-textarea')
+  await draft.fill('Compare with my selected baseline.')
+  await page.getByRole('button', { name: 'Send' }).click()
+  const original = await backend.generateSeen
+  expect(original).toMatchObject({ query_scope: 'basket', prompt_context: { itemCount: 1 } })
+  await expect(page.getByTestId('chat-context-pack')).toHaveCount(0)
+  const retry = page.getByTestId('model-recovery-retry')
+  await expect(retry).toBeVisible()
+  await page.reload()
+  await expect(retry).toBeVisible()
+  const attachment = { path: 'test/next-question.png', name: 'next-question.png', mime: 'image/png', sha1: '1'.repeat(40) }
+  await page.route('**/api/chat/uploads', route => route.fulfill({
+    json: { items: [{ kind: 'image', name: attachment.name, path: attachment.path, status: 'ok', attachment }] },
+  }))
+  await draft.fill('Different draft, unsent.')
+  await page.locator('input[type="file"]').first().setInputFiles({
+    name: attachment.name, mimeType: 'image/png', buffer: Buffer.from('test'),
+  })
+  await expect(page.locator('body')).toContainText(attachment.name)
+  await retry.click()
+  const replay = await backend.waitForGenerateCount(2)
+  expect(replay).toEqual({ ...original, retry_user_msg_id: 10, retry_assistant_msg_id: 11 })
+  await expect(retry).toBeEnabled()
+  await expect(draft).toHaveValue('Different draft, unsent.')
+  await expect(page.locator('body')).toContainText(attachment.name)
+})
+
+test('snapshot names wait for IME confirmation before Enter saves the chosen text', async ({ page }) => {
+  await installBackend(page)
+  await page.goto('/?conversation=conv-context-pack')
+  await page.locator('.kb-shelf-check').first().check()
+  const name = page.getByTestId('citation-shelf-snapshot-name')
+  await name.focus()
+  await name.dispatchEvent('compositionstart', { data: 'guang' })
+  await name.fill('guang')
+  await name.dispatchEvent('keydown', { key: 'Enter', code: 'Enter', isComposing: true, bubbles: true })
+  await name.dispatchEvent('keydown', { key: 'Escape', code: 'Escape', keyCode: 229, bubbles: true })
+  await expect(name).toHaveValue('guang')
+  await expect(page.getByTestId('citation-shelf-snapshot-select')).toHaveCount(0)
+  await name.dispatchEvent('compositionend', { data: '光' })
+  await name.fill('光')
+  await name.press('Enter')
+  await expect(name).toHaveValue('')
+  const options = page.getByTestId('citation-shelf-snapshot-select')
+  await expect(options).toContainText('光')
+  await expect(options).not.toContainText('guang')
+})
 
 test('pagehide cannot flush an open stale empty shelf over restored backend evidence', async ({ page }) => {
   const backend = await installBackend(page, {

@@ -290,10 +290,9 @@ export default function ResearchNotesPage() {
   ): Promise<{ record: ResearchNoteRecord; checked: boolean }> => {
     const localDraft = readResearchNoteWorkspaceDraft(record.id)
     if (localDraft && !workspaceDraftMatchesRecord(localDraft, record)) return { record, checked: false }
-    if (
-      activeNoteRef.current?.id === record.id
-      && (dirtyRef.current || savingRef.current)
-    ) return { record, checked: false }
+    if (activeNoteRef.current?.id === record.id && (dirtyRef.current || savingRef.current)) {
+      return { record, checked: false }
+    }
 
     try {
       const result = await chatApi.refreshResearchNoteEvidenceHealth(
@@ -333,10 +332,7 @@ export default function ResearchNotesPage() {
         || !researchNoteEvidenceMaintenanceTracked(record.source_state)
         || !researchNoteEvidenceMaintenanceDue(record.source_state)
       ) return false
-      if (
-        activeNoteRef.current?.id === record.id
-        && (dirtyRef.current || savingRef.current)
-      ) return false
+      if (activeNoteRef.current?.id === record.id && (dirtyRef.current || savingRef.current)) return false
       const localDraft = readResearchNoteWorkspaceDraft(record.id)
       return !(localDraft && !workspaceDraftMatchesRecord(localDraft, record))
     }).slice(0, 64)
@@ -471,8 +467,9 @@ export default function ResearchNotesPage() {
     }
   }, [loadNotes])
 
-  const openNote = useCallback(async (noteId: string) => {
+  const openNote = useCallback(async (noteId: string, fromDiagnostic = false) => {
     if (!noteId) return
+    if (fromDiagnostic && (dirtyRef.current || savingRef.current)) return
     if (noteId === activeIdRef.current && activeNote) {
       setFocusedEvidenceIndex(researchNoteEvidenceReviewSummary(draftSourceState).firstSourceIndex)
       return
@@ -488,7 +485,7 @@ export default function ResearchNotesPage() {
       const evidenceRefresh = await autoResolveEvidenceRecord(record)
       record = evidenceRefresh.record
       if (requestId !== noteRequestRef.current) return
-      upsertSummary(record)
+      if (!fromDiagnostic || !query.trim()) upsertSummary(record)
       applyRecord(record, { focusFirstEvidenceIssue: true })
       if (evidenceRefresh.checked) {
         const total = noteLinks(record).filter(link => link.kind !== 'answer').length
@@ -499,12 +496,13 @@ export default function ResearchNotesPage() {
       if (requestId === noteRequestRef.current) {
         activeIdRef.current = previousId
         setActiveId(previousId)
-        message.error(error instanceof Error ? error.message : S.research_notes_load_failed)
+        if (error instanceof Error && /^404\b/.test(error.message)) message.warning(S.notes_rebind_missing)
+        else message.error(error instanceof Error ? error.message : S.research_notes_load_failed)
       }
     } finally {
       if (requestId === noteRequestRef.current) setLoadingNote(false)
     }
-  }, [S.research_notes_load_failed, activeNote, applyRecord, autoResolveEvidenceRecord, draftSourceState, upsertSummary])
+  }, [S.research_notes_load_failed, S.notes_rebind_missing, activeNote, applyRecord, autoResolveEvidenceRecord, draftSourceState, query, upsertSummary])
 
   useEffect(() => {
     if (!activeNote || focusedEvidenceIndex == null || loadingNote) return
@@ -1583,6 +1581,7 @@ export default function ResearchNotesPage() {
               <span>{S.research_notes_selected_count.replace('{n}', String(selectedIds.size))}</span>
               <Button size="small" onClick={() => setSelectedIds(new Set())}>{S.research_notes_clear_selection}</Button>
               <NoteBatchRebind
+                onOpenNote={id => openNote(id, true)}
                 notes={notes.filter(n => selectedIds.has(n.id))}
                 disabled={loading || loadingNote || evidenceMaintaining || evidenceHealthRun.running || evidenceBaselineRun.running || dirty || saving}
                 canUpdate={id => activeIdRef.current !== id || !(dirtyRef.current || savingRef.current)}
