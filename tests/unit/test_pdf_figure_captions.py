@@ -75,6 +75,41 @@ def test_unavailable_page_text_preserves_the_input():
     assert collapse_pdf_caption_copies(GIVEN, doc) == GIVEN
 
 
+def test_only_the_printed_word_boundaries_can_survive_font_spacing_duplicates():
+    extra_spaces = GIVEN.replace(COPY, COPY.replace("Normalized", "Norm alized"))
+    assert _convert(extra_spaces) == EXPECTED
+    wrong_owner = GIVEN.replace(OWNER + "\n\n" + CAPTION, OWNER + "\n\n" + CAPTION.replace("Normalized", "Norm alized"))
+    assert _convert(wrong_owner) == wrong_owner
+
+
+@pytest.mark.parametrize(("before", "after"), [("12 steps", "1 2 steps"), ("4.5", "4 .5"), ("4.5", "4. 5")])
+def test_compact_digits_cannot_override_different_measurements(before, after):
+    md = GIVEN.replace(COPY, COPY.replace(before, after))
+    assert _convert(md) == md
+
+
+def test_compare_an_interrupted_line_only_against_a_whole_printed_caption():
+    body = "Rendered local differences between experimental values and their paired controls."
+    caption = "**Figure 12.** " + body
+    lead = caption.partition(" and their")[0]
+    md = "\n\n".join([MARKER, PANEL, lead, OWNER, caption])
+    expected = "\n\n".join([MARKER, PANEL, OWNER, caption])
+    source = "Fig. 12. Rendered local differences between experi-\nmental values and their paired controls."
+    assert _convert(md, source) == expected
+    assert _convert(md, source.replace("paired", "unpaired")) == md
+    assert _convert(md, source + "\n" + lead.partition(".** ")[2]) == md
+
+
+def test_a_caption_prefix_ending_at_a_sentence_is_not_a_clipped_line():
+    md = GIVEN.replace(COPY, COPY.partition(" Each")[0])
+    assert _convert(md) == md
+
+
+def test_a_display_formula_elsewhere_on_the_page_preserves_its_own_lines():
+    formula = "$$\n" + COPY + "\n$$"
+    assert _convert(GIVEN + "\n\n" + formula) == EXPECTED + "\n\n" + formula
+
+
 @pytest.mark.parametrize("kind", ["Figure", "Table"])
 @pytest.mark.parametrize(("first", "second"), [
     ("4.5 mV", "4.5 MV"),
