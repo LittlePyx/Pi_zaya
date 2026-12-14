@@ -110,3 +110,95 @@ def test_ruled_table_audit_catches_numeric_changes_even_when_the_digits_match(ac
     with pytest.raises(ValueError, match="cell sequence"):
         _verify(grid.format(wrong), printed, 1)
     assert _signature("5 × 10−4") == _signature("5 × $10^{-4}$")
+
+
+def _verified_rows():
+    return [dict(rank=i, page=i + 3, boxes=2, match="passage", verified=True,
+                 alphanumeric=i * 5, digits=i) for i in [1, 5, 2, 4]]
+
+
+def test_verified_replay_reopens_the_saved_conversation_in_display_order():
+    from tools.research_qa.local_reader_audit import replay_verified_cards
+
+    cards, hits = _verified_rows(), [{}] * 5
+    pages = [dict(c, regions=2) for c in cards]
+
+    def read(conv, saved):
+        assert conv == "same" and saved is hits
+        return {"cards": len(cards), "pages": pages}
+
+    result = replay_verified_cards(read, "same", hits, cards)
+    assert [p["rank"] for p in result["pages"]] == [1, 5, 2, 4]
+    pages.reverse()
+    with pytest.raises(ValueError, match="position"):
+        replay_verified_cards(read, "same", hits, cards)
+
+
+@pytest.mark.parametrize("key", ["rank", "regions", "page", "digits", "alphanumeric", "count"])
+def test_verified_replay_fails_if_the_browser_and_pdf_api_disagree(key):
+    from tools.research_qa.local_reader_audit import replay_verified_cards
+
+    cards = _verified_rows()
+    pages = [dict(c, regions=2) for c in cards]
+    if key == "count":
+        pages.pop()
+    else:
+        pages[2][key] += 1
+    with pytest.raises(ValueError, match="PDF audit"):
+        replay_verified_cards(lambda *_: {"cards": 4, "pages": pages}, "saved", [], cards)
+
+
+def test_verified_replay_counts_ineligible_cases_without_opening_or_dropping_them(tmp_path, monkeypatch):
+    from tools.research_qa import audit_default_local_turns as audit, audit_pdf_glyphs, offline_turn_audit
+
+    def pdf_cards(client, conv, hits, directory):
+        cards = _verified_rows()
+        if conv == "short":
+            return cards[:3]
+        if conv == "partial":
+            cards[-1].update(verified=False, match="partial")
+        if conv == "ambiguous":
+            cards[1].update(verified=False)
+        return cards
+
+    def ask(client, router, key, body, allowed, limit):
+        return key, {"answer": "local"}, [{}] * (3 if key == "short" else 4)
+
+    def reader(conv, hits):
+        assert conv == "complete"
+        return {"cards": 4, "pages": [dict(c, regions=2) for c in _verified_rows()]}
+
+    monkeypatch.setattr(audit, "_ask", ask)
+    monkeypatch.setattr(audit, "_matched_groups", lambda *_: {"found": []})
+    monkeypatch.setattr(offline_turn_audit, "visible_groups", lambda a, hits, *_: (len(hits), 0))
+    monkeypatch.setattr(audit_pdf_glyphs, "check_cards", pdf_cards)
+    ids = ["complete", "partial", "short", "ambiguous"]
+    cases = [{"id": k, "groups": [{"paper": "paper"}], "query": k} for k in ids]
+    report = audit._turns(None, None, cases, {"paper": "p.md"}, "library", 6, reader=reader, pdf_cards=tmp_path)
+    assert list(report["questions"]) == ids
+    assert report["totals"]["reader_skipped"] == 3
+    assert report["totals"]["reader_cases"] == 1
+    assert report["totals"]["reader_cards"] == 4
+    assert report["totals"]["visible"] == 15
+    assert report["totals"]["pdf_verified"] == 13
+    assert all("reader_skipped" in report["questions"][k] for k in ids[1:])
+    skipped = audit._turns(None, None, cases[1:], {"paper": "p.md"}, "library", 6, reader=reader, pdf_cards=tmp_path)
+    assert skipped["totals"]["reader_cases"] == skipped["totals"]["reader_cards"] == 0
+
+    def broken(*_):
+        raise RuntimeError("browser error")
+
+    with pytest.raises(RuntimeError, match="library/complete"):
+        audit._turns(None, None, cases, {"paper": "p.md"}, "library", 6, reader=broken, pdf_cards=tmp_path)
+
+
+def test_verified_replay_cli_requires_the_pdf_audit_before_reading_files(monkeypatch, capsys):
+    import sys
+
+    from tools.research_qa.audit_default_local_turns import main
+
+    monkeypatch.setattr(sys, "argv", ["audit", "--collection", "heldout", "--pdf-dir", "absent", "--replay-verified"])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2
+    assert "--replay-verified requires --pdf-cards" in capsys.readouterr().err

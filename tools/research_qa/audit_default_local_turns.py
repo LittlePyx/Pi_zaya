@@ -15,7 +15,7 @@ import socket
 import sys
 from collections import Counter
 from collections.abc import Callable
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -259,6 +259,8 @@ def _turns(
     from tools.research_qa.offline_turn_audit import visible_groups
 
     totals = Counter()
+    if reader is not None and pdf_cards is not None:
+        totals.update(reader_cases=0, reader_cards=0, reader_skipped=0)
     comparison = Counter()
     details = {}
     matches = {}
@@ -284,8 +286,6 @@ def _turns(
         matches[case["id"]] = _matched_groups(payload["answer"], hits, groups)
         found = len(matches[case["id"]]["found"])
         details[case["id"]] = {"found": found, "shown": matched, "groups": len(groups)}
-        if reader is not None:
-            details[case["id"]]["reader"] = reader(conv, hits)
         if pdf_cards is not None:
             from tools.research_qa.audit_pdf_glyphs import check_cards
 
@@ -295,6 +295,21 @@ def _turns(
             details[case["id"]]["pdf_cards"] = cards
             totals.update(pdf_verified=sum(card["verified"] for card in cards))
             totals.update("pdf_" + card["match"] for card in cards)
+            if reader is not None:
+                from tools.research_qa.local_reader_audit import replay_verified_cards
+
+                try:
+                    checked = replay_verified_cards(reader, conv, hits, cards)
+                except Exception as exc:
+                    raise RuntimeError(f"Reader verification failed for {scope}/{case['id']}") from exc
+                if checked is None:
+                    details[case["id"]]["reader_skipped"] = "requires_four_verified_cards"
+                    totals["reader_skipped"] += 1
+                else:
+                    details[case["id"]]["reader"] = checked
+                    totals.update(reader_cases=1, reader_cards=len(cards))
+        elif reader is not None:
+            details[case["id"]]["reader"] = reader(conv, hits)
         totals.update(cases=1, groups=len(groups), slots=len(hits), visible=visible,
                       found=found, complete=int(found == len(groups)),
                       shown=matched, shown_full=int(matched == len(groups)))
@@ -307,6 +322,7 @@ def _turns(
 def _audit(
     root: Path, pdf_dir: Path, collection: str, reader_scope: str | None = None, compare_parts: bool = False,
     reader_cases: list[str] | None = None, *, full_conversion: bool = False, pdf_cards: bool = False,
+    replay_verified: bool = False,
 ) -> dict:
     from fastapi.testclient import TestClient
 
@@ -314,7 +330,10 @@ def _audit(
     from api.routers import chat as router
     from kb.llm import DeepSeekChat
     from tools.research_qa import audit_multi_evidence as qa
+    from tools.research_qa.local_reader_audit import reader_session
 
+    if replay_verified and (not pdf_cards or reader_scope or compare_parts):
+        raise ValueError("Verified replay requires the PDF card audit in both scopes")
     settings = router.get_settings()
     db, md = root / "db", root / "markdown"
     if settings.db_dir != db or settings.chat_db_path != root / "chat.sqlite3":
@@ -357,16 +376,12 @@ def _audit(
     client = TestClient(app)
     try:
         with patch.object(DeepSeekChat, "__init__", side_effect=AssertionError("Unexpected model call")) as init:
-            if reader_scope:
-                # Use the same saved answers and scorer as the default audit.
-                from tools.research_qa.local_reader_audit import reader_session
-
-                with reader_session(root) as reader:
-                    results = {reader_scope: _turns(client, router, tasks, paths, reader_scope, limit, reader=reader)}
-            else:
-                results = {s: _turns(client, router, plan["cases"], paths, s, limit, compare_parts=compare_parts,
-                                     pdf_cards=root / "pdfs" if pdf_cards else None)
-                           for s in ("library", "selected")}
+            scopes = (reader_scope,) if reader_scope else ("library", "selected")
+            # A second conversion would create another index and different conversations.
+            with (reader_session(root) if reader_scope or replay_verified else nullcontext()) as reader:
+                results = {s: _turns(client, router, tasks, paths, s, limit, reader=reader,
+                                     compare_parts=compare_parts, pdf_cards=root / "pdfs" if pdf_cards else None)
+                           for s in scopes}
             init.assert_not_called()
         if full_conversion:
             results["converted_sources"] = sources
@@ -389,12 +404,16 @@ def main() -> None:
                       help="Also query explicit subquestions separately in the same source scope")
     mode.add_argument("--pdf-cards", action="store_true",
                       help="Check every saved PDF card via page-info and independent glyph centres")
+    parser.add_argument("--replay-verified", action="store_true",
+                        help="With --pdf-cards, open each verified four-card conversation in Chromium and count skips")
     mode.add_argument("--reader-only", choices=("library", "selected"),
                       help="Verify reader navigation in Chromium with a local web build (default: first question)")
     parser.add_argument("--reader-case", action="append", help="Question ID to verify with --reader-only (repeatable)")
     args = parser.parse_args()
     if args.reader_case and not args.reader_only:
         parser.error("--reader-case requires --reader-only")
+    if args.replay_verified and not args.pdf_cards:
+        parser.error("--replay-verified requires --pdf-cards")
     pdf_dir = args.pdf_dir.resolve(strict=True)
     if "api.main" in sys.modules or "kb.config" in sys.modules:
         raise RuntimeError("Run the API audit in a fresh process")
@@ -405,7 +424,8 @@ def main() -> None:
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
             with patch("dotenv.load_dotenv", return_value=False):
                 result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case,
-                                full_conversion=args.full_conversion, pdf_cards=args.pdf_cards)
+                                full_conversion=args.full_conversion, pdf_cards=args.pdf_cards,
+                                replay_verified=args.replay_verified)
             if "openai" in sys.modules:
                 raise RuntimeError("The key-free audit loaded the model SDK")
     print(json.dumps(result, indent=2))

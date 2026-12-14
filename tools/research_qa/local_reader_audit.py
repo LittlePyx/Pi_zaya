@@ -12,6 +12,20 @@ from functools import partial
 from pathlib import Path
 
 
+def replay_verified_cards(reader, conv: str, hits: list[dict], cards: list[dict]) -> dict | None:
+    """Run only the complete four-card journey. Fail on any browser/API disagreement."""
+    if len(cards) != 4 or not all(c["verified"] and c["match"] == "passage" for c in cards):
+        return None
+    result = reader(conv, hits)
+    if result["cards"] != len(cards) or len(result["pages"]) != len(cards):
+        raise ValueError("Reader card count differs from the PDF audit")
+    for card, page in zip(cards, result["pages"]):
+        fields = ("rank", "page", "alphanumeric", "digits")
+        if page["regions"] != card["boxes"] or any(page[key] != card[key] for key in fields):
+            raise ValueError("Reader position differs from the PDF audit")
+    return result
+
+
 @contextmanager
 def reader_session(work: Path):
     """Reuse one loopback service per isolated library, with a fresh browser per question."""
