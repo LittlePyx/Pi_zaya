@@ -119,6 +119,9 @@ _CUES = (
     (r"总步数", "total step"), (r"对比|比较", "comparison"), (r"调整", "adjust"),
     (r"初始化", "initial"), (r"用时|总时长", "duration"), (r"参数", "parameter"),
     (r"准确率", "accuracy"), (r"改进|提升", "improvement"),
+    (r"第一|首次", "first"), (r"相邻", "adjacent neighboring"),
+    (r"输入", "input"), (r"输出", "output"), (r"上下文", "context"),
+    (r"\b(?:removed|removal|remove)\b|去除|移除", "mitigation mitigate subtracted"),
 )
 # Group only close morphological variants. Do not edit source text, numbers or identifiers.
 _FORMS = (
@@ -138,6 +141,7 @@ _FORMS = (
     ("sample", "sampling", "sampled"), ("select", "selected", "selection"),
     ("default", "defaults"), ("initial", "initialization", "initialize", "initialized"),
     ("position", "positional"), ("representation", "represent", "represented", "representational"),
+    ("replace", "replacement", "replacing", "replaced"),
 )
 _ROOT = {form: group[0] for group in _FORMS for form in group}
 

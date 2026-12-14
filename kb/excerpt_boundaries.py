@@ -28,6 +28,11 @@ _QUALIFIER = re.compile(
     r"errat\w+|correction|if|only|without|not|never|no|fail\w*|yet|limited|invalid\w*|cannot)\b"
     r"|n['’]t\b|但|然而|更正|除非|仅|不|未|无|否|限制|条件|相反|错误|如果|尽管", re.I,
 )
+_SETTING_BREAK = re.compile(
+    r"(?:^|[.!?。！？]\s*)\s*(?:[A-Z][\w-]+(?:\s+[A-Z][\w-]+){0,3}\s+(?:Data ?[Ss]et|[Ss]plit|[Cc]ohort)\d*|"
+    r"(?:[Pp]re[- ]?[Tt]raining|[Ff]ine[- ]?[Tt]uning|Training|Testing|Validation|Inference)(?: [Ss]et)?"
+    r"|[\w-]{1,20}(?:数据集|测试集|训练集|验证集)|预训练|微调|消融实验)\s*(?:[:：.。]|\n|$)"
+)
 
 
 def single_page(meta: dict) -> bool:
@@ -162,7 +167,7 @@ def clip_display(sentence: str, limit: int) -> str:
 
 
 def safe_gap(text: str) -> bool:
-    return not (_QUALIFIER.search(text) or BLOCK_BOUNDARY.search(text))
+    return not (_QUALIFIER.search(text) or BLOCK_BOUNDARY.search(text) or _SETTING_BREAK.search(text))
 
 
 def displayed_excerpt(raw: str, meta: dict) -> str:
@@ -192,7 +197,10 @@ def displayed_excerpt(raw: str, meta: dict) -> str:
         return ""
     sentences = [s.strip() for s in SENTENCE_SPLIT.split(visible.replace(ELLIPSIS, " ")) if s.strip()]
     if len(visible) > MAX_PREVIEW:
-        # Only two complete numerical statements may share the extra space.
-        if len(sentences) != 2 or any(len(s) > MAX_PREVIEW or not re.search(r"\d", s) for s in sentences):
+        # Adjacent sentences can include the intervening condition verbatim.
+        # With elisions the larger allowance is only for two numerical statements.
+        if any(len(s) > MAX_PREVIEW for s in sentences):
+            return ""
+        if gaps and (len(sentences) != 2 or any(not re.search(r"\d", s) for s in sentences)):
             return ""
     return visible if 2 <= len(sentences) <= 3 else ""

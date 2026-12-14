@@ -301,6 +301,70 @@ def test_excerpt_never_elides_a_qualification_structural_boundary_or_unknown_pag
     assert " […] " not in tools._fallback_grounded_answer(query, [item])
 
 
+def test_adjacent_method_and_condition_stay_together_when_reopened():
+    from kb.excerpt_boundaries import displayed_excerpt
+
+    query = "How does the tile size change? How are the position vectors adjusted?"
+    first = ("In this configuration the tile size is held constant when the resolution increases, "
+             "which produces a larger set of image positions than in the original experiment.")
+    second = ("However, the position vectors only remain valid when the detector occupies "
+              "exactly the same coordinate system as in the calibration run.")
+    third = "We therefore adjust the position vectors by interpolation onto the new coordinate grid."
+    text = " ".join([first, second, third])
+    assert 340 < len(text) <= 480
+    hit, = prepare_local_passages([_hit(1, "a.md", text, 4, 4)], query, [], [])
+    assert displayed_excerpt(text, hit["meta"]) == text
+    packet = _local_message_packet(query, [hit])
+    assert second in packet["rendered_body"] and "interpolation" in packet["rendered_body"]
+    assert packet["cite_details"][0]["reader_evidence_quote"] == text
+    assert not displayed_excerpt(text, {**hit["meta"], "page_end": 5})
+    assert not displayed_excerpt(text, {**hit["meta"], "local_excerpt_gaps": [
+        [len(first), len(first) + 2 + len(second)]]})
+
+
+def test_named_setup_and_following_defaults_fit_without_moving_a_page_marker():
+    query = "How does the baseline correction work? Which default learning rate is used for Astra?"
+    name = "Algorithm 3. Astra uses an adaptive update."
+    params = "Good default settings are α = 0.004 and δ = 4e−8."
+    other = "The baseline learning rate correction is explained in Appendix D."
+    for gap, valid in [(" See details below. ", True), (" However, this was withdrawn. ", False),
+                       ("\n<!-- kb_page: 12 -->\n", False)]:
+        raw = name + gap + params + " " + other
+        hit, = prepare_local_passages([_hit(1, "a.md", raw, 11, 11)], query, [], [])
+        excerpt = cited_passage(hit)
+        assert excerpt in raw
+        assert ("Astra" in excerpt and "0.004" in excerpt) is valid
+        assert "<!-- kb_page:" not in excerpt
+        if valid:
+            assert "4e−8" in _local_message_packet(query, [hit])["rendered_body"]
+
+
+def test_gap_cannot_hide_the_start_of_a_different_dataset_or_training_stage():
+    from kb.excerpt_boundaries import displayed_excerpt, safe_gap
+
+    a = "The first image set contains 65,000 examples."
+    b = "We train on 200 examples in this experiment."
+    for gap in (" Vega Dataset. ", " Control cohort:\n", " The model converged. Fine-tuning. ",
+                " 基准数据集。", "开发结果。微调："):
+        assert not safe_gap(gap)
+        raw = a + gap + b
+        assert not displayed_excerpt(raw, {"local_excerpt_joined": True, "local_evidence_excerpt": raw,
+                                           "page_start": 1, "page_end": 1,
+                                           "local_excerpt_gaps": [[len(a), len(a + gap)]]})
+
+
+def test_compared_datasets_keep_both_names_and_do_not_transfer_the_next_setting():
+    query = "Which datasets are compared? How large is the batch size during training?"
+    original = ("We used observations from the Lumen Dataset. Helix Dataset. "
+                "We collected observations from another facility.")
+    text = original + " During training the batch size was set to 24."
+    item, = prepare_local_passages([_hit(1, "a.md", text, 5, 5)], query, [], [])
+    assert cited_passage(item) == original
+    assert original.rstrip(".") in _local_message_packet(query, [item])["rendered_body"]
+    item, = prepare_local_passages([_hit(2, "a.md", text, 5, 6)], query, [], [])
+    assert not item["meta"].get("local_excerpt_joined")
+
+
 def test_two_conditions_keep_both_measurements_and_bind_the_original_interval():
     from kb.excerpt_boundaries import displayed_excerpt
 

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
-from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _facets, _words
+from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, concepts, question_parts
 
 _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d+(?:[.,]\d+)*(?![\w.]\d)")
 _CITATION = re.compile(
@@ -17,10 +17,16 @@ _CITATION = re.compile(
 )
 _ANSWER = re.compile(
     r"\b(?:set|obtain\w*|achieve\w*|found|used?|trained?|choose|chosen|measur\w*|"
-    r"employ\w*|resulted|reach\w*|report\w*|because|therefore|allows?|ensures?)\b|采用|达到|测得|由于|因此",
+    r"employ\w*|resulted|reach\w*|report\w*|because|therefore|allows?|ensures?|propose[ds]?|replace[ds]?)\b|采用|达到|测得|由于|因此",
     re.I,
 )
 _UNITS = re.compile(r"(?i:\b(?:step|epoch|batch|size|weight|ratio|count|delay|error|width|scale|value|default|decay)\b)|取值|多远|设置|初始")
+_FOLLOW_UP = re.compile(
+    r"^(?:(?:for|after|in|with|from|under|using) (?:this|that|these|those|the same)|this (?:is|gives|means)|"
+    r"we (?:therefore|thus)|these|therefore|consequently|specifically|respectively|the corresponding)\b|"
+    r"^(?:为此|此时|随后|从而|因而|其中|由此|具体来说|相应地)", re.I,
+)
+_DATASET_NAME = re.compile(r"(?<![\w-])([A-Z][a-zA-Z0-9-]+)\s+(?:data\s?set|Data\s?[Ss]et|cohort)\b")
 
 
 @dataclass(frozen=True)
@@ -31,6 +37,7 @@ class _Sentence:
     numbers: bool
     repeated: bool
     clipped: tuple[bool, bool]
+    direct: frozenset[str]
 
     @property
     def best(self) -> float:
@@ -56,19 +63,55 @@ def _span(text: str, items: list[_Sentence], *, paired: bool) -> dict | None:
         size += len(ELLIPSIS) - len(gap)
     if omissions:
         window["local_excerpt_gaps"] = [list(pair) for pair in omissions]
-    return window if size <= (MAX_PAIRED_PREVIEW if paired else MAX_PREVIEW) else None
+    return window if size <= (MAX_PAIRED_PREVIEW if paired or not omissions else MAX_PREVIEW) else None
+
+
+def _dataset_pair(text: str, items: list[_Sentence]) -> dict | None:
+    """Keep consecutive, explicitly named datasets intact, including a change of heading."""
+    previous = None
+    for item in items:
+        if item.repeated or any(item.clipped):
+            continue
+        names = {m[1] for m in _DATASET_NAME.finditer(text[item.start:item.end])
+                 if m[1].lower() not in {"the", "on", "each", "this", "that", "our", "test", "training", "validation"}}
+        if not names:
+            continue
+        if previous:
+            first, prior_names = previous
+            if (first.end <= item.start and not text[first.end:item.start].strip()
+                    and names - prior_names and prior_names - names):
+                if joined := _span(text, [first, item], paired=False):
+                    if item.end - item.start < 36:
+                        # Include the description after a short heading, if it fits.
+                        tail = text[item.end:].lstrip()
+                        end = SENTENCE_SPLIT.search(tail)
+                        follow = tail[:end.start()] if end else tail
+                        extent = len(text) - len(tail) + len(follow)
+                        if (10 <= len(follow) <= MAX_PREVIEW and extent - first.start <= MAX_PAIRED_PREVIEW
+                                and not BLOCK_BOUNDARY.search(follow) and not _DATASET_NAME.search(follow)):
+                            joined["local_evidence_excerpt"] = text[first.start:extent]
+                    return joined
+        previous = item, names
+    return None
 
 
 class ExcerptFocus:
     """Score support for each subquestion within each candidate sentence."""
 
     def __init__(self, query: str):
+        self.questions = question_parts(query)
+        self.compare_datasets = any(re.search(r"\b(?:data ?sets|cohorts)\b|哪些数据集|数据集.{0,5}(?:对比|比较)", part.text, re.I)
+                                    for part in self.questions)
         self.facets = [
-            (set(terms), set(zip(terms, terms[1:])), quantity or bool(_UNITS.search(" ".join(terms))),
-             [pattern for kinds, pattern in _MEASURE_TYPES if kinds.intersection(terms)])
-            for terms, quantity in _facets(query)
+            (set(part.terms), set(zip(part.terms, part.terms[1:])),
+             part.quantity or bool(_UNITS.search(" ".join(part.terms))),
+             [pattern for kinds, pattern in _MEASURE_TYPES if kinds.intersection(part.terms)])
+            for part in self.questions
         ]
         self.wanted = set().union(*(terms for terms, *_ in self.facets))
+        self.keywords = set().union(*(p.keywords for p in self.questions))
+        self.direct_words = {term for part in self.questions for term in part.direct}
+        self.phrases = [set(zip(part.direct, part.direct[1:])) for part in self.questions]
         self.direct = set(_words(query))
         self.identifiers = {w for w in self.direct if re.search(r"[a-z].*\d", w)}
         self.subjects = {w.lower() for w in re.findall(r"\b[A-Z][a-zA-Z0-9]{2,}\b", query)
@@ -81,7 +124,9 @@ class ExcerptFocus:
         plain = _CITATION.sub("", sentence)
         words = _words(plain)
         matched = self.wanted.intersection(words)
-        if not matched:
+        normalized = concepts(words)
+        additional = self.keywords.intersection(normalized) - set(concepts(list(matched)))
+        if not matched and not additional:
             return None
         pairs = set(zip(words, words[1:]))
         numbers = _NUMBER.findall(plain)
@@ -93,16 +138,23 @@ class ExcerptFocus:
         if not numbers and re.search(r"\b(?:fig(?:ure)?\.?|table)\s+\d", sentence, re.I):
             quality *= 0.6
         scores = []
-        for terms, phrases, quantity, measures in self.facets:
+        for part, (terms, phrases, quantity, measures), normalized_pairs in zip(self.questions, self.facets, self.phrases):
             overlap = terms & matched
-            if not overlap:
+            related = part.keywords & additional
+            if not overlap and not related:
                 scores.append(0.0)
                 continue
             value = len(overlap) + 1.6 * len(phrases & pairs)
             direct = self.direct & overlap
-            if not direct and any(word.isascii() for word in terms & self.direct):
+            if related:
+                value += 1.25 * len(related)
+                new_pairs = normalized_pairs.intersection(zip(normalized, normalized[1:]))
+                value += 1.5 * sum(a in related or b in related for a, b in new_pairs)
+                if related & set(part.direct) and len(_MEASUREMENT.findall(plain)) >= 2:
+                    value += 3
+            if not direct and not related.intersection(part.direct) and any(word.isascii() for word in terms & self.direct):
                 value *= 0.6
-            if overlap <= self.subjects:
+            if not related and overlap <= self.subjects:
                 value *= 0.4
             if direct & self.identifiers:
                 value += 2
@@ -110,14 +162,19 @@ class ExcerptFocus:
                 value += 0.6 * sum(words.count(w) > 1 for w in overlap)
             if any(pattern.search(plain) for pattern in measures):
                 value += 3
+                if len(direct) >= 3 and part.names and any("-" in name and name in plain.casefold() for name in part.names):
+                    value += 4
             elif numbers and quantity:
                 value += 3.2 if measured else 2.0
             elif numbers:
                 value += 0.65
             if declarative:
                 value += 0.55
+            if len(related) >= 2 and len(related | direct) >= 3:
+                value += 1.5
             scores.append(quality * value / math.sqrt(max(2, len(terms))))
-        return _Sentence(start, end, tuple(scores), bool(numbers), " ".join(sentence.split()) in seen, clipped)
+        return _Sentence(start, end, tuple(scores), bool(numbers), " ".join(sentence.split()) in seen, clipped,
+                         frozenset(self.direct_words.intersection(normalized)))
 
     def _paired_measurements(self, text: str, first: _Sentence, second: _Sentence) -> bool:
         """The same quantity is reported under two different queried conditions."""
@@ -156,9 +213,14 @@ class ExcerptFocus:
                 start = boundary.end()
         if not candidates:
             return None
+        if same_page and self.compare_datasets:
+            if pair := _dataset_pair(text, candidates):
+                return pair
         # Never replace a strong exact quote with a duplicate from the next overlapping chunk.
         candidates.sort(key=lambda s: (s.best * (0.35 if s.repeated else 1), -abs(s.end - s.start - 145)), reverse=True)
-        lead = candidates[0]
+        lead = self._context_lead(text, candidates) if same_page else candidates[0]
+        candidates.remove(lead)
+        candidates.insert(0, lead)
         result = {"local_evidence_excerpt": text[lead.start:lead.end],
                   "excerpt_left_clipped": lead.clipped[0], "excerpt_right_clipped": lead.clipped[1]}
         if not same_page or any(lead.clipped):
@@ -174,21 +236,91 @@ class ExcerptFocus:
             for other in candidates[1:12]:
                 if other in chosen or other.repeated or any(other.clipped):
                     continue
-                if not other.numbers and not any(s.numbers for s in chosen):
-                    continue
                 gains = [max(0, b - a) for a, b in zip(scores, other.scores)]
                 paired = len(chosen) == 1 and self._paired_measurements(text, lead, other)
-                if not any(gains) and not paired:
+                continues = self._continuation(text, chosen, other)
+                if not any(gains) and not paired and not continues:
                     continue
                 proposed = _span(text, [*chosen, other], paired=paired)
                 if not proposed:
                     continue
                 penalty = 0.65 if len(proposed.get("local_excerpt_gaps", [])) > gaps else 0.25
-                gain = sum(gains) - penalty + (0.75 if paired else 0)
+                gain = sum(gains) - penalty + (1.55 if continues else 0.75 if paired else 0)
+                if gain <= 0 and other.direct and any(not a and b for a, b in zip(scores, other.scores)):
+                    gain = min(0.12, 0.025 * other.best)
                 if gain > best_gain:
                     next_item, best_gain, result = other, gain, proposed
             if not next_item:
                 break
             chosen.append(next_item)
             scores = tuple(max(a, b) for a, b in zip(scores, next_item.scores))
+        # A result may follow the qualifying sentence in a two-part question.
+        # Include the complete reasoning, with no additional elision.
+        if len(chosen) == 2 and not result.get("local_excerpt_gaps"):
+            for item in candidates[1:12]:
+                if item in chosen or item.repeated or any(item.clipped):
+                    continue
+                if self._continuation(text, chosen, item):
+                    if expanded := _span(text, [*chosen, item], paired=False):
+                        return expanded
+        # Keep a preceding named setup with its parameter values if both fit.
+        if len(chosen) <= 2 and any(s.numbers for s in chosen):
+            names = {name for p in self.questions for name in p.names}.difference(*(s.direct for s in chosen))
+            for item in candidates[1:12]:
+                if item.repeated or any(item.clipped) or not names.intersection(item.direct):
+                    continue
+                if 0 <= min(s.start for s in chosen) - item.end <= 60:
+                    if expanded := _span(text, [item, *chosen], paired=False):
+                        return expanded
         return result
+
+    def _context_lead(self, text: str, candidates: list[_Sentence]) -> _Sentence:
+        """Prefer a method or setting explained locally to an incidental mention."""
+        lead = candidates[0]
+        for item in candidates[:12]:
+            if item.repeated or any(item.clipped):
+                continue
+            sentence = text[item.start:item.end]
+            for i, part in enumerate(self.questions):
+                if not item.scores[i]:
+                    continue
+                # A separate heading can name a method whose defaults follow.
+                if ("default" in part.keywords and item.numbers and re.search(r"\bdefault\b|默认", sentence, re.I)
+                        and any(0 <= item.start - h.end <= 60 and h.direct.intersection(part.names)
+                                and not h.repeated and not any(h.clipped)
+                                and _span(text, [h, item], paired=False) for h in candidates[:12])):
+                    return item
+                if item.scores[i] < 0.3 * lead.best:
+                    continue
+                match = item.direct.intersection(part.direct)
+                if len(match) >= 3 and any(
+                    measure.search(sentence, named.end(), named.end() + 40)
+                    for name in part.names if (named := re.search(
+                        r"(?<![a-z0-9-])" + re.escape(name) + r"(?![a-z0-9-])", sentence, re.I))
+                    for measure in self.facets[i][3]
+                ):
+                    return item
+                action = re.search(r"\bwe (replace|propose|introduce|remove|derive|subtract)\b", sentence, re.I)
+                if len(match) >= 2 and action and action[1].casefold() in part.direct:
+                    return item
+                if ((part.conditions.intersection(item.direct) and (not part.numeric or not lead.numbers or item.numbers)
+                     or action and len(match) >= 2)
+                        and any(c.start >= item.end and c.end - item.start <= MAX_PAIRED_PREVIEW
+                                and not c.repeated and not any(c.clipped) and self._continuation(text, [item], c)
+                                for c in candidates[:12])):
+                    return item
+        return lead
+
+    def _continuation(self, text: str, chosen: list[_Sentence], other: _Sentence) -> bool:
+        """Resolve a nearby pronoun only within the same topic and source interval."""
+        for item in chosen:
+            first, last = sorted((item, other), key=lambda s: s.start)
+            if first.end > last.start or text[first.end:last.start].strip():
+                continue
+            if not _FOLLOW_UP.search(text[last.start:last.end]):
+                continue
+            if not first.direct and not last.direct:
+                continue
+            if any(a and b for a, b in zip(first.scores, last.scores)):
+                return True
+        return False

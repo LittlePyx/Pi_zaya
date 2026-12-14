@@ -232,6 +232,11 @@ def complementary_excerpts(
             if hits[index - 1]["meta"].get("local_excerpt_joined"):
                 unique = current.terms.difference(*(p.terms for p in peers))
                 options = [i for i in options if len(unique - candidates[i].terms) < 2]
+                phrases_left = current.pairs.difference(*(p.pairs for p in peers))
+                if phrases_left and not current.diagram:
+                    options = [i for i in options if phrases_left <= candidates[i].pairs or
+                               (candidates[i].measured and not current.measured and not candidates[i].pairs.intersection(
+                                   pair for p in peers for pair in p.pairs))]
             covered = tuple(max(values) for values in zip(*(p.facets for p in peers)))
 
             def benefit(i: int) -> float:
