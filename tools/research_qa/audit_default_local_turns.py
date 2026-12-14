@@ -21,6 +21,46 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[2]
 
 
+def _fixture(collection: str) -> tuple[dict, dict[str, str]]:
+    """Keep the same questions and source selectors when adding unrelated papers."""
+    from tools.research_qa import audit_multi_evidence as qa
+
+    if collection != "mixed":
+        return qa.load_plan(qa.COLLECTIONS[collection]), {}
+    sources, folders, cases = {}, {}, []
+    for group, path in qa.COLLECTIONS.items():
+        plan = qa.load_plan(path)
+        cases.extend(plan["cases"])
+        for key, spec in plan["sources"].items():
+            if key in sources:
+                raise ValueError("Repeated paper in the mixed fixture")
+            sources[key] = spec
+            folders[key] = group
+    if len(cases) != len({c["id"] for c in cases}):
+        raise ValueError("Repeated question in the mixed fixture")
+    editions = {s["sha256"] for s in sources.values()}
+    if len(editions) != len(sources):
+        raise ValueError("Repeated PDF in the scored collections")
+    # The independent manifests pin hashes but omit physical page counts.
+    extra_pages = {"dncnn": 13, "noise2noise": 12, "noise2void": 9, "noise2self": 16,
+                   "adam": 15, "adamw": 19, "self2self": 9, "noisier2noise": 9}
+    for label in ("denoising_v1", "optimizers_20261019", "single_image_20261018"):
+        path = ROOT / "docs" / f"research_qa_independent_{label}.json"
+        for doc in json.loads(path.read_text(encoding="utf-8"))["docs"]:
+            key, sha = doc["id"], doc["pdfSha256"]
+            if key not in extra_pages or key in sources or not re.fullmatch("[a-f0-9]{64}", sha):
+                raise ValueError("Invalid additional source identity")
+            pages = extra_pages.pop(key)
+            if sha in editions:
+                continue
+            sources[key] = {"sha256": sha, "pages": pages}
+            folders[key] = "independent"
+            editions.add(sha)
+    if extra_pages or len(sources) != 25:
+        raise ValueError("The mixed fixture requires 25 distinct PDF editions")
+    return {"sources": sources, "cases": cases}, folders
+
+
 def _environment(root: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
            if not k.startswith(("KB_", "OPENAI_", "QWEN_", "DEEPSEEK_", "DASHSCOPE_"))}
@@ -111,6 +151,19 @@ def _ask(client, router, case_id: str, body: dict, allowed: set[str], limit: int
     return conv, payload, _review(client, router, conv, payload, allowed, limit)
 
 
+def _matched_groups(answer: str, hits: list[dict], groups: list[dict]) -> dict[str, list[int]]:
+    """Report one-based group positions without emitting question text, paths or excerpts."""
+    from kb.evidence_precision import cited_passage
+    from tools.research_qa.offline_turn_audit import visible_groups
+
+    quotes = [{**h, "text": cited_passage(h)[:900]} for h in hits]
+    return {
+        "found": [i for i, g in enumerate(groups, 1) if any(_covers(h, g) for h in hits)],
+        "quoted": [i for i, g in enumerate(groups, 1) if any(_covers(h, g) for h in quotes)],
+        "shown": [i for i, g in enumerate(groups, 1) if visible_groups(answer, hits, [g], _covers)[1]],
+    }
+
+
 def _compare_parts(client, router, case, body, allowed, limit, answer, hits, counts: Counter) -> None:
     """Measure separate requests. No expected terms or pages enter a prompt."""
     from tools.research_qa.offline_turn_audit import visible_groups
@@ -124,10 +177,8 @@ def _compare_parts(client, router, case, body, allowed, limit, answer, hits, cou
         n, _ = visible_groups(text, rows, groups, _covers)
         counts[f"{prefix}_visible"] += n
         counts[f"{prefix}_hits"] += len(rows)
-        return {
-            "found": {i for i, g in enumerate(groups) if any(_covers(h, g) for h in rows)},
-            "shown": {i for i, g in enumerate(groups) if visible_groups(text, rows, [g], _covers)[1]},
-        }
+        matched = _matched_groups(text, rows, groups)
+        return {k: set(matched[k]) for k in ("found", "shown")}
 
     counts.update(prompts=1, parts=len(parts), groups=len(groups))
     original = matches(answer, hits, "original")
@@ -156,6 +207,7 @@ def _turns(
     totals = Counter()
     comparison = Counter()
     details = {}
+    matches = {}
     for case in cases:
         groups = case["groups"]
         # Only the source identities enter the request. The expected page and
@@ -175,7 +227,8 @@ def _turns(
         visible, matched = visible_groups(payload["answer"], hits, groups, _covers)
         if not hits or not visible:
             raise ValueError(f"No visible source excerpts for {case['id']}")
-        found = sum(any(_covers(h, g) for h in hits) for g in groups)
+        matches[case["id"]] = _matched_groups(payload["answer"], hits, groups)
+        found = len(matches[case["id"]]["found"])
         details[case["id"]] = {"found": found, "shown": matched, "groups": len(groups)}
         if reader_root is not None:
             from tools.research_qa.local_reader_audit import check_reader
@@ -184,7 +237,7 @@ def _turns(
         totals.update(cases=1, groups=len(groups), slots=len(hits), visible=visible,
                       found=found, complete=int(found == len(groups)),
                       shown=matched, shown_full=int(matched == len(groups)))
-    result = {"totals": dict(totals), "questions": details}
+    result = {"totals": dict(totals), "questions": details, "matched_groups": matches}
     if compare_parts:
         result["parts_comparison"] = dict(comparison)
     return result
@@ -207,7 +260,7 @@ def _audit(
         raise ValueError("Test data must stay in the temporary profile")
     for folder in (db, md, root / "pdfs"):
         folder.mkdir(exist_ok=True)
-    plan = qa.load_plan(qa.COLLECTIONS[collection])
+    plan, folders = _fixture(collection)
     tasks = plan["cases"]
     if reader_cases:
         by_id = {c["id"]: c for c in tasks}
@@ -218,7 +271,7 @@ def _audit(
         tasks = tasks[:1]
     manifest, paths = {}, {}
     for key, spec in plan["sources"].items():
-        source = pdf_dir / f"{key}.pdf"
+        source = pdf_dir / folders.get(key, "") / f"{key}.pdf"
         pages = qa._pages(source, spec)
         if reader_scope:
             shutil.copyfile(source, root / "pdfs" / source.name)
@@ -251,7 +304,8 @@ def _audit(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--collection", choices=("reading", "optics", "vision"), required=True)
+    parser.add_argument("--collection", choices=("reading", "optics", "vision", "mixed"), required=True,
+                        help="mixed reads reading, optics, vision and independent subdirectories under --pdf-dir")
     parser.add_argument("--pdf-dir", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare-parts", action="store_true",

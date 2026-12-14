@@ -135,3 +135,36 @@ def test_offline_probe_requires_the_answer_to_show_the_right_cited_source_and_va
             visible_groups(answer.replace("[2]", bad), hits, groups, covers)
     with pytest.raises(ValueError):
         visible_groups(answer.replace("850", "580"), hits, groups, covers)
+
+
+def test_mixed_library_reuses_scored_questions_and_deduplicates_by_edition():
+    from tools.research_qa.audit_default_local_turns import _fixture
+
+    combined, folders = _fixture("mixed")
+    singles = [_fixture(group) for group in ("reading", "optics", "vision")]
+    assert all(not subfolders for _, subfolders in singles)
+    assert combined["cases"] == [case for plan, _ in singles for case in plan["cases"]]
+    assert len(combined["cases"]) == 43
+    sources = combined["sources"]
+    assert len(set(s["sha256"] for s in sources.values())) == len(sources) == 25
+    assert sum(s["pages"] for s in sources.values()) == 395
+    assert set(folders) == set(sources) and list(folders.values()).count("independent") == 7
+    assert "adam" not in sources and folders["1412.6980"] == "reading"
+    assert all(folders[g["paper"]] != "independent" for c in combined["cases"] for g in c["groups"])
+
+
+def test_audit_distinguishes_candidate_quote_and_visible_group_positions():
+    from tools.research_qa.audit_default_local_turns import _matched_groups
+
+    hits = [_hit(1, "An exposure was 14 ms. The load was 45 mW.", "private/a.md"),
+            _hit(2, "The period was 36 ms.", "b.md", 2)]
+    hits[0]["meta"]["local_evidence_excerpt"] = "An exposure was 14 ms."
+    groups = [
+        {"paper": "a", "page": 1, "terms": ["exposure", "14 ms"]},
+        {"paper": "a", "page": 1, "terms": ["load", "45 mW"]},
+        {"paper": "b", "page": 2, "terms": ["period", "36 ms"]},
+        {"paper": "b", "page": 3, "terms": ["period", "36 ms"]},
+    ]
+    assert _matched_groups("- The period was 36 ms [2].", hits, groups) == {
+        "found": [1, 2, 3], "quoted": [1, 3], "shown": [3],
+    }
