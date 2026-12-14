@@ -48,3 +48,21 @@ def test_context_must_be_witnessed_in_one_passage():
     assert not copied_value_changed(claim, [other, claim])
     assert not copied_value_changed(claim, ["The measured value was 1.2", "at the highest setting"])
     assert copied_value_changed(claim, ["A panel. " + other.replace("at the", "at\nthe") + "."])
+
+
+def test_literal_numeric_context_avoids_compiling_impossible_matches(monkeypatch):
+    compiled = []
+    original = re.compile
+
+    def recording(pattern, *args, **kwargs):
+        compiled.append(pattern)
+        return original(pattern, *args, **kwargs)
+
+    claim = "At C++ (mode A) the tested gain was 7 dB near room temperature"
+    with monkeypatch.context() as patch:
+        patch.setattr(re, "compile", recording)
+        split = copied_value_changed(claim, ["At C++ (mode A) the tested gain was 9", "dB near room temperature"])
+        before = len(compiled)
+        changed = copied_value_changed(claim, [claim.replace("7 dB", "9\ndB")])
+    assert not split and not before
+    assert changed and compiled

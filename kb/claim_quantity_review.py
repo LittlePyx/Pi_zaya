@@ -100,6 +100,10 @@ def copied_value_changed(claim: str, passages: list[str]) -> bool:
         before, after = text[:number.start()], text[number.end():]
         if _NON_EXACT.search(before) or before.endswith(("[", "(")):
             continue
+        # Both sides of this number are escaped literals in the expression
+        # below. Avoid compiling long one-off patterns with no possible match.
+        if not any(before in part and after in part for part in citations):
+            continue
         # Do not compare the mantissa of scientific notation, an unlabeled
         # ratio against a percentage, or dB against dBm.
         end = r"(?![A-Za-z0-9_]|[.,]\d)" if after else r"(?![A-Za-z0-9_]|\s*[%‰×])"

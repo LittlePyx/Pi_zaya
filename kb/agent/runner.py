@@ -7,6 +7,7 @@ import re
 import time
 import unicodedata
 import uuid
+from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
@@ -1141,15 +1142,15 @@ def run_research_agent(
                 answer_mode=answer_mode,
                 db_dir=db_dir,
             )
-            trace.verification = verify_completed_answer(
-                context["answer"],
-                context["hits"],
-                answer_mode=answer_mode,
-                db_dir=db_dir,
-            )
-            if isinstance(result.get("verification"), dict):
-                # Keep the dataclass path authoritative while preserving tool output.
-                pass
+            # This tool just reviewed the same answer, hits and local glossary.
+            # Only reuse its complete in-process report, never a previous turn.
+            verified = result.get("verification")
+            if isinstance(verified, dict) and verified.keys() == {f.name for f in fields(AgentVerification)}:
+                trace.verification = AgentVerification(**verified)
+            else:
+                trace.verification = verify_completed_answer(
+                    context["answer"], context["hits"], answer_mode=answer_mode, db_dir=db_dir,
+                )
     if not context["answer"]:
         has_cjk = bool(re.search(r"[\u4e00-\u9fff]", str(query or "")))
         context["answer"] = (

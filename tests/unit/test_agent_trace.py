@@ -1,6 +1,51 @@
 from kb.agent.runner import build_agent_trace_for_completed_answer, build_generation_agent_notes
 
 
+def test_trace_uses_one_review_of_the_same_local_answer_per_turn(tmp_path, monkeypatch):
+    from kb.agent import claim_review, runner, tools
+
+    hits = [{"text": "The measured optical delay was 8 ns at low illumination.", "score": 4.0,
+             "meta": {"source_path": "demo.md", "page_start": 2, "page_end": 2, "chunk_id": "delay"}}]
+    monkeypatch.setattr(tools, "load_all_chunks", lambda _: hits)
+    calls = []
+
+    def review(*args, **kwargs):
+        report = claim_review.verify_answer_citations(*args, **kwargs)
+        calls.append((kwargs["db_dir"], report.to_dict()))
+        return report
+
+    monkeypatch.setattr(tools, "_verify_answer_citations", review)
+    monkeypatch.setattr(runner, "verify_completed_answer", review)
+    for turn in (1, 2):
+        result = runner.run_research_agent("What was the optical delay?", db_dir=tmp_path, settings=None)
+        trace = result["agent_trace"]
+        assert trace["status"] == "done" and len(calls) == turn
+        step, = [s for s in trace["steps"] if s["tool"] == "verify_answer_citations"]
+        assert calls[-1][0] == tmp_path
+        assert step["output"]["verification"] == calls[-1][1] == trace["verification"]
+        assert trace["verification"]["total_claims"] and trace["verification"]["claims"]
+        step["output"]["verification"]["claims"].clear()
+        assert trace["verification"]["claims"]
+
+
+def test_failed_or_incomplete_verification_tool_still_checks_the_actual_answer(tmp_path, monkeypatch):
+    from kb.agent import runner, tools
+
+    hits = [{"text": "The measured optical delay was 8 ns at low illumination.", "score": 4.0,
+             "meta": {"source_path": "demo.md", "page_start": 2, "page_end": 2, "chunk_id": "delay"}}]
+    monkeypatch.setattr(tools, "load_all_chunks", lambda _: hits)
+
+    def unavailable(*_args, **_kwargs):
+        raise ValueError("Tool unavailable")
+
+    for tool, status in ((unavailable, "error"), (lambda *a, **kw: {"verification": {"total_claims": 99}}, "done")):
+        monkeypatch.setattr(runner, "verify_answer_citations", tool)
+        result = runner.run_research_agent("What was the optical delay?", db_dir=tmp_path, settings=None)
+        trace = result["agent_trace"]
+        assert trace["status"] == status and trace["verification"]["total_claims"] == 1
+        assert trace["verification"]["claims"][0]["matched_sources"][0]["page_start"] == 2
+
+
 def test_agent_trace_serializes_completed_rag_answer():
     trace = build_agent_trace_for_completed_answer(
         "What does the paper claim?",
