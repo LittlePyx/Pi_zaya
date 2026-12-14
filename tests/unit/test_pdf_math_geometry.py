@@ -17,6 +17,50 @@ def test_partition_style_comes_from_known_pdf_font_only(font, expected):
     assert styled_span_text(_span("J", 10, font=font)) == expected
 
 
+@pytest.mark.parametrize(("texts", "expected"), [
+    (["Observed 2", ".", "038 seconds."], "Observed 2.038 seconds."),
+    (["Range 13", "–", "39 Hz."], "Range 13–39 Hz."),
+    (["Time 5", ".1", "ms per trial."], "Time 5.1ms per trial."),
+    (["Width 32", "×", "24 pixels."], "Width 32×24 pixels."),
+    (["Rate 0.", "75 %."], "Rate 0.75 %."),
+    (["1", "2"], "1 2"),
+    (["3", "−", "2"], "3 − 2"),
+])
+def test_font_runs_join_only_touching_numeric_tokens(texts, expected):
+    from kb.converter.pdf_numeric_spans import line_text
+    assert line_text([_span(t, 10 + 6 * i) for i, t in enumerate(texts)]) == expected
+
+
+@pytest.mark.parametrize("separator", [
+    _span(".", 16, 27, 7), _span(".", 19), _span(" .", 16), _span(".", 16, 34),
+    _span(" ", 16), {"text": "."},
+])
+def test_gaps_missing_geometry_and_script_changes_do_not_create_decimals(separator):
+    from kb.converter.pdf_numeric_spans import line_text
+    assert "3.14" not in line_text([_span("3", 10), separator, _span("14", 22)])
+
+
+def test_prose_requires_a_smaller_raised_signed_exponent_not_a_baseline_minus_or_a_note():
+    from kb.converter.pdf_numeric_spans import line_text
+    from kb.converter.page_line_classification import looks_like_mixed_math_prose_line
+
+    intro = _span("The measured response was close to 10", 10)
+    raised = [_span("−", 16, 26, 7), _span("3", 22, 26, 7)]
+    text = line_text([intro, *raised, _span(". The conditions varied.", 28)])
+    assert text == "The measured response was close to $10^{-3}$. The conditions varied."
+    assert looks_like_mixed_math_prose_line(text)
+    for other in ([_span("−", 16), _span("3", 22)], [_span("3", 16, 26, 7)], [_span("-3", 16, 33, 7)]):
+        assert "^" not in line_text([intro, *other])
+    assert "^" not in line_text([_span("0.10", 10), *raised])
+
+
+def test_table_preserves_the_unit_power_column_footnote_and_subscript_as_distinct_glyphs():
+    from kb.converter.pdf_numeric_spans import line_text
+    assert line_text([_span("mm", 10), _span("2", 16, 26, 7)], table=True) == "mm${}^{2}$"
+    assert line_text([_span("Area", 10), _span("a", 16, 26, 7)], table=True) == "Area${}^{a}$"
+    assert line_text([_span("U", 10), _span("10", 16, 32, 7)], table=True) == "U${}_{10}$"
+
+
 def test_math_clip_excludes_adjacent_prose_but_keeps_complement_and_partition():
     from kb.converter.pdf_math_geometry import extract_math_raw
     spans = [_span("f", 10), _span("∗", 15, 26, 7, "CMSY7"),

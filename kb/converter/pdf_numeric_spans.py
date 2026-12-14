@@ -1,0 +1,89 @@
+"""Use the printed baseline and gaps when numeric tokens cross PDF font runs."""
+
+from __future__ import annotations
+
+import re
+from bisect import bisect_left, bisect_right
+
+from .pdf_math_geometry import styled_span_text
+
+
+_NUMBER = re.compile(r"(?<!\d)\d+(?:[.×–]\d+)+(?:[fpnµμmkMG]?(?:s|Hz|V|W|A|J|m|g)(?!\w))?")
+_SIGNED_EXPONENT = re.compile(r"[+−-]\d{1,3}")
+
+
+def _gap(left: dict, right: dict) -> tuple[float, float, float] | None:
+    """Return baseline displacement in ems and font sizes for horizontally adjacent runs."""
+    if not (left.get("origin") and right.get("origin") and left.get("bbox") and right.get("bbox")):
+        return None
+    size, other = float(left.get("size") or 0), float(right.get("size") or 0)
+    if min(size, other) <= 0 or abs(right["bbox"][0] - left["bbox"][2]) > 0.06 * size:
+        return None
+    return (right["origin"][1] - left["origin"][1]) / size, size, other
+
+
+def _level(left: dict, right: dict) -> bool:
+    gap = _gap(left, right)
+    return bool(gap and abs(gap[0]) <= 0.05 and min(gap[1:]) >= max(gap[1:]) * 0.9)
+
+
+def _numeric_joins(spans: list[dict], parts: list[str]) -> set[int]:
+    # A separator on a different baseline or across a real gap must not
+    # connect either side of the token. Explicit source spaces stay intact.
+    offsets, pos = [], 0
+    for part in parts:
+        offsets.append(pos)
+        pos += len(part)
+    joins = set()
+    for match in _NUMBER.finditer("".join(parts)):
+        start, end = bisect_right(offsets, match.start()), bisect_left(offsets, match.end())
+        boundaries = range(start, end)
+        if all(_level(spans[i - 1], spans[i]) for i in boundaries):
+            joins.update(boundaries)
+    return joins
+
+
+def _script(spans: list[dict], start: int) -> tuple[int, str, str] | None:
+    gap = _gap(spans[start - 1], spans[start])
+    if not gap or not 0.12 <= abs(gap[0]) <= 0.75 or gap[2] > gap[1] * 0.88:
+        return None
+    end = start + 1
+    while end < len(spans) and _level(spans[end - 1], spans[end]):
+        if end - start >= 6:
+            return None
+        end += 1
+    glyphs = "".join(s["text"] for s in spans[start:end])
+    if not re.fullmatch(r"[+−-]?[A-Za-z0-9]{1,5}", glyphs):
+        return None
+    return end, "^" if gap[0] < 0 else "_", glyphs
+
+
+def line_text(spans: list[dict], *, table: bool = False) -> str:
+    """Preserve source spaces in cells and repair only confirmed numeric boundaries in prose."""
+    spans = [s for s in spans if s.get("text")]
+    parts = [s["text"] if table else styled_span_text(s, inline=True) for s in spans]
+    if len(parts) <= 1:
+        return "".join(parts).strip()
+    joins = set() if table else _numeric_joins(spans, parts)
+    rendered: list[str] = []
+    i = 0
+    while i < len(parts):
+        value = parts[i]
+        if rendered and parts[i - 1][-1].isalnum() and (table or rendered[-1].endswith("10")):
+            script = _script(spans, i)
+            if script:
+                end, kind, glyphs = script
+                if kind == "^" and _SIGNED_EXPONENT.fullmatch(glyphs) and re.search(r"(?<![\w.])10$", rendered[-1]):
+                    rendered[-1] = rendered[-1][:-2] + "$10^{" + glyphs.replace("−", "-") + "}$"
+                    i = end
+                    continue
+                if table:
+                    rendered[-1] += f"${{}}{kind}{{{glyphs}}}$"
+                    i = end
+                    continue
+        if i in joins or (rendered and rendered[-1].endswith("}$") and value[0] in ".,;:，。"):
+            rendered[-1] += value
+        elif value.strip() or table:
+            rendered.append(value)
+        i += 1
+    return ("" if table else " ").join(rendered).strip()

@@ -24,7 +24,8 @@ from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line,
 from .models import TextBlock
 from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
 from .page_line_classification import looks_like_mixed_math_prose_line
-from .pdf_math_geometry import coalesce_baseline_lines, styled_span_text
+from .pdf_math_geometry import coalesce_baseline_lines
+from .pdf_numeric_spans import line_text as _source_line_text
 from .text_utils import _normalize_text
 
 
@@ -140,7 +141,6 @@ def extract_text_blocks(
 
         for l in coalesce_baseline_lines([line for line in b["lines"] if not inside_table(line)]):
             spans = l.get("spans") or []
-            parts: list[str] = []
             for s in spans:
                 t = (s.get("text") or "")
                 if not t.strip():
@@ -158,8 +158,7 @@ def extract_text_blocks(
                     max_size = size
                 if ("bold" in font) or ("dubai-bold" in font):
                     is_bold = True
-                parts.append(styled_span_text(s, inline=True))
-            line_text = " ".join(parts).strip()
+            line_text = _source_line_text(spans)
             if not line_text:
                 continue
             try:

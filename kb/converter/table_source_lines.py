@@ -7,6 +7,7 @@ from collections import defaultdict
 from dataclasses import dataclass
 from typing import Any
 
+from .pdf_numeric_spans import line_text
 from .table_header_grid import _UNSAFE
 
 
@@ -28,7 +29,7 @@ def _source_lines(page_dict: dict) -> list[_Cell]:
             if len(line.get("bbox") or ()) != 4 or (line.get("dir") or (1, 0))[0] < 0.99:
                 continue
             left, top, right, bottom = line["bbox"]
-            value = "".join(str(s.get("text", "")) for s in line.get("spans") or ()).strip()
+            value = line_text(line.get("spans") or [], table=True)
             if value:
                 cells.append(_Cell(left, right, (top + bottom) / 2, value))
     return cells
