@@ -5,8 +5,38 @@ from copy import deepcopy
 
 from kb.agent.tools import _fallback_grounded_answer
 from kb.evidence_coverage import bibliography_fragment, excerpt_cues
-from kb.evidence_questions import question_parts
+from kb.evidence_questions import _facets, question_parts, settings
 from kb.excerpt_boundaries import ELLIPSIS
+from kb.render_computation_cache import with_render_computation_cache
+
+
+def test_bilingual_settings_keep_boundaries_and_overlapping_phase_names():
+    assert settings("PRE-TRAINING, pre trained and pretrained") == {"pretraining"}
+    assert settings("pre-testing, contest and trainable") == {"test"}
+    assert settings("fine-tuned during training and validation") == {"finetuning", "optimized", "training", "validation"}
+    assert settings("预训练微调后在测试集、验证集上实测") == {"pretraining", "finetuning", "actual", "test", "validation"}
+    assert settings("实测试集") == {"actual", "test"}
+    assert settings("初始训练和推理阶段，额定和实测值，调优后") == {
+        "initial", "training", "inference", "rated", "actual", "optimized",
+    }
+    assert settings("pretrainers overestimate peaks in testable cases.") == set()
+
+
+def test_a_single_search_reuses_only_immutable_analysis_and_never_spreads_expansions():
+    prompt = "How was Atlas trained? What was the final batch size?"
+
+    @with_render_computation_cache
+    def search():
+        parts = question_parts(prompt)
+        first = parts.pop(0)
+        _facets(prompt)[0][0].append("expansion")
+        other = question_parts(prompt + "\nQUERY SCOPE: Unrelated")
+        assert len(other) == 2 and other[0] is first
+        assert "expansion" not in _facets(prompt)[0][0]
+        assert question_parts(prompt.replace("Atlas", "Radar"))[0].names == ("radar",)
+        return first
+
+    assert search() is not search()
 
 
 def test_ellipsis_keeps_an_unambiguous_owner_but_not_an_old_dataset_or_stage():

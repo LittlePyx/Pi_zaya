@@ -77,7 +77,8 @@ def passage_features(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
             if previous and len(previous) + len(body) <= 340:
                 # Across a blank line a reference number or a split term
                 # ("warm up") can interact. Tokenize those pairs as before.
-                if prior and previous.endswith((".", "!", "?", "。", "！", "？")) and not _REFERENCE_SUFFIX.search(previous):
+                if (prior and previous.endswith((".", "!", "?", "。", "！", "？"))
+                        and not _REFERENCE_SUFFIX.search(previous, max(0, len(previous) - len("section.")))):
                     features.append((prior[0] + " " + current[0], prior[1] + current[1]))
                 else:
                     features.append(_feature(previous + " " + body))
@@ -120,7 +121,6 @@ def regional_scores(
     parts: list[QuestionPart], rows: list[dict], weights: list[dict[str, float]], *, features=passage_features,
 ) -> list[list[float]]:
     objectives = [Objective.from_part(p) for p in parts]
-    conditioned = any(p.conditions for p in parts)
     wanted = set().union(*(g.terms for g in objectives))
     scores = []
     tied = {i for i, hints in enumerate(weights) if hints and len(parts[i].names) == 1
@@ -136,14 +136,21 @@ def regional_scores(
             matches = wanted.intersection(tokens)
             if not matches:
                 continue
-            pairs = set(zip(tokens, tokens[1:]))
-            phases = settings(plain) if conditioned else frozenset()
-            number = bool(_VALUE.search(plain))
+            # Only inspect conditions or numbers for a matching question
+            # that uses them. Each region can serve several questions.
+            pairs = phases = number = None
             for i, goal in enumerate(objectives):
                 common = goal.terms & matches
-                if common:
-                    value = _score_region(goal, plain, common, pairs, phases, number)
-                    best[i] = max(best[i], value)
+                if not common or common.issubset(goal.part.names):
+                    continue
+                if pairs is None:
+                    pairs = set(zip(tokens, tokens[1:]))
+                if phases is None and goal.part.conditions:
+                    phases = settings(plain)
+                if number is None and (goal.part.numeric or goal.details or goal.measures):
+                    number = bool(_DIGIT.search(plain) and _VALUE.search(plain))
+                value = _score_region(goal, plain, common, pairs, phases or frozenset(), bool(number))
+                best[i] = max(best[i], value)
         for i, hints in enumerate(weights):
             if i not in tied:
                 best[i] *= 1 + 0.11 * min(6, hints.get(source, 0))

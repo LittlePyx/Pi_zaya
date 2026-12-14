@@ -21,6 +21,7 @@ from kb.excerpt_boundaries import (
     statement_sources, statement_start,
 )
 from kb.product_query_policy import candidate_identity, merge_expanded_results, search_hits_with_fallback as _product_search
+from kb.render_computation_cache import with_render_computation_cache
 from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import local_contextual_term_queries, local_term_queries
 from kb.retriever import BM25Retriever
@@ -292,6 +293,7 @@ def diversify_evidence(
     bodies = [str(h.get("text") or "")[:6000] for h in hits[:160]]
     _abbreviations(facets, bodies)
     terms = set().union(*(words for words, _ in facets))
+    wants_quantity = any(quantity for _, quantity in facets)
     documents = []
     frequencies: Counter[str] = Counter()
     sources: Counter[str] = Counter()
@@ -320,7 +322,8 @@ def diversify_evidence(
         density = min(1.0, math.sqrt(1600 / max(1, len(body))))
         if len(re.findall(r"\b(?:19|20)\d\d\b", body)) >= 6 or len(re.findall(r"\[\d+\]", body)) >= 10:
             density *= 0.6
-        documents.append((rank, key, overlap, pairs, bool(_MEASUREMENT.search(body)), density, words))
+        measured = wants_quantity and bool(_MEASUREMENT.search(body))
+        documents.append((rank, key, overlap, pairs, measured, density, words))
     if not documents:
         return order
     weights = {word: 1 + math.log((1 + len(documents)) / (1 + freq)) for word, freq in frequencies.items()}
@@ -443,7 +446,7 @@ def split_subquestions(query: str, *, max_parts: int = 4) -> list[str]:
     return out if len(out) >= 2 else []
 
 
-def _covered(part: str, pool: list[tuple[set[str], bool]]) -> bool:
+def _covered(part: str, pool: list[tuple[set[str], str]]) -> bool:
     """Skip another index pass where the pool already contains a coherent lexical match."""
     words = set(_words(part))
     if not words:
@@ -455,8 +458,9 @@ def _covered(part: str, pool: list[tuple[set[str], bool]]) -> bool:
         if len(latin) >= 2:
             words = latin
     threshold = len(words) if len(words) <= 6 else math.ceil(len(words) * 0.8)
-    quantitative = bool(re.search(_ROLES[0][0], part, re.I))
-    return any((not quantitative or measured) and len(words & tokens) >= threshold for tokens, measured in pool)
+    quantitative = bool(_ROLES[0][0].search(part))
+    return any(len(words & tokens) >= threshold and (not quantitative or _MEASUREMENT.search(window))
+               for tokens, window in pool)
 
 
 def _fanout_subquestion_hits(
@@ -484,7 +488,7 @@ def _fanout_subquestion_hits(
         body = str(hit.get("text") or "")[:3000]
         for start in range(0, len(body), 240):
             window = body[start:start + 400]
-            pool.append((set(_words(window)), bool(_MEASUREMENT.search(window))))
+            pool.append((set(_words(window)), window))
     extra = []
     per_sub_k = max(6, min(16, top_k * 2))
     for part in subquestions:
@@ -538,6 +542,7 @@ def _fanout_subquestion_hits(
     return merged, [float(h["score"]) for h in merged]
 
 
+@with_render_computation_cache
 def search_hits_with_fallback(
     prompt_text: str, retriever: CandidateRetriever, top_k: int, settings: Any,
     *, local_db_dir: str | Path | None = None,
