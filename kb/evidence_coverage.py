@@ -6,8 +6,11 @@ from collections import Counter
 from dataclasses import dataclass
 
 from kb.evidence_fields import detail_bonus
-from kb.evidence_questions import QuestionPart, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings
-from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT
+from kb.evidence_methods import MethodHints, method_requests
+from kb.evidence_questions import (
+    QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings,
+)
+from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, numbered_labels
 
 
 @dataclass(frozen=True)
@@ -39,6 +42,16 @@ _BROAD = frozenset("experiment test evaluation result model data paper method st
 _ASSIGNMENT = re.compile(r"\b\w{1,9}\s*=\s*[-+−]?\s*\d|\b(?:used?|set to|employ\w*)\s+\d", re.I)
 _CAPTION = re.compile(r"\b(?:figure|fig\.|table)\s*\d+\s*[:.]|(?:表|图)\s*\d+\s*[:：.]", re.I)
 _RATIO = re.compile(r"\d+(?:\.\d+)?\s*(?:times\b|fold\b|×|倍)", re.I)
+_JOURNAL_PAGES = re.compile(r"\b(?:19|20)\d{2}\s*[;,]\s*\d{1,4}(?:\(\d+\))?\s*:\s*\d+\s*[-–]\s*\d+")
+_REFERENCE_REQUEST = re.compile(
+    r"\b(?:references?|bibliography|cited|cites?|citation|doi|authors?|journal|publication|related work)\b"
+    r"|参考文献|引用|期刊|作者|题录|相关工作", re.I,
+)
+
+
+def bibliography_fragment(quote: str) -> bool:
+    """Two journal/year/page ranges in a short preview are not two measured results."""
+    return quote.count(":") >= 2 and len(_JOURNAL_PAGES.findall(quote)) >= 2
 
 
 def _label_block(text: str) -> bool:
@@ -55,6 +68,8 @@ class Cue:
     number: bool
     condition: bool
     value: bool = False
+    sentence: str = ""
+    technical_phrase: bool = False
 
 
 def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
@@ -96,7 +111,10 @@ def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
                     quantified = (any(rx.search(value) for rx in units) if units
                                   else part.quantity and bool(_MEASUREMENT.search(value) or _RATIO.search(value)
                                                               or _ASSIGNMENT.search(value)))
-                best[i] = Cue(score, specific, phrase_count, number, condition, quantified)
+                topic = specific.difference(part.names, part.context)
+                technical_phrase = any(a in topic and b in topic and (a, b) in pairs
+                                       for a, b in zip(part.direct, part.direct[1:]))
+                best[i] = Cue(score, specific, phrase_count, number, condition, quantified, sentence, technical_phrase)
     return best
 
 
@@ -154,9 +172,51 @@ def _fill_missing_values(
             result[pos] = best, hits[best - 1]
 
 
+def _keep_balanced_excerpts(
+    prompt: str, original: list[tuple[int, dict]], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
+    cues: dict[int, list[Cue]],
+) -> None:
+    """Don't trade a balanced single-paper selection for more repeats of a generic keyword."""
+    before, after = ({i for i, _ in group} for group in (original, result))
+    if (before == after or before != {1, 2, 3, 4} or not before <= candidates.keys()
+            or len({candidates[i].quote for i in before}) != len(before)
+            or any(candidates[i].diagram or bibliography_fragment(candidates[i].quote) for i in before)
+            or _EXPERIMENT_ID.search(prompt) or numbered_labels(prompt)):
+        return
+    requests = method_requests(prompt)
+    if not requests:
+        return
+    hints = {c.sentence: MethodHints.read(c.sentence) for i in before | after for c in cues[i] if c.terms}
+
+    def coverage(indices: set[int]) -> set[tuple[int, str]]:
+        covered = set()
+        for i in indices:
+            for j, cue in enumerate(cues[i]):
+                if cue.terms:
+                    covered.add((j, "topic"))
+                if any(requests[j]):
+                    if cue.terms and hints[cue.sentence].strength(requests[j]):
+                        covered.add((j, "method"))
+                elif len(cue.terms) >= 2:
+                    covered.add((j, "specific"))
+                    if cue.technical_phrase:
+                        covered.add((j, "phrase"))
+                if cue.condition and cue.terms:
+                    covered.add((j, "condition"))
+                if cue.value:
+                    covered.add((j, "value"))
+        return covered
+
+    # The four slots already include strong matches for different questions.
+    # Change them only to fill a gap without dropping another part or condition.
+    previous, proposed = coverage(before), coverage(after)
+    if not previous < proposed or not any(kind != "topic" for _, kind in proposed - previous):
+        result[:] = original
+
+
 def prioritize_coverage(
     prompt: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
-    *, full_library: bool,
+    *, original: list[tuple[int, dict]], full_library: bool,
 ) -> None:
     """Replace a redundant preview when a stronger answer is available in the same result set."""
     if not candidates or len(result) < 2:
@@ -249,3 +309,20 @@ def prioritize_coverage(
             best = max(options, key=options.get)
             result[pos] = best, hits[best - 1]
     _fill_missing_values(parts, hits, result, candidates, cues, concepts_by_hit, full_library=full_library)
+    if len(counts) == 1 and len(candidates) == len(hits):
+        _keep_balanced_excerpts(prompt, original, result, candidates, cues)
+    if _REFERENCE_REQUEST.search(prompt):
+        return
+    # A bibliography can repeat both target phrases in unrelated article
+    # titles. Prefer real prose from this same paper when it is available.
+    for pos, (index, _) in enumerate(result):
+        item = candidates.get(index)
+        if not pos or not item or item.identifiers or not bibliography_fragment(item.quote):
+            continue
+        used = {candidates[i].quote for i, _ in result if i in candidates}
+        choices = [i for i, alt in candidates.items() if alt.source == item.source and alt.quote not in used
+                   and not alt.diagram and not bibliography_fragment(alt.quote) and not _label_block(alt.quote)
+                   and any(len(c.terms) >= 2 for c in cues[i])]
+        if choices:
+            best = max(choices, key=lambda i: max(scores[i]))
+            result[pos] = best, hits[best - 1]

@@ -4,7 +4,7 @@ from __future__ import annotations
 from copy import deepcopy
 
 from kb.agent.tools import _fallback_grounded_answer
-from kb.evidence_coverage import excerpt_cues
+from kb.evidence_coverage import bibliography_fragment, excerpt_cues
 from kb.evidence_questions import question_parts
 from kb.excerpt_boundaries import ELLIPSIS
 
@@ -81,6 +81,55 @@ def test_quantified_evidence_requires_its_own_phase_units_and_value():
         "Figure 4: Rated detector frequency 8 MHz.",
     ]:
         assert not excerpt_cues(parts, text)[0].value
+
+
+def test_journal_page_ranges_are_not_measurements_or_a_reason_to_switch_sources():
+    from kb.multi_evidence_retrieval import complementary_excerpts
+
+    refs = ("Thermal shielding in ice. Cold J 2008,5:12-31. Ice crystals at depth. "
+            "Winter Res 2018;12:89–99.")
+    assert bibliography_fragment(refs)
+    assert not bibliography_fragment("The sample was held at 20:30-22:00 in 2012 and at 20:30-23:00 in 2015.")
+    rows = [("a", "We examined ice crystals below the glacier."), ("a", refs),
+            ("a", "Thermal shielding increased at depth.")]
+    q = "How was thermal shielding assessed? Where were ice crystals found?"
+
+    def selected(query, sources):
+        hits = _hits(sources)
+        for h in hits:
+            h["text"] = h["meta"]["local_evidence_excerpt"]
+        pairs = complementary_excerpts(query, hits, list(enumerate(hits[:2], 1)))
+        return [i for i, _ in pairs]
+
+    assert selected(q, rows) == [1, 3]
+    assert selected("Which references discuss thermal shielding? Where were ice crystals found?", rows) == [1, 2]
+    assert selected(q, [*rows[:2], ("other", rows[2][1])]) == [1, 2]
+
+
+def test_paper_name_does_not_count_as_a_matching_technical_phrase():
+    parts = question_parts("How did Lunar Survey measure surface temperature? Was a calibration target used?")
+    assert parts[0].names == ("lunar", "survey")
+    assert not excerpt_cues(parts, "Lunar Survey describes a surface property.")[0].technical_phrase
+    assert excerpt_cues(parts, "The surface temperature was estimated with an infrared sensor.")[0].technical_phrase
+
+
+def test_single_study_requires_new_visible_method_details_before_replacing_a_balanced_slot():
+    from kb.multi_evidence_retrieval import complementary_excerpts
+
+    question = "What dataset is used? What evaluation metrics were reported?"
+
+    def select(method, extra):
+        rows = ["We used the glacier dataset for testing.", method,
+                "We used glacier transects for training.", "The split sampled 140 glaciers.", extra]
+        hits = _hits([("a", row) for row in rows])
+        return [i for i, _ in complementary_excerpts(question, hits, list(enumerate(hits[:4], 1)))]
+
+    answer = "We report precision and recall as evaluation metrics."
+    missing = "The samples were normalized."
+    background = "Prior work reported several evaluation metrics on this dataset."
+    assert select(answer, background) == [1, 2, 3, 4]
+    assert select(missing, background + ELLIPSIS + "An unrelated note mentions precision.") == [1, 2, 3, 4]
+    assert select(missing, answer) == [1, 2, 3, 5]
 
 
 def test_whole_library_can_replace_repeated_background_but_keeps_a_distinct_measurement():

@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
 from kb.evidence_coverage import Excerpt as _Excerpt, prioritize_coverage
+from kb.evidence_methods import method_requests, prioritize_methods
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
     _ESTIMATE, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _RANGE, _ROLES, _facets, _parts, _roles, _words,
@@ -255,7 +256,7 @@ def complementary_excerpts(
         _prefer_prose(query, hits, result, candidates, full_library)
     if full_library:
         _prefer_explicit_phrases(prompt, hits, result, candidates)
-    prioritize_coverage(prompt, hits, result, candidates, full_library=full_library)
+    prioritize_coverage(prompt, hits, result, candidates, original=selected, full_library=full_library)
     return result
 
 
@@ -279,6 +280,7 @@ def _abbreviations(facets: list[tuple[list[str], bool]], bodies: list[str]) -> N
 
 def diversify_evidence(
     query: str, hits: list[dict], *, top_k: int, source_slots: dict[str, tuple[int, int]] | None = None,
+    methods: bool = False,
 ) -> list[int]:
     """Return source-preserving indices. Unmatched questions keep the original order."""
     order = list(range(len(hits)))
@@ -323,6 +325,11 @@ def diversify_evidence(
         return order
     weights = {word: 1 + math.log((1 + len(documents)) / (1 + freq)) for word, freq in frequencies.items()}
     rankings = []
+    requests = method_requests(query) if (
+        methods and not labels and not source_slots and 4 <= top_k <= 20 and len(sources) == 1 and len(hits) <= 160
+        and all(source_path_key((h.get("meta") or {}).get("source_path")) in sources for h in hits)
+    ) else []
+    pools = []
     leaders: dict[int, int] = {}
     evidence = {rank: (key, overlap) for rank, key, overlap, *_ in documents}
     for words, quantity in facets:
@@ -361,6 +368,8 @@ def diversify_evidence(
                 if wants_error and _ESTIMATE.search(bodies[rank]):
                     score *= 1.5
             candidates.append((-score, rank))
+        if requests:
+            pools.append(candidates)
         if candidates:
             ranking = [rank for _, rank in sorted(candidates)]
             leader = ranking[0]
@@ -408,7 +417,8 @@ def diversify_evidence(
                 first = first_subject_passage(part, _words, evidence, selected)
                 if first is not None:
                     selected.append(first)
-    return selected + [rank for rank in order if rank not in selected]
+    result = selected + [rank for rank in order if rank not in selected]
+    return prioritize_methods(requests, bodies, pools, result) if requests else result
 
 
 def split_subquestions(query: str, *, max_parts: int = 4) -> list[str]:
@@ -549,8 +559,9 @@ def search_hits_with_fallback(
         prompt_text, retriever, hits, scores, top_k=top_k, db_dir=db_dir,
         probes_used=[*variants, query, *(options.get("local_terms") or [])],
     )
-    order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots)
-    if not labels and not options.get("local_terms") and isinstance(retriever, BM25Retriever):
+    focus = not labels and not options.get("local_terms") and isinstance(retriever, BM25Retriever)
+    order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots, methods=focus)
+    if focus:
         hits, scores, order = focused_candidates(
             prompt_text, retriever, hits, scores, order, top_k=top_k, slots=source_slots or {},
         )
