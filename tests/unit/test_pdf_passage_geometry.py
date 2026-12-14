@@ -47,6 +47,33 @@ def test_complete_selection_covers_late_numbers_not_the_next_column(rotation):
         assert locate_pdf_page_highlight_boxes(page, quote) == boxes
 
 
+@pytest.mark.parametrize("text", ["final", "flat", "offer"])
+def test_zero_width_ligature_tail_requires_the_same_span_and_touching_edge(text, monkeypatch):
+    with _sheet([text]) as page:
+        payload = page.get_text("rawdict")
+        spans = payload["blocks"][0]["lines"][0]["spans"]
+        chars = spans[0]["chars"]
+        i = text.index("f") + 1
+        left = chars[i - 1]["bbox"]
+        chars[i]["bbox"] = (left[2], left[1], left[2], left[3])
+        monkeypatch.setattr(page, "get_text", lambda *args, **kwargs: payload)
+        kind, boxes = passage_geometry(page, text)
+        assert kind == "passage" and boxes
+        assert passage_geometry(page, text[:i]) == ("none", [])
+        chars[i]["bbox"] = (left[2] + 1, left[1], left[2] + 1, left[3])
+        assert passage_geometry(page, text) == ("none", [])
+        chars[i]["bbox"] = (left[2], left[1], left[2], left[3])
+        spans[:] = [{"chars": chars[:i]}, {"chars": chars[i:]}]
+        assert passage_geometry(page, text) == ("none", [])
+
+
+def test_nearby_high_letter_does_not_leak_into_a_tight_line():
+    with _sheet(["First line of results."]) as page:
+        page.insert_text((30, 48.9), "x", fontsize=10)
+        kind, boxes = passage_geometry(page, "First line of results.")
+        assert kind == "passage" and _marked(page, boxes) == "First line of results."
+
+
 def test_do_not_guess_between_two_occurrences_even_when_one_wraps():
     with _sheet(["The thermomechanical shift was 17 nm.", "The thermo-", "mechanical shift was 17 nm."]) as page:
         assert _page_highlight(page, "The thermomechanical shift was 17 nm.") == ("ambiguous", [])

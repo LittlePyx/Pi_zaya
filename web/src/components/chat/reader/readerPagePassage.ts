@@ -16,6 +16,16 @@ interface Line {
 const normalize = (text: string) => text.replace(/\s+/g, ' ').trim()
 const allowedInline = 'a.kb-cite-chip-sysb[href^="#kb-cite-reader-"],mark.kb-reader-inline-hit,strong,em,b,i,sub,sup'
 
+// The Markdown renderer turns literal addresses in author lists into
+// links. Permit only a complete, unchanged address. Never follow the link.
+function plainAddress(node: HTMLElement) {
+  if (!(node instanceof HTMLAnchorElement) || node.childNodes.length !== 1 || !(node.firstChild instanceof Text)
+    || node.target !== '_blank' || !node.relList.contains('noreferrer')
+    || node.matches('[download],[tabindex],[role],[contenteditable]')) return false
+  const text = node.firstChild.data
+  return /^[a-z0-9._+-]+@[a-z0-9.-]+\.[a-z]{2,}$/i.test(text) && node.getAttribute('href') === 'mailto:' + text
+}
+
 function readable(block: HTMLElement) {
   return !block.closest('[hidden], [aria-hidden="true"]') && block.getClientRects().length > 0
     && getComputedStyle(block).visibility === 'visible'
@@ -117,7 +127,7 @@ function rangesFor(lines: Line[], start: number, end: number, needle: string): R
         if (el === formula && (!readable(formula) || !inlineMathSource(formula))) return []
         continue
       }
-      if (!el.matches(allowedInline) || !readable(el)) return []
+      if ((!el.matches(allowedInline) && !plainAddress(el)) || !readable(el)) return []
     }
     selected.push(passageText(line.block, range))
     ranges.push(range)

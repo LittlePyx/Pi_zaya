@@ -34,10 +34,20 @@ def _page_text(page: Any) -> tuple[str, list]:
             dx, dy = line.get("dir", (1, 0))
             vertical = abs(dy) > abs(dx)
             for span in line["spans"]:
-                for char in span["chars"]:
+                for i, char in enumerate(span["chars"]):
                     value = _fold(char["c"])
                     text.append(value)
-                    glyphs.extend([(line_no, vertical, char["bbox"])] * len(value))
+                    bounds = char["bbox"]
+                    # Some fonts split an ff/fi/fl glyph into two characters
+                    # and put the second at the right edge with zero width.
+                    # Share only that glyph, in this span, on the same baseline.
+                    if i and not vertical and value in {"f", "i", "l"} and bounds[0] == bounds[2]:
+                        prior = span["chars"][i - 1]
+                        left = prior["bbox"]
+                        if (prior["c"] == "f" and left[0] < left[2] == bounds[0]
+                                and left[1] == bounds[1] and left[3] == bounds[3]):
+                            bounds = left
+                    glyphs.extend([(line_no, vertical, bounds)] * len(value))
                 if len(glyphs) > _MAX_GLYPHS:
                     return "", []
             text.append("\n")
@@ -100,7 +110,9 @@ def _line_boxes(page: Any, glyphs: list, text: str) -> list[dict[str, float]]:
         # Font ascent and descent can extend into the next line, particularly
         # around inline math. Form the band before merging mixed font sizes.
         thickness = rect.width if vertical else rect.height
-        inset = thickness * 0.2
+        # Keep the center half. A following radical or superscript can
+        # protrude into the lower quarter of the preceding line.
+        inset = thickness * 0.25
         if vertical:
             rect.x0, rect.x1 = rect.x0 + inset, rect.x1 - inset
         else:

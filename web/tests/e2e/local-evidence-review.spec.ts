@@ -69,6 +69,39 @@ test('an empty review contains no source actions even on a narrow screen', async
   expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
 })
 
+test('whole author addresses keep their existing nodes and never match a different destination', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const results = await page.evaluate(async () => {
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const address = 'first.name+lab@example.org'
+    const literal = 'Field notes Kim ' + address + ' 2025 Observations'
+    const root = document.createElement('div')
+    root.innerHTML = '<span data-kb-page-marker="1"></span><p>Title. Field notes</p>'
+      + '<p>Kim <a href="mailto:' + address + '" target="_blank" rel="noreferrer">' + address + '</a> 2025</p>'
+      + '<p>Observations on soil chemistry.</p>'
+    document.body.append(root)
+    const markup = root.innerHTML
+    const link = root.querySelector('a')!
+    let clicks = 0
+    link.onclick = e => { e.preventDefault(); clicks++ }
+    const find = (s = literal) => findPagePassage(root, 1, s)!
+    const partial = find('Kim first.name').matched
+    const hit = find()
+    if (hit.matched) markPagePassage(hit)
+    const exact = [...root.querySelectorAll('mark')].map(m => m.textContent).join(' ') === literal
+    clearReaderInlineHits(root)
+    const restored = root.innerHTML === markup && link === root.querySelector('a')
+    const mismatch = ['mailto:other@example.org', 'mailto:' + address + '?subject=x', '#elsewhere'].map(href => {
+      link.setAttribute('href', href)
+      return find().matched
+    })
+    root.remove()
+    return { exact, partial, restored, clicks, mismatch }
+  })
+  expect(results).toEqual({ exact: true, partial: false, restored: true, clicks: 0, mismatch: [false, false, false] })
+})
+
 test('a literal inside an inert reference body remains reversible without touching reference actions', async ({ page }) => {
   await page.goto('/__message_list_test__')
   const states = await page.evaluate(async () => {
