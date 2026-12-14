@@ -29,7 +29,8 @@ from kb.store import save_docs_index, write_doc_chunks
 FIXTURE = ROOT / "docs" / "multi_evidence_reading_tasks_v1.json"
 OPTICS_FIXTURE = FIXTURE.with_name("multi_evidence_optics_tasks_v1.json")
 VISION_FIXTURE = FIXTURE.with_name("multi_evidence_vision_tasks_v1.json")
-COLLECTIONS = {"reading": FIXTURE, "optics": OPTICS_FIXTURE, "vision": VISION_FIXTURE}
+MIXED_COLLECTIONS = {"reading": FIXTURE, "optics": OPTICS_FIXTURE, "vision": VISION_FIXTURE}
+COLLECTIONS = {**MIXED_COLLECTIONS, "heldout": FIXTURE.with_name("multi_evidence_cross_domain_v1.json")}
 
 
 def load_plan(fixture: Path = FIXTURE) -> dict:

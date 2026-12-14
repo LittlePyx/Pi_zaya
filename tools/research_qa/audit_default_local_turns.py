@@ -30,7 +30,7 @@ def _fixture(collection: str) -> tuple[dict, dict[str, str]]:
     if collection != "mixed":
         return qa.load_plan(qa.COLLECTIONS[collection]), {}
     sources, folders, cases = {}, {}, []
-    for group, path in qa.COLLECTIONS.items():
+    for group, path in qa.MIXED_COLLECTIONS.items():
         plan = qa.load_plan(path)
         cases.extend(plan["cases"])
         for key, spec in plan["sources"].items():
@@ -346,7 +346,7 @@ def _audit(
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--collection", choices=("reading", "optics", "vision", "mixed"), required=True,
+    parser.add_argument("--collection", choices=("reading", "optics", "vision", "mixed", "heldout"), required=True,
                         help="mixed reads reading, optics, vision and independent subdirectories under --pdf-dir")
     parser.add_argument("--pdf-dir", required=True, type=Path)
     mode = parser.add_mutually_exclusive_group()

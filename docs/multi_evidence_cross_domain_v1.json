@@ -1,0 +1,588 @@
+{
+  "version": 1,
+  "scope": "Frozen before the first product run. Author-constructed bilingual cross-domain questions. Original texts are not part of this fixture. See each source URL for the paper.",
+  "sources": {
+    "1802.01436": {
+      "sha256": "48f2accf70d56f3e8a807ec7cb9dfbdec57183a4fa8a1c6fb6f90a2d8406d94f",
+      "pages": 23,
+      "url": "https://arxiv.org/abs/1802.01436"
+    },
+    "1806.07366": {
+      "sha256": "32195e2c86f3886279395e93b8b99f2e5d242cb6306eaf2b239ed68b66bce151",
+      "pages": 19,
+      "url": "https://arxiv.org/abs/1806.07366"
+    },
+    "1807.06209": {
+      "sha256": "8e172730faf07c9f4ff3fdcc7043f76ed67df6f76066d47df30d693025b6ce77",
+      "pages": 73,
+      "url": "https://arxiv.org/abs/1807.06209"
+    },
+    "2001.01568": {
+      "sha256": "ef0114b72c0f651f8531a514af43c9eeaa2ea8169a94ce799f526a3297038351",
+      "pages": 15,
+      "url": "https://arxiv.org/abs/2001.01568"
+    },
+    "2009.01075": {
+      "sha256": "4d6661f18168267249b3ca043b0692d88376c9db9b3d9146a9500763f7b438a7",
+      "pages": 17,
+      "url": "https://arxiv.org/abs/2009.01075"
+    },
+    "2010.08895": {
+      "sha256": "6cd2645d4a50d1a61a261529b33747c674d78851bdbe6993b0961f81a17dc6f2",
+      "pages": 16,
+      "url": "https://arxiv.org/abs/2010.08895"
+    },
+    "2202.11214": {
+      "sha256": "cee61c60a35e9533f59dcebb8c621faa6e2f9b1bddfa0e7048d809b38d42e1d8",
+      "pages": 28,
+      "url": "https://arxiv.org/abs/2202.11214"
+    },
+    "2212.12794": {
+      "sha256": "71ce5f63fb0b67955d38df35b766d9cd4ef27b4cd6188c7cbe4f9307b0e758c3",
+      "pages": 102,
+      "url": "https://arxiv.org/abs/2212.12794"
+    }
+  },
+  "cases": [
+    {
+      "id": "confidence_intervals",
+      "split": "validation",
+      "query": "Planck 2018 的摘要对 measured parameters 和 upper limits 分别采用什么置信水平？在基础模型下推断的 Hubble constant 及误差是多少？",
+      "groups": [
+        {
+          "paper": "1807.06209",
+          "page": 1,
+          "terms": [
+            "measured parameters",
+            "68 %",
+            "95 %"
+          ]
+        },
+        {
+          "paper": "1807.06209",
+          "page": 1,
+          "terms": [
+            "Hubble constant",
+            "67.4",
+            "0.5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "optical_depth",
+      "split": "validation",
+      "query": "In Planck 2018's combined analysis, what are the baryon density and the optical depth? To what precision is the angular acoustic scale measured?",
+      "groups": [
+        {
+          "paper": "1807.06209",
+          "page": 1,
+          "terms": [
+            "baryon density",
+            "0.0224"
+          ]
+        },
+        {
+          "paper": "1807.06209",
+          "page": 1,
+          "terms": [
+            "optical depth",
+            "0.054"
+          ]
+        },
+        {
+          "paper": "1807.06209",
+          "page": 1,
+          "terms": [
+            "angular acoustic scale",
+            "0.03 %"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "event_significance",
+      "split": "validation",
+      "query": "GW190521 在通用瞬变搜索中给出的网络信噪比和 false-alarm rate 是多少？Virgo 在线校准减掉的是哪个频段的噪声？",
+      "groups": [
+        {
+          "paper": "2009.01075",
+          "page": 1,
+          "terms": [
+            "signal-to-noise",
+            "14.7"
+          ]
+        },
+        {
+          "paper": "2009.01075",
+          "page": 1,
+          "terms": [
+            "false-alarm",
+            "4900"
+          ]
+        },
+        {
+          "paper": "2009.01075",
+          "page": 2,
+          "terms": [
+            "Virgo",
+            "40–1000 Hz"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "offline_calibration",
+      "split": "validation",
+      "query": "In the GW190521 analysis, how is the online noise-subtracted data used? Which detectors undergo secondary offline subtraction?",
+      "groups": [
+        {
+          "paper": "2009.01075",
+          "page": 2,
+          "terms": [
+            "online search",
+            "parameter estimation"
+          ]
+        },
+        {
+          "paper": "2009.01075",
+          "page": 2,
+          "terms": [
+            "secondary offline",
+            "LIGO"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "noise_quantizer",
+      "split": "validation",
+      "query": "在 scale hyperprior 论文里，训练如何近似 quantizer，应用时是否仍用这个近似？实验如何衡量图像失真？",
+      "groups": [
+        {
+          "paper": "1802.01436",
+          "page": 3,
+          "terms": [
+            "uniform noise",
+            "actual quantization"
+          ]
+        },
+        {
+          "paper": "1802.01436",
+          "page": 7,
+          "terms": [
+            "PSNR",
+            "MS-SSIM"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "codec_crops",
+      "split": "validation",
+      "query": "What crop size and minibatch did the scale hyperprior models use? Which optimizer and learning rate were used?",
+      "groups": [
+        {
+          "paper": "1802.01436",
+          "page": 7,
+          "terms": [
+            "256×256",
+            "Minibatches of 8"
+          ]
+        },
+        {
+          "paper": "1802.01436",
+          "page": 7,
+          "terms": [
+            "Adam",
+            "10−4"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mixture_optimization",
+      "split": "validation",
+      "query": "使用 Gaussian mixture likelihoods 的图像压缩研究用多少个 ImageNet 样本？Adam 的 batch size 是多少？训练最后一段的学习率如何调整？",
+      "groups": [
+        {
+          "paper": "2001.01568",
+          "page": 6,
+          "terms": [
+            "ImageNet",
+            "13830"
+          ]
+        },
+        {
+          "paper": "2001.01568",
+          "page": 6,
+          "terms": [
+            "Adam",
+            "batch size of 8"
+          ]
+        },
+        {
+          "paper": "2001.01568",
+          "page": 6,
+          "terms": [
+            "80k",
+            "10−5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "attention_table",
+      "split": "validation",
+      "query": "In the image codec's attention module comparison (Table 2), how does loss change from the version with NLB to no attention? What are the respective times per epoch?",
+      "groups": [
+        {
+          "paper": "2001.01568",
+          "page": 6,
+          "terms": [
+            "NLB",
+            "2.705",
+            "3.026"
+          ]
+        },
+        {
+          "paper": "2001.01568",
+          "page": 6,
+          "terms": [
+            "Time(s)/epoch",
+            "1119",
+            "216"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ode_memory",
+      "split": "validation",
+      "query": "How do Neural Ordinary Differential Equations scale in memory with depth? What extra system is solved to obtain the gradients with the adjoint sensitivity method?",
+      "groups": [
+        {
+          "paper": "1806.07366",
+          "page": 1,
+          "terms": [
+            "constant memory",
+            "depth"
+          ]
+        },
+        {
+          "paper": "1806.07366",
+          "page": 2,
+          "terms": [
+            "augmented ODE",
+            "backwards"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "mnist_rows",
+      "split": "validation",
+      "query": "在 Neural ODE 论文的 Table 1 中，ResNet 和 ODE-Net 的 MNIST test error 各是多少？比较两者的参数量。",
+      "groups": [
+        {
+          "paper": "1806.07366",
+          "page": 3,
+          "terms": [
+            "ResNet",
+            "0.41%",
+            "0.60 M"
+          ]
+        },
+        {
+          "paper": "1806.07366",
+          "page": 3,
+          "terms": [
+            "ODE-Net",
+            "0.42%",
+            "0.22 M"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "function_evaluations",
+      "split": "validation",
+      "query": "What does NFE mean in Figure 3 of the ODE-Net paper? In the corrected panel, what is the median backward to forward ratio and the lower end of the tolerance range?",
+      "groups": [
+        {
+          "paper": "1806.07366",
+          "page": 4,
+          "terms": [
+            "NFE",
+            "function evaluations"
+          ]
+        },
+        {
+          "paper": "1806.07366",
+          "page": 4,
+          "terms": [
+            "median ratio",
+            "0.8",
+            "1e-5"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "operator_training",
+      "split": "validation",
+      "query": "Fourier Neural Operator 采用什么优化器训练多少个 epochs？起始学习率与衰减周期是什么？对于二维问题，保留的模式和通道宽度是多少？",
+      "groups": [
+        {
+          "paper": "2010.08895",
+          "page": 6,
+          "terms": [
+            "Adam",
+            "500 epochs"
+          ]
+        },
+        {
+          "paper": "2010.08895",
+          "page": 6,
+          "terms": [
+            "learning rate",
+            "0.001",
+            "100 epochs"
+          ]
+        },
+        {
+          "paper": "2010.08895",
+          "page": 6,
+          "terms": [
+            "kmax",
+            "12",
+            "32",
+            "2-d"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "resolution_transfer",
+      "split": "validation",
+      "query": "For the Fourier Neural Operator zero-shot Navier-Stokes example, what training resolution was used? What resolution was evaluated? What inference times are reported against the pseudo-spectral baseline?",
+      "groups": [
+        {
+          "paper": "2010.08895",
+          "page": 2,
+          "terms": [
+            "trained",
+            "64 × 64 × 20"
+          ]
+        },
+        {
+          "paper": "2010.08895",
+          "page": 2,
+          "terms": [
+            "evaluated",
+            "256 × 256 × 80"
+          ]
+        },
+        {
+          "paper": "2010.08895",
+          "page": 3,
+          "terms": [
+            "0.005s",
+            "2.2s",
+            "pseudo-spectral"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weather_split",
+      "split": "validation",
+      "query": "FourCastNet 的训练集覆盖哪些年份？验证集和样本外测试集的时间划分是什么？",
+      "groups": [
+        {
+          "paper": "2202.11214",
+          "page": 7,
+          "terms": [
+            "training dataset",
+            "1979",
+            "2015"
+          ]
+        },
+        {
+          "paper": "2202.11214",
+          "page": 7,
+          "terms": [
+            "validation dataset",
+            "2016",
+            "2017"
+          ]
+        },
+        {
+          "paper": "2202.11214",
+          "page": 7,
+          "terms": [
+            "testing dataset",
+            "2018"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weather_backbone",
+      "split": "validation",
+      "query": "For FourCastNet, how long were pre-training and fine-tuning? How long was the added precipitation model trained and what schedule was used?",
+      "groups": [
+        {
+          "paper": "2202.11214",
+          "page": 7,
+          "terms": [
+            "80 epochs",
+            "50 epochs"
+          ]
+        },
+        {
+          "paper": "2202.11214",
+          "page": 7,
+          "terms": [
+            "precipitation model",
+            "25 epochs",
+            "cosine"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weather_curriculum",
+      "split": "validation",
+      "query": "GraphCast 训练课程的第一阶段进行了多少次 gradient descent updates？第二阶段学习率采用什么衰减？第三阶段 autoregressive steps 如何增加？",
+      "groups": [
+        {
+          "paper": "2212.12794",
+          "page": 33,
+          "terms": [
+            "first phase",
+            "1000"
+          ]
+        },
+        {
+          "paper": "2212.12794",
+          "page": 33,
+          "terms": [
+            "second phase",
+            "half-cosine"
+          ]
+        },
+        {
+          "paper": "2212.12794",
+          "page": 33,
+          "terms": [
+            "2 to 12",
+            "1000 updates"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "weather_memory",
+      "split": "validation",
+      "query": "For GraphCast, what trajectory length has to fit into the Cloud TPU memory? How does batch parallelism distribute the data?",
+      "groups": [
+        {
+          "paper": "2212.12794",
+          "page": 33,
+          "terms": [
+            "12 autoregressive steps",
+            "32GB"
+          ]
+        },
+        {
+          "paper": "2212.12794",
+          "page": 33,
+          "terms": [
+            "batch parallelism",
+            "32 TPU",
+            "one data point"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "codec_comparison",
+      "split": "validation",
+      "query": "Compare training for the scale hyperprior and Gaussian mixture image codecs. How many crops are in a minibatch in the former? When is the learning rate reduced in the latter?",
+      "groups": [
+        {
+          "paper": "1802.01436",
+          "page": 7,
+          "terms": [
+            "Minibatches of 8",
+            "crops"
+          ]
+        },
+        {
+          "paper": "2001.01568",
+          "page": 6,
+          "terms": [
+            "learning rate",
+            "80k"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "forecast_years",
+      "split": "validation",
+      "query": "FourCastNet 的训练集在哪一年结束？GraphCast 在模型开发时使用多少年的 ERA5 数据，训练目标如何加权？",
+      "groups": [
+        {
+          "paper": "2202.11214",
+          "page": 7,
+          "terms": [
+            "training dataset",
+            "2015"
+          ]
+        },
+        {
+          "paper": "2212.12794",
+          "page": 4,
+          "terms": [
+            "39 years",
+            "ERA5"
+          ]
+        },
+        {
+          "paper": "2212.12794",
+          "page": 4,
+          "terms": [
+            "MSE",
+            "vertical level"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "device_workloads",
+      "split": "validation",
+      "query": "How many A100 GPUs and what inference batch size were used for FourCastNet ensemble forecasts? By contrast, how many TPU devices were used for GraphCast batch parallelism?",
+      "groups": [
+        {
+          "paper": "2202.11214",
+          "page": 17,
+          "terms": [
+            "4 A100 GPUs",
+            "batch size of 25"
+          ]
+        },
+        {
+          "paper": "2212.12794",
+          "page": 33,
+          "terms": [
+            "batch parallelism",
+            "32 TPU"
+          ]
+        }
+      ]
+    }
+  ],
+  "contrasts": []
+}
