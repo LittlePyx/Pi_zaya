@@ -43,6 +43,7 @@ def test_resolve_and_render_source_pdf_page_preview(tmp_path: Path) -> None:
     assert info["pdf_name"] == "TestPaper-2026.pdf"
     assert "/api/figures/page-render?" in info["image_url"]
     assert info["highlight_matched"] is True
+    assert info["highlight_match_kind"] == "passage"
     assert len(info["highlight_boxes"]) >= 1
     first_box = info["highlight_boxes"][0]
     assert 0.0 <= first_box["x"] <= 1.0
@@ -59,6 +60,7 @@ def test_resolve_and_render_source_pdf_page_preview(tmp_path: Path) -> None:
         highlight_text="nonexistent quantum hologram phrase",
     )
     assert no_match["highlight_matched"] is False
+    assert no_match["highlight_match_kind"] == "none"
     assert no_match["highlight_boxes"] == []
 
     clamped = resolve_source_pdf_page_info(

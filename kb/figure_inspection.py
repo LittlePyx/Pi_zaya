@@ -23,6 +23,7 @@ from kb.figure_subpanels_and_visual_tags import (
 )
 from kb.library_figure_runtime import _collect_doc_figure_assets, _figure_display_label
 from kb.llm import DeepSeekChat
+from kb.pdf_passage_geometry import passage_geometry
 from kb.paper_guide_structured_index_runtime import (
     extract_figure_scope_from_text,
     figure_key_for_scope,
@@ -716,7 +717,7 @@ def _merge_and_normalize_pdf_rects(
     return out
 
 
-def locate_pdf_page_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[dict[str, float]]:
+def _partial_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[dict[str, float]]:
     raw = str(highlight_text or "").strip()
     if not raw:
         return []
@@ -789,7 +790,32 @@ def locate_pdf_page_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[
             if raw_rects:
                 break
 
+    if raw_rects and getattr(pdf_page, "rotation", 0):
+        import fitz
+
+        rotation = pdf_page.rotation_matrix
+        raw_rects = [tuple(fitz.Rect(r) * rotation) for r in raw_rects]
     return _merge_and_normalize_pdf_rects(raw_rects, page_width=pw, page_height=ph)
+
+
+def _page_highlight(pdf_page: Any, highlight_text: str) -> tuple[str, list[dict[str, float]]]:
+    raw = str(highlight_text or "").strip()
+    if not raw:
+        return "none", []
+    try:
+        kind, boxes = passage_geometry(pdf_page, raw)
+        if kind != "none":
+            return kind, boxes
+    except (AttributeError, ImportError, KeyError, RuntimeError, TypeError, ValueError):
+        # Some pages do not expose individual glyphs. Keep the older locator
+        # available for structured labels and converted Markdown.
+        pass
+    boxes = _partial_highlight_boxes(pdf_page, raw)
+    return ("partial" if boxes else "none"), boxes
+
+
+def locate_pdf_page_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[dict[str, float]]:
+    return _page_highlight(pdf_page, highlight_text)[1]
 
 
 _KB_PAGE_MARKER_SPLIT_RE = re.compile(r"<!--\s*kb_page:\s*(\d+)\s*-->", flags=re.I)
@@ -864,6 +890,7 @@ def resolve_source_pdf_page_info(
         if include_markdown:
             res_nofitz["markdown_page_text"] = md_slice
         return res_nofitz
+    highlight_kind = "none"
     highlight_boxes: list[dict[str, float]] = []
     subpanels: list[dict[str, Any]] = []
     clamped_page = 1
@@ -879,7 +906,7 @@ def resolve_source_pdf_page_info(
                     f"{highlight_text}\n{page_md_for_panels}",
                 )
                 if str(highlight_text or "").strip():
-                    highlight_boxes = locate_pdf_page_highlight_boxes(
+                    highlight_kind, highlight_boxes = _page_highlight(
                         pdf_page_obj,
                         highlight_text,
                     )
@@ -911,6 +938,7 @@ def resolve_source_pdf_page_info(
         "source_id": safe_source_id,
         "image_url": image_url,
         "highlight_matched": bool(highlight_boxes),
+        "highlight_match_kind": highlight_kind,
         "highlight_boxes": highlight_boxes,
         "subpanels": subpanels,
     }
