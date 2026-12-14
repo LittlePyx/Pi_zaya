@@ -12,7 +12,6 @@ import os
 import re
 import shutil
 import sys
-from contextlib import redirect_stdout
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -40,20 +39,9 @@ def _fixture(pdf: Path, *, convert_into: Path | None = None) -> str:
     if " ".join(flat.split()) != blocks[1]:
         raise ValueError("Extracted cells differ from the page text")
     if convert_into is not None:
-        from kb.converter.config import ConvertConfig
-        from kb.converter.pipeline import PDFConverter
+        from tools.research_qa.converted_evidence_audit import convert_pdf
 
-        config = ConvertConfig(
-            pdf_path=pdf, out_dir=convert_into, translate_zh=False, start_page=0, end_page=-1,
-            skip_existing=False, keep_debug=False, llm=None, speed_mode="no_llm",
-        )
-        with redirect_stdout(sys.stderr):
-            PDFConverter(config).convert(str(pdf), str(convert_into))
-        text = (convert_into / "output.md").read_text(encoding="utf-8")
-        pieces = re.split(r"<!-- kb_page: (\d+) -->", text)
-        if list(map(int, pieces[1::2])) != list(range(1, len(pages) + 1)):
-            raise ValueError("Missing, out-of-order or repeated physical page marker")
-        converted = pieces[2::2]
+        text, converted = convert_pdf(pdf, convert_into, len(pages))
         if grid.strip() not in converted[9] or any(
             "WSJ 23 F1" in body or "Transformer (4 layers)" in body for i, body in enumerate(converted) if i != 9
         ):

@@ -297,7 +297,7 @@ def _turns(
 
 def _audit(
     root: Path, pdf_dir: Path, collection: str, reader_scope: str | None = None, compare_parts: bool = False,
-    reader_cases: list[str] | None = None,
+    reader_cases: list[str] | None = None, *, full_conversion: bool = False,
 ) -> dict:
     from fastapi.testclient import TestClient
 
@@ -321,16 +321,24 @@ def _audit(
         tasks = [by_id[key] for key in dict.fromkeys(reader_cases)]
     elif reader_scope:
         tasks = tasks[:1]
-    manifest, paths = {}, {}
+    manifest, paths, sources = {}, {}, {}
     for key, spec in plan["sources"].items():
         source = pdf_dir / folders.get(key, "") / f"{key}.pdf"
         pages = qa._pages(source, spec)
         if reader_scope:
             shutil.copyfile(source, root / "pdfs" / source.name)
-        path = md / f"{key}.md"
+        if full_conversion:
+            from tools.research_qa.converted_evidence_audit import prepare_converted_document
+
+            path = md / key / f"{key}.md"
+            chunks, sources[key] = prepare_converted_document(
+                source, path, root / "converted" / key, len(pages), tasks,
+            )
+        else:
+            path = md / f"{key}.md"
+            path.write_text("\n\n".join(f"<!-- kb_page: {n} -->\n\n{t}" for n, t in enumerate(pages, 1)), encoding="utf-8")
+            chunks = qa._chunks(pages, key)
         paths[key] = str(path)
-        path.write_text("\n\n".join(f"<!-- kb_page: {n} -->\n\n{t}" for n, t in enumerate(pages, 1)), encoding="utf-8")
-        chunks = qa._chunks(pages, key)
         for hit in chunks:
             hit["meta"]["source_path"] = str(path)
         qa.write_doc_chunks(db, key, chunks)
@@ -350,6 +358,8 @@ def _audit(
                 results = {s: _turns(client, router, plan["cases"], paths, s, limit, compare_parts=compare_parts)
                            for s in ("library", "selected")}
             init.assert_not_called()
+        if full_conversion:
+            results["converted_sources"] = sources
         return {"collection": collection, "default_top_k": limit, **results}
     finally:
         client.close()
@@ -362,6 +372,8 @@ def main() -> None:
     parser.add_argument("--collection", choices=("reading", "optics", "vision", "mixed", "heldout"), required=True,
                         help="mixed reads reading, optics, vision and independent subdirectories under --pdf-dir")
     parser.add_argument("--pdf-dir", required=True, type=Path)
+    parser.add_argument("--full-conversion", action="store_true",
+                        help="Convert every complete PDF locally without a model and index the original Markdown")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare-parts", action="store_true",
                       help="Also query explicit subquestions separately in the same source scope")
@@ -380,7 +392,8 @@ def main() -> None:
         root = Path(tmp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
             with patch("dotenv.load_dotenv", return_value=False):
-                result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case)
+                result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case,
+                                full_conversion=args.full_conversion)
             if "openai" in sys.modules:
                 raise RuntimeError("The key-free audit loaded the model SDK")
     print(json.dumps(result, indent=2))
