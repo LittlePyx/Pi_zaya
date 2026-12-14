@@ -5,7 +5,7 @@ import json
 import pytest
 
 from tools.research_qa.audit_default_local_turns import _fixture
-from tools.research_qa.audit_qasper_holdout import disjoint_pair, evaluate, load_records, paragraphs
+from tools.research_qa.audit_qasper_holdout import disjoint_pair, evaluate, load_records, paragraphs, training_partition
 
 
 def _records():
@@ -47,6 +47,15 @@ def test_control_excludes_ambiguous_missing_and_overlapping_labels(tmp_path):
     bad.write_text(json.dumps(records), encoding="utf8")
     with pytest.raises(ValueError, match="unmodified"):
         load_records(bad, "dev")
+
+
+def test_training_controls_are_disjoint_complete_and_order_independent():
+    docs = {f"2401.{n:05}": {"qas": []} for n in range(30)}
+    study = training_partition(docs, check=False)
+    check = training_partition(docs, check=True)
+    assert study and check and not study.keys() & check.keys()
+    assert study | check == docs
+    assert check.keys() == training_partition(dict(reversed(list(docs.items()))), check=True).keys()
 
 
 def test_control_uses_source_paragraph_ids_after_storage(tmp_path):

@@ -31,3 +31,14 @@ python tools/research_qa/audit_default_local_turns.py --collection heldout --pdf
 ## 大文库压力
 
 在已有 25 篇混合库中按稳定的论文 ID 顺序逐步加入 QASPER **训练集**中的其他非空论文，每段一个片段，跳过已有来源和重复正文。仅将正文作为干扰材料，不读训练问题或答案。按规模记录文献和片段数、冷启动、热查询延迟、内存、召回与展示变化。压力测试使用本机硬件，不能外推到其他机器。两个新增验证集不参与调参。默认与全库仍用 BM25。本次不启用可选的本地语义检索，该功能需显式开启，仅限所选单篇或文献篮。
+
+## 首轮评估后的追加对照
+
+首轮候选已固定在 `9a857fd5`。开发集的合问展示由 184 降至 180 组，单问不变。跨领域 PDF 的两个范围展示均净增 3 组，但都丢失 1 组。保留首轮读数，不使用这两套题调参。为独立排查回退，再登记一组有明确来源的段落对照。
+
+训练集此前仅将正文用作压力干扰。现在对原始训练文件的论文 ID 计算 UTF-8 SHA-256，在选题前按首字节奇偶分区。取题与评分沿用上文规则。偶数组用于开发排查，432 篇中入选 268 篇，摘要 `1dd98c8fbe69dd5032d440002cc8201d2737dd45fe7053b9b9faa65fd7d4cac1`。奇数组只作最后复验，456 篇中入选 281 篇，摘要 `62dae40c0b537e6d9bdb0f0fd5277879b1b866c8d8aebcb6241d3c5979cbb985`。两组任务没有交集。单独报告每组的候选、展示、同时命中和逐问得失，不与首轮得分相加。若调整检索，须在已知回归与开发排查上核实改进，保留首轮结果并提交修改后再看奇数组分数。
+
+```powershell
+python tools/research_qa/audit_qasper_holdout.py tmp/qasper-train-v0.3.json --split train-study
+python tools/research_qa/audit_qasper_holdout.py tmp/qasper-train-v0.3.json --split train-check
+```

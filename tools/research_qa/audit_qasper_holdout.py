@@ -38,6 +38,11 @@ def load_records(path: Path, split: str) -> dict:
     return json.loads(content)
 
 
+def training_partition(records: dict, *, check: bool) -> dict:
+    """Separate the follow-up controls by paper ID, before pairing or scoring."""
+    return {k: v for k, v in records.items() if hashlib.sha256(k.encode("utf8")).digest()[0] % 2 == int(check)}
+
+
 def paragraphs(paper: str, record: dict) -> list[dict]:
     if not re.fullmatch(r"\d{4}\.\d{4,5}", paper):
         raise ValueError("Unexpected arXiv identifier")
@@ -135,10 +140,13 @@ def evaluate(records: dict, root: Path, *, register_only: bool) -> dict:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("dev", type=Path)
+    parser.add_argument("corpus", type=Path)
+    parser.add_argument("--split", choices=("dev", "train-study", "train-check"), default="dev")
     parser.add_argument("--register-only", action="store_true")
     args = parser.parse_args()
-    records = load_records(args.dev, "dev")
+    records = load_records(args.corpus, args.split.split("-")[0])
+    if args.split != "dev":
+        records = training_partition(records, check=args.split == "train-check")
     with TemporaryDirectory(prefix="pi-zaya-qasper-") as temp:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
