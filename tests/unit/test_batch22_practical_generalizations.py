@@ -18,32 +18,44 @@ from kb.retrieval_terms import local_contextual_term_queries, local_term_queries
 from kb.retriever import BM25Retriever
 
 
-def test_subquestion_fanout_recovers_chunk_missed_by_combined_window() -> None:
-    q = "What is the DMD illumination pattern rate in optical setup? What was the dark count rate of the detector?"
-    parts = split_subquestions(q)
-    assert len(parts) == 2
+def test_subquestion_fanout_recovers_chunk_missed_by_combined_window(tmp_path) -> None:
+    from kb.agent.runner import run_research_agent
+    from kb.agent.tools import retrieve_evidence
+    from kb.store import save_docs_index, write_doc_chunks
 
-    # 35 chunks saturate the first subquestion so a combined BM25 top-24 window misses chunk #36
-    chunks = [
-        {
-            "id": f"c{i}",
-            "text": f"DMD illumination pattern rate in the optical setup reaches {20 + i} kHz under binary modulation.",
-            "meta": {"source_path": "paper_a.en.md", "chunk_id": f"c{i}", "page_start": 2, "page_end": 2},
-        }
-        for i in range(35)
-    ]
-    chunks.append(
-        {
-            "id": "c_dark",
-            "text": "The dark count rate of the SPAD detector was measured as 18 Hz at room temperature.",
-            "meta": {"source_path": "paper_a.en.md", "chunk_id": "c_dark", "page_start": 6, "page_end": 6},
-        }
-    )
+    q = ("How fast is the optical illumination pattern projection using a digital micromirror device "
+         "for snapshot photometry? What is the detector jitter?")
+    assert len(split_subquestions(q)) == 2
+
+    def row(cid, text):
+        return {"id": cid, "text": text, "meta": {"source_path": "a.md", "chunk_id": cid,
+                                                 "page_start": 6, "page_end": 6}}
+
+    chunks = [row(str(i), "The optical illumination pattern projection using a digital micromirror device "
+                  f"for snapshot photometry is run at {700+i} Hz.") for i in range(48)]
+    chunks.append(row("goal", "The detector jitter was observed to be 42 ps during the characterization "
+                     "procedure and remained stable throughout the measurement."))
+    # Common background keeps the repeated terms discriminative under BM25's IDF.
+    chunks.extend(row(str(i + 1000), "Unlike neural networks and regression methods, attention blocks "
+                      f"benefit from the properties of our dataset. See index {1200+i}.") for i in range(600))
     retriever = BM25Retriever(chunks)
-    hits, scores, _, _, _ = search_hits_with_fallback(q, retriever, 4, None, allow_translate=False)
-    top_ids = [h["id"] for h in hits[:4]]
-    assert "c_dark" in top_ids
-    assert scores == [float(h.get("score", 0.0) or 0.0) for h in hits]
+    raw = [hit["id"] for hit in retriever.search(q, top_k=len(chunks))]
+    assert raw.index("goal") + 1 > 36
+    hits, scores, *_ = search_hits_with_fallback(q, retriever, 6, None, allow_translate=False)
+    assert "goal" in [h["id"] for h in hits[:6]]
+    assert scores == [float(h["score"]) for h in hits]
+    write_doc_chunks(tmp_path, "a", chunks)
+    save_docs_index(tmp_path, {"a": {"path": "a.md", "num_chunks": len(chunks), "index_status": "ready"}})
+    for paths in (None, ["a.md"]):
+        result = retrieve_evidence(q, db_dir=tmp_path, top_k=6, source_paths=paths)
+        assert "goal" in [item["meta"]["chunk_id"] for item in result["hits"]]
+        assert result["scores"] == [item["score"] for item in result["hits"]]
+        turn = run_research_agent(
+            q, db_dir=tmp_path, settings=None, top_k=6, temperature=0.0, external_supplement_mode="disabled",
+            query_scope="current_paper" if paths else "library", current_source_path="a.md" if paths else "",
+        )
+        assert "42 ps" in turn["answer"]
+        assert "goal" in [item["meta"]["chunk_id"] for item in turn["hits"]]
 
 
 def test_contextual_term_queries_keep_anchor_context_without_breaking_bare_lookup(tmp_path) -> None:

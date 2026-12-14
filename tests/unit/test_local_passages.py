@@ -206,6 +206,71 @@ def _local_message_packet(query, hits, *, edit=None, packet_only=False):
     return packet
 
 
+def test_local_excerpt_reopen_replays_only_complete_sentences_inside_the_original_page():
+    from kb.excerpt_boundaries import displayed_excerpt
+
+    query = "What is the camera resolution? How long is the detector latency? What is the sampling rate?"
+    first = "The camera resolution was set to 420 pixels."
+    second = "Detector latency was measured to be 16 ms."
+    last = "Our measured sampling rate was 55 kHz."
+    filler = "The supporting implementation is described in the appendix. " * 3
+    source = first + " " + filler + second + " " + filler + last
+    row = _hit(1, "a.md", source, start=7, end=7)
+    hit, = prepare_local_passages([row], query, [], [])
+    meta = hit["meta"]
+    assert "local_excerpt_joined" not in row["meta"]
+    assert cited_passage(hit) == source and len(source) > 340
+    visible = " […] ".join([first, second, last])
+    assert displayed_excerpt(source, meta) == visible
+    packet = _local_message_packet(query, [hit])
+    assert visible.rstrip(".") in packet["rendered_body"]
+    assert filler.strip() not in packet["rendered_body"]
+    card, = packet["cite_details"]
+    assert card["reader_evidence_quote"] == card["evidence_quote"] == source
+    assert card["page_start"] == card["page_end"] == 7 and card["block_id"] == "block-1"
+    for bad in (None, [[0, 4]], [[4, 6]], [[False, 5]], [[7, 50], [5, 10]], [[1, 9999]]):
+        assert not displayed_excerpt(source, {**meta, "local_excerpt_gaps": bad})
+
+    def corrupt(message, numbered, slots):
+        numbered[0]["meta"]["local_excerpt_gaps"][0][0] -= 2
+
+    assert not _local_message_packet(query, [copy.deepcopy(hit)], edit=corrupt)["cite_details"]
+
+
+def test_excerpt_never_elides_a_qualification_structural_boundary_or_unknown_page():
+    query = "How long was detector latency? What was the sampling rate?"
+    first = "The detector latency was 23 ms."
+    second = "The sampling rate was 55 kHz."
+    for gap in ("However, that value was superseded.", "The value holds only at room temperature.",
+                "This does not apply in production.", "上述结论仅限低温环境。", "\n<!-- kb_page: 5 -->\n",
+                "\n# Other experiments\n", "\n| Sample | Aperture |\n"):
+        source = f"{first} {gap} {second}"
+        item, = prepare_local_passages([_hit(1, "a.md", source, 4, 4)], query, [], [])
+        assert not item["meta"].get("local_excerpt_joined"), gap
+        assert cited_passage(item) in (first, second), gap
+    for a, b in ((4, 5), (None, None), (0, 0), (4, None)):
+        row = _hit(1, "a.md", first + " " + second, a, b)
+        hit, = prepare_local_passages([row], query, [], [])
+        assert cited_passage(hit) in (first, second)
+    adjacent = _hit(2, "a.md", first + " " + second, 3, 3)
+    item, = prepare_local_passages([adjacent], query, [], [])
+    assert cited_passage(item) == adjacent["text"]
+    assert " […] " not in tools._fallback_grounded_answer(query, [item])
+
+
+def test_long_multi_question_preview_keeps_the_measured_words_and_clipping_flags():
+    query = "What was the sampling rate? What was the sensor latency?"
+    text = ("We evaluated several different reference devices " * 11
+            + "and the measured sampling rate was 75 kHz " + "under continuous operation " * 24 + ".")
+    hit, = prepare_local_passages([_hit(1, "a.md", text, 4, 4)], query, [], [])
+    quote = cited_passage(hit)
+    assert "75 kHz" in quote and quote in text and len(quote) <= 340
+    assert hit["meta"]["excerpt_left_clipped"] and hit["meta"]["excerpt_right_clipped"]
+    packet = _local_message_packet(query, [hit])
+    assert packet["rendered_body"].count("…") == 2
+    assert packet["cite_details"][0]["reader_evidence_quote"] == quote
+
+
 def test_reopened_local_excerpts_bind_the_original_hit_not_page_numbers_or_the_nearest_title():
     import re
 
@@ -237,6 +302,28 @@ def test_reopened_local_excerpts_bind_the_original_hit_not_page_numbers_or_the_n
             assert quotes == [hit["text"]]
             for field in ("source_path", "page_start", "page_end", "block_id"):
                 assert detail[field] == hit["meta"][field]
+
+
+def test_absence_and_universal_prompts_limit_the_notice_to_visible_material():
+    from kb.agent.local_passage import local_scope_notice
+
+    query = "What was the measured X500 efficiency? If missing, do not invent an estimate."
+    visible = "The X5000 showed an improvement of 40% in the first trial."
+    notice = local_scope_notice(query, visible, zh=False)
+    assert "do not contain “X500”" in notice and "40%" not in notice
+    assert not split_answer_claims(notice)
+    assert "do not contain" not in local_scope_notice(query, "X500 was tested.", zh=False)
+    assert not local_scope_notice("What is the temperature?", visible, zh=False)
+    assert not local_scope_notice(query, "", zh=False)
+    for question, expected in (("Are the findings always valid?", "exceptions"),
+                               ("若没有这项试验，不要用其他结果代替。", "核对原文"),
+                               ("是否始终有效？", "例外条件")):
+        item = local_scope_notice(question, visible, zh=not question.isascii())
+        assert expected in item and not split_answer_claims(item)
+    row = _hit(1, "a.md", visible, 2, 2)
+    packet = _local_message_packet(query, [row])
+    assert notice in packet["rendered_body"] and len(packet["cite_details"]) == 1
+    assert packet["cite_details"][0]["reader_evidence_quote"] == visible
 
 
 def test_unmatched_long_fallback_cannot_take_a_sentence_outside_the_saved_quote():

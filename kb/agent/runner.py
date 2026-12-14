@@ -392,6 +392,12 @@ def _prepare_scoped_evidence(
         scope_context=scope_context,
         query_variants=[v for v in retrieval_variants if v] + aliases,
     )
+    if aliases:
+        # Aliases affect local confidence but their spelling must not be
+        # copied into the persisted query-overlap diagnostics.
+        public_terms = _confidence_terms(" ".join([query, *retrieval_variants]))
+        for signal in retrieval_confidence["signals"]:
+            signal["query_overlap_terms"] = [t for t in signal["query_overlap_terms"] if t in public_terms]
     if exact_lookup and not getattr(settings, "text_api_key", None) and not scoped_hits:
         retrieval_confidence["reasons"].append("no_glossary_passage")
     return scoped_hits, retrieval_confidence

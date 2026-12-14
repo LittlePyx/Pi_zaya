@@ -941,6 +941,15 @@ def deterministic_query_variants(prompt_text: str) -> list[str]:
     return variants[:variant_cap]
 
 
+def candidate_identity(hit: dict) -> tuple[str, str]:
+    """A chunk number is unique within its source, never across a library."""
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    source = source_path_key(meta.get("source_path") or hit.get("source_path") or meta.get("doc_id")
+                             or meta.get("source_name"))
+    cid = meta.get("chunk_id") or hit.get("chunk_id") or hit.get("id") or hit.get("text") or ""
+    return source, str(cid)
+
+
 def merge_expanded_results(
     results: list[tuple[list[dict], list[float], str]],
     top_k: int,
@@ -964,9 +973,7 @@ def merge_expanded_results(
         weight = weights[result_idx] if weights else 1.0
         seen_in_result: set[tuple[str, str]] = set()
         for rank, h in enumerate(hits or []):
-            meta = h.get("meta") if isinstance(h.get("meta"), dict) else {}
-            source = source_path_key(meta.get("source_path") or h.get("source_path") or meta.get("doc_id"))
-            chunk_id = (source, str(meta.get("chunk_id") or h.get("chunk_id") or h.get("id") or h.get("text", "")))
+            chunk_id = candidate_identity(h)
             if chunk_id in seen_in_result:
                 continue
             seen_in_result.add(chunk_id)
@@ -1036,6 +1043,7 @@ def search_hits_with_fallback(
     allow_expand: bool = False,
     whole_library: bool = False,
     local_terms: list[str] | None = None,
+    compound: bool = False,
 ) -> tuple[list[dict], list[float], str, bool, list[str]]:
     """
     Returns: (hits_raw, scores, used_query, used_translation, query_variants)
@@ -1049,8 +1057,17 @@ def search_hits_with_fallback(
     # The answer path still selects only the best evidence-bearing documents, so
     # this improves cross-document recall without exposing low-quality matches.
     candidate_limit = max(10, top_k * (16 if whole_library else 6))
-    hits1 = retriever.search(q1, top_k=candidate_limit) if q1 else []
-    hits1 = [h for h in (hits1 or []) if not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
+
+    def candidates(query: str, limit: int = candidate_limit) -> list[dict]:
+        # A sparse search may pad the result with zero-score chunks. They
+        # cannot become relevant simply by appearing in several rank lists.
+        rows = retriever.search(query, top_k=limit) if query else []
+        return [h for h in (rows or [])
+                if (not compound or h.get("score") is None or float(h["score"]) > 0)
+                and (h.get("meta") or {}).get("evidence_ready") is not False
+                and not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
+
+    hits1 = candidates(q1)
     scores1 = [float(h.get("score", 0.0) or 0.0) for h in hits1]
     best1 = float(max(scores1) if scores1 else 0.0)
     query_variants: list[str] = [q1] if q1 else []
@@ -1060,8 +1077,7 @@ def search_hits_with_fallback(
     used_trans = False
     q2 = translate_query_for_search(settings, q1) if bool(allow_translate) else None
     if q2:
-        hits2 = retriever.search(q2, top_k=candidate_limit)
-        hits2 = [h for h in (hits2 or []) if not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
+        hits2 = candidates(q2)
         scores2 = [float(h.get("score", 0.0) or 0.0) for h in hits2]
         best2 = float(max(scores2) if scores2 else 0.0)
         query_variants.append(q2)
@@ -1122,16 +1138,18 @@ def search_hits_with_fallback(
     if deterministic_variants or private:
         all_results: list[tuple[list[dict], list[float], str]] = [(hits1, scores1, q1)]
         for variant in [*deterministic_variants, *private]:
-            v_hits = retriever.search(variant, top_k=candidate_limit)
-            v_hits = [h for h in (v_hits or []) if not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
+            v_hits = candidates(variant)
             v_scores = [float(h.get("score", 0.0) or 0.0) for h in v_hits]
             all_results.append((v_hits, v_scores, variant))
             if variant not in private and variant not in query_variants:
                 query_variants.append(variant)
+        # A compound question often generates several single-name lookups.
+        # They should not displace a passage answering the full question.
+        det_weights = [0.6 if compound and len(v.split()) == 1 else 2.5 for v in deterministic_variants]
         merged_hits, merged_scores = merge_expanded_results(
             all_results,
             top_k=candidate_limit,
-            weights=[1.5] + [2.5] * len(deterministic_variants) + [2.5] * len(private),
+            weights=[1.5, *det_weights] + [2.5] * len(private),
         )
         if deterministic_variants:
             for _h in merged_hits:
@@ -1156,8 +1174,7 @@ def search_hits_with_fallback(
             if q2 and not used_trans:
                 all_results.append((hits2, scores2, q2))
             for variant in new_variants:
-                v_hits = retriever.search(variant, top_k=candidate_limit)
-                v_hits = [h for h in (v_hits or []) if not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
+                v_hits = candidates(variant)
                 v_scores = [float(h.get("score", 0.0) or 0.0) for h in v_hits]
                 all_results.append((v_hits, v_scores, variant))
                 query_variants.append(variant)
@@ -1186,8 +1203,7 @@ def search_hits_with_fallback(
     # Last-resort fallback: if all queries returned empty, try a broad search
     # with the original query to avoid starving downstream rendering.
     if not hits1 and q1:
-        hits_fb = retriever.search(q1, top_k=max(20, top_k * 20))
-        hits_fb = [h for h in (hits_fb or []) if not is_temporary_source_path(str((h.get("meta") or {}).get("source_path") or ""))]
+        hits_fb = candidates(q1, max(20, top_k * 20))
         if hits_fb:
             scores_fb = [float(h.get("score", 0.0) or 0.0) for h in hits_fb]
             hits_fb, scores_fb = _rebalance_non_table_structured_hits(q1, hits_fb, scores_fb)

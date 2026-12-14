@@ -1,8 +1,4 @@
-"""Diversify a bounded BM25 candidate window across explicit subquestions.
-
-This is a permutation, not an additional retrieval channel. It cannot introduce
-a paper, request a model or change the score attached to a piece of evidence.
-"""
+"""Diversify local candidates and fill missing subquestions through the same scoped retriever."""
 
 from __future__ import annotations
 
@@ -11,10 +7,12 @@ import re
 import unicodedata
 from collections import Counter
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
-from kb.product_query_policy import search_hits_with_fallback as _product_search
+from kb.excerpt_boundaries import ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, statement_start
+from kb.product_query_policy import candidate_identity, merge_expanded_results, search_hits_with_fallback as _product_search
 from kb.retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import local_contextual_term_queries, local_term_queries
@@ -31,13 +29,21 @@ _STOP = DIRECT_PROMPT_STOP_TOKENS | {
     "different", "each", "such", "through", "many", "much", "other", "during", "across", "far", "supply",
     "provide", "provides", "do", "away", "there", "under", "may", "its", "can", "been", "could", "result", "results",
 }
-# Small measurement vocabulary shared across subjects. These aliases are for
-# matching within already retrieved passages, never part of a remote request.
+# Small local vocabulary for measurements and experimental settings.
+# These aliases never enter a translation or generation prompt.
 _ROLES = (
-    (r"多少|数值|取值|大小|多大|频率|温度|不确定度|尺寸|\b(?:how (?:many|much|far|fast|long)|rate|interval|fraction|accuracy|size|inferred|estimated|measured|value|magnitude)\b", "quantity"),
-    (r"步数|步长|预热|训练", "step training"), (r"时间|时刻|日期", "time date"),
+    (r"多少|数值|取值|大小|多大|多久|多远|频率|温度|不确定度|尺寸|评估结果|得分|\b(?:how (?:many|much|far|fast|long)|rate|interval|fraction|accuracy|size|inferred|estimated|measured|value|magnitude|error|delay|width|duration|distance)\b", "quantity"),
+    (r"步数|步长|迭代步", "step"), (r"预热", "warmup"), (r"预训练", "pretraining"), (r"训练", "training"),
+    (r"时间|时刻|日期", "time date"), (r"时长|多久|用时", "duration time"), (r"延迟|时延", "delay latency"),
     (r"不确定|误差|精度", "uncertainty error accuracy"), (r"振幅|幅度", "amplitude"),
-    (r"\bhow far\b|距离", "distance"), (r"偏差|偏置", "bias"), (r"频率|频段", "frequency"),
+    (r"\bhow far\b|距离|多远", "distance"), (r"偏差|偏置", "bias"), (r"频率|频段", "frequency"),
+    (r"测量|测得", "measurement"), (r"波长", "wavelength"), (r"光源", "light source"),
+    (r"图案", "pattern"), (r"互补", "complementary"), (r"调制", "modulation"), (r"采样", "sampling"),
+    (r"投影", "projection"), (r"重建", "reconstruction"), (r"帧率", "frame rate"),
+    (r"分辨率", "resolution"), (r"微镜阵列|微镜器件", "digital micromirror device dmd"),
+    (r"位置", "position"), (r"向量", "vector"), (r"卷积", "convolution"), (r"噪声", "noise"),
+    (r"批量|批次", "batch size"), (r"权重", "weight"), (r"衰减", "decay"), (r"动量", "momentum"),
+    (r"迭代", "iteration"), (r"初始化", "initialization"), (r"优化器", "optimizer"), (r"默认", "default"),
     (r"统计|方差|均值", "statistics variance mean"), (r"估计|估算", "estimate"),
     (r"学习率", "learning rate"), (r"消融", "ablation"), (r"实验|测试|评估", "experiment test evaluation"),
 )
@@ -49,17 +55,30 @@ _RANGE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:to\b|[-–—]|至|到)\s*\d", re.I)
 _MEASURE_TYPES = (
     ({"frequency", "频率", "频段"}, re.compile(r"\d\s*[mMkKGT]?Hz\b", re.I)),
     ({"length", "distance", "wavelength", "距离", "长度", "波长"}, re.compile(r"\d\s*(?:[a-zA-Zμµ]?m|[kMG]?pc|ly|AU)\b")),
-    ({"duration", "elapsed", "latency", "用时", "时延"}, re.compile(r"\d\s*(?:[fpnμµum]?s|seconds?|minutes?|hours?)\b")),
+    ({"duration", "elapsed", "latency", "delay", "用时", "时延"}, re.compile(r"\d\s*(?:[fpnμµum]?s|seconds?|minutes?|hours?)\b")),
+    ({"accuracy", "error", "fraction", "percent", "percentage"}, re.compile(r"\d\s*%")),
+    ({"repetition", "modulation"}, re.compile(r"\d\s*[mMkKGT]?Hz\b", re.I)),
     ({"temperature", "温度"}, re.compile(r"\d\s*(?:°[CF]|K|kelvin|摄氏度)\b")),
 )
 _EXPERIMENT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,9}\d{3,10}(?![A-Za-z0-9])")
 _ESTIMATE = re.compile(r"\d\s*(?:±|\+/-)\s*\d")
 _WORD = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
 _CJK_STOP = re.compile(r"什么|多少|分别|如何|为何|怎么|怎样|哪些|哪个|是否|为什么|什么样|[的与和及是为在了]")
+_INSTRUCTION = re.compile(
+    r"^(?:请(?:核对|注意|区分|勿)|不要|不能用|若无|如果没有|"
+    r"(?:do not|don't|keep the|avoid|use only|if (?:not|missing)|cite the|give (?:the )?sources?)\b)", re.I,
+)
+
+
+def _parts(query: str) -> list[str]:
+    parts = [part.strip() for part in _SPLIT.split(query) if part.strip()]
+    return [p for i, p in enumerate(parts) if not i or not _INSTRUCTION.match(p)]
 
 
 def _words(text: str) -> list[str]:
     value = unicodedata.normalize("NFKC", text).casefold()
+    value = re.sub(r"\b(?:pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b",
+                   lambda m: m[0].replace(" ", "").replace("-", ""), value)
     out = []
     for token in _WORD.findall(value):
         if not token.isascii():
@@ -70,11 +89,16 @@ def _words(text: str) -> list[str]:
     return out
 
 
+def _roles(part: str) -> tuple[list[str], bool]:
+    roles = [tokens for pattern, tokens in _ROLES if re.search(pattern, part, re.I)]
+    return [w for role in roles if role != "quantity" for w in role.split()], "quantity" in roles
+
+
 def _facets(query: str) -> list[tuple[list[str], bool]]:
     query = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0].strip()
     if len(query) > 1600 or not re.search(r"[?？；;]|(?:如何|多少|怎样|什么)|\b(?:how|what|which|where|why|compare|contrast)\b", query, re.I):
         return []
-    parts = [part.strip() for part in _SPLIT.split(query) if part.strip()]
+    parts = _parts(query)
     if len(parts) < 2 or len(parts) > 6:
         return []
     result = []
@@ -82,9 +106,8 @@ def _facets(query: str) -> list[tuple[list[str], bool]]:
         words = _words(part)
         if not words:
             continue
-        roles = [tokens for pattern, tokens in _ROLES if re.search(pattern, part, re.I)]
-        words.extend(w for role in roles if role != "quantity" for w in role.split())
-        item = list(dict.fromkeys(words))[:18], "quantity" in roles
+        labels, quantity = _roles(part)
+        item = list(dict.fromkeys([*words, *labels]))[:26], quantity
         if item not in result:
             result.append(item)
     return result if len(result) > 1 else []
@@ -130,6 +153,9 @@ class _Excerpt:
     pairs: set[tuple[str, str]]
     score: float
     measured: bool
+    facets: tuple[float, ...]
+    whole: bool
+    specific: bool
 
 
 def complementary_excerpts(
@@ -141,7 +167,7 @@ def complementary_excerpts(
     facets = _facets(query)
     if not facets:
         return selected
-    relevance = _score_facets(facets)
+    relevance = [_score_facets([part]) for part in facets]
     wanted = {word for words, _ in facets for word in words}
     phrases = {p for words, _ in facets for p in zip(words, words[1:])}
     candidates = {}
@@ -152,13 +178,28 @@ def complementary_excerpts(
         if meta.get("evidence_ready") is False:
             continue
         source = source_path_key(meta.get("source_path"))
-        quote = " ".join(str(meta.get("local_evidence_excerpt") or "").split())
-        if not source or not quote or len(quote) > 340 or quote not in " ".join(str(hit.get("text") or "")[:32_000].split()):
+        raw = str(meta.get("local_evidence_excerpt") or "")
+        preview = displayed_excerpt(raw, meta) if meta.get("local_excerpt_joined") else raw
+        quote = " ".join(preview.split())
+        body = str(hit.get("text") or "")[:32_000]
+        if not source or not quote or len(quote) > MAX_PREVIEW or raw not in body:
             continue
-        words = _words(quote)
+        # Match terms and units in the same visible sentence. Neither a
+        # hidden sentence nor the other side of an omission can supply them.
+        sentences = SENTENCE_SPLIT.split(preview.replace(ELLIPSIS, " "))
+        pairs = set()
+        specific = False
+        for sentence in sentences:
+            words = _words(sentence)
+            matched = phrases.intersection(zip(words, words[1:]))
+            pairs.update(matched)
+            if matched and re.search(r"\d+\.\d+|\d+\s*(?:%|[a-zA-Z]?[hH]z\b)|\b[kKMG]Hz\b", sentence):
+                specific = True
+        quality = tuple(max(score(s) for s in sentences) for score in relevance)
         candidates[index] = _Excerpt(
-            source, quote, wanted.intersection(words), phrases.intersection(zip(words, words[1:])),
-            relevance(quote), any(pattern.search(quote) for pattern in (_MEASUREMENT, _RANGE, _ESTIMATE)),
+            source, quote, wanted.intersection(_words(quote)), pairs,
+            max(quality), any(pattern.search(quote) for pattern in (_MEASUREMENT, _RANGE, _ESTIMATE)),
+            quality, raw.strip() == body.strip(), specific,
         )
 
     # Preserve the lead and work backwards. Other papers can't make a term
@@ -168,18 +209,35 @@ def complementary_excerpts(
     for position in range(len(result) - 1, 0, -1):
         index = result[position][0]
         current = candidates.get(index)
-        if not current or not current.terms or current.measured or re.search(r"(?<![\w,])\d+\b", current.quote):
+        if not current or current.specific:
             continue
         shown = {i for i, _ in result}
         peers = [p for i, p in candidates.items() if i in shown and i != index and p.source == current.source]
-        if not current.terms.issubset(word for p in peers for word in p.terms):
-            continue
-        if not current.pairs.issubset(pair for p in peers for pair in p.pairs):
+        if not peers:
             continue
         used = {p.quote for p in peers} | {current.quote}
-        options = (i for i, p in candidates.items() if i not in shown and p.source == current.source
-                   and p.measured and p.score > current.score and p.quote not in used)
-        replacement = max(options, key=lambda i: candidates[i].score, default=None)
+        options = [i for i, p in candidates.items() if i not in shown and p.source == current.source
+                   and p.quote not in used]
+        if current.whole:
+            if (not current.terms or current.measured or re.search(r"(?<![\w,])\d+\b", current.quote)
+                    or not current.terms.issubset(word for p in peers for word in p.terms)
+                    or not current.pairs.issubset(pair for p in peers for pair in p.pairs)):
+                continue
+            options = [i for i in options if candidates[i].measured and candidates[i].score > current.score]
+            replacement = max(options, key=lambda i: candidates[i].score, default=None)
+        else:
+            # For a short preview of a larger passage prefer new subquestion
+            # coverage over close variants of an already represented answer.
+            covered = tuple(max(values) for values in zip(*(p.facets for p in peers)))
+
+            def benefit(i: int) -> float:
+                item = candidates[i]
+                return (sum(max(0, s - best) for s, best in zip(item.facets, covered))
+                        + 0.3 * item.score + int(item.measured))
+
+            replacement = max(options, key=benefit, default=None)
+            if replacement and benefit(replacement) < benefit(index) + 1:
+                continue
         if replacement is not None:
             result[position] = (replacement, hits[replacement - 1])
     return result
@@ -290,11 +348,17 @@ def diversify_evidence(query: str, hits: list[dict], *, top_k: int) -> list[int]
     # Preserve the top answer to the original question. One slot per aspect
     # before a second round prevents a frequent subtopic from monopolizing K.
     selected = [0]
-    for level in range(2):
+    for level in range(max(2, min(4, top_k // 3))):
         for ranking in rankings:
             for rank in ranking[:level + 1]:
                 if rank not in selected and len(selected) < top_k:
                     selected.append(rank)
+    # Overlapping facets can leave an unallocated slot. Prefer a passage
+    # near the top for several parts to another hit on a single broad term.
+    if len(selected) < top_k:
+        support = Counter(i for ranking in rankings for i in ranking[:4])
+        shared = [i for i, count in support.most_common() if count > 1 and i not in selected]
+        selected.extend(shared[:top_k - len(selected)])
     return selected + [rank for rank in order if rank not in selected]
 
 
@@ -303,7 +367,7 @@ def split_subquestions(query: str, *, max_parts: int = 4) -> list[str]:
     clean = re.split(r"(?im)^QUERY SCOPE:", str(query or ""), maxsplit=1)[0].strip()
     if len(clean) > 1600 or not _facets(clean):
         return []
-    raw_parts = [part.strip(" \t\r\n?？；;。！!，,") for part in _SPLIT.split(clean) if part.strip()]
+    raw_parts = [part.strip(" \t\r\n?？；;。！!，,") for part in _parts(clean)]
     out: list[str] = []
     seen: set[str] = set()
     for part in raw_parts:
@@ -320,12 +384,20 @@ def split_subquestions(query: str, *, max_parts: int = 4) -> list[str]:
     return out if len(out) >= 2 else []
 
 
-def _hit_dedup_key(hit: dict) -> tuple[str, str, str]:
-    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
-    src = source_path_key(meta.get("source_path") or hit.get("source_path") or meta.get("source_name") or "")
-    cid = str(meta.get("chunk_id") or hit.get("id") or "").strip()
-    body = " ".join(str(hit.get("text") or "").split())[:240]
-    return (src, cid, body)
+def _covered(part: str, pool: list[tuple[set[str], bool]]) -> bool:
+    """Skip another index pass where the pool already contains a coherent lexical match."""
+    words = set(_words(part))
+    if not words:
+        return False
+    if any(not w.isascii() for w in words):
+        # Check the two scripts independently. A complete local translation
+        # should not require phantom CJK n-grams in an English paper.
+        latin = {w for w in words if w.isascii() and not w.isdigit()}
+        if len(latin) >= 2:
+            words = latin
+    threshold = len(words) if len(words) <= 6 else math.ceil(len(words) * 0.8)
+    quantitative = bool(re.search(_ROLES[0][0], part, re.I))
+    return any((not quantitative or measured) and len(words & tokens) >= threshold for tokens, measured in pool)
 
 
 def _fanout_subquestion_hits(
@@ -335,51 +407,100 @@ def _fanout_subquestion_hits(
     scores: list[float],
     *,
     top_k: int,
-    settings: Any,
+    db_dir: str | Path | None,
+    probes_used: list[str],
 ) -> tuple[list[dict], list[float]]:
     subquestions = split_subquestions(prompt_text)
     if not subquestions:
         return hits, scores
-    db_dir = getattr(settings, "db_dir", None) if settings is not None else None
-    seen = {_hit_dedup_key(h) for h in hits if isinstance(h, dict)}
-    out_hits = list(hits)
-    out_scores = list(scores)
-    per_sub_k = max(6, min(16, int(top_k or 4) * 2))
-    for sub_q in subquestions:
-        probes = [sub_q]
+    original = {candidate_identity(h): i for i, h in reversed(list(enumerate(hits)))}
+    # Some full-library callers fetch more than the diversification cap.
+    # A hit in that tail is still missing from the ranker's working set.
+    seen = {key for key, rank in original.items() if rank < 160}
+    queried = {q.strip().casefold() for q in probes_used}
+    pool = []
+    for hit in hits[:max(12, top_k * 2)]:
+        if (hit.get("meta") or {}).get("evidence_ready") is False:
+            continue
+        body = str(hit.get("text") or "")[:3000]
+        for start in range(0, len(body), 240):
+            window = body[start:start + 400]
+            pool.append((set(_words(window)), bool(_MEASUREMENT.search(window))))
+    extra = []
+    per_sub_k = max(6, min(16, top_k * 2))
+    for part in subquestions:
+        role_terms, _ = _roles(part)
+        given = set(_words(part))
+        supplements = [w for w in role_terms if w not in given]
+        probes = [" ".join([part, *supplements]) if re.search(r"[\u4e00-\u9fff]", part) else part]
         if db_dir:
-            for alias_q in [*local_contextual_term_queries(db_dir, sub_q), *local_term_queries(db_dir, sub_q)][:2]:
-                if alias_q and alias_q not in probes:
-                    probes.append(alias_q)
+            probes.extend([*local_contextual_term_queries(db_dir, part), *local_term_queries(db_dir, part)][:2])
         for probe in probes:
+            key = probe.strip().casefold()
+            if not key or key in queried or _covered(probe, pool):
+                continue
+            queried.add(key)
             try:
                 sub_hits = retriever.search(probe, top_k=per_sub_k) or []
             except Exception:
                 continue
-            for item in sub_hits:
+            eligible = []
+            for item in sub_hits[:per_sub_k]:
                 if not isinstance(item, dict):
                     continue
                 meta = item.get("meta") if isinstance(item.get("meta"), dict) else {}
-                src_raw = str(meta.get("source_path") or item.get("source_path") or "")
-                if meta.get("evidence_ready") is False or (src_raw and is_temporary_source_path(src_raw)):
+                src = str(meta.get("source_path") or item.get("source_path") or "")
+                if meta.get("evidence_ready") is False or is_temporary_source_path(src):
                     continue
-                key = _hit_dedup_key(item)
-                if key in seen:
+                if item.get("score") is not None and float(item["score"]) <= 0:
                     continue
-                seen.add(key)
-                out_hits.append(item)
-                out_scores.append(float(item.get("score", 0.0) or 0.0))
-    return out_hits, out_scores
+                eligible.append(item)
+            novel = {candidate_identity(item) for item in eligible} - seen
+            if novel:
+                seen.update(novel)
+                extra.append((eligible, [], ""))
+    if not extra:
+        return hits, scores
+    # Raw BM25 values from shorter prompts are not comparable to the product
+    # search's fused ranks. Only the order crosses this boundary, never private aliases.
+    merged, _ = merge_expanded_results(
+        [(hits, scores, ""), *extra], top_k=len(seen | original.keys()), weights=[1.5] + [1.0] * len(extra),
+    )
+    # Keep the base ordering as the prior for facet diversification. Reserve
+    # room for new passages even when a broad product query has over 160 hits.
+    reserved = {key for key in seen if original.get(key, 160) >= 160}
+    slots = max(top_k, 160 - len(reserved))
+
+    def priority(item: dict) -> float:
+        key = candidate_identity(item)
+        return slots - 0.5 if key in reserved else original[key]
+
+    merged.sort(key=priority)
+    return merged, [float(h["score"]) for h in merged]
 
 
 def search_hits_with_fallback(
-    prompt_text: str, retriever: CandidateRetriever, top_k: int, settings: Any, **options: Any,
+    prompt_text: str, retriever: CandidateRetriever, top_k: int, settings: Any,
+    *, local_db_dir: str | Path | None = None, **options: Any,
 ) -> tuple[list[dict], list[float], str, bool, list[str]]:
-    hits, scores, query, translated, variants = _product_search(prompt_text, retriever, top_k, settings, **options)
+    db_dir = local_db_dir or getattr(settings, "db_dir", None)
+    labels = numbered_labels(prompt_text)
+    if local_db_dir is not None or labels:
+        aliases = options.get("local_terms")
+        if aliases is None:
+            aliases = local_term_queries(db_dir, prompt_text)
+        options["local_terms"] = [*aliases, *local_contextual_term_queries(db_dir, prompt_text), *labels]
+    hits, scores, query, translated, variants = _product_search(
+        prompt_text, retriever, top_k, settings, compound=bool(_facets(prompt_text)), **options,
+    )
     if len(scores) != len(hits):
         return hits, scores, query, translated, variants
     hits, scores = _fanout_subquestion_hits(
-        prompt_text, retriever, hits, scores, top_k=top_k, settings=settings,
+        prompt_text, retriever, hits, scores, top_k=top_k, db_dir=db_dir,
+        probes_used=[*variants, query, *(options.get("local_terms") or [])],
     )
     order = diversify_evidence(prompt_text, hits, top_k=top_k)
+    if labels:
+        variants = list(dict.fromkeys([*variants, *labels]))
+        order.sort(key=lambda i: statement_start(str(hits[i].get("text") or ""), labels) is None)
     return [hits[i] for i in order], [scores[i] for i in order], query, translated, variants

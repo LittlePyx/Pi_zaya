@@ -5,18 +5,46 @@ from __future__ import annotations
 import re
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
+from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page, statement_window
 from kb.multi_evidence_retrieval import excerpt_relevance
 from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import literal_term_pattern
 
-# Look behind the whitespace for the abbreviation including its dot. The match includes the
-# whitespace only, so punctuation remains in the quoted source text.
-SENTENCE_SPLIT = re.compile(
-    r"(?<!\bref\.)(?<!\brefs\.)(?<!\bFig\.)(?<!\bFigs\.)(?<!\bEq\.)(?<!\bEqs\.)(?<!\bTab\.)(?<!\bSec\.)"
-    r"(?<!\bet al\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bvs\.)(?<!\bcf\.)(?<!\bNo\.)"
-    r"(?<=[.!?])\s+|(?<=[。！？])\s*|\n\s*\n", re.I,
-)
+from .excerpt_windows import ExcerptFocus
+
 _STOP = {"how", "what", "when", "which", "where", "why", "show", "does", "paper", "study", "using", "used", "compare"}
+_ABSENCE = re.compile(
+    r"如果.{0,18}(?:没有|未|不含|不足)|若.{0,12}(?:没有|未|不含|不足)|不要.{0,18}(?:推断|假设|代替|编造)"
+    r"|\b(?:if|when)\b.{0,60}\b(?:not|cannot|missing|insufficient|absent|unavailable)\b"
+    r"|\b(?:do not|don't)\s+(?:assume|substitute|infer|invent)\b", re.I,
+)
+_UNIVERSAL = re.compile(r"始终|任意条件|所有.{0,10}(?:都|均)|普遍优于|\b(?:universal(?:ly)?|always|every case)\b", re.I)
+_IDENTIFIER = re.compile(r"(?<![A-Za-z0-9])[A-Z]{1,8}[-‐]?\d{2,10}[A-Za-z]?(?![A-Za-z0-9])")
+
+
+def local_scope_notice(query: str, visible: str, *, zh: bool) -> str:
+    """Report only what the user can inspect. No inference of absence from a whole paper."""
+    if not visible:
+        return ""
+    universal = _UNIVERSAL.search(query)
+    if not (universal or _ABSENCE.search(query)):
+        return ""
+    for match in _IDENTIFIER.finditer(query):
+        label = match[0]
+        if not re.search(r"(?<![a-z0-9])" + re.escape(label) + r"(?![a-z0-9])", visible, re.I):
+            if zh:
+                return f"本次检索片段的可见部分未包含“{label}”字样，请打开引用页核对实验对象后再使用其中的数值。"
+            return (f"The retrieved excerpts shown here do not contain “{label}”. "
+                    "To verify the measurements, open the cited pages and look for that identifier.")
+    if universal:
+        if zh:
+            return "本次检索片段未提供适用范围的自动核验结果，请核对原文的例外条件，再判断结论能否推广到所有情形。"
+        return ("The retrieved excerpts cannot establish a universal claim automatically. "
+                "To verify its scope, open the cited pages and check for exceptions and limits.")
+    if zh:
+        return "本次检索片段未提供逐项核验结果，请核对原文的实验条件和指标，缺少对应数据时不要用其他数值代替。"
+    return ("The retrieved excerpts do not automatically confirm that all conditions match. "
+            "To verify the result, open the cited pages and check the conditions and metric.")
 
 
 def local_evidence_quote(hit: dict) -> str:
@@ -53,6 +81,8 @@ def prepare_local_passages(
     terms = {t for t in evidence_alignment_tokens(" ".join([query, *variants, *aliases]))
              if len(t) >= 3 and t not in _STOP}
     relevance = None if exact_lookup else excerpt_relevance(query)
+    questions = ExcerptFocus(query) if relevance and not aliases else None
+    labels = [] if exact_lookup else numbered_labels(query)
     seen: dict[str, set[str]] = {}
     matched = []
     result = []
@@ -65,6 +95,18 @@ def prepare_local_passages(
             continue
         source = source_path_key(meta.get("source_path"))
         earlier = seen.get(source)
+        if questions or labels:
+            text = str(hit.get("text") or "")
+            window = statement_window(text, labels, meta) if labels else None
+            if not window and questions:
+                window = questions.select(text, earlier or set(), same_page=single_page(meta))
+            if window:
+                quote = window["local_evidence_excerpt"]
+                preview = displayed_excerpt(quote, {**meta, **window}) or quote
+                for sentence in SENTENCE_SPLIT.split(preview.replace(ELLIPSIS, " ")):
+                    seen.setdefault(source, set()).add(" ".join(sentence.split()))
+                result.append({**hit, "meta": {**meta, **window}})
+                continue
         best = alternate_score = (0, 0, 0, 0)
         chosen = alternate = None
         body = passage_body(str(hit.get("text") or ""))

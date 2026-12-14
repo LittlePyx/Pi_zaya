@@ -7,13 +7,14 @@ from pathlib import Path
 from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
+from kb.excerpt_boundaries import SENTENCE_SPLIT, displayed_excerpt
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
 from kb.turn_performance import measure_phase
 from kb.rag import build_messages
 from kb.reference_index import load_reference_index, resolve_reference_entry
 from kb.multi_evidence_retrieval import (
-    complementary_excerpts, diversify_evidence, excerpt_relevance, search_hits_with_fallback,
+    complementary_excerpts, excerpt_relevance, search_hits_with_fallback,
 )
 from kb.retrieval_source_scope import scoped_source_groups
 from kb.retrieval_terms import literal_term_pattern, local_term_expansion
@@ -28,7 +29,7 @@ load_all_chunks = _store_load_all_chunks
 from kb.web_sources import verify_web_citations
 
 from .claim_review import verify_answer_citations as _verify_answer_citations
-from .local_passage import SENTENCE_SPLIT, local_evidence_quote, passage_body
+from .local_passage import local_evidence_quote, local_scope_notice, passage_body
 
 
 _METHOD_RE = re.compile(
@@ -427,53 +428,44 @@ def _format_agent_notes(agent_notes: dict[str, Any] | None) -> str:
 
 
 def _balanced_scoped_hits(
-    groups: list[list[dict[str, Any]]],
-    *,
-    query_variants: list[str],
-    top_k: int,
-    lookup_terms: list[str],
-) -> list[dict[str, Any]]:
-    if not groups:
-        return []
-    limit = max(1, int(top_k))
-    per_source_fetch = max(4, limit * 2)
-    queries = list(dict.fromkeys(str(item or "").strip() for item in query_variants if str(item or "").strip()))
-    phrase_patterns = [literal_term_pattern(term, passage=True) for term in lookup_terms if term]
+    groups: list[list[dict]], hits: list[dict], *, query: str, top_k: int, lookup_terms: list[str], db_dir: Path,
+) -> list[dict]:
+    """Allocate slots from the already expanded, scope-filtered ranking."""
+    patterns = [literal_term_pattern(term, passage=True) for term in lookup_terms if term]
 
-    def priority(hit: dict) -> tuple[bool, float]:
-        text = passage_body(str(hit.get("text") or "")) if phrase_patterns else ""
-        return any(pattern.search(text) for pattern in phrase_patterns), float(hit.get("score") or 0.0)
+    def exact(hit: dict) -> bool:
+        text = passage_body(str(hit.get("text") or ""))
+        return any(pattern.search(text) for pattern in patterns)
 
-    ranked_groups: list[list[dict[str, Any]]] = []
-    for group in groups:
-        retriever = BM25Retriever(group)
-        best_by_id: dict[str, dict[str, Any]] = {}
-        for query in queries:
-            for hit in retriever.search(query, top_k=per_source_fetch):
-                identity = str(hit.get("id") or "").strip() or (
-                    str((hit.get("meta") or {}).get("source_path") or "")
-                    + "\n"
-                    + str(hit.get("text") or "")
-                )
-                previous = best_by_id.get(identity)
-                if previous is None or float(hit.get("score") or 0.0) > float(previous.get("score") or 0.0):
-                    best_by_id[identity] = hit
-        # Prefer the complete glossary phrase within each source before
-        # assigning the next source its place in the round-robin result.
-        ordered = sorted(best_by_id.values(), key=priority, reverse=True)
-        if queries and not lookup_terms:
-            ranks = diversify_evidence(queries[0], ordered, top_k=limit)
-            ordered = [ordered[i] for i in ranks]
-        ranked_groups.append(ordered[:limit])
-    balanced: list[dict[str, Any]] = []
-    max_group_len = max((len(group) for group in ranked_groups), default=0)
-    for rank in range(max_group_len):
-        for group in ranked_groups:
-            if rank < len(group):
-                balanced.append(group[rank])
-                if len(balanced) >= limit:
-                    return balanced
-    return balanced
+    # The same source can appear in the index with different slash styles
+    # or relative/absolute paths. Reuse the already resolved membership.
+    owners = {_source_path(row): i for i, group in enumerate(groups) for row in group}
+    by_source: list[list[dict]] = [[] for _ in groups]
+    for hit in hits:
+        owner = owners.get(_source_path(hit))
+        if owner is not None:
+            by_source[owner].append(hit)
+    ranked = []
+    fallback = False
+    for group, rows in zip(groups, by_source):
+        # Only an entirely starved basket member needs another index. The
+        # shared pass has already queried every selected chunk for each facet.
+        if len(groups) > 1 and not rows:
+            rows, *_ = search_hits_with_fallback(
+                query, BM25Retriever(group), top_k, None, allow_translate=False,
+                allow_expand=False, local_db_dir=db_dir,
+            )
+            fallback |= bool(rows)
+        if patterns:
+            rows = sorted(rows, key=exact, reverse=True)
+        if rows:
+            ranked.append(rows[:top_k])
+        if len(ranked) == top_k:
+            break
+    # A separate index has its own BM25 scale. Compare only within-group
+    # ranks when a missing paper had to be searched independently.
+    return [dict(rows[i], score=1 / (20 + i)) if fallback else rows[i]
+            for i in range(top_k) for rows in ranked if i < len(rows)][:top_k]
 
 
 def _retrieve_evidence_impl(
@@ -513,25 +505,17 @@ def _retrieve_evidence_impl(
                         "observation": "No unambiguous selected sources."}
         retriever = BM25Retriever(chunks)
     aliases, exact_lookup = local_term_expansion(db_root, query)
-    hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
-        query,
-        retriever,
-        max(1, min(20, int(top_k or 6))),
-        settings,
-        allow_translate=True,
-        allow_expand=False,
-        local_terms=aliases,
-    )
     limit = max(1, min(20, int(top_k or 6)))
-    if requested_paths:
-        balanced = _balanced_scoped_hits(
-            groups,
-            query_variants=[*list(query_variants or []), used_query, query, *aliases],
+    hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
+        query, retriever, limit, settings,
+        allow_translate=True, allow_expand=False, local_terms=aliases, local_db_dir=db_root,
+    )
+    if requested_paths and (len(groups) > 1 or exact_lookup):
+        hits = _balanced_scoped_hits(
+            groups, hits, query=query, db_dir=db_root,
             top_k=limit, lookup_terms=[query, *aliases] if exact_lookup else [],
         )
-        if balanced:
-            hits = balanced
-            scores = [float(hit.get("score") or 0.0) for hit in hits]
+        scores = [_score(hit) for hit in hits]
     hits = list(hits or [])[:limit]
     return {
         "hits": hits,
@@ -778,6 +762,9 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int =
     meta = _hit_meta(hit)
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
     raw_text = local_evidence_quote(hit).strip()
+    pair = displayed_excerpt(raw_text, meta)
+    if pair:
+        raw_text = pair
     # Strip internal prompt/source wrappers and in-paper citation markers like (ref. 12), [9,10], $^{9,10}$
     text = re.sub(r"\[Source passage\s*\d+:[^\]]*\]", " ", raw_text, flags=re.IGNORECASE)
     text = re.sub(r"\(\s*refs?\.?\s*[0-9,\-–\s]+\)", " ", text, flags=re.IGNORECASE)
@@ -792,7 +779,7 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int =
         for part in SENTENCE_SPLIT.split(text)[:8]
     ]
     viable = [part for part in candidates if len(part) >= 32]
-    sentence = max(viable, key=len, default=(candidates[0] if candidates else text))
+    sentence = text if pair else max(viable, key=len, default=(candidates[0] if candidates else text))
     # The verifier recognizes standard figure/equation abbreviations in source
     # excerpts. Keep those literal, including any equation signs or suffixes.
     if not excerpt:
@@ -887,6 +874,9 @@ def _fallback_grounded_answer(
         if bullet:
             lines.append(bullet)
     displayed = len(lines) - 2
+    notice = local_scope_notice(query, "\n".join(lines[2:]), zh=prefer_zh)
+    if notice:
+        lines.extend(["", notice])
     missing_key = "missing text api key" in str(reason or "").strip().lower()
     lines.append("")
     if prefer_zh:
