@@ -73,6 +73,19 @@ def _tex_power(spans: list[dict], start: int, end: int, glyphs: str) -> bool:
     )
 
 
+def printed_power(spans: list[dict], start: int, base: str) -> tuple[int, str] | None:
+    """Share the exact same geometry checks between conversion and PDF lookup."""
+    if not re.search(r"(?<![\w.])10$", base):
+        return None
+    script = _script(spans, start)
+    if not script:
+        return None
+    end, kind, glyphs = script
+    if kind == "^" and (_SIGNED_EXPONENT.fullmatch(glyphs) or _tex_power(spans, start, end, glyphs)):
+        return end, glyphs.replace("−", "-")
+    return None
+
+
 def line_text(spans: list[dict], *, table: bool = False) -> str:
     """Preserve source spaces in cells and repair only confirmed numeric boundaries in prose."""
     spans = [s for s in spans if s.get("text")]
@@ -85,18 +98,17 @@ def line_text(spans: list[dict], *, table: bool = False) -> str:
     while i < len(parts):
         value = parts[i]
         if rendered and parts[i - 1][-1].isalnum() and (table or rendered[-1].endswith("10")):
-            script = _script(spans, i)
+            power = printed_power(spans, i, rendered[-1])
+            if power:
+                i, exponent = power
+                rendered[-1] = rendered[-1][:-2] + "$10^{" + exponent + "}$"
+                continue
+            script = _script(spans, i) if table else None
             if script:
                 end, kind, glyphs = script
-                if (kind == "^" and re.search(r"(?<![\w.])10$", rendered[-1])
-                        and (_SIGNED_EXPONENT.fullmatch(glyphs) or _tex_power(spans, i, end, glyphs))):
-                    rendered[-1] = rendered[-1][:-2] + "$10^{" + glyphs.replace("−", "-") + "}$"
-                    i = end
-                    continue
-                if table:
-                    rendered[-1] += f"${{}}{kind}{{{glyphs}}}$"
-                    i = end
-                    continue
+                rendered[-1] += f"${{}}{kind}{{{glyphs}}}$"
+                i = end
+                continue
         if i in joins or (rendered and rendered[-1].endswith("}$") and value[0] in ".,;:，。"):
             rendered[-1] += value
         elif value.strip() or table:

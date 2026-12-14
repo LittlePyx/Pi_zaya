@@ -5,6 +5,8 @@ import re
 import unicodedata
 from typing import Any
 
+from .pdf_passage_layout import PassageLayout, TooManyLayoutMatches
+
 # A soft wrap inside a word may disappear during conversion. Never join
 # numbers, separate blocks (two newlines), or a dash inside an equation.
 _WRAP = re.compile(r"(?<=[A-Za-z])-\n(?=[a-z])")
@@ -22,7 +24,7 @@ def _fold(char: str) -> str:
     return unicodedata.normalize("NFKC", char)
 
 
-def _page_text(page: Any) -> tuple[str, list]:
+def _page_text(page: Any, layout: PassageLayout | None = None) -> tuple[str, list]:
     import fitz
 
     data = page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
@@ -33,7 +35,10 @@ def _page_text(page: Any) -> tuple[str, list]:
             line_no += 1
             dx, dy = line.get("dir", (1, 0))
             vertical = abs(dy) > abs(dx)
+            line_start = len(glyphs)
+            values = []
             for span in line["spans"]:
+                first = len(text)
                 for i, char in enumerate(span["chars"]):
                     value = _fold(char["c"])
                     text.append(value)
@@ -50,6 +55,10 @@ def _page_text(page: Any) -> tuple[str, list]:
                     glyphs.extend([(line_no, vertical, bounds)] * len(value))
                 if len(glyphs) > _MAX_GLYPHS:
                     return "", []
+                if layout is not None and not vertical:
+                    values.append("".join(text[first:]))
+            if layout is not None and values:
+                layout.record(line["spans"], values, line_start)
             text.append("\n")
             glyphs.append(None)
         text.append("\n")
@@ -76,7 +85,7 @@ def _fragment(text: str, start: int, end: int) -> bool:
     return last in ".," and text[max(0, end - 2):end - 1].isdigit() and right[:1].isdigit()
 
 
-def _occurrences(text: str, phrase: str):
+def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
     """Yield original offsets, including overlapping and line-wrapped matches."""
     pattern = re.compile(r"(?=(" + r"\s+".join(re.escape(w) for w in phrase.split()) + r"))")
     wraps = {m.start() for m in _WRAP.finditer(text)}
@@ -92,6 +101,10 @@ def _occurrences(text: str, phrase: str):
             if _fragment(candidate, start, end):
                 continue
             yield offsets[start], offsets[end - 1] + 1
+        if layout is not None:
+            for start, end in layout.ranges(text, phrase, skip):
+                if not _fragment(text, start, end):
+                    yield start, end
         if not wraps:
             break
 
@@ -184,15 +197,19 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
     """Distinguish repetition from a miss before any approximate locator runs."""
     if not quote.strip() or len(quote) > 1600:
         return "none", []
-    text, glyphs = _page_text(page)
     phrase = "".join(_fold(c) for c in quote)
-    if is_table_row(phrase.strip()):
+    layout = None if is_table_row(phrase.strip()) else PassageLayout()
+    text, glyphs = _page_text(page, layout)
+    if layout is None:
         return _table_geometry(page, text, glyphs, phrase.strip())
     found = None
-    for start, end in _occurrences(text, phrase):
-        if found is not None and found != (start, end):
-            return "ambiguous", []
-        found = (start, end)
+    try:
+        for start, end in _occurrences(text, phrase, layout):
+            if found is not None and found != (start, end):
+                return "ambiguous", []
+            found = (start, end)
+    except TooManyLayoutMatches:
+        return "ambiguous", []
     if found is None:
         return "none", []
     start, end = found

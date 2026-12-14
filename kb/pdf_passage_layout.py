@@ -1,0 +1,123 @@
+"""Check whether the PDF's own font runs explain spacing in a converted quote."""
+from __future__ import annotations
+
+import re
+import unicodedata
+from collections.abc import Iterator
+
+
+_QUOTES = str.maketrans("‘’“”", "''\"\"")
+_POWER = re.compile(r"\$10\^\{([+-]?\d{1,3})\}\$")
+_KEPT_WRAP = re.compile(r"(?<=[A-Za-z])-\s+(?=[a-z])")
+_MIN_LAYOUT_CHARACTERS = 12
+_MAX_COMPARISONS = 500_000
+
+
+class TooManyLayoutMatches(ValueError):
+    """A highly repetitive page cannot establish a unique converted passage."""
+
+
+def _flatten_powers(quote: str) -> tuple[str, dict[int, str]]:
+    wanted: dict[int, str] = {}
+    removed = 0
+
+    def flatten(match: re.Match) -> str:
+        nonlocal removed
+        value = "10" + match[1]
+        wanted[match.start() - removed] = match[1]
+        removed += len(match[0]) - len(value)
+        return value
+
+    return _POWER.sub(flatten, quote), wanted
+
+
+def _decimal_boundary(text: str, pos: int) -> bool:
+    left, right = text[pos - 1], text[pos]
+    if left.isdigit() and right.isdigit():
+        return True
+    if left in ".," and right.isdigit():
+        return pos >= 2 and text[pos - 2].isdigit()
+    if right in ".," and left.isdigit():
+        return text[pos + 1:pos + 2].isdigit()
+    return False
+
+
+class PassageLayout:
+    """Offsets always refer to the original page stream, including line breaks."""
+
+    def __init__(self) -> None:
+        self.boundaries: set[int] = set()
+        self.powers: dict[int, str] = {}
+
+    def record(self, spans: list[dict], values: list[str], start: int) -> None:
+        if len(values) < 2:
+            return
+        pos = start
+        for i, value in enumerate(values):
+            if i and value and values[i - 1]:
+                left, right = spans[i - 1].get("bbox"), spans[i].get("bbox")
+                size = max(spans[i - 1].get("size") or 0, spans[i].get("size") or 0)
+                if left and right and size > 0:
+                    gap = (right[0] - left[2]) / size
+                    # A separately printed hat can sit directly over its base.
+                    last = values[i - 1][-1]
+                    limit = -1.0 if last in "ˆ˜¯" or unicodedata.combining(last) else -0.6
+                    if limit <= gap <= 0.6:
+                        self.boundaries.add(pos)
+                if values[i - 1].endswith("10") and value[0] in "+−-0123456789":
+                    # Reuse the converter's baseline, size and superscript checks.
+                    # The source for a printed power must never be subtraction.
+                    from .converter.pdf_numeric_spans import printed_power
+
+                    runs = [dict(s, text=t) for s, t in zip(spans[i - 1:i + 7], values[i - 1:i + 7])]
+                    power = printed_power(runs, 1, values[i - 1])
+                    if power:
+                        self.powers[pos - 2] = power[1]
+            pos += len(value)
+
+    def ranges(self, text: str, quote: str, skip: set[int]) -> Iterator[tuple[int, int]]:
+        """Locate every character, then verify every gap before accepting an interval."""
+        phrase, wanted = _flatten_powers(quote.translate(_QUOTES))
+        if wanted and not self.powers:
+            return
+        # The converter can rejoin one word and leave another split. Remove
+        # a quoted wrap only if its physical counterpart is checked below.
+        kept = {m.start() for m in _KEPT_WRAP.finditer(phrase)} if skip else set()
+        indices = [i for i, c in enumerate(phrase) if not c.isspace() and i not in kept]
+        needle = "".join(phrase[i] for i in indices)
+        if len(needle) < _MIN_LAYOUT_CHARACTERS:
+            return
+        source = text.translate(_QUOTES)
+        if wanted:
+            chars = list(source)
+            for i, power in self.powers.items():
+                if power.startswith("-") and chars[i + 2] == "−":
+                    chars[i + 2] = "-"
+            source = "".join(chars)
+        offsets = [i for i, c in enumerate(source) if not c.isspace() and i not in skip]
+        compact = "".join(source[i] for i in offsets)
+        cursor = comparisons = 0
+        while (pos := compact.find(needle, cursor)) >= 0:
+            comparisons += len(needle)
+            if comparisons > _MAX_COMPARISONS:
+                raise TooManyLayoutMatches
+            cursor = pos + 1
+            stop = pos + len(needle)
+            if (wanted or self.powers) and any(
+                self.powers.get(offsets[pos + j]) != wanted.get(i) for j, i in enumerate(indices)
+            ):
+                continue
+            for j in range(1, len(indices)):
+                a, b = offsets[pos + j - 1], offsets[pos + j]
+                u, v = indices[j - 1], indices[j]
+                wrapped = a + 1 in skip
+                if u + 1 in kept:
+                    if not wrapped:
+                        break
+                elif v == u + 1:
+                    if b != a + 1 and not wrapped:
+                        break
+                elif wrapped or (b == a + 1 and (b not in self.boundaries or _decimal_boundary(text, b))):
+                    break
+            else:
+                yield offsets[pos], offsets[stop - 1] + 1

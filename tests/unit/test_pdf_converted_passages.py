@@ -1,0 +1,98 @@
+from __future__ import annotations
+
+import fitz
+import pytest
+
+from kb.pdf_passage_geometry import passage_geometry
+from kb.pdf_passage_layout import PassageLayout
+
+
+def _page_with_runs(monkeypatch, rows):
+    """Make a real PDF line, then split its font spans at known character positions."""
+    doc = fitz.open()
+    page = doc.new_page(width=620)
+    for i, parts in enumerate(rows):
+        page.insert_text((25, 45 + 20 * i), "".join(parts), fontsize=10)
+    data = page.get_text("rawdict")
+    lines = [line for block in data["blocks"] for line in block["lines"]]
+    assert len(lines) == len(rows)
+    for line, parts in zip(lines, rows):
+        span, = line["spans"]
+        chars = span["chars"]
+        line["spans"] = []
+        pos = 0
+        for part in parts:
+            run = chars[pos:pos + len(part)]
+            assert "".join(c["c"] for c in run) == part
+            rect = fitz.Rect(run[0]["bbox"]) | fitz.Rect(run[-1]["bbox"])
+            line["spans"].append(dict(span, chars=run, bbox=tuple(rect), origin=run[0]["origin"]))
+            pos += len(part)
+    monkeypatch.setattr(page, "get_text", lambda *args, **kwargs: data)
+    return doc, page, lines
+
+
+def test_only_spaces_at_real_span_boundaries_with_matching_punctuation(monkeypatch):
+    doc, page, lines = _page_with_runs(monkeypatch, [["Measurements (", "A1", ") were -3.75 mV."]])
+    with doc:
+        quote = "Measurements ( A1 ) were -3.75 mV."
+        kind, boxes = passage_geometry(page, quote)
+        assert kind == "passage" and boxes
+        for invalid in (quote.replace("A1", "A 1"), quote.replace("-", ""), quote.replace(".75", "75"),
+                        quote.replace("mV", "mv"), quote.replace("were ", "were")):
+            assert passage_geometry(page, invalid) == ("none", [])
+        lines[0]["spans"][1]["bbox"] = (501, 20, 514, 31)
+        assert passage_geometry(page, quote) == ("none", [])
+
+
+@pytest.mark.parametrize(("parts", "query"), [
+    (["Measured value was 12", "3 mW."], "Measured value was 12 3 mW."),
+    (["Measured value was 12", ".3 mW."], "Measured value was 12 .3 mW."),
+    (["Measured value was 12.", "3 mW."], "Measured value was 12. 3 mW."),
+    (["Measured value was 12 3 mW."], "Measured value was 123 mW."),
+    (["Measured value was 12", "3 mW."], "Measured value was 12"),
+    (["Measurement: 10", "-3", " mW."], "Measurement: $10^{-3}$ mW."),
+])
+def test_layout_match_preserves_digits_decimal_points_and_signs(monkeypatch, parts, query):
+    doc, page, _ = _page_with_runs(monkeypatch, [parts])
+    with doc:
+        assert passage_geometry(page, query) == ("none", [])
+
+
+def test_a_literal_and_a_font_boundary_match_are_ambiguous(monkeypatch):
+    quote = "Response from detector ( A ) at 50 Hz."
+    doc, page, _ = _page_with_runs(monkeypatch, [[quote], ["Response from detector (", "A", ") at 50 Hz."]])
+    with doc:
+        assert passage_geometry(page, quote) == ("ambiguous", [])
+
+
+def test_only_proven_raised_runs_can_match_converted_powers(monkeypatch):
+    doc, page, lines = _page_with_runs(monkeypatch, [["Error was 10", "-4", " for 10", "-5", " seconds."]])
+    with doc:
+        quote = "Error was $10^{-4}$ for $10^{-5}$ seconds."
+        assert passage_geometry(page, quote) == ("none", [])
+        for i in (1, 3):
+            run = lines[0]["spans"][i]
+            x, y = run["origin"]
+            run.update(origin=(x, y - 4), size=7)
+        assert passage_geometry(page, quote)[0] == "passage"
+        assert passage_geometry(page, quote.replace("-5", "-4")) == ("none", [])
+        assert passage_geometry(page, quote.replace("-5", "5")) == ("none", [])
+
+
+def test_wraps_may_be_kept_and_rejoined_in_the_same_passage():
+    text = "This fea-\nture was intro-\nduced at 32 Hz."
+    skip = {i + j for i in range(len(text)) if text.startswith("-\n", i) for j in (0, 1)}
+    layout = PassageLayout()
+    for q in ("This feature was intro- duced at 32 Hz.", "This fea- ture was introduced at 32 Hz."):
+        assert list(layout.ranges(text, q, skip)) == [(0, len(text))]
+    for q in ("This fea ture was introduced at 32 Hz.", "This feature was introdu- ced at 32 Hz."):
+        assert not list(layout.ranges(text, q, skip))
+
+
+def test_repetitive_compact_text_never_guesses_one_location(monkeypatch):
+    from kb import pdf_passage_layout
+
+    doc, page, _ = _page_with_runs(monkeypatch, [["a" * 70]])
+    with doc:
+        monkeypatch.setattr(pdf_passage_layout, "_MAX_COMPARISONS", 60)
+        assert passage_geometry(page, "a" * 16 + " a") == ("ambiguous", [])
