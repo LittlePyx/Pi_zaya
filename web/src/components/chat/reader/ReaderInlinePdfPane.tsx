@@ -3,6 +3,7 @@ import { Alert, Button, Empty, Space, Spin, Tag } from 'antd'
 import { AimOutlined, BulbOutlined, LeftOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
 import { figuresApi, type SourcePdfPageInfo } from '../../../api/figures'
 import { usePdfEyeCareDarkFilter } from './useReaderKeyboardShortcuts'
+import { PdfMatchBadge, PdfPassageHighlight } from './PdfPassageHighlight'
 import { useT } from '../../../i18n'
 
 export type ReaderContentViewMode = 'markdown' | 'pdf' | 'split'
@@ -122,7 +123,8 @@ export function ReaderInlinePdfPane({
   }, [activePage, anchorPage, hdZoom, highlightText, sourcePath])
 
   const totalPages = Math.max(1, Number(pageInfo?.page_count || activePage || 1))
-  const boxes = Array.isArray(pageInfo?.highlight_boxes) ? pageInfo!.highlight_boxes : []
+  const visibleInfo = !loading && !error && pageInfo?.page === activePage ? pageInfo : null
+  const boxes = visibleInfo?.highlight_boxes || []
 
   const stepPage = (delta: number) => {
     const next = Math.max(1, Math.min(totalPages, activePage + delta))
@@ -154,12 +156,17 @@ export function ReaderInlinePdfPane({
           />
         </Space>
         <Space size={4} wrap>
+          {activePage === Math.max(1, Math.floor(anchorPage || 1)) && highlightText.trim() && (
+            <PdfMatchBadge info={visibleInfo} inline />
+          )}
           {boxes.length > 0 ? (
             <Button
               size="small"
               type={showHighlights ? 'primary' : 'default'}
               ghost={showHighlights}
               icon={<AimOutlined />}
+              aria-label={S.reader_pdf_highlight_toggle}
+              aria-pressed={showHighlights}
               onClick={() => setShowHighlights((v) => !v)}
               data-testid="reader-inline-pdf-highlight-toggle"
             >
@@ -200,7 +207,7 @@ export function ReaderInlinePdfPane({
           <div className="py-12">
             <Empty description={S.reader_inline_pdf_unavailable || '当前文献未关联本地原 PDF 文件'} />
           </div>
-        ) : loading && !blobUrl ? (
+        ) : loading ? (
           <div className="flex h-52 w-full items-center justify-center">
             <Spin />
           </div>
@@ -212,23 +219,7 @@ export function ReaderInlinePdfPane({
               className={`kb-reader-inline-pdf-img ${eyeCareDark ? 'is-dark-inverted' : ''}`}
               data-testid="reader-inline-pdf-image"
             />
-            {showHighlights && boxes.length > 0 ? (
-              <div className="kb-reader-pdf-highlight-layer" data-testid="reader-inline-pdf-highlights">
-                {boxes.map((box, idx) => (
-                  <div
-                    key={`${idx}-${box.x.toFixed(4)}-${box.y.toFixed(4)}`}
-                    className="kb-reader-pdf-highlight-box"
-                    data-testid="reader-inline-pdf-highlight-box"
-                    style={{
-                      left: `${(box.x * 100).toFixed(3)}%`,
-                      top: `${(box.y * 100).toFixed(3)}%`,
-                      width: `${Math.max(0.8, box.w * 100).toFixed(3)}%`,
-                      height: `${Math.max(0.8, box.h * 100).toFixed(3)}%`,
-                    }}
-                  />
-                ))}
-              </div>
-            ) : null}
+            {showHighlights && <PdfPassageHighlight info={visibleInfo} inline />}
           </div>
         ) : null}
       </div>

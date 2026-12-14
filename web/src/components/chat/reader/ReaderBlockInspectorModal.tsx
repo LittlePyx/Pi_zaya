@@ -19,6 +19,7 @@ import {
   type SourcePdfPageInfo,
 } from '../../../api/figures'
 import { usePdfEyeCareDarkFilter } from './useReaderKeyboardShortcuts'
+import { PdfMatchBadge, PdfPassageHighlight } from './PdfPassageHighlight'
 import { useT } from '../../../i18n'
 
 export interface ReaderInspectableBlock {
@@ -272,10 +273,8 @@ export function ReaderBlockInspectorModal({
                 : `p. ${currentPage}${pageCount > 0 ? ` / ${pageCount}` : ''}`}
             </Tag>
           ) : null}
-          {activeMode === 'pdf' && highlightBoxes.length > 0 ? (
-            <Tag color="gold" data-testid="reader-pdf-highlight-badge">
-              {(S.reader_pdf_highlight_matched || 'Located on page ({n})').replace('{n}', String(highlightBoxes.length))}
-            </Tag>
+          {activeMode === 'pdf' && !pageLoading && !pageError && currentPage === anchorPage && target?.snippet?.trim() ? (
+            <PdfMatchBadge info={pageInfo} />
           ) : null}
         </Space>
       )}
@@ -511,26 +510,7 @@ export function ReaderBlockInspectorModal({
                           className={`kb-reader-pdf-page-img ${eyeCareDark ? 'is-dark-inverted' : ''}`}
                           data-testid="reader-pdf-page-image"
                         />
-                        {showHighlightBoxes && highlightBoxes.length > 0 ? (
-                          <div
-                            className="kb-reader-pdf-highlight-layer"
-                            data-testid="reader-pdf-highlight-layer"
-                          >
-                            {highlightBoxes.map((box, idx) => (
-                              <div
-                                key={`${idx}:${box.x}:${box.y}`}
-                                className="kb-reader-pdf-highlight-box"
-                                style={{
-                                  left: `${Math.max(0, Math.min(100, box.x * 100))}%`,
-                                  top: `${Math.max(0, Math.min(100, box.y * 100))}%`,
-                                  width: `${Math.max(0.5, Math.min(100, box.w * 100))}%`,
-                                  height: `${Math.max(0.5, Math.min(100, box.h * 100))}%`,
-                                }}
-                                data-testid="reader-pdf-highlight-box"
-                              />
-                            ))}
-                          </div>
-                        ) : null}
+                        {showHighlightBoxes && <PdfPassageHighlight info={pageInfo} />}
                         {selectedPanel ? (
                           <div className="kb-reader-pdf-highlight-layer" style={{ pointerEvents: 'none' }}>
                             <div

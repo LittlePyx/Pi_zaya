@@ -84,7 +84,7 @@
   overflow: auto;
   display: flex;
   align-items: flex-start;
-  justify-content: center;
+  justify-content: safe center;
   padding: 10px;
   background: rgba(15, 23, 42, 0.035);
 }
@@ -104,6 +104,8 @@
 }
 
 .kb-reader-inline-pdf-frame.is-hd {
+  flex: 0 0 auto;
+  width: 960px;
   max-width: none;
 }
 
@@ -115,7 +117,7 @@
 
 .kb-reader-inline-pdf-frame.is-hd .kb-reader-inline-pdf-img {
   max-width: none;
-  width: 960px;
+  width: 100%;
 }
 
 .kb-reader-inline-pdf-img.is-dark-inverted,

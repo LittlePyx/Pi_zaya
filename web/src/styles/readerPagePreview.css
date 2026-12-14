@@ -144,6 +144,14 @@
   box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
 }
 
+/* A continuous selection can include dozens of small table cells or lines. */
+.kb-reader-pdf-highlight-layer[data-match="passage"] .kb-reader-pdf-highlight-box {
+  border: 0;
+  box-shadow: none;
+  border-radius: 1px;
+  background: rgba(245, 158, 11, 0.34);
+}
+
 .kb-reader-vision-body {
   width: 100%;
   font-size: 13.5px;

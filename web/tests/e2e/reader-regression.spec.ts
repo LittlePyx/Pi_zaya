@@ -667,6 +667,7 @@ test('reader structured blocks expose AI inspection and original PDF page compar
         source_id: 'rb://0/SCINeRF-2024.en.md',
         image_url: `/api/figures/page-render?page=${p}`,
         highlight_matched: hasHighlight,
+          highlight_match_kind: hasHighlight ? 'partial' : 'none',
         highlight_boxes: hasHighlight ? [{ x: 0.12, y: 0.28, w: 0.64, h: 0.04 }] : [],
         markdown_page_text: `## Page ${p} extracted markdown`,
       }),
@@ -710,6 +711,7 @@ test('reader structured blocks expose AI inspection and original PDF page compar
 
   await page.getByTestId('reader-inspector-switch-mode').click()
   await expect(page.getByTestId('reader-pdf-page-image')).toBeVisible()
+  await expect(page.getByTestId('reader-pdf-highlight-badge')).toContainText(/局部匹配|Partial match/)
   await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(1)
   await page.getByTestId('reader-pdf-highlight-toggle').click()
   await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(0)
@@ -719,6 +721,7 @@ test('reader structured blocks expose AI inspection and original PDF page compar
   await page.getByTestId('reader-pdf-next-page').click()
   await expect(page.getByTestId('reader-pdf-page-indicator')).toHaveText('3 / 4')
   await expect(page.getByTestId('reader-pdf-highlight-box')).toHaveCount(0)
+  await expect(page.getByTestId('reader-pdf-highlight-badge')).toHaveCount(0)
 })
 
 test('reader structured blocks can be pinned to a sticky top dock while scrolling the paper', async ({ page }) => {
@@ -920,6 +923,74 @@ test('switching to PDF immediately after a distant citation opens its physical p
   await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P9 / 9')
   await page.getByTestId('reader-view-mode-markdown').click()
   await expect(page.getByTestId('reader-page-indicator')).toHaveText('P9 / 9')
+})
+
+test('the complete PDF passage keeps small table cells aligned at both resolutions', async ({ page }) => {
+  await page.setViewportSize({ width: 1000, height: 650 })
+  const boxes = Array.from({ length: 28 }, (_, i) => ({ x: 0.405, y: 0.1 + i * 0.0187, w: 0.0061, h: 0.0042 }))
+  await page.route('**/api/figures/page-info**', route => route.fulfill({ json: {
+    available: true, page: 1, page_count: 2, pdf_name: 'Example.pdf',
+    highlight_match_kind: 'passage', highlight_matched: true, highlight_boxes: boxes,
+  } }))
+  await page.route('**/api/figures/page-render**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="950" height="1350"/>',
+  }))
+  await openHarness(page, 'strict-quote')
+  await page.getByTestId('reader-view-mode-pdf').click()
+  const regions = page.getByTestId('reader-inline-pdf-highlight-box')
+  const badge = page.getByTestId('reader-inline-pdf-highlight-badge')
+  for (const hd of [false, true]) {
+    if (hd) await page.getByTestId('reader-inline-pdf-zoom').click()
+    await expect(badge).toContainText(/整段匹配|Full passage located/)
+    await expect(regions).toHaveCount(boxes.length)
+    await expect.poll(() => regions.evaluateAll((els, expected) => {
+      const image = document.querySelector('[data-testid="reader-inline-pdf-image"]')?.getBoundingClientRect()
+      if (!image?.height || !els.length) return Infinity
+      return Math.max(...els.flatMap((el, i) => {
+        const rect = el.getBoundingClientRect()
+        const box = expected[i]
+        return [rect.left - image.left - image.width * box.x, rect.top - image.top - image.height * box.y,
+          rect.width - image.width * box.w, rect.height - image.height * box.h].map(Math.abs)
+      }))
+    }, boxes)).toBeLessThan(0.1)
+    if (hd) {
+      const edges = await page.getByTestId('reader-inline-pdf-image').evaluate((image) => {
+        const stage = image.closest('.kb-reader-inline-pdf-stage')!
+        const left = stage.getBoundingClientRect().left
+        stage.scrollLeft = 0
+        const start = image.getBoundingClientRect().left - left
+        stage.scrollLeft = stage.scrollWidth
+        const end = left + stage.clientWidth - image.getBoundingClientRect().right
+        return { start, end, scrolled: stage.scrollLeft }
+      })
+      expect(edges.start).toBeGreaterThanOrEqual(-0.1)
+      expect(edges.end).toBeGreaterThanOrEqual(-0.1)
+      expect(edges.scrolled).toBeGreaterThan(0)
+    }
+  }
+  await page.getByTestId('reader-inline-pdf-highlight-toggle').click()
+  await expect(regions).toHaveCount(0)
+})
+
+test('repeated passages and missing PDF text do not suggest an exact location', async ({ page }) => {
+  let kind = 'ambiguous'
+  await page.route('**/api/figures/page-info**', route => route.fulfill({ json: {
+    available: true, page: 1, page_count: 2, pdf_name: 'Example.pdf',
+    highlight_match_kind: kind, highlight_matched: false, highlight_boxes: [],
+  } }))
+  await page.route('**/api/figures/page-render**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="500" height="700"/>',
+  }))
+  await openHarness(page, 'strict-quote')
+  await page.getByTestId('reader-view-mode-pdf').click()
+  const badge = page.getByTestId('reader-inline-pdf-highlight-badge')
+  await expect(badge).toContainText(/多处相同|Multiple matches/)
+  await expect(page.getByTestId('reader-inline-pdf-highlight-toggle')).toHaveCount(0)
+  await expect(page.getByTestId('reader-inline-pdf-highlight-box')).toHaveCount(0)
+  kind = 'none'
+  await page.getByTestId('reader-inline-pdf-zoom').click()
+  await expect(badge).toContainText(/未找到匹配文字|No matching text/)
+  await expect(page.getByTestId('reader-inline-pdf-image')).toBeVisible()
 })
 
 test('physical page markers allow scrolling and quick jump without indexed blocks', async ({ page }) => {

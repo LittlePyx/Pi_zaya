@@ -21,6 +21,7 @@ export interface SourcePdfPageInfo {
   source_id?: string
   image_url: string
   highlight_matched?: boolean
+  highlight_match_kind?: 'passage' | 'partial' | 'ambiguous' | 'none'
   highlight_boxes?: PdfPageHighlightBox[]
   subpanels?: PdfPageSubpanel[]
   markdown_page_text?: string
@@ -113,13 +114,19 @@ export const figuresApi = {
     const q = new URLSearchParams()
     q.set('source_path', params.source_path)
     q.set('page', String(Math.max(1, Math.floor(params.page || 1))))
-    if (params.highlight_text) {
-      q.set('highlight_text', params.highlight_text.slice(0, 1400))
-    }
+    const original = params.highlight_text?.trim() || ''
+    const query = original.slice(0, 1400)
+    if (query) q.set('highlight_text', query)
     if (params.include_markdown) {
       q.set('include_markdown', 'true')
     }
-    return api.get<SourcePdfPageInfo>(`/api/figures/page-info?${q.toString()}`).catch(() => ({
+    return api.get<SourcePdfPageInfo>(`/api/figures/page-info?${q.toString()}`).then((info) => {
+      // A match of a truncated request only locates part of the selected text.
+      if (info.highlight_match_kind === 'passage' && original !== query) {
+        return { ...info, highlight_match_kind: 'partial' as const }
+      }
+      return info
+    }).catch(() => ({
       available: false,
       page: Math.max(1, Math.floor(params.page || 1)),
       page_count: 0,
