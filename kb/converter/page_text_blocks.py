@@ -29,6 +29,29 @@ from .pdf_numeric_spans import line_text as _source_line_text
 from .text_utils import _normalize_text
 
 
+def _join_attested_wraps(lines: list[tuple], spellings: frozenset[str]) -> str:
+    """Use only unambiguous spellings printed elsewhere in this PDF."""
+    joins: set[int] = set()
+    for i, (box, text) in enumerate(lines[:-1]):
+        if not text.endswith("-"):
+            continue
+        following, continuation = lines[i + 1]
+        step = following.y0 - box.y0
+        if (min(box.x1, following.x1) <= max(box.x0, following.x0)
+                or not 0.5 * box.height < step < 1.8 * box.height):
+            continue
+        left = re.search(r"(?<![\w/-])([A-Za-z]{2,})-$", text)
+        right = re.match(r"([a-z][a-zA-Z]+)(?![\w/-])", continuation)
+        if not left or not right:
+            continue
+        a, b = left[1], right[1]
+        if len(a + b) < 6 or a.lower() in {"re", "co", "non", "pre", "post", "self"}:
+            continue
+        if a + b in spellings and a + "-" + b not in spellings:
+            joins.add(i)
+    return "".join(text[:-1] if i in joins else text + " " for i, (_, text) in enumerate(lines)).strip()
+
+
 def extract_text_blocks(
     converter,
     page,
@@ -362,6 +385,10 @@ def extract_text_blocks(
                     is_code = _looks_like_code_block(group_line_texts)
             # Preserve line breaks for math blocks for better repair/rendering.
             full_text = ("\n".join(x for _, x in group_lines) if is_math else full_text_space).strip()
+            spellings = getattr(converter, "_source_spellings", None)
+            if (spellings and "- " in full_text and not is_references_page
+                    and not (is_math or is_code or is_caption)):
+                full_text = _join_attested_wraps(group_lines, spellings)
             if not full_text:
                 continue
 

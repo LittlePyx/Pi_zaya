@@ -8,8 +8,11 @@ from bisect import bisect_left, bisect_right
 from .pdf_math_geometry import styled_span_text
 
 
-_NUMBER = re.compile(r"(?<!\d)\d+(?:[.×–]\d+)+(?:[fpnµμmkMG]?(?:s|Hz|V|W|A|J|m|g)(?!\w))?")
+_NUMBER = re.compile(
+    r"(?<!\d)\d+(?:[.×–]\d+)+(?:[fpnµμmkMG]?(?:s|Hz|V|W|A|J|m|g)(?!\w))?|(?<!\w)\d+[kK](?!\w)"
+)
 _SIGNED_EXPONENT = re.compile(r"[+−-]\d{1,3}")
+_TEX_NUMBER_FONT = re.compile(r"(?:[A-Z]{6}\+)?CMR\d+")
 
 
 def _gap(left: dict, right: dict) -> tuple[float, float, float] | None:
@@ -48,7 +51,7 @@ def _script(spans: list[dict], start: int) -> tuple[int, str, str] | None:
     if not gap or not 0.12 <= abs(gap[0]) <= 0.75 or gap[2] > gap[1] * 0.88:
         return None
     end = start + 1
-    while end < len(spans) and _level(spans[end - 1], spans[end]):
+    while end < len(spans) and spans[end]["text"].strip() and _level(spans[end - 1], spans[end]):
         if end - start >= 6:
             return None
         end += 1
@@ -56,6 +59,18 @@ def _script(spans: list[dict], start: int) -> tuple[int, str, str] | None:
     if not re.fullmatch(r"[+−-]?[A-Za-z0-9]{1,5}", glyphs):
         return None
     return end, "^" if gap[0] < 0 else "_", glyphs
+
+
+def _tex_power(spans: list[dict], start: int, end: int, glyphs: str) -> bool:
+    """An isolated TeX base and superscript run, not a note after ordinary prose."""
+    base = spans[start - 1]
+    return (
+        base["text"].strip() == "10"
+        and bool(re.fullmatch(r"[0-9]{1,3}", glyphs))
+        and all(_TEX_NUMBER_FONT.fullmatch(s.get("font") or "") for s in spans[start - 1:end])
+        and all((s.get("flags") or 0) & 1 for s in spans[start:end])
+        and not ((base.get("flags") or 0) & 1)
+    )
 
 
 def line_text(spans: list[dict], *, table: bool = False) -> str:
@@ -73,7 +88,8 @@ def line_text(spans: list[dict], *, table: bool = False) -> str:
             script = _script(spans, i)
             if script:
                 end, kind, glyphs = script
-                if kind == "^" and _SIGNED_EXPONENT.fullmatch(glyphs) and re.search(r"(?<![\w.])10$", rendered[-1]):
+                if (kind == "^" and re.search(r"(?<![\w.])10$", rendered[-1])
+                        and (_SIGNED_EXPONENT.fullmatch(glyphs) or _tex_power(spans, i, end, glyphs))):
                     rendered[-1] = rendered[-1][:-2] + "$10^{" + glyphs.replace("−", "-") + "}$"
                     i = end
                     continue

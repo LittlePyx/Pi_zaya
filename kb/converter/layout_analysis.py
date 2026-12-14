@@ -32,10 +32,13 @@ def detect_body_font_size(doc, *, page_dicts=None) -> float:
 
 
 def build_repeated_noise_texts(doc) -> set[str]:
-    """
-    Identify text that repeats on almost every page (headers/footers).
-    """
+    return scan_document_lines(doc)[0]
+
+
+def scan_document_lines(doc) -> tuple[set[str], frozenset[str]]:
+    """Collect repeated headers and exact spellings during the same bounded pre-scan."""
     line_counts: Counter[str] = Counter()
+    spellings: set[str] = set()
     total_pages = len(doc)
     sample_pages = range(total_pages)
     if total_pages > 20:
@@ -52,6 +55,7 @@ def build_repeated_noise_texts(doc) -> set[str]:
             t = _normalize_text(line).strip()
             if len(t) < 4:
                 continue
+            spellings.update(re.findall(r"(?<![\w/-])[A-Za-z]{2,}(?:-[A-Za-z]{2,})?(?![\w/-])", t))
             # Avoid aggressive filtering of short numbers (page numbers are handled by easy regex anyway)
             # but usually headers are longer.
             key = t
@@ -63,7 +67,7 @@ def build_repeated_noise_texts(doc) -> set[str]:
     # Threshold: appears on > 60% of sampled pages?
     limit = max(2, int(len(sample_pages) * 0.6))
     noise = {line for line, count in line_counts.items() if count >= limit}
-    return noise
+    return noise, frozenset(spellings)
 
 
 def _is_frontmatter_noise_line(text: str) -> bool:

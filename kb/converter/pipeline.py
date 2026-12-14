@@ -92,7 +92,7 @@ MATH_SYMBOL_TO_LATEX = {
     "\u2212": r"-",  # minus sign
 }
 from .layout_analysis import (
-    build_repeated_noise_texts,
+    scan_document_lines,
     _pick_render_scale,
     _is_frontmatter_noise_line,
     _pick_column_range,
@@ -574,7 +574,7 @@ class PDFConverter:
         print(f"Starting conversion of {selected_count} pages...", flush=True)
         
         # Pre-scan for noise
-        self.noise_texts = build_repeated_noise_texts(doc)
+        self.noise_texts, self._source_spellings = scan_document_lines(doc)
         print(f"Detected {len(self.noise_texts)} repeated lines as noise.", flush=True)
         
         # Process pages

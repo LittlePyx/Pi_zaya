@@ -23,6 +23,9 @@ def test_partition_style_comes_from_known_pdf_font_only(font, expected):
     (["Time 5", ".1", "ms per trial."], "Time 5.1ms per trial."),
     (["Width 32", "×", "24 pixels."], "Width 32×24 pixels."),
     (["Rate 0.", "75 %."], "Rate 0.75 %."),
+    (["Last 120", "k"], "Last 120k"),
+    (["12", "kg"], "12 kg"),
+    (["test32", "k"], "test32 k"),
     (["1", "2"], "1 2"),
     (["3", "−", "2"], "3 − 2"),
 ])
@@ -52,6 +55,25 @@ def test_prose_requires_a_smaller_raised_signed_exponent_not_a_baseline_minus_or
     for other in ([_span("−", 16), _span("3", 22)], [_span("3", 16, 26, 7)], [_span("-3", 16, 33, 7)]):
         assert "^" not in line_text([intro, *other])
     assert "^" not in line_text([_span("0.10", 10), *raised])
+
+
+def test_unsigned_power_requires_an_isolated_math_base_a_raised_digit_and_a_superscript_flag():
+    from kb.converter.pdf_numeric_spans import line_text
+    from kb.converter.page_line_classification import looks_like_mixed_math_prose_line
+
+    base = _span("10", 16, font="ABCDEF+CMR10")
+    power = dict(_span("6", 22, 26, 7, font="CMR7"), flags=5)
+    runs = [_span("The process ran for exactly", 10), base, power,
+            _span(" ", 28, 26, 7), _span("samples.", 34)]
+    text = line_text(runs)
+    assert text == "The process ran for exactly $10^{6}$ samples."
+    assert looks_like_mixed_math_prose_line(text)
+    for ordinary in (dict(base, text="See note 10"), dict(base, font="Times"), dict(base, flags=5)):
+        assert "^" not in line_text([ordinary, power])
+    for digit in (dict(power, flags=4), dict(power, font="Times"), dict(power, origin=(22, 30))):
+        assert "^" not in line_text([base, digit])
+    assert line_text([_span("120", 10), _span("k", 18)]) == "120 k"
+    assert line_text([_span("120", 10), _span(" k", 16)]).split() == ["120", "k"]
 
 
 def test_table_preserves_the_unit_power_column_footnote_and_subscript_as_distinct_glyphs():
