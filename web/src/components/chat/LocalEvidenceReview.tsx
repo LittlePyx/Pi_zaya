@@ -2,7 +2,8 @@ import type { MouseEvent } from 'react'
 import type { Message } from '../../api/chat'
 import type { LocalEvidenceReviewItem } from '../../api/localEvidenceTurn'
 import type { CiteDetail } from './citationState'
-import { LocalEvidenceTables, validTable } from './LocalEvidenceTables'
+import { LocalEvidenceTables } from './LocalEvidenceTables'
+import { validTable } from './localTableBinding'
 import '../../styles/localEvidenceReview.css'
 
 interface ReviewProps {

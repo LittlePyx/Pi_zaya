@@ -212,7 +212,7 @@ test('table row highlighting checks every visible cell and refuses duplicate or 
 test('only a literal row and a distinct same-source, same-page prose anchor can be linked', async ({ page }) => {
   await page.goto('/__message_list_test__')
   const result = await page.evaluate(async () => {
-    const { validTable } = await import('/src/components/chat/LocalEvidenceTables.tsx')
+    const { validTable } = await import('/src/components/chat/localTableBinding.ts')
     const table = { anchor: 'a', prose_anchor: 'b', headers: ['Unit', 'Latency (ms)'], values: ['D', '7'],
       caption: 'Table 4. Results', note: '', check_columns: false }
     const row = { anchor: 'a', pageStart: 2, pageEnd: 2, sourcePath: 'D.md', readerEvidenceQuote: '| D | 7 |' }
@@ -220,6 +220,9 @@ test('only a literal row and a distinct same-source, same-page prose anchor can 
     const targets = new Map([['a', { detail: row }], ['b', { detail: prose }]])
     const correct = validTable(table, targets)
     const changed = validTable({ ...table, values: ['D', '70'] }, targets)
+    row.readerEvidenceQuote = '| D | 7 | 99 |'
+    const merged = validTable({ ...table, values: ['D', '7 | 99'] }, targets)
+    row.readerEvidenceQuote = '| D | 7 |'
     const missing = validTable({ ...table, prose_anchor: 'x' }, targets)
     const same = validTable({ ...table, prose_anchor: 'a' }, targets)
     prose.pageEnd = 3
@@ -227,7 +230,7 @@ test('only a literal row and a distinct same-source, same-page prose anchor can 
     prose.pageEnd = 2
     prose.sourcePath = 'Elsewhere.md'
     const otherSource = validTable(table, targets)
-    return { correct, changed, missing, same, otherPage, otherSource }
+    return { correct, changed, merged, missing, same, otherPage, otherSource }
   })
-  expect(result).toEqual({ correct: true, changed: false, missing: false, same: false, otherPage: false, otherSource: false })
+  expect(result).toEqual({ correct: true, changed: false, merged: false, missing: false, same: false, otherPage: false, otherSource: false })
 })
