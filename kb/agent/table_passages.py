@@ -15,14 +15,44 @@ def _named(prompt: str, value: str) -> bool:
     ))
 
 
+def _listed_conditions(subject: str, cells: list[str], prompt: str) -> int:
+    """Recognize a complete named list, never assign one of its values to a subquestion."""
+    label = re.fullmatch(r"([\w-]+(?:\s+[\w-]+){0,7})\s+\(([^()]{3,240})\)", subject)
+    if not label or len(cells) != 2:
+        return 0
+    name, listed = label.groups()
+    if not (_named(prompt, name) or (name[-1:].isascii() and _named(prompt, name + "s"))):
+        return 0
+    conditions = [x.strip() for x in listed.split("/")]
+    values = [x.strip() for x in cells[1].split("/")]
+    if not 2 <= len(conditions) <= 6 or len(conditions) != len(values):
+        return 0
+    if not all(re.fullmatch(r"[+−-]?\d+(?:\.\d+)?(?:\s*×\s*\$10\^\{[+-]?\d{1,3}\}\$)?%?", v) for v in values):
+        return 0
+    names, symbols = [], set()
+    for index, condition in enumerate(conditions, 1):
+        # An optional printed index (e.g. p_1, p_2) must agree with the
+        # position. Leave ranges, unmatched fields and mixed symbols alone.
+        marker = re.search(r"\s+([A-Za-zα-ω])\s*\$\{\}_\{(\d+)\}\$$", condition)
+        if marker and marker[2] != str(index):
+            return 0
+        symbols.add(marker[1] if marker else "")
+        term = condition[:marker.start()] if marker else condition
+        if (not re.fullmatch(r"[\w-]+(?:\s+[\w-]+){0,6}", term) or not _named(prompt, term)
+                or any(_named(other, term) or _named(term, other) for other in [name, *names])):
+            return 0
+        names.append(term)
+    return len(names) if len(symbols) == 1 else 0
+
+
 def _rank_row(row: TableRow, meta: dict, prompt: str, keywords: set[str]) -> tuple[int, int]:
     names = meta["table_row_label"].split(" / ")
     subject = re.sub(r"\s*\[\d+(?:[ ,–-]+\d+)*\]$", "", names[0]).strip()
+    cells = _split_markdown_row(row.row)
     if not _named(prompt, subject):
-        return 0, 0
+        return 0, _listed_conditions(subject, cells, prompt) if len(names) == 1 else 0
     # Discriminate rows that share the same model but report different settings.
     named = 1 + sum(_named(prompt, name) for name in names[1:])
-    cells = _split_markdown_row(row.row)
     overlap = keywords.intersection(_words(" ".join(cells[:len(names)]))) - {"training", "data", "model"}
     return named, len(overlap)
 
@@ -73,7 +103,7 @@ def bind_table_passages(query: str, hits: list[dict]) -> list[dict]:
             continue
         best = max(rank for rank, _, _ in candidates)
         leaders = [(row, h) for rank, row, h in candidates if rank == best]
-        if len(leaders) > 2:
+        if len(leaders) > 2 or (not best[0] and len(candidates) > 1):
             continue
         # Keep the structured occurrence ID, original score and block. Replace
         # its generated search text with the literal same-page source snapshot.

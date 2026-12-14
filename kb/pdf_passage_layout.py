@@ -17,6 +17,38 @@ class TooManyLayoutMatches(ValueError):
     """A highly repetitive page cannot establish a unique converted passage."""
 
 
+def _cell(value: str) -> str:
+    # Markdown postprocessing can add a space before a standalone script.
+    # Preserve every letter, delimiter, operator and script direction.
+    return re.sub(r"\s+(?=\$\{\}[_^]\{[+−\w-]{1,6}\}\$)", "", " ".join(value.split()))
+
+
+class TableLayout:
+    """Re-create only full cells, using the converter's physical script rules."""
+
+    def __init__(self) -> None:
+        self.lines: list[tuple[str, int, int]] = []
+
+    def record(self, spans: list[dict], values: list[str], start: int) -> None:
+        from .converter.pdf_numeric_spans import line_text
+
+        runs = [dict(s, text=v) for s, v in zip(spans, values)]
+        value = _cell(line_text(runs, table=True))
+        self.lines.append((value, start, start + sum(map(len, values))))
+
+    def ranges(self, text: str, cells: list[str]) -> Iterator[list[tuple[int, int]]]:
+        expected = [_cell(c) for c in cells]
+        for i, (value, _, _) in enumerate(self.lines):
+            if value != expected[0]:
+                continue
+            row = self.lines[i:i + len(cells)]
+            if [s for s, _, _ in row] != expected:
+                continue
+            if any(text[a[2]:b[1]].strip() for a, b in zip(row, row[1:])):
+                continue
+            yield [(a, b) for _, a, b in row]
+
+
 def _flatten_powers(quote: str) -> tuple[str, dict[int, str]]:
     wanted: dict[int, str] = {}
     removed = 0

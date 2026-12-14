@@ -162,3 +162,47 @@ def test_a_prose_mention_on_a_previous_page_cannot_steal_the_authored_table_capt
     rows = chunk_markdown(before + PAPER, "Detector.md")
     item = next(r["meta"] for r in rows if r["meta"].get("structured_kind") == "table_row")
     assert item["table_caption"] == "Table 2: Detector measurements." and item["table_number"] == 2
+
+
+_PAIR_QUERY = "Which response times does Table 2 list for indoor and outdoor? What does the text say?"
+_PAIR_NAME = "Response time (indoor t ${}_{1}$/outdoor t ${}_{2}$)"
+_PAIR_VALUE = "3 × $10^{-4}$/2.5 × $10^{-6}$"
+_PAIR_GRID = """<!-- kb_page: 3 -->
+
+## Timing
+
+The two settings are described in Table 2.
+
+Table 2: Timing results.
+
+| Parameter | Value |
+| --- | --- |
+| Gain | 18 |
+| %s | %s |
+| Delay | 45 |
+""" % (_PAIR_NAME, _PAIR_VALUE)
+
+
+def test_all_named_conditions_open_one_literal_row_in_original_order():
+    for query in (_PAIR_QUERY, _PAIR_QUERY.replace("indoor and outdoor", "outdoor and indoor")):
+        rows = _rows(_PAIR_GRID, query)
+        meta, answer = _reopen(rows, query)
+        table, = meta["local_evidence_tables"]
+        assert table["values"] == [_PAIR_NAME, _PAIR_VALUE] and table["prose_anchor"]
+        assert f"| {_PAIR_NAME} | {_PAIR_VALUE} |" in answer
+
+
+@pytest.mark.parametrize(("edited", "q"), [
+    (_PAIR_GRID, _PAIR_QUERY.replace(" and outdoor", "")),
+    (_PAIR_GRID, _PAIR_QUERY.replace("response times", "recovery time")),
+    (_PAIR_GRID, _PAIR_QUERY.replace("indoor", "non-indoor")),
+    (_PAIR_GRID.replace("outdoor", "indoor"), _PAIR_QUERY),
+    (_PAIR_GRID.replace("t ${}_{1}$", "t ${}_{2}$"), _PAIR_QUERY),
+    (_PAIR_GRID.replace("t ${}_{2}$", "b ${}_{2}$"), _PAIR_QUERY),
+    (_PAIR_GRID.replace(_PAIR_VALUE, "1/2/3"), _PAIR_QUERY),
+    (_PAIR_GRID.replace(_PAIR_VALUE, "1/unknown"), _PAIR_QUERY),
+    (_PAIR_GRID.replace("| Delay | 45 |", "| Response time (indoor/outdoor) | 5/6 |"), _PAIR_QUERY),
+])
+def test_missing_or_ambiguous_qualifiers_cannot_assign_a_list_of_values(edited, q):
+    chunks = chunk_markdown(edited, "trial.md")
+    assert not any(h["meta"].get("local_table_row") for h in bind_table_passages(q, chunks))

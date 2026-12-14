@@ -3,9 +3,10 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from itertools import chain
 from typing import Any
 
-from .pdf_passage_layout import PassageLayout, TooManyLayoutMatches
+from .pdf_passage_layout import PassageLayout, TableLayout, TooManyLayoutMatches
 
 # A soft wrap inside a word may disappear during conversion. Never join
 # numbers, separate blocks (two newlines), or a dash inside an equation.
@@ -24,7 +25,7 @@ def _fold(char: str) -> str:
     return unicodedata.normalize("NFKC", char)
 
 
-def _page_text(page: Any, layout: PassageLayout | None = None) -> tuple[str, list]:
+def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> tuple[str, list]:
     import fitz
 
     data = page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
@@ -159,7 +160,9 @@ def is_table_row(quote: str) -> bool:
     return quote.startswith("|") and quote.endswith("|") and quote.count("|") >= 3 and "\n" not in quote
 
 
-def _table_geometry(page: Any, text: str, glyphs: list, phrase: str) -> tuple[str, list[dict[str, float]]]:
+def _table_geometry(
+    page: Any, text: str, glyphs: list, phrase: str, layout: TableLayout | None = None,
+) -> tuple[str, list[dict[str, float]]]:
     """A Markdown pipe is a cell boundary. Require separate cells on one physical row."""
     cells = [s.strip() for s in phrase[1:-1].split("|")]
     if not all(cells) or len(cells) > 32 or r"\|" in phrase:
@@ -167,14 +170,15 @@ def _table_geometry(page: Any, text: str, glyphs: list, phrase: str) -> tuple[st
     pattern = re.compile(r"(?=(" + r"\s+".join(
         "(" + r"\s+".join(map(re.escape, cell.split())) + ")" for cell in cells
     ) + r"))")
-    found = []
-    for match in pattern.finditer(text):
-        start, end = match.span(1)
+    literal = ([match.span(2 + i) for i in range(len(cells))] for match in pattern.finditer(text))
+    converted = layout.ranges(text, cells) if layout else ()
+    found = None
+    for spans in chain(literal, converted):
+        start, end = spans[0][0], spans[-1][1]
         if _fragment(text, start, end):
             continue
         rects = []
-        for i in range(len(cells)):
-            a, b = match.span(2 + i)
+        for a, b in spans:
             group = [g for g, c in zip(glyphs[a:b], text[a:b]) if g and not c.isspace()]
             if not group or any(g[1] or g[0] != group[0][0] for g in group):
                 break
@@ -187,10 +191,14 @@ def _table_geometry(page: Any, text: str, glyphs: list, phrase: str) -> tuple[st
             rects.append((right, center))
         if len(rects) != len(cells):
             continue
-        if found:
+        if found is not None and found != (start, end):
             return "ambiguous", []
-        found = _line_boxes(page, glyphs[start:end], text[start:end])
-    return ("passage" if found else "none"), found
+        found = (start, end)
+    if found is None:
+        return "none", []
+    start, end = found
+    boxes = _line_boxes(page, glyphs[start:end], text[start:end])
+    return ("passage" if boxes else "none"), boxes
 
 
 def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]]:
@@ -198,10 +206,12 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
     if not quote.strip() or len(quote) > 1600:
         return "none", []
     phrase = "".join(_fold(c) for c in quote)
-    layout = None if is_table_row(phrase.strip()) else PassageLayout()
+    if is_table_row(phrase.strip()):
+        table = TableLayout() if "$" in phrase else None
+        text, glyphs = _page_text(page, table)
+        return _table_geometry(page, text, glyphs, phrase.strip(), table)
+    layout = PassageLayout()
     text, glyphs = _page_text(page, layout)
-    if layout is None:
-        return _table_geometry(page, text, glyphs, phrase.strip())
     found = None
     try:
         for start, end in _occurrences(text, phrase, layout):

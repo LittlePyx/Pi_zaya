@@ -96,3 +96,25 @@ def test_repetitive_compact_text_never_guesses_one_location(monkeypatch):
     with doc:
         monkeypatch.setattr(pdf_passage_layout, "_MAX_COMPARISONS", 60)
         assert passage_geometry(page, "a" * 16 + " a") == ("ambiguous", [])
+
+
+def test_table_requires_the_printed_baseline_in_each_script_and_exponent(monkeypatch):
+    doc, page, lines = _page_with_runs(monkeypatch, [["Trial t", "1"], ["3 x 10", "-4"]])
+    with doc:
+        # Place the second cell to the right on the first row.
+        for span in lines[1]["spans"]:
+            x, y = span["origin"]
+            span["origin"] = (x + 140, y - 20)
+            for item in [span, *span["chars"]]:
+                x0, y0, x1, y1 = item["bbox"]
+                item["bbox"] = (x0 + 140, y0 - 20, x1 + 140, y1 - 20)
+        query = "| Trial t ${}_{1}$ | 3 x $10^{-4}$ |"
+        assert passage_geometry(page, query) == ("none", [])
+        for index, offset in [(0, 3), (1, -4)]:
+            span = lines[index]["spans"][1]
+            x, y = span["origin"]
+            span.update(origin=(x, y + offset), size=7)
+        kind, boxes = passage_geometry(page, query)
+        assert kind == "passage" and len(boxes) == 2
+        for broken in (query.replace("_", "^"), query.replace("-4", "4"), query.replace("_{1}", "_{2}")):
+            assert passage_geometry(page, broken) == ("none", [])
