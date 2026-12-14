@@ -1,0 +1,152 @@
+from __future__ import annotations
+
+from copy import deepcopy
+
+import pytest
+
+from api.local_evidence_render import build_local_evidence_system_a_plan, render_local_excerpts
+from kb.agent.local_passage import prepare_local_passages
+from kb.agent.table_passages import bind_table_passages
+from kb.agent.tools import _fallback_grounded_answer
+from kb.chunking import chunk_markdown
+from kb.evidence_tables import joint_table_request
+from kb.multi_evidence_retrieval import search_hits_with_fallback
+from kb.retriever import BM25Retriever
+
+QUESTION = "What latency does Table 2 report for Delta? What does the text say?"
+PROSE = "As shown in Table 2, Delta has lower latency at the same power level."
+PAPER = """<!-- kb_page: 3 -->
+
+# Results
+
+The authors measured the latency under various operating conditions.
+
+Table 2: Detector measurements.
+
+| Sensor | Latency (ms) | Frequency (Hz) |
+|:---|---:|---:|
+| Delta | 3.1 | 120 |
+| Gamma | 7.3 | 65 |
+
+Note: All times include preprocessing.
+
+""" + PROSE
+
+
+def _rows(md=PAPER, q=QUESTION):
+    chunks = chunk_markdown(md, "Detector.md")
+    for i, c in enumerate(chunks):
+        c["id"] = f"Detector:{i}"
+    original = deepcopy(chunks)
+    hits = search_hits_with_fallback(q, BM25Retriever(chunks), 6, None, allow_translate=False, allow_expand=False)[0]
+    bound = bind_table_passages(q, hits)
+    assert chunks == original
+    assert {r["id"] for r in bound} <= {r["id"] for r in chunks}
+    return prepare_local_passages(bound[:6], q, [], [])
+
+
+def _reopen(rows, q=QUESTION, *, corrupt=None):
+    hits, plan, paths = build_local_evidence_system_a_plan(rows)
+    refs = {"hits": hits, "prompt": q}
+    record = {"role": "assistant", "id": 7, "content": _fallback_grounded_answer(q, rows), "meta": {
+        "local_evidence_only": True, "refs_user_msg_id": 6, "local_evidence_tables": ["untrusted"],
+        "canonical_hit_paths": paths, "answer_quality": {"minimum_ok": True, "has_hits": True, "citation_plan": plan},
+    }}
+    if corrupt:
+        corrupt(record, hits)
+    render_local_excerpts(record, refs, 7, 6, "en", {"id": 6, "role": "user", "content": q})
+    return record["meta"], record["content"]
+
+
+@pytest.mark.parametrize("question", [QUESTION, "请核对表 2 中 Delta 的延迟和正文说明。"])
+def test_table_and_text_are_independent_original_occurrences(question):
+    rows = _rows(q=question)
+    meta, answer = _reopen(rows, question)
+    assert len(rows) == 2
+    assert "| Delta | 3.1 | 120 |" in answer and "7.3" not in answer and "Latency =" not in answer
+    first, second = meta["paper_guide_contracts"]["render_packet"]["cite_details"]
+    assert first["reader_evidence_quote"] == "| Delta | 3.1 | 120 |"
+    assert second["reader_evidence_quote"] == PROSE
+    assert first["num"] == second["num"] and first["anchor"] != second["anchor"]
+    table, = meta["local_evidence_tables"]
+    assert table == {
+        "anchor": first["anchor"], "prose_anchor": second["anchor"], "caption": "Table 2: Detector measurements.",
+        "headers": ["Sensor", "Latency (ms)", "Frequency (Hz)"], "values": ["Delta", "3.1", "120"],
+        "check_columns": False, "note": "Note: All times include preprocessing.",
+    }
+
+
+@pytest.mark.parametrize("change", ["source", "page", "caption", "hidden", "number", "note", "multiple"])
+def test_same_number_does_not_authorize_cross_document_or_unverified_prose(change):
+    passage = {
+        "caption": "Table 2: A reference to the measurements.",
+        "note": "Note: For all measurements in Table 2 the same power is used.",
+        "number": PROSE.replace("Table 2", "Table 20"),
+        "multiple": PROSE.replace("Table 2", "Table 2 and 4"),
+    }.get(change, PROSE)
+    chunks = chunk_markdown(PAPER.replace(PROSE, ""), "Detector.md")
+    row = {"text": passage, "meta": {"source_path": "Detector.md", "page_start": 3, "page_end": 3}}
+    if change == "source":
+        row["meta"]["source_path"] = "supplement/Detector.md"
+    if change == "page":
+        row["meta"].update(page_start=4, page_end=4)
+    if change == "hidden":
+        row["meta"]["evidence_ready"] = False
+    bound = bind_table_passages(QUESTION, [*chunks, row])
+    assert not any(h["meta"].get("local_table_prose") for h in bound)
+    meta, _ = _reopen(bound)
+    assert not meta["local_evidence_tables"][0]["prose_anchor"]
+
+
+def test_replay_rejects_altered_headers_notes_numbers_and_hidden_bullets():
+    rows = _rows()
+    for old, new in [("Latency (ms)", "Latency (s)"), ("include", "exclude"), ("3.1", "5.2")]:
+        def corrupt(record, hits):
+            hits[0]["text"] = hits[0]["text"].replace(old, new)
+        meta, _ = _reopen(deepcopy(rows), corrupt=corrupt)
+        assert "local_evidence_tables" not in meta
+
+    def corrupt_text(record, hits):
+        record["content"] = record["content"].replace("lower latency", "higher latency")
+
+    meta, _ = _reopen(rows, corrupt=corrupt_text)
+    assert not meta["local_evidence_tables"][0]["prose_anchor"]
+
+
+def test_ambiguous_or_missing_raw_cells_never_turn_metric_summaries_into_rows():
+    chunks = chunk_markdown(PAPER, "Detector.md")
+    structured = [c for c in chunks if c["meta"].get("structured_kind")]
+    assert not bind_table_passages(QUESTION, structured)
+    for text in [PAPER.replace("| 3.1 |", "|"), PAPER.replace("3.1", "3<br>1"), PAPER.replace("Table 2:", "Table S2:")]:
+        raw = {"text": text, "meta": {"source_path": "Detector.md", "page_start": 3, "page_end": 3}}
+        assert bind_table_passages(QUESTION, [*structured, raw]) == [raw]
+    assert not joint_table_request("What is in Table 2 and Table 3 according to the text?")
+    assert bind_table_passages("Compare the values in Table 2.", chunks) is chunks
+    near = chunk_markdown(PAPER.replace("Delta", "XR-750"), "Detector.md")
+    for query in [QUESTION.replace("Delta", "XR-75"), QUESTION.replace("Table 2", "Table S2")]:
+        assert not any(r["meta"].get("local_table_row") for r in bind_table_passages(query, near))
+
+
+def test_merged_column_warning_keeps_the_entire_literal_cell():
+    rows = _rows(PAPER.replace("3.1", "3.1 4.2"))
+    meta, _ = _reopen(rows)
+    table, = meta["local_evidence_tables"]
+    assert table["check_columns"] and table["values"][1] == "3.1 4.2"
+
+
+def test_qualifying_field_disambiguates_two_measurements_for_the_same_row_name():
+    paper = PAPER.replace("Sensor | Latency", "Sensor | Training | Latency").replace(
+        "|:---|", "|:---|:---|").replace("| Delta |", "| Delta | supervised |").replace("| Gamma |", "| Delta | unsupervised |")
+    q = QUESTION.replace("Delta?", "Delta with unsupervised training?")
+    meta, answer = _reopen(_rows(paper, q), q)
+    table, = meta["local_evidence_tables"]
+    assert table["values"] == ["Delta", "unsupervised", "7.3", "65"]
+    assert "3.1" not in answer
+
+
+def test_a_prose_mention_on_a_previous_page_cannot_steal_the_authored_table_caption():
+    before = "<!-- kb_page: 1 -->\n\nTable 1 summarizes an older comparison.\n\n"
+    before += "\n\n".join(f"Prior observation {n}." for n in range(4)) + "\n\n"
+    rows = chunk_markdown(before + PAPER, "Detector.md")
+    item = next(r["meta"] for r in rows if r["meta"].get("structured_kind") == "table_row")
+    assert item["table_caption"] == "Table 2: Detector measurements." and item["table_number"] == 2

@@ -23,7 +23,7 @@ from kb.figure_subpanels_and_visual_tags import (
 )
 from kb.library_figure_runtime import _collect_doc_figure_assets, _figure_display_label
 from kb.llm import DeepSeekChat
-from kb.pdf_passage_geometry import passage_geometry
+from kb.pdf_passage_geometry import is_table_row, passage_geometry
 from kb.paper_guide_structured_index_runtime import (
     extract_figure_scope_from_text,
     figure_key_for_scope,
@@ -810,6 +810,9 @@ def _page_highlight(pdf_page: Any, highlight_text: str) -> tuple[str, list[dict[
         # Some pages do not expose individual glyphs. Keep the older locator
         # available for structured labels and converted Markdown.
         pass
+    if is_table_row(raw):
+        # A shared label or neighboring number is not evidence for a missing row.
+        return "none", []
     boxes = _partial_highlight_boxes(pdf_page, raw)
     return ("partial" if boxes else "none"), boxes
 

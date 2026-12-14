@@ -1,0 +1,107 @@
+"""Reproduce one public, duplicate-label table lookup and both real reader journeys.
+
+Use the frozen PDF text layer, replacing the flattened grid on page 10 with
+the local layout extractor's Markdown. No hand-edited cells or answer strings
+are added to the index. This is not a whole-converter quality measurement.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import shutil
+import sys
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.research_qa import audit_default_local_turns as offline
+
+
+def _fixture(pdf: Path) -> str:
+    import fitz
+
+    from kb.converter.tables import _extract_tables_by_layout
+    from tools.research_qa import audit_multi_evidence as qa
+
+    pages = qa._pages(pdf, offline._fixture("reading")[0]["sources"]["1706.03762"])
+    with fitz.open(pdf) as doc:
+        (_, grid), = _extract_tables_by_layout(doc[9], pdf_path=pdf, page_index=9, use_pdfplumber_fallback=True)
+    blocks = pages[9].split("\n\n")
+    # Confirm the converter preserved all cell text in PDF reading order.
+    flat = " ".join(v.strip() for i, line in enumerate(grid.splitlines()) if i != 1
+                    for v in line.strip().strip("|").split("|"))
+    if " ".join(flat.split()) != blocks[1]:
+        raise ValueError("Extracted cells differ from the page text")
+    blocks[1] = grid.strip()
+    pages[9] = "\n\n".join(blocks)
+    return "\n\n".join(f"<!-- kb_page: {i} -->\n\n{text}" for i, text in enumerate(pages, 1))
+
+
+def _audit(root: Path, source: Path) -> dict:
+    from fastapi.testclient import TestClient
+
+    from api.main import app
+    from api.routers import chat as router
+    from kb.chunking import chunk_markdown
+    from kb.store import save_docs_index, write_doc_chunks
+    from tools.research_qa.local_reader_audit import reader_session
+
+    db, md, pdf = root / "db", root / "markdown" / "1706.03762.md", root / "pdfs" / "1706.03762.pdf"
+    if router.get_settings().db_dir != db or router.get_settings().chat_db_path != root / "chat.sqlite3":
+        raise ValueError("Expected the temporary profile")
+    for folder in (db, md.parent, pdf.parent):
+        folder.mkdir(exist_ok=True)
+    content = _fixture(source)
+    md.write_text(content, encoding="utf-8")
+    shutil.copyfile(source, pdf)
+    rows = chunk_markdown(content, str(md))
+    for i, row in enumerate(rows):
+        row["id"] = row["meta"]["chunk_id"] = f"paper:{i}"
+    write_doc_chunks(db, "paper", rows)
+    save_docs_index(db, {"paper": {"path": str(md), "num_chunks": len(rows), "index_status": "ready"}})
+    prompt = ("What WSJ 23 F1 does Table 4 give for Transformer (4 layers) in semi-supervised training? "
+              "What does the text say?")
+    client = TestClient(app)
+    try:
+        conv, _, hits = offline._ask(client, router, "table", {
+            "prompt": prompt, "query_scope": "current_paper", "source_lock_path": str(md),
+        }, {str(md)}, 6)
+        url = f"/api/conversations/{conv}/messages_page"
+        reply = client.get(url, params={"limit": 1, "render_packet_only": 1}).json()["messages"][-1]
+        table, = reply["meta"]["local_evidence_tables"]
+        if (table["headers"] != ["Parser", "Training", "WSJ 23 F1"]
+                or table["values"] != ["Transformer (4 layers)", "semi-supervised", "92.7"]
+                or not table["prose_anchor"] or table["check_columns"]):
+            raise ValueError("The condition, table or prose binding changed")
+        packet = reply["meta"]["paper_guide_contracts"]["render_packet"]
+        by_id = {c["anchor"]: c for c in packet["cite_details"]}
+        if (by_id[table["anchor"]]["page_start"] != 10 or by_id[table["prose_anchor"]]["page_start"] != 10
+                or "with the exception of" not in by_id[table["prose_anchor"]]["reader_evidence_quote"]):
+            raise ValueError("Wrong physical page or missing qualification")
+        with reader_session(root) as reader:
+            return reader(conv, hits, table=True)
+    finally:
+        client.close()
+        router.get_chat_store.cache_clear()
+        router.get_settings.cache_clear()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("pdf", type=Path, help="Frozen 1706.03762.pdf from the reading collection")
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="pi-zaya-table-") as name:
+        root = Path(name).resolve()
+        with patch.dict(os.environ, offline._environment(root), clear=True), offline._local_network():
+            with patch("dotenv.load_dotenv", return_value=False):
+                result = _audit(root, args.pdf.resolve(strict=True))
+    print(json.dumps(result))
+
+
+if __name__ == "__main__":
+    main()

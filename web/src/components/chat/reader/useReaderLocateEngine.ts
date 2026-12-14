@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
-import { findPagePassage, markPagePassage } from './readerPagePassage'
+import { findPagePassage, findTablePassage, isTableRowQuote, markPagePassage } from './readerPagePassage'
 import { readerScrollPage, readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
@@ -81,6 +81,10 @@ interface UseReaderLocateEngineArgs {
 }
 
 function highlightReaderQueries(root: HTMLElement, block: HTMLElement, queries: string[], adjacent = true): HTMLElement | null {
+  if (isTableRowQuote(queries[0] || '')) {
+    const row = findTablePassage(block.closest('table') || block, queries[0])
+    return row ? markPagePassage(row) : null
+  }
   for (const [index, query] of queries.entries()) {
     const hit = highlightExactTextInContainer(block, query)
     if (hit) return hit
@@ -779,7 +783,7 @@ export function useReaderLocateEngine({
         }
       } else if (anchorKindForLocate !== 'figure' && anchorKindForLocate !== 'equation' && highlightQueries.length > 0) {
         exactHit = pageHit ? markPagePassage(pageHit) : highlightReaderQueries(root, focusedBlock, highlightQueries)
-        if (!exactHit && strictLocate && lockPrimaryToDirectIdentity) {
+        if (!exactHit && strictLocate && lockPrimaryToDirectIdentity && !isTableRowQuote(highlightSeed)) {
           for (const candidate of readableBlocks(root)) {
             if (candidate === focusedBlock) continue
             const hit = highlightReaderQueries(root, candidate, highlightQueries, false)
@@ -789,7 +793,7 @@ export function useReaderLocateEngine({
             break
           }
         }
-        if (!exactHit && strictLocate && !lockPrimaryToDirectIdentity) {
+        if (!exactHit && strictLocate && !lockPrimaryToDirectIdentity && !isTableRowQuote(highlightSeed)) {
           const maxDistance = anchorKindForLocate === 'equation' ? 1 : 2
           for (const neighbor of nearbyReadableBlocks(root, focusedBlock, maxDistance)) {
             const hit = highlightReaderQueries(root, neighbor, highlightQueries, false)

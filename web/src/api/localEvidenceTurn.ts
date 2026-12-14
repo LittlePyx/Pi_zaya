@@ -4,13 +4,24 @@ import type { AgentSourceSummary, AgentTrace, QueryScope } from './chat'
 export interface LocalEvidenceReviewItem {
   question: string
   status: 'matched' | 'partial' | 'missing'
-  reason: '' | 'terms' | 'condition' | 'subject' | 'qualification' | 'value' | 'unit' | 'absent'
+  reason: '' | 'terms' | 'condition' | 'subject' | 'qualification' | 'value' | 'unit' | 'absent' | 'table' | 'prose'
   anchors: string[]
+}
+
+export interface LocalEvidenceTable {
+  anchor: string
+  prose_anchor: string
+  caption: string
+  headers: string[]
+  values: string[]
+  note: string
+  check_columns: boolean
 }
 
 export interface LocalEvidenceMeta {
   local_evidence_only?: boolean
   local_evidence_review?: LocalEvidenceReviewItem[]
+  local_evidence_tables?: LocalEvidenceTable[]
 }
 
 export interface LocalEvidenceTurnRequest {

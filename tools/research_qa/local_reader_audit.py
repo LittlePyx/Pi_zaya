@@ -43,19 +43,19 @@ def reader_session(work: Path):
                 raise RuntimeError("Local reader server did not stop")
 
 
-def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int) -> dict:
+def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int, table: bool = False) -> dict:
     from kb.evidence_precision import cited_passage
     from tools.research_qa.audit_pdf_glyphs import check_centers
 
     run = subprocess.run(
         ["node", str(script)], cwd=work, check=True, timeout=210,
-        input=json.dumps({"port": port, "conv": conv}),
+        input=json.dumps({"port": port, "conv": conv, "table": table}),
         text=True, encoding="utf-8", stdout=subprocess.PIPE,
     )
     result = json.loads(run.stdout)
     pages = result["pages"]
-    if len({p["rank"] for p in pages}) != len(pages) or len(pages) != 4:
-        raise ValueError("Reader must show four distinct candidates")
+    if len({p["rank"] for p in pages}) != len(pages) or len(pages) != (2 if table else 4):
+        raise ValueError("Reader must show all requested distinct candidates")
     for entry in pages:
         rank = entry["rank"]
         if not 1 <= rank <= len(hits):

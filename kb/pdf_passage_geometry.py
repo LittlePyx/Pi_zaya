@@ -130,12 +130,52 @@ def _line_boxes(page: Any, glyphs: list, text: str) -> list[dict[str, float]]:
     return boxes
 
 
+def is_table_row(quote: str) -> bool:
+    return quote.startswith("|") and quote.endswith("|") and quote.count("|") >= 3 and "\n" not in quote
+
+
+def _table_geometry(page: Any, text: str, glyphs: list, phrase: str) -> tuple[str, list[dict[str, float]]]:
+    """A Markdown pipe is a cell boundary. Require separate cells on one physical row."""
+    cells = [s.strip() for s in phrase[1:-1].split("|")]
+    if not all(cells) or len(cells) > 32 or r"\|" in phrase:
+        return "none", []
+    pattern = re.compile(r"(?=(" + r"\s+".join(
+        "(" + r"\s+".join(map(re.escape, cell.split())) + ")" for cell in cells
+    ) + r"))")
+    found = []
+    for match in pattern.finditer(text):
+        start, end = match.span(1)
+        if _fragment(text, start, end):
+            continue
+        rects = []
+        for i in range(len(cells)):
+            a, b = match.span(2 + i)
+            group = [g for g, c in zip(glyphs[a:b], text[a:b]) if g and not c.isspace()]
+            if not group or any(g[1] or g[0] != group[0][0] for g in group):
+                break
+            bounds = [g[2] for g in group]
+            left, top = min(r[0] for r in bounds), min(r[1] for r in bounds)
+            right, bottom = max(r[2] for r in bounds), max(r[3] for r in bounds)
+            height, center = bottom - top, (top + bottom) / 2
+            if rects and (left - rects[-1][0] < height * 0.45 or abs(center - rects[0][1]) > height * 0.35):
+                break
+            rects.append((right, center))
+        if len(rects) != len(cells):
+            continue
+        if found:
+            return "ambiguous", []
+        found = _line_boxes(page, glyphs[start:end], text[start:end])
+    return ("passage" if found else "none"), found
+
+
 def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]]:
     """Distinguish repetition from a miss before any approximate locator runs."""
     if not quote.strip() or len(quote) > 1600:
         return "none", []
     text, glyphs = _page_text(page)
     phrase = "".join(_fold(c) for c in quote)
+    if is_table_row(phrase.strip()):
+        return _table_geometry(page, text, glyphs, phrase.strip())
     found = None
     for start, end in _occurrences(text, phrase):
         if found is not None and found != (start, end):

@@ -68,7 +68,47 @@
   border-color: currentColor;
 }
 
-.kb-local-review :is(summary, button):focus-visible {
+.kb-local-review :is(summary, button, [tabindex]):focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+.kb-local-table {
+  margin-block-end: 12px;
+}
+
+.kb-local-table-scroll {
+  overflow-x: auto;
+  margin-block-end: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.kb-local-table table {
+  min-width: 100%;
+  border-collapse: collapse;
+  font-variant-numeric: tabular-nums;
+}
+
+.kb-local-table caption {
+  text-align: start;
+  caption-side: top;
+  color: var(--text-main);
+  padding: 8px 10px;
+}
+
+.kb-local-table :is(td, th) {
+  border-block-start: 1px solid var(--border);
+  padding: 6px 10px;
+  min-width: 6ch;
+  max-width: 32ch;
+  text-align: start;
+}
+
+.kb-local-table th {
+  font-weight: 600;
+}
+
+.kb-local-table thead {
+  background: var(--refs-accent-soft);
 }

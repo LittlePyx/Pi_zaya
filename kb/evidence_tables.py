@@ -1,0 +1,142 @@
+"""Conservative source checks for joint table and prose lookups in a local answer."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from kb.excerpt_boundaries import MAX_PREVIEW, SENTENCE_SPLIT, single_page
+from kb.retrieval_source_scope import source_path_key
+from kb.source_filters import is_temporary_source_path
+from kb.table_index import _is_separator_row, _split_markdown_row
+
+_TABLE = re.compile(r"(?<![A-Za-z])(?:table|tab\.?)\s*(S?\d{1,3})(?![A-Za-z0-9]|\.\d)"
+                    r"|表\s*(S?\d{1,3})(?![A-Za-z0-9]|\.\d)", re.I)
+_CAPTION = re.compile(r"^\s*(?:\*{1,2})?(?:table|tab\.?|表)\s*S?\d{1,3}\s*(?:[.:：。]|[-–—])", re.I)
+_JOINT = re.compile(r"正文|文中|表注|原文|说明|解释|解读|核对|对照|讨论|"
+                    r"\b(?:text|prose|explain\w*|explanation\w*|discuss\w*|caption|footnotes?|notes?|interpret\w*)\b", re.I)
+_NOTE = re.compile(r"^(?:\*{0,2})(?:notes?\b|footnote\b|表注|注)[\s.:：]|^[†‡*]\s+", re.I)
+_COLLAPSED = re.compile(r"\d(?:[.%])?\s+[-+−]?\d")
+_NUMBER = re.compile(r"(?<![A-Za-z])[-+−]?\d+(?:[.,]\d+)*%?")
+
+
+def _labels(text: str) -> set[str]:
+    return {(m[1] or m[2]).upper() for m in _TABLE.finditer(text)}
+
+
+def joint_table_request(query: str) -> str:
+    prompt = re.split(r"(?im)^QUERY SCOPE:", query[:1600], maxsplit=1)[0]
+    labels = _labels(prompt)
+    return next(iter(labels)) if len(labels) == 1 and _JOINT.search(prompt) else ""
+
+
+def page_key(hit: dict) -> tuple[str, str] | None:
+    meta = hit.get("meta") or {}
+    source = source_path_key(meta.get("source_path"))
+    if (not source or is_temporary_source_path(source) or meta.get("evidence_ready") is False
+            or not single_page(meta)):
+        return None
+    return source, str(meta["page_start"])
+
+
+@dataclass(frozen=True)
+class TableRow:
+    label: str
+    caption: str
+    header: str
+    row: str
+    index: int
+    note: str
+
+    def display(self) -> dict:
+        headers = _split_markdown_row(self.header)
+        values = _split_markdown_row(self.row)
+        return {
+            "caption": self.caption, "headers": headers, "values": values, "note": self.note,
+            "check_columns": (len(set(headers)) < len(headers) or not all(headers)
+                              or any(_COLLAPSED.search(v) for v in values[1:])),
+        }
+
+    def matches(self, meta: dict) -> bool:
+        values = _split_markdown_row(self.row)
+        # A structured row can have several subject fields. Never fill in a
+        # missing cell from another row, or infer order from metric summaries.
+        names = str(meta.get("table_row_label") or "").split(" / ")
+        return (
+            meta.get("structured_kind") == "table_row" and bool(meta.get("table_block_id"))
+            and str(meta.get("table_number")) == self.label.lstrip("S")
+            and meta.get("table_row_index") == self.index and meta.get("table_caption") == self.caption
+            and meta.get("table_headers") == _split_markdown_row(self.header)
+            and all(names) and len(names) < len(values) and names == values[:len(names)]
+        )
+
+
+def table_rows(text: str, label: str) -> list[TableRow]:
+    """Require an adjacent numbered caption and a rectangular, literal Markdown block."""
+    if not label or "|" not in text or len(text) > 32_000:
+        return []
+    lines = [s.strip() for s in text.splitlines() if s.strip()]
+    found = []
+    for i, header in enumerate(lines[:-2]):
+        if not header.startswith("|") or not header.endswith("|"):
+            continue
+        count = len(_split_markdown_row(header))
+        if not 2 <= count <= 32 or len(header) > 640:
+            continue
+        divider = _split_markdown_row(lines[i + 1])
+        if len(divider) != count or not _is_separator_row(divider):
+            continue
+        end = i + 2
+        while end < len(lines) and lines[end].startswith("|") and lines[end].endswith("|"):
+            end += 1
+        captions = [j for j in (i - 1, end) if 0 <= j < len(lines) and _CAPTION.match(lines[j])]
+        if len(captions) != 1 or _labels(lines[captions[0]]) != {label}:
+            continue
+        caption = lines[captions[0]]
+        rows = lines[i + 2:end]
+        if found or len(caption) > 420 or not rows or any(
+            len(_split_markdown_row(r)) != count or re.search(r"<br\b|<!--|<table\b", r, re.I) for r in rows
+        ):
+            return []
+        after = end + int(captions[0] == end)
+        note = lines[after] if after < len(lines) and _NOTE.match(lines[after]) else ""
+        if len(note) > 420 or _labels(note) - {label}:
+            note = ""
+        found = [TableRow(label, caption, header, row, n, note) for n, row in enumerate(rows, 1)
+                 if len(row) <= MAX_PREVIEW and _NUMBER.search(row) and "](" not in row]
+    return found
+
+
+def verified_table_row(hit: dict, quote: str) -> TableRow | None:
+    meta = hit.get("meta") or {}
+    if meta.get("local_table_row") is not True or not page_key(hit):
+        return None
+    labels = _labels(str(meta.get("table_caption") or ""))
+    if len(labels) != 1:
+        return None
+    rows = table_rows(str(hit.get("text") or ""), next(iter(labels)))
+    return next((row for row in rows if row.row == quote and row.matches(meta)), None)
+
+
+def prose_mentions(text: str, label: str) -> list[str]:
+    """A caption, note, or reference to several tables is not a standalone explanation."""
+    return [
+        s for line in text[:32_000].splitlines()
+        if not line.lstrip().startswith(("|", "#", "<", "![")) and not _CAPTION.match(line) and not _NOTE.match(line)
+        for token in SENTENCE_SPLIT.split(line)
+        if 16 <= len(s := token.strip()) <= MAX_PREVIEW and _labels(s) == {label} and "|" not in s
+        and not re.search(r"(?:tables?|表)\s*S?\d+\s*(?:[-–—,，、]|and\b|和|与)\s*S?\d+", s, re.I)
+    ]
+
+
+def link_table_questions(review: list[dict], tables: list[dict]) -> None:
+    """Supply navigation for an elliptical 'what does the text say?' without inferring support."""
+    anchors = {t["anchor"] for t in tables}
+    prose = list(dict.fromkeys(t["prose_anchor"] for t in tables if t["prose_anchor"]))
+    for item in review:
+        if anchors.intersection(item["anchors"]) and _labels(item["question"]):
+            item.update(status="partial", reason="table", anchors=[a for a in item["anchors"] if a in anchors])
+        elif (prose and item["status"] == "missing" and re.fullmatch(
+            r"(?:what (?:does|did) the (?:text|prose|discussion) (?:say|report|explain)(?: about (?:it|this))?"
+            r"|(?:正文|文中)(?:如何|怎么)(?:解释|说明|描述)(?:这一结果|这个结果|该结果)?)", item["question"], re.I,
+        )):
+            item.update(status="partial", reason="prose", anchors=prose[:2])

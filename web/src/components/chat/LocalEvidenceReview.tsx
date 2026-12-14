@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import type { Message } from '../../api/chat'
 import type { LocalEvidenceReviewItem } from '../../api/localEvidenceTurn'
 import type { CiteDetail } from './citationState'
+import { LocalEvidenceTables, validTable } from './LocalEvidenceTables'
 import '../../styles/localEvidenceReview.css'
 
 interface ReviewProps {
@@ -41,20 +42,19 @@ function isBoundRow(row: LocalEvidenceReviewItem, entries: Map<string, ExcerptTa
   if (!row.anchors.length || new Set(row.anchors).size !== row.anchors.length
       || !row.anchors.every(a => entries.has(a))) return false
   if (row.status === 'matched') return row.reason === ''
-  return row.status === 'partial' && ['terms', 'condition', 'subject', 'qualification', 'value', 'unit'].includes(row.reason)
+  return row.status === 'partial'
+    && ['terms', 'condition', 'subject', 'qualification', 'value', 'unit', 'table', 'prose'].includes(row.reason)
 }
 
 export function LocalEvidenceReview(props: ReviewProps) {
   const { message, onCitationClick, S } = props
-  const rows = message.meta?.local_evidence_review
-  if (message.role !== 'assistant' || message.meta?.local_evidence_only !== true
-      || !Array.isArray(rows) || rows.length < 2 || rows.length > 6) return null
+  if (message.role !== 'assistant' || message.meta?.local_evidence_only !== true) return null
+  const rows = message.meta.local_evidence_review
+  const tables = message.meta.local_evidence_tables
+  if (!rows && !tables) return null
   const entries = visibleTargets(props)
-  if (!rows.every(row => isBoundRow(row, entries))) return null
-  const matched = rows.filter(r => r.status === 'matched').length
-  const count = S.local_review_count.replace('{matched}', String(matched)).replace('{total}', String(rows.length))
 
-  function excerptButton(anchor: string) {
+  function excerptButton(anchor: string, label?: string) {
     const entry = entries.get(anchor)
     if (!entry) return null
     const { detail, ordinal } = entry
@@ -63,27 +63,37 @@ export function LocalEvidenceReview(props: ReviewProps) {
     return (
       <button key={anchor} type="button" data-review-anchor={anchor} aria-haspopup="dialog"
         onClick={event => onCitationClick(detail, event)} title={detail.sourceName || detail.title}>
-        {S.local_review_excerpt.replace('{n}', String(ordinal))}
+        {label || S.local_review_excerpt.replace('{n}', String(ordinal))}
         {pageStart > 0 && ' · ' + S.local_review_page.replace('{page}', pages)}
       </button>
     )
   }
 
+  const tableView = Array.isArray(tables) && tables.length > 0 && tables.length <= 4
+      && tables.every(t => validTable(t, entries)) && new Set(tables.map(t => t.anchor)).size === tables.length
+    ? <LocalEvidenceTables tables={tables} button={excerptButton} S={S} /> : null
+  if (!Array.isArray(rows) || rows.length < 2 || rows.length > 6
+      || !rows.every(row => isBoundRow(row, entries))) return tableView
+  const linked = rows.filter(r => r.anchors.length > 0).length
+  const count = S.local_review_count.replace('{linked}', String(linked)).replace('{total}', String(rows.length))
   return (
-    <details className="kb-local-review" data-testid="local-evidence-review">
-      <summary><strong>{S.local_review_title}</strong> <span>{count}</span></summary>
-      <p>{S.local_review_hint}</p>
-      <ol>
-        {rows.map((row, i) => (
-          <li key={i} data-review-status={row.status}>
-            <div dir="auto">{row.question}</div>
-            <div className="kb-local-review-links">
-              <span>{S[`local_review_${row.reason || 'matched'}`]}</span>
-              {row.anchors.map(excerptButton)}
-            </div>
-          </li>
-        ))}
-      </ol>
-    </details>
+    <>
+      {tableView}
+      <details className="kb-local-review" data-testid="local-evidence-review">
+        <summary><strong>{S.local_review_title}</strong> <span>{count}</span></summary>
+        <p>{S.local_review_hint}</p>
+        <ol>
+          {rows.map((row, i) => (
+            <li key={i} data-review-status={row.status}>
+              <div dir="auto">{row.question}</div>
+              <div className="kb-local-review-links">
+                <span>{S[`local_review_${row.reason || 'matched'}`]}</span>
+                {row.anchors.map(anchor => excerptButton(anchor))}
+              </div>
+            </li>
+          ))}
+        </ol>
+      </details>
+    </>
   )
 }

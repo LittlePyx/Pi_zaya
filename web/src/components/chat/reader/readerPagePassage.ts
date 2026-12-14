@@ -114,6 +114,34 @@ function rangesFor(lines: Line[], start: number, end: number, needle: string): R
   return normalize(selected.join(' ')) === needle ? ranges : []
 }
 
+export function isTableRowQuote(quote: string) {
+  return /^\|[^\n]*\|[^\n]*\|$/.test(quote.trim())
+}
+
+export function findTablePassage(root: HTMLElement, quote: string, marker?: HTMLElement, next?: HTMLElement): PagePassage | null {
+  if (!isTableRowQuote(quote) || quote.length > 900 || quote.includes('\\|')) return null
+  const expected = quote.trim().slice(1, -1).split('|').map(normalize)
+  if (expected.length > 32 || !expected.every(Boolean)) return null
+  let result: PagePassage | null = null
+  for (const row of root.querySelectorAll<HTMLTableRowElement>('tbody > tr')) {
+    if (marker && !(marker.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
+    if (next && !(next.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING)) break
+    const cells = Array.from(row.cells)
+    if (cells.length !== expected.length || !cells.every((cell, i) => cell.colSpan === 1 && cell.rowSpan === 1
+        && readable(cell) && normalize(passageText(cell)) === expected[i])) continue
+    if (result) return null
+    const ranges: Range[] = []
+    for (const [i, block] of cells.entries()) {
+      const text = expected[i]
+      const range = rangesFor([{ block, text, start: 0, source: passageText(block) }], 0, text.length, text)
+      if (range.length !== 1) return null
+      ranges.push(range[0])
+    }
+    result = { target: row, matched: true, ranges }
+  }
+  return result
+}
+
 export function findPagePassage(root: HTMLElement, page: number | undefined, quote: string): PagePassage | null {
   if (!page || !Number.isSafeInteger(page) || page < 1) return null
   const markers = Array.from(root.querySelectorAll<HTMLElement>('[data-kb-page-marker]'))
@@ -124,6 +152,7 @@ export function findPagePassage(root: HTMLElement, page: number | undefined, quo
   const fallback = { target: marker, matched: false, ranges: [] }
   const needle = normalize(quote)
   if (needle.length < 8 || needle.length > 900) return fallback
+  if (isTableRowQuote(quote)) return findTablePassage(root, quote, marker, next) || fallback
 
   const runs: Line[][] = []
   for (const block of root.querySelectorAll<HTMLElement>('p,li,td,th,figcaption')) {
@@ -156,11 +185,22 @@ export function findPagePassage(root: HTMLElement, page: number | undefined, quo
 
 export function markPagePassage(hit: PagePassage): HTMLElement | null {
   let first: HTMLElement | null = null
+  let measured: HTMLElement | null = null
   for (const range of hit.ranges) {
     const mark = document.createElement('mark')
     mark.className = 'kb-reader-inline-hit'
     range.surroundContents(mark)
+    if (first && hit.target.tagName === 'TR' && /\d/.test(mark.textContent || '')) measured ??= mark
     first ??= mark
+  }
+  // Keep the first numeric field in view inside wide, horizontally scrollable tables.
+  const wrap = measured?.closest<HTMLElement>('.kb-table-wrap')
+  if (measured && wrap && wrap.scrollWidth > wrap.clientWidth) {
+    const cell = measured.getBoundingClientRect()
+    const frame = wrap.getBoundingClientRect()
+    if (cell.left < frame.left || cell.right > frame.right) {
+      wrap.scrollLeft += (cell.left + cell.right - frame.left - frame.right) / 2
+    }
   }
   return first
 }

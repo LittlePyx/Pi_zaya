@@ -495,6 +495,15 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
             for caption in pending
             if 0 <= int(line_no - int(caption.get("line") or 0)) <= 80
         ]
+        # A sentence such as "Table 2 summarizes ..." may be dozens of
+        # lines before a real Table 4 caption. Keep consecutive captions
+        # together but do not let an older mention take their grid.
+        if pending and line_no - int(pending[-1]["line"]) <= 4:
+            start = len(pending) - 1
+            while start and int(pending[start]["line"]) - int(pending[start - 1]["line"]) <= 4:
+                start -= 1
+            if re.match(r"(?i)^table\.?\s*#?\d+\s*[.:：]", str(pending[start]["text"])):
+                pending = pending[start:]
         if pending:
             bind(table, pending.pop(0))
         last_table = table

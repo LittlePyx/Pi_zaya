@@ -5,7 +5,7 @@ import { win32 as paths } from 'node:path'
 
 const require = createRequire(new URL('../../web/package.json', import.meta.url))
 const { chromium, expect } = require('@playwright/test')
-const { port, conv } = JSON.parse(readFileSync(0, 'utf8'))
+const { port, conv, table } = JSON.parse(readFileSync(0, 'utf8'))
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid test port')
 const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
@@ -32,6 +32,8 @@ try {
   const reply = (await response.json()).messages.at(-1)
   const cards = reply.meta.paper_guide_contracts.render_packet.cite_details
   expect(cards.length).toBe(4)
+  const pair = reply.meta.local_evidence_tables?.[0]
+  const targets = table ? [pair.anchor, pair.prose_anchor].map(anchor => cards.find(c => c.anchor === anchor)) : cards
   const check = expect.configure({ timeout: 15000 })
   const chips = page.locator('a.kb-cite-chip[href^="#kb-cite-local-"]')
   step = 'open conversation link'
@@ -77,13 +79,15 @@ try {
   step = 'reload conversation'
   await page.reload()
   const pages = []
-  for (const [i, card] of cards.entries()) {
+  for (const [i, card] of targets.entries()) {
     pdfCheck = undefined
     step = `card ${i + 1} - reopen message`
     if (i) await page.goto(url)
     await check(chips).toHaveCount(cards.length)
     step = `card ${i + 1} - literal`
-    const chip = page.locator(`a[href="#${card.anchor}"]`).first()
+    const chip = table
+      ? page.getByTestId('local-evidence-tables').locator(`button[data-review-anchor="${card.anchor}"]`)
+      : page.locator(`a[href="#${card.anchor}"]`).first()
     await chip.scrollIntoViewIfNeeded()
     if (i % 2) await chip.press('Enter')
     else await chip.click()
@@ -97,7 +101,7 @@ try {
     const reader = page.getByTestId('reader-content')
     await check(reader.locator('.kb-reader-focus')).toHaveCount(1)
     const marks = reader.locator('mark.kb-reader-inline-hit')
-    await check.poll(() => marks.evaluateAll((items, { text, pageNo }) => {
+    await check.poll(() => marks.evaluateAll((items, { text, pageNo, row }) => {
       const normalize = s => s.replace(/\s+/g, ' ').trim()
       const source = []
       for (const mark of items) {
@@ -115,13 +119,17 @@ try {
         }
         source.push(copy.textContent)
       }
-      if (!items.length || normalize(source.join(' ')) !== normalize(text)) return false
+      if (!items.length) return false
+      if (row) {
+        if (items.length !== row.length || !items[0].closest('tbody tr')
+          || items.some((m, n) => m.closest('tr') !== items[0].closest('tr') || normalize(source[n]) !== row[n])) return false
+      } else if (normalize(source.join(' ')) !== normalize(text)) return false
       const markers = [...items[0].closest('[data-testid="reader-content"]').querySelectorAll('[data-kb-page-marker]')]
       return items.every(mark => {
         const before = markers.filter(m => m.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING)
         return Number(before.at(-1)?.dataset.kbPageMarker) === pageNo
       })
-    }, { text: card.reader_evidence_quote, pageNo: card.page_start })).toBe(true)
+    }, { text: card.reader_evidence_quote, pageNo: card.page_start, row: table && !i ? pair.values : null })).toBe(true)
     step = `card ${i + 1} - Markdown page controls`
     const expectedPage = new RegExp(`^P${card.page_start} /`)
     // The page picker exists only on multi-page documents. Confirm a single

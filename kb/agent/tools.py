@@ -8,6 +8,7 @@ from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.evidence_rank_slots import basket_slots
+from kb.evidence_tables import joint_table_request
 from kb.excerpt_boundaries import MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, clip_display, displayed_excerpt
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
@@ -31,6 +32,7 @@ from kb.web_sources import verify_web_citations
 
 from .claim_review import verify_answer_citations as _verify_answer_citations
 from .local_passage import local_evidence_quote, local_scope_notice, passage_body
+from .table_passages import bind_table_passages, prioritize_table_pairs
 
 
 _METHOD_RE = re.compile(
@@ -430,6 +432,7 @@ def _format_agent_notes(agent_notes: dict[str, Any] | None) -> str:
 
 def _balanced_scoped_hits(
     groups: list[list[dict]], hits: list[dict], *, query: str, top_k: int, lookup_terms: list[str], db_dir: Path,
+    joint_table: bool = False,
 ) -> list[dict]:
     """Allocate slots from the already expanded, scope-filtered ranking."""
     patterns = [literal_term_pattern(term, passage=True) for term in lookup_terms if term]
@@ -456,6 +459,8 @@ def _balanced_scoped_hits(
                 query, BM25Retriever(group), top_k, None, allow_translate=False,
                 allow_expand=False, local_db_dir=db_dir,
             )
+            if joint_table:
+                rows = bind_table_passages(query, rows)
             fallback |= bool(rows)
         if patterns:
             rows = sorted(rows, key=exact, reverse=True)
@@ -512,10 +517,14 @@ def _retrieve_evidence_impl(
         allow_translate=True, allow_expand=False, local_terms=aliases, local_db_dir=db_root,
         source_slots=basket_slots(groups, limit),
     )
+    joint = bool(not getattr(settings, "text_api_key", None) and not aliases and joint_table_request(query))
+    if joint:
+        hits = bind_table_passages(query, hits)
+        scores = [_score(hit) for hit in hits]
     if requested_paths and (len(groups) > 1 or exact_lookup):
         hits = _balanced_scoped_hits(
             groups, hits, query=query, db_dir=db_root,
-            top_k=limit, lookup_terms=[query, *aliases] if exact_lookup else [],
+            top_k=limit, lookup_terms=[query, *aliases] if exact_lookup else [], joint_table=joint,
         )
         scores = [_score(hit) for hit in hits]
     hits = list(hits or [])[:limit]
@@ -764,6 +773,8 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
     meta = _hit_meta(hit)
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
     raw_text = local_evidence_quote(hit).strip()
+    if meta.get("local_table_row") is True and len(raw_text) <= (max_chars or MAX_PREVIEW):
+        return raw_text
     pair = displayed_excerpt(raw_text, meta)
     if max_chars is None:
         max_chars = MAX_PAIRED_PREVIEW if pair else MAX_PREVIEW
@@ -875,6 +886,7 @@ def _fallback_grounded_answer(
         run = (agent_notes or {}).get("research_run")
         full_library = isinstance(run, dict) and run.get("query_scope") == "library"
         selected_hits = complementary_excerpts(query, hits, selected_hits, full_library=full_library)
+        selected_hits = prioritize_table_pairs(query, hits, selected_hits)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
     for index, hit in selected_hits:
         bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)

@@ -56,6 +56,26 @@ def test_do_not_guess_between_two_occurrences_even_when_one_wraps():
         assert kind == "passage" and _marked(page, boxes) == "thermo- mechanical shift was 17 nm."
 
 
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_table_row_requires_every_cell_on_one_physical_line(rotation):
+    with _sheet([], rotation=rotation) as page:
+        def insert(y, split, score):
+            for x, text in ((25, "Detector B"), (160, split), (280, score)):
+                page.insert_text((x, y), text, fontsize=10)
+
+        insert(55, "control", "4.2")
+        insert(75, "tuned", "-8.1%")
+        quote = "| Detector B | tuned | -8.1% |"
+        kind, boxes = _page_highlight(page, quote)
+        assert kind == "passage" and len(boxes) == 3
+        assert _marked(page, boxes) == "Detector B tuned -8.1%"
+        assert _page_highlight(page, "| Detector B | tuned | 4.2 |") == ("none", [])
+        assert _page_highlight(page, "| Detector B | tuned | -8.1 |") == ("none", [])
+        assert _page_highlight(page, "| 4.2 | Detector B | tuned |") == ("none", [])
+        insert(95, "tuned", "-8.1%")
+        assert _page_highlight(page, quote) == ("ambiguous", [])
+
+
 @pytest.mark.parametrize("query", [
     "A measured current of 5.2 mA", "A measured current of -52 mA",
     "A measured current of -5.2 MA", "5.2 mA", "2 mA", "A measured current of -5",

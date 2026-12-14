@@ -42,7 +42,7 @@ async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty') 
 
 test('subquestion review uses the exact occurrence even when citations share a paper number', async ({ page }) => {
   const review = await openExcerptReview(page, 'valid')
-  await expect(review.locator('summary')).toContainText(/3 问中有 1 问|1 of 3/)
+  await expect(review.locator('summary')).toContainText(/共 3 问 · 2 问|2 of 3/)
   await expect(review.locator('ol')).not.toBeVisible()
   await review.locator('summary').press('Enter')
   await expect(review.getByRole('listitem')).toHaveCount(3)
@@ -67,4 +67,61 @@ test('an empty review contains no source actions even on a narrow screen', async
   await expect(review.locator('[data-review-status="missing"]')).toHaveCount(2)
   await expect(review.getByRole('button')).toHaveCount(0)
   expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+})
+
+test('table row highlighting checks every visible cell and refuses duplicate or cross-page rows', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const result = await page.evaluate(async () => {
+    const { findPagePassage, findTablePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const root = document.createElement('div')
+    const first = '<tr><td>Probe A</td><td>Control</td><td>1.4</td></tr>'
+    const second = '<tr><td>Probe A</td><td>Tuned</td><td>-7.2%</td></tr>'
+    const literal = '| Probe A | Tuned | -7.2% |'
+    root.innerHTML = '<i data-kb-page-marker="1"></i><table><tbody>' + first + second + '</tbody></table>'
+      + '<i data-kb-page-marker="2"></i><table><tbody>' + second + '</tbody></table>'
+    document.body.append(root)
+    const table = root.querySelector('table')!
+    const html = root.innerHTML
+    const changed = findTablePassage(table, literal.replace('-7.2%', '7.2%'))
+    const cross = findTablePassage(table, literal.replace('-7.2%', '1.4'))
+    const full = findTablePassage(root, literal)
+    const local = findPagePassage(root, 1, literal)!
+    if (local?.matched) markPagePassage(local)
+    const marks = [...root.querySelectorAll('mark')].map(m => m.textContent)
+    clearReaderInlineHits(root)
+    const restored = html === root.innerHTML
+    table.querySelector('tbody')!.insertAdjacentHTML('beforeend', second)
+    const duplicate = findPagePassage(root, 1, literal)?.matched
+    table.querySelector('tbody')!.lastElementChild!.remove()
+    table.querySelector('tbody')!.lastElementChild!.querySelector('td')!.hidden = true
+    const hidden = findTablePassage(table, literal)
+    root.remove()
+    return { changed: !!changed, cross: !!cross, full: !!full, marks, restored, duplicate, hidden: !!hidden }
+  })
+  expect(result).toEqual({ changed: false, cross: false, full: false, marks: ['Probe A', 'Tuned', '-7.2%'],
+    restored: true, duplicate: false, hidden: false })
+})
+
+test('only a literal row and a distinct same-source, same-page prose anchor can be linked', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const result = await page.evaluate(async () => {
+    const { validTable } = await import('/src/components/chat/LocalEvidenceTables.tsx')
+    const table = { anchor: 'a', prose_anchor: 'b', headers: ['Unit', 'Latency (ms)'], values: ['D', '7'],
+      caption: 'Table 4. Results', note: '', check_columns: false }
+    const row = { anchor: 'a', pageStart: 2, pageEnd: 2, sourcePath: 'D.md', readerEvidenceQuote: '| D | 7 |' }
+    const prose = { ...row, anchor: 'b', readerEvidenceQuote: 'As shown in Table 4, ...' }
+    const targets = new Map([['a', { detail: row }], ['b', { detail: prose }]])
+    const correct = validTable(table, targets)
+    const changed = validTable({ ...table, values: ['D', '70'] }, targets)
+    const missing = validTable({ ...table, prose_anchor: 'x' }, targets)
+    const same = validTable({ ...table, prose_anchor: 'a' }, targets)
+    prose.pageEnd = 3
+    const otherPage = validTable(table, targets)
+    prose.pageEnd = 2
+    prose.sourcePath = 'Elsewhere.md'
+    const otherSource = validTable(table, targets)
+    return { correct, changed, missing, same, otherPage, otherSource }
+  })
+  expect(result).toEqual({ correct: true, changed: false, missing: false, same: false, otherPage: false, otherSource: false })
 })

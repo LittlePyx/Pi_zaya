@@ -9,6 +9,7 @@ from api.citation_marker_integrity import reconcile_render_packet
 from api.message_render_contract import project_render_packet_to_record
 from api.source_card_contract import card_with_literal_excerpt
 from kb.citation_card import compose_citation_card
+from kb.evidence_tables import joint_table_request, link_table_questions, page_key, prose_mentions, verified_table_row
 from kb.markdown_rendering import _md_to_plain_text, _normalize_copy_citation_links
 from kb.paper_guide_contracts import _build_paper_guide_render_packet_model, _paper_guide_model_dump
 from kb.retrieval_source_scope import source_path_key
@@ -49,6 +50,8 @@ def build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list
             "page_start": meta.get("page_start"),
             "page_end": meta.get("page_end"),
         })
+        if row := verified_table_row(hit, slots[-1]["evidence_quote"]):
+            slots[-1]["table_context"] = row.display()
     budget_n = max(4, len(numbered_hits))
     plan = {
         "version": 1,
@@ -75,6 +78,8 @@ def _bound_bullet(line: str, n: int, hit: dict, slot: dict, path: str) -> bool:
     located = any(slot[key] for key in ("page_start", "block_id", "anchor_id", "heading_path"))
     if (meta.get("ref_answer_citation_num") != n or meta.get("evidence_ready") is False
             or not located or not quote or is_temporary_source_path(path)):
+        return False
+    if meta.get("local_table_row") and not slot.get("table_context"):
         return False
     if " ".join(quote.split()) not in " ".join(str(hit.get("text") or "").split()):
         return False
@@ -124,12 +129,34 @@ def _review_prompt(refs: dict | None, owner: int, previous: dict | None) -> str:
     return prompt if signature else ""
 
 
+def _table_links(prompt: str, visible: list[VisibleExcerpt], bound: dict[str, dict]) -> list[dict]:
+    label = joint_table_request(prompt)
+    if not label:
+        return []
+    prose = {}
+    for item in visible:
+        hit = bound[item.anchor]
+        meta = hit["meta"]
+        if (meta.get("local_table_prose") == label and not meta.get("structured_kind")
+                and (key := page_key(hit)) and prose_mentions(item.text, label)
+                and meta.get("citation_plan_evidence_quote") in prose_mentions(str(hit.get("text") or ""), label)):
+            prose.setdefault(key, item.anchor)
+    result = []
+    for item in visible:
+        hit = bound[item.anchor]
+        row = verified_table_row(hit, item.text)
+        if row and row.label == label:
+            result.append({**row.display(), "anchor": item.anchor, "prose_anchor": prose.get(page_key(hit), "")})
+    return result
+
+
 def review_empty_local_excerpts(rec: dict, owner: int, previous: dict | None) -> None:
     """A blocked answer never exposes a saved action, even when the cache is stale."""
     meta = rec.get("meta")
     if not isinstance(meta, dict):
         return
     meta.pop("local_evidence_review", None)
+    meta.pop("local_evidence_tables", None)
     quality = meta.get("answer_quality")
     if (owner > 0 and meta.get("refs_user_msg_id") == owner and meta.get("local_evidence_only") is True
             and isinstance(quality, dict) and quality.get("has_hits") is False
@@ -146,6 +173,7 @@ def render_local_excerpts(
 
     meta = dict(rec["meta"])
     meta.pop("local_evidence_review", None)
+    meta.pop("local_evidence_tables", None)
     quality = meta["answer_quality"] if isinstance(meta.get("answer_quality"), dict) else {}
     plan = quality["citation_plan"] if isinstance(quality.get("citation_plan"), dict) else {}
     slots = plan.get("slots") or []
@@ -161,6 +189,7 @@ def render_local_excerpts(
     expected = build_local_evidence_system_a_plan(hits)[1]["slots"] if ready else []
     answer = str(rec.get("content") or "")
     numbers, cards, lines, visible = {}, [], [], []
+    bound = {}
     for position, line in enumerate(answer.splitlines()):
         marker = _BULLET_END.search(line) if line.startswith("- ") else None
         if marker:
@@ -174,6 +203,7 @@ def render_local_excerpts(
                 anchor = f"kb-cite-local-{message_id}-{position}-{n}"
                 cards.append(_direct_card(expected[n - 1], hits[n - 1], n, number, anchor, locale))
                 visible.append(VisibleExcerpt(anchor, _extract_readable_evidence_sentence(hits[n - 1])))
+                bound[anchor] = hits[n - 1]
                 line = f"{line[:marker.start()]} [{number}](#{anchor})."
             else:
                 line = line[:marker.start()] + "."
@@ -192,9 +222,13 @@ def render_local_excerpts(
         prompt = _review_prompt(refs, owner, previous)
         if review := review_visible_excerpts(prompt, verified):
             meta["local_evidence_review"] = review
+        if prompt and (tables := _table_links(prompt, verified, bound)):
+            meta["local_evidence_tables"] = tables
+            link_table_questions(review, tables)
     meta.pop("render_cache", None)
     contracts = meta.get("paper_guide_contracts")
     meta["paper_guide_contracts"] = {**(contracts if isinstance(contracts, dict) else {}), "render_packet": packet}
-    signature = hashlib.sha256(str((packet, meta.get("local_evidence_review"))).encode()).hexdigest()[:12]
+    cache_key = (packet, meta.get("local_evidence_review"), meta.get("local_evidence_tables"))
+    signature = hashlib.sha256(str(cache_key).encode()).hexdigest()[:12]
     rec.update(meta=meta, refs_user_msg_id=owner, render_cache_key=signature)
     project_render_packet_to_record(rec, packet)
