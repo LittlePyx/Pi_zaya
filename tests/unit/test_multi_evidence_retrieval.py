@@ -168,3 +168,27 @@ def test_audit_distinguishes_candidate_quote_and_visible_group_positions():
     assert _matched_groups("- The period was 36 ms [2].", hits, groups) == {
         "found": [1, 2, 3], "quoted": [1, 3], "shown": [3],
     }
+
+
+def test_offline_audit_drops_proxy_settings_and_rejects_swallowed_requests(monkeypatch, tmp_path):
+    import socket
+
+    import requests
+
+    from tools.research_qa.audit_default_local_turns import _environment, _local_network
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://127.0.0.1:12345")
+    monkeypatch.setenv("all_proxy", "http://localhost:12345")
+    env = {k.lower(): v for k, v in _environment(tmp_path).items()}
+    assert "https_proxy" not in env and "all_proxy" not in env and env["no_proxy"] == "*"
+    # The outer sentinels never touch the system network even on regression.
+    called = []
+    monkeypatch.setattr(requests.Session, "send", lambda *_a, **_kw: called.append("HTTP"))
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *_a, **_kw: called.append("DNS"))
+    with pytest.raises(RuntimeError, match="offline audit"):
+        with _local_network():
+            with pytest.raises(AssertionError, match="Unexpected network"):
+                requests.Session().send(requests.Request("GET", "https://example.invalid/").prepare())
+            with pytest.raises(AssertionError, match="Unexpected network"):
+                socket.getaddrinfo("example.invalid", 443)
+    assert not called

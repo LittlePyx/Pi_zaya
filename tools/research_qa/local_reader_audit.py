@@ -7,10 +7,14 @@ import socket
 import subprocess
 import threading
 import time
+from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 
 
-def check_reader(conv: str, work: Path) -> dict:
+@contextmanager
+def reader_session(work: Path):
+    """Reuse one loopback service per isolated library, with a fresh browser per question."""
     import uvicorn
 
     from server import app
@@ -31,14 +35,35 @@ def check_reader(conv: str, work: Path) -> dict:
                 if not thread.is_alive() or time.monotonic() > deadline:
                     raise RuntimeError("Local reader server did not start")
                 time.sleep(0.05)
-            run = subprocess.run(
-                ["node", str(script)], cwd=work, check=True, timeout=210,
-                input=json.dumps({"port": sock.getsockname()[1], "conv": conv}),
-                text=True, encoding="utf-8", stdout=subprocess.PIPE,
-            )
-            return json.loads(run.stdout)
+            yield partial(check_reader, work=work, script=script, port=sock.getsockname()[1])
         finally:
             server.should_exit = True
             thread.join(timeout=15)
             if thread.is_alive():
                 raise RuntimeError("Local reader server did not stop")
+
+
+def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int) -> dict:
+    from kb.evidence_precision import cited_passage
+    from tools.research_qa.audit_pdf_glyphs import check_centers
+
+    run = subprocess.run(
+        ["node", str(script)], cwd=work, check=True, timeout=210,
+        input=json.dumps({"port": port, "conv": conv}),
+        text=True, encoding="utf-8", stdout=subprocess.PIPE,
+    )
+    result = json.loads(run.stdout)
+    pages = result["pages"]
+    if len({p["rank"] for p in pages}) != len(pages) or len(pages) != 4:
+        raise ValueError("Reader must show four distinct candidates")
+    for entry in pages:
+        rank = entry["rank"]
+        if not 1 <= rank <= len(hits):
+            raise ValueError("Unknown reader candidate")
+        hit = hits[rank - 1]
+        source = Path(hit["meta"]["source_path"])
+        if source.parent != work / "markdown" or hit["meta"]["page_start"] != entry["page"]:
+            raise ValueError("Unexpected reader source or page")
+        pdf = work / "pdfs" / source.with_suffix(".pdf").name
+        entry.update(check_centers(pdf, entry["page"], cited_passage(hit)[:900], entry.pop("boxes")))
+    return result

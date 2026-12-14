@@ -10,27 +10,49 @@ if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invali
 const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
 const browser = await chromium.launch({ headless: true, args: ['--disable-background-networking'] })
-let step = 'load conversation'
+let step = 'start browser context'
+const navigation = { messages: [], errors: [], initialChips: 0 }
 let pdfCheck
+let context
 try {
-  const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' })
+  context = await browser.newContext({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' })
+  const page = await context.newPage()
+  page.on('response', response => {
+    const path = new URL(response.url()).pathname
+    if (path.endsWith('/messages_page')) {
+      navigation.messages.push({ expected: path.includes(`/${encodeURIComponent(conv)}/`), status: response.status() })
+    }
+  })
+  page.on('pageerror', error => navigation.errors.push(error.name))
   page.setDefaultTimeout(15000)
   await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
+  step = 'read saved message page'
   const response = await page.request.get(`${base}/api/conversations/${encodeURIComponent(conv)}/messages_page`, { maxRedirects: 0 })
+  expect(response.status()).toBe(200)
   const reply = (await response.json()).messages.at(-1)
   const cards = reply.meta.paper_guide_contracts.render_packet.cite_details
   expect(cards.length).toBe(4)
   const check = expect.configure({ timeout: 15000 })
   const chips = page.locator('a.kb-cite-chip[href^="#kb-cite-local-"]')
+  step = 'open conversation link'
   await page.goto(url)
-  await check(chips).toHaveCount(cards.length)
+  step = 'render saved citations'
+  try {
+    await check(chips).toHaveCount(cards.length)
+  } catch (error) {
+    navigation.initialChips = await chips.count()
+    navigation.onTarget = new URL(page.url()).searchParams.get('conversation') === conv
+    throw error
+  }
+  step = 'reload conversation'
   await page.reload()
   const pages = []
   for (const [i, card] of cards.entries()) {
     pdfCheck = undefined
-    step = `card ${i + 1} - literal`
+    step = `card ${i + 1} - reopen message`
     if (i) await page.goto(url)
     await check(chips).toHaveCount(cards.length)
+    step = `card ${i + 1} - literal`
     const chip = page.locator(`a[href="#${card.anchor}"]`).first()
     await chip.scrollIntoViewIfNeeded()
     if (i % 2) await chip.press('Enter')
@@ -75,6 +97,7 @@ try {
     expect(info.pdf_name === paths.basename(card.source_path, '.md') + '.pdf').toBe(true)
     pdfStage('physical page and highlight match')
     expect(info.page === card.page_start && info.highlight_matched).toBe(true)
+    expect(info.highlight_match_kind).toBe('passage')
     pdfStage('literal highlight query')
     expect(params.get('highlight_text') === card.reader_evidence_quote).toBe(true)
     pdfStage('displayed page')
@@ -85,17 +108,39 @@ try {
     pdfStage('image decode')
     await check.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(100)
     pdfStage('visible highlight')
+    await check(page.getByTestId('reader-inline-pdf-highlight-badge')).toHaveAttribute('data-match', 'passage')
     const regions = page.getByTestId('reader-inline-pdf-highlight-box')
     await check(regions.first()).toBeVisible()
     pdfStage('highlight count')
     await check(regions).toHaveCount(info.highlight_boxes.length)
-    pages.push({ page: card.page_start, marks: await marks.count(), regions: await regions.count() })
+    pdfStage('rendered coordinates')
+    const { boxes, error } = await regions.evaluateAll((items, expected) => {
+      const frame = document.querySelector('[data-testid="reader-inline-pdf-image"]').getBoundingClientRect()
+      const boxes = items.map(node => {
+        const rect = node.getBoundingClientRect()
+        return [(rect.left - frame.left) / frame.width, (rect.top - frame.top) / frame.height,
+          rect.width / frame.width, rect.height / frame.height]
+      })
+      const error = Math.max(...boxes.flatMap(([x, y, w, h], i) => {
+        const b = expected[i]
+        return [(x - b.x) * frame.width, (y - b.y) * frame.height,
+          (w - b.w) * frame.width, (h - b.h) * frame.height].map(Math.abs)
+      }))
+      return { boxes, error }
+    }, info.highlight_boxes)
+    expect(error).toBeLessThan(0.1)
+    pages.push({ page: card.page_start, marks: await marks.count(), regions: boxes.length,
+      rank: card.answer_hit_num, boxes, error_px: Number(error.toFixed(5)) })
   }
   process.stdout.write(JSON.stringify({ cards: pages.length, pages }))
 } catch (error) {
   // The original assertion or URL can include private text and absolute paths.
-  console.error(`Reader check failed at ${step} (${error?.name || 'Error'})`, pdfCheck || '')
+  console.error(`Reader check failed at ${step} (${error?.name || 'Error'})`, JSON.stringify(pdfCheck || navigation))
   process.exitCode = 1
 } finally {
-  await browser.close()
+  try {
+    await context?.close()
+  } finally {
+    await browser.close()
+  }
 }

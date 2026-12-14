@@ -14,6 +14,8 @@ import shutil
 import socket
 import sys
 from collections import Counter
+from collections.abc import Callable
+from contextlib import contextmanager
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -63,11 +65,50 @@ def _fixture(collection: str) -> tuple[dict, dict[str, str]]:
 
 def _environment(root: Path) -> dict[str, str]:
     env = {k: v for k, v in os.environ.items()
-           if not k.startswith(("KB_", "OPENAI_", "QWEN_", "DEEPSEEK_", "DASHSCOPE_"))}
+           if not k.upper().startswith(("KB_", "OPENAI_", "QWEN_", "DEEPSEEK_", "DASHSCOPE_"))
+           and not k.lower().endswith("_proxy")}
     return {
         **env, "KB_APP_DATA_DIR": str(root), "KB_TEST_DATA_ROOT": str(root), "KB_TEST_ISOLATED": "1",
         "KB_UPDATE_CHECK_ENABLED": "0", "KB_USER_ISSUES_REMOTE_ENABLED": "0", "PYTHON_DOTENV_DISABLED": "1",
+        "NO_PROXY": "*",
     }
+
+
+@contextmanager
+def _local_network():
+    """Catch HTTP attempts even if a proxy listens on localhost or an error is swallowed."""
+    import requests
+
+    blocked = []
+    resolve = socket.getaddrinfo
+    loopback = {"127.0.0.1", "::1"}
+
+    def deny(*args, **kwargs):
+        blocked.append(True)
+        raise AssertionError("Unexpected network operation in the offline audit")
+
+    def local_dns(host, *args, **kwargs):
+        if host not in loopback and host != "localhost":
+            deny()
+        return resolve(host, *args, **kwargs)
+
+    def local_only(connect):
+        def checked(sock, address):
+            # Windows asyncio also creates a loopback socket pair.
+            if not isinstance(address, tuple) or address[0] not in loopback:
+                deny()
+            return connect(sock, address)
+        return checked
+
+    with (
+        patch.object(requests.Session, "send", deny),
+        patch.object(socket, "getaddrinfo", local_dns),
+        patch.object(socket.socket, "connect", local_only(socket.socket.connect)),
+        patch.object(socket.socket, "connect_ex", local_only(socket.socket.connect_ex)),
+    ):
+        yield
+    if blocked:
+        raise RuntimeError("The offline audit attempted HTTP or external network access")
 
 
 def _covers(hit: dict, group: dict) -> bool:
@@ -200,7 +241,7 @@ def _compare_parts(client, router, case, body, allowed, limit, answer, hits, cou
 
 def _turns(
     client, router, cases: list[dict], paths: dict[str, str], scope: str, limit: int,
-    *, reader_root: Path | None = None, compare_parts: bool = False,
+    *, reader: Callable | None = None, compare_parts: bool = False,
 ) -> dict:
     from tools.research_qa.offline_turn_audit import visible_groups
 
@@ -230,10 +271,8 @@ def _turns(
         matches[case["id"]] = _matched_groups(payload["answer"], hits, groups)
         found = len(matches[case["id"]]["found"])
         details[case["id"]] = {"found": found, "shown": matched, "groups": len(groups)}
-        if reader_root is not None:
-            from tools.research_qa.local_reader_audit import check_reader
-
-            details[case["id"]]["reader"] = check_reader(conv, reader_root)
+        if reader is not None:
+            details[case["id"]]["reader"] = reader(conv, hits)
         totals.update(cases=1, groups=len(groups), slots=len(hits), visible=visible,
                       found=found, complete=int(found == len(groups)),
                       shown=matched, shown_full=int(matched == len(groups)))
@@ -290,7 +329,10 @@ def _audit(
         with patch.object(DeepSeekChat, "__init__", side_effect=AssertionError("Unexpected model call")) as init:
             if reader_scope:
                 # Use the same saved answers and scorer as the default audit.
-                results = {reader_scope: _turns(client, router, tasks, paths, reader_scope, limit, reader_root=root)}
+                from tools.research_qa.local_reader_audit import reader_session
+
+                with reader_session(root) as reader:
+                    results = {reader_scope: _turns(client, router, tasks, paths, reader_scope, limit, reader=reader)}
             else:
                 results = {s: _turns(client, router, plan["cases"], paths, s, limit, compare_parts=compare_parts)
                            for s in ("library", "selected")}
@@ -320,23 +362,14 @@ def main() -> None:
     if "api.main" in sys.modules or "kb.config" in sys.modules:
         raise RuntimeError("Run the API audit in a fresh process")
     sys.path.insert(0, str(ROOT))
-    connect = socket.socket.connect
-    blocked = []
-
-    def loopback_only(sock, address):
-        # Windows asyncio uses a loopback socket pair for the event loop.
-        if isinstance(address, tuple) and address[0] in {"127.0.0.1", "::1"}:
-            return connect(sock, address)
-        blocked.append(True)
-        raise AssertionError("Unexpected external connection")
 
     with TemporaryDirectory(prefix="pi-zaya-turn-audit-") as tmp:
         root = Path(tmp).resolve()
-        with patch.dict(os.environ, _environment(root), clear=True), patch.object(socket.socket, "connect", loopback_only):
+        with patch.dict(os.environ, _environment(root), clear=True), _local_network():
             with patch("dotenv.load_dotenv", return_value=False):
                 result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case)
-            if blocked or "openai" in sys.modules:
-                raise RuntimeError("The key-free audit attempted a connection or loaded the model SDK")
+            if "openai" in sys.modules:
+                raise RuntimeError("The key-free audit loaded the model SDK")
     print(json.dumps(result, indent=2))
 
 
