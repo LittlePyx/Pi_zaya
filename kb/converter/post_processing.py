@@ -1845,8 +1845,8 @@ def _dedupe_nearby_repeated_captions(md: str) -> str:
         if not m:
             return None
         kind = (m.group(1) or "").strip().lower()
-        ident = (m.group(2) or "").strip().lower()
-        tail = re.sub(r"\s+", " ", _normalize_text(m.group(3) or "").strip()).lower()
+        ident = (m.group(2) or "").strip()
+        tail = " ".join((m.group(3) or "").split())
         return kind, ident, tail
 
     def _caption_related_continuation(idx: int) -> str:
@@ -1877,14 +1877,13 @@ def _dedupe_nearby_repeated_captions(md: str) -> str:
     def _tails_look_duplicate(t1: str, t2: str) -> bool:
         if t1 == t2:
             return True
-        if t1 and t2 and (t1.startswith(t2) or t2.startswith(t1)):
-            return True
-        words1 = set(re.findall(r"[a-z]{4,}", t1))
-        words2 = set(re.findall(r"[a-z]{4,}", t2))
-        if len(words1) < 3 or len(words2) < 3:
+        # Similar descriptions can differ only by a sign, unit or condition.
+        # Allow a longer copy only for a visibly corrupt trailing fragment.
+        short, long = sorted((t1, t2), key=len)
+        if not short.endswith(".") or not long.startswith(short + " "):
             return False
-        overlap = len(words1 & words2)
-        return overlap >= 4 and overlap / max(1, min(len(words1), len(words2))) >= 0.6
+        extra = long[len(short):]
+        return bool(re.search(r"[鈥�]", extra)) and not re.search(r"[\d$=+\-−%]", extra)
 
     def _image_ident(line: str) -> tuple[str, str] | None:
         m = image_re.match((line or "").strip())
@@ -1894,7 +1893,7 @@ def _dedupe_nearby_repeated_captions(md: str) -> str:
         m2 = re.match(r"^(Figure|Table)\s+([A-Za-z0-9]+)\b", alt, re.IGNORECASE)
         if not m2:
             return None
-        return (m2.group(1) or "").strip().lower(), (m2.group(2) or "").strip().lower()
+        return (m2.group(1) or "").strip().lower(), (m2.group(2) or "").strip()
 
     drop: set[int] = set()
     caption_idxs = [i for i, ln in enumerate(lines) if _caption_key(ln) is not None]
@@ -1905,7 +1904,7 @@ def _dedupe_nearby_repeated_captions(md: str) -> str:
         if key_i is None:
             continue
         for j in caption_idxs[pos + 1 :]:
-            if j - i > 12:
+            if j - i > 12 or any(_POST_REFERENCE_PAGE_MARKER_RE.match(ln) for ln in lines[i + 1:j]):
                 break
             if j in drop:
                 continue

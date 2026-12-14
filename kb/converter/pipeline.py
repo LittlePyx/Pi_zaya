@@ -110,6 +110,7 @@ from .tables import _is_markdown_table_sane, table_text_to_markdown
 from .block_classifier import _looks_like_math_block, _looks_like_code_block
 from .llm_worker import LLMWorker
 from .post_processing import postprocess_markdown
+from .pdf_figure_captions import collapse_pdf_caption_copies
 from .pdf_image_prose import recover_pdf_prose_structure
 from .page_math_boundaries import (
     repair_page_display_math_boundaries,
@@ -710,6 +711,7 @@ class PDFConverter:
         auto_repair_result = self._merge_auto_repair_results(source_repair_result, auto_repair_result)
         auto_repair_result["notation_review"] = notation_events
 
+        final_md = collapse_pdf_caption_copies(final_md, doc)
         # Quality repair may safely restore page text and image links from the
         # conversion cache.  Asset cleanup must therefore run only after that
         # transaction has accepted the final Markdown; otherwise referenced

@@ -617,12 +617,6 @@ def cleanup_page_local_image_markdown(md: str, *, page_index: int) -> str:
 
     lines = md.splitlines()
 
-    def _line_norm(s: str) -> str:
-        s = _normalize_text(s or "")
-        s = re.sub(r"[*_`>#\[\]()]", "", s)
-        s = re.sub(r"\s+", " ", s).strip().lower()
-        return s
-
     img_re = re.compile(r"!\[([^\]]*)\]\((\.?/)?assets/[^)]+\)", flags=re.IGNORECASE)
     for idx, raw in enumerate(lines):
         m = img_re.search(raw or "")
@@ -666,8 +660,11 @@ def cleanup_page_local_image_markdown(md: str, *, page_index: int) -> str:
             if wide_gap and bold_chunks >= 2 and wordish <= 8 and "." not in st:
                 continue
 
-        if re.match(r"^\*{0,2}(?:Figure|Fig\.?)\s*\d+\b", st, flags=re.IGNORECASE):
-            key = _line_norm(st)
+        if re.fullmatch(r"<!--\s*kb_page:\s*\d+\s*-->", st, flags=re.IGNORECASE):
+            recent_caption_keys.clear()
+        elif re.match(r"^\*{0,2}(?:Figure|Fig\.?)\s*\d+\b", st, flags=re.IGNORECASE):
+            # Preserve case-sensitive units, inequalities and subscripts.
+            key = " ".join(raw.split())
             if key and key in recent_caption_keys[-3:]:
                 continue
             recent_caption_keys.append(key)
