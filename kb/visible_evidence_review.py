@@ -6,15 +6,13 @@ from dataclasses import dataclass
 
 from kb.evidence_coverage import _BROAD, _REFERENCE, excerpt_cues
 from kb.evidence_fields import parameter_support, requested_fields
-from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
+from kb.evidence_questions import DIMENSIONS, QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
 from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT
 
 _NEGATIVE = re.compile(
     r"\b(?:not|no|never|cannot|without|failed|fails|except|unavailable|unknown|unclear)\b|n['’]t\b|"
     r"未|不能|不可|没有|无显著|不适用|尚无|无法|不确定", re.I,
 )
-_DIMENSIONS = frozenset({"frequency", "duration", "latency", "distance", "wavelength", "temperature", "delay",
-                         "percentage", "fraction", "percent", "频率", "温度", "距离", "时延", "波长"})
 _FILLER = _BROAD | {"one", "much", "many", "measured", "measure", "test", "experiment", "estimate", "main",
                     "give", "under", "explained", "asked", "during", "specifically", "available", "分别", "采用"}
 
@@ -50,14 +48,14 @@ def _check(part: QuestionPart, text: str) -> tuple[int, float, str]:
     quantities = re.findall(r"(?<![\w.-])\d+(?:[.,]\d+)*%?(?![\w-])", part.text)
     if any(not re.search(r"(?<![\d.])" + re.escape(n) + r"(?!\d|\.\d)", text) for n in quantities):
         return 1, cue.score, "value"
-    if part.numeric or _DIMENSIONS & part.keywords:
+    if part.asks_for_value:
         if not cue.number:
             return 1, cue.score, "value"
         fields = requested_fields(part)
         if fields and parameter_support(fields, text) < len(fields):
             return 1, cue.score, "value"
         for kinds, pattern in _MEASURE_TYPES:
-            if _DIMENSIONS & kinds & part.keywords and not pattern.search(text):
+            if DIMENSIONS & kinds & part.keywords and not pattern.search(text):
                 return 1, cue.score, "unit"
     # Require a real topic, not a name, article number or unit alone. Local
     # bilingual cues can match English even when CJK n-grams do not.

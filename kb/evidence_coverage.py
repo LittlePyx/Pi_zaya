@@ -38,6 +38,7 @@ _BROAD = frozenset("experiment test evaluation result model data paper method st
                    "required require way over at when two three four".split())
 _ASSIGNMENT = re.compile(r"\b\w{1,9}\s*=\s*[-+−]?\s*\d|\b(?:used?|set to|employ\w*)\s+\d", re.I)
 _CAPTION = re.compile(r"\b(?:figure|fig\.|table)\s*\d+\s*[:.]|(?:表|图)\s*\d+\s*[:：.]", re.I)
+_RATIO = re.compile(r"\d+(?:\.\d+)?\s*(?:times\b|fold\b|×|倍)", re.I)
 
 
 def _label_block(text: str) -> bool:
@@ -53,6 +54,7 @@ class Cue:
     pairs: int
     number: bool
     condition: bool
+    value: bool = False
 
 
 def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
@@ -87,8 +89,69 @@ def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
                 score += 1
             score += detail_bonus(part, common, value)
             if score > best[i].score:
-                best[i] = Cue(score, specific, phrase_count, number, condition)
+                quantified = False
+                if (part.asks_for_value and number and len(specific) >= 2 and part.conditions <= conditions
+                        and not _CAPTION.search(sentence) and len(_NUMERIC.findall(value)) <= 7):
+                    units = [pattern for kinds, pattern in _MEASURE_TYPES if kinds & part.keywords]
+                    quantified = (any(rx.search(value) for rx in units) if units
+                                  else part.quantity and bool(_MEASUREMENT.search(value) or _RATIO.search(value)
+                                                              or _ASSIGNMENT.search(value)))
+                best[i] = Cue(score, specific, phrase_count, number, condition, quantified)
     return best
+
+
+def _fill_missing_values(
+    parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
+    cues: dict[int, list[Cue]], concepts_by_hit: dict[int, set[str]], *, full_library: bool,
+) -> None:
+    """Give an unanswered measurement a slot when another aspect has duplicate background."""
+    if not full_library or len(candidates) <= len(result) or not any(part.asks_for_value for part in parts):
+        return
+    for j, part in enumerate(parts):
+        if not part.asks_for_value:
+            continue
+        visible = {i for i, _ in result if i in cues}
+        options = [i for i in cues if cues[i][j].value and cues[i][j].score >= 4.5]
+        if not options or visible.intersection(options):
+            continue
+        best = max(options, key=lambda i: cues[i][j].score)
+        proposed = candidates[best]
+        if not any(candidates[i].source == proposed.source for i in visible):
+            continue
+        moves = []
+        for pos, (index, _) in enumerate(result):
+            if not pos or index not in candidates:
+                continue
+            current = candidates[index]
+            if current.identifiers or current.whole or current.diagram or _CAPTION.search(current.quote):
+                continue
+            same = current.source == proposed.source
+            retained = [i for i in visible if i != index] + [best]
+            peers = [i for i in retained if candidates[i].source == current.source]
+            strength = max(c.score for c in cues[index])
+            generic = strength < 4 and not current.specific and not current.measured
+            if not same and not peers and not generic:
+                continue
+            if any(c.value and not any(cues[i][k].value for i in peers) for k, c in enumerate(cues[index])):
+                continue
+            # Protect unique subjects and conditions and the only strong
+            # evidence for another part of the question. Keep the lead intact.
+            lost = concepts_by_hit[index].difference(*(concepts_by_hit[i] for i in retained))
+            if any(p.conditions and p.keywords <= concepts_by_hit[index] and not any(
+                p.keywords <= concepts_by_hit[i] for i in peers
+            ) for p in parts):
+                continue
+            if not generic and lost and (not same or current.measured or cues[best][j].score < strength + 3):
+                continue
+            if any(c.score >= 4 and max(cues[i][k].score for i in retained) < min(4, c.score * 0.65)
+                   for k, c in enumerate(cues[index]) if k != j):
+                continue
+            if current.measured and (current.specific or lost):
+                continue
+            moves.append((not generic, len(lost), not same, current.specific, strength, -pos))
+        if moves:
+            pos = -min(moves)[-1]
+            result[pos] = best, hits[best - 1]
 
 
 def prioritize_coverage(
@@ -185,3 +248,4 @@ def prioritize_coverage(
         if options:
             best = max(options, key=options.get)
             result[pos] = best, hits[best - 1]
+    _fill_missing_values(parts, hits, result, candidates, cues, concepts_by_hit, full_library=full_library)

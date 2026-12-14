@@ -69,3 +69,29 @@ def test_complementary_phrases_displace_a_generic_paper_only_in_library():
         hits[4]["meta"][key] = value
         assert "[5]" not in render("library") and "99 kHz" not in render("library")
         hits = deepcopy(before)
+
+
+def test_quantified_evidence_requires_its_own_phase_units_and_value():
+    parts = question_parts("What was the rated detector frequency? How many cooling cycles were used?")
+    assert excerpt_cues(parts, "The rated detector frequency was 8 MHz.")[0].value
+    for text in [
+        "The actual detector frequency was 6 MHz.",
+        "The rated detector frequency changed after 8 ms.",
+        "The rated detector frequency was recorded." + ELLIPSIS + "The motor ran at 8 MHz.",
+        "Figure 4: Rated detector frequency 8 MHz.",
+    ]:
+        assert not excerpt_cues(parts, text)[0].value
+
+
+def test_whole_library_can_replace_repeated_background_but_keeps_a_distinct_measurement():
+    q = "What is the pulse width at the source? How long was the exposure duration? What is the sampling rate?"
+    hits = _hits([
+        ("lab", "At the source the pulse width was 8 ns."),
+        ("lab", "Exposure duration varied during calibration."),
+        ("lab", "The exposure duration was 25 ms."),
+        ("survey", "Sampling was described previously."),
+        ("lab", "The sampling rate was 45 kHz."),
+    ])
+    answer = _fallback_grounded_answer(q, hits, agent_notes={"research_run": {"query_scope": "library"}})
+    assert all(t in answer for t in ("8 ns", "25 ms", "45 kHz"))
+    assert "[4]" in _fallback_grounded_answer(q, hits, agent_notes={"research_run": {"query_scope": "basket"}})

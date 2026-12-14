@@ -5,7 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 
 from kb.evidence_fields import parameter_support, requested_fields
-from kb.evidence_priorities import focused_candidates, regional_scores, reorder
+from kb.evidence_priorities import focused_candidates, passage_features, regional_scores, reorder
 from kb.evidence_questions import question_parts
 from kb.evidence_source_focus import _missing
 from kb.product_query_policy import candidate_identity
@@ -103,3 +103,28 @@ def test_reused_index_shares_only_bounded_source_features_across_threads():
         a = list(pool.map(channel.passage_features, texts))
         assert a == list(pool.map(channel.passage_features, texts))
     assert 0 < channel.passage_features.cache_info().currsize <= 256
+
+
+def test_reranking_preserves_a_short_conditioned_followup_in_the_same_source():
+    parts = question_parts("Which detector was used? Which statistics were recorded during validation?")
+    rows = [
+        _hit("primary", 1, "A detector was used to obtain the baseline."),
+        _hit("survey", 2, "Aggregate statistics were recorded during validation."),
+        _hit("primary", 3, "We report statistics. All samples were recorded during validation."),
+        _hit("survey", 4, "We tested another detector with a different calibration."),
+    ]
+    values = [[4, 0], [1, 5], [0, 1], [12, 0]]
+    order = reorder(parts, rows, values, [0, 1, 2, 3], 3, {})
+    assert order[:3] == [0, 1, 2]
+    rows[2]["text"] = "This unrelated sample was recorded."
+    assert 3 in reorder(parts, rows, values, [0, 1, 2, 3], 3, {})[:3]
+
+
+def test_adjacent_source_feature_reuse_keeps_reference_and_word_boundaries():
+    text = "During the warm\n\nup we tested the meter. The pulse rate was 25 MHz. Figure 7 shows the setup."
+    features = dict(passage_features(text))
+    assert "warmup" in features["During the warm up we tested the meter."]
+    assert "25" in features["up we tested the meter. The pulse rate was 25 MHz."]
+    assert "7" not in features["The pulse rate was 25 MHz.   shows the setup."]
+    assert not any("table" in tokens and "10" in tokens
+                   for _, tokens in passage_features("The previous Table.\n\n10 contains more measurements."))

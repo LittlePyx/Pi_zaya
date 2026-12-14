@@ -45,27 +45,44 @@ class Objective:
                    requested_fields(part))
 
 
-def _regions(text: str):
-    """Keep a technical term and value near one another, even in a long PDF sentence."""
+_DIGIT = re.compile(r"\d")
+_REFERENCE_SUFFIX = re.compile(r"\b(?:figure|fig|table|eq|section|sec)\.$", re.I)
+
+
+def _feature(body: str) -> tuple[str, tuple[str, ...]]:
+    plain = _FIGURE.sub(" ", body) if _DIGIT.search(body) else body
+    return plain, tuple(concepts(_words(plain)))
+
+
+def passage_features(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
+    """Keep technical terms near values. Reuse only complete, independent sentence features."""
     previous = ""
+    prior = None
+    features = []
     for sentence in SENTENCE_SPLIT.split(text[:6000]):
         if BLOCK_BOUNDARY.search(sentence):
-            previous = ""
+            previous, prior = "", None
             continue
         sentence = " ".join(sentence.split())
+        first = None
         for i in range(0, len(sentence), 260):
             body = sentence[i:i+350]
             if len(body) < 10:
                 continue
-            yield body
-            if i == 0 and previous and len(previous) + len(body) <= 340:
-                yield previous + " " + body
-        previous = sentence
-
-
-def passage_features(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
-    """Index-local only. No prompts, resolved scope, scores or query terms are cached."""
-    return tuple((s, tuple(concepts(_words(s)))) for body in _regions(text) if (s := _FIGURE.sub(" ", body)))
+            current = _feature(body)
+            features.append(current)
+            if i:
+                continue
+            first = current
+            if previous and len(previous) + len(body) <= 340:
+                # Across a blank line a reference number or a split term
+                # ("warm up") can interact. Tokenize those pairs as before.
+                if prior and previous.endswith((".", "!", "?", "。", "！", "？")) and not _REFERENCE_SUFFIX.search(previous):
+                    features.append((prior[0] + " " + current[0], prior[1] + current[1]))
+                else:
+                    features.append(_feature(previous + " " + body))
+        previous, prior = sentence, first
+    return tuple(features)
 
 
 def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: set[tuple[str, str]],
@@ -152,6 +169,20 @@ def reorder(
     identifiers = {s.casefold() for p in parts for s in EXPLICIT_IDENTIFIER.findall(p.text)}
     observed = {i: {s.casefold() for s in EXPLICIT_IDENTIFIER.findall(rows[i]["text"][:6000])} & identifiers
                 for i in ranked} if identifiers else {}
+    # A short follow-up can specify a phase or a named setting across two
+    # sentences. Do not discard the last complete lexical match in its paper
+    # for a higher score on a different part, even in a large mixed library.
+    required = [
+        words for p in parts if p.conditions or (p.names and p.numeric)
+        if len(words := {w for w in p.keywords - _GENERIC if w.isascii() and not w.isdecimal()}) >= 2
+    ]
+    literals: dict[int, set[str]] = {}
+
+    def contains(i: int, words: set[str]) -> bool:
+        if i not in literals:
+            literals[i] = set(concepts(_words(rows[i]["text"][:6000])))
+        return words <= literals[i]
+
     for j, winner, value in winners:
         group = groups[winner]
         if slots and group is None:
@@ -170,6 +201,10 @@ def reorder(
             continue
         target = min(options, key=lambda i: max(scores[i]) + 6 / (1 + ranked.index(i)))
         if max(scores[target]) > 0.9 * value:
+            continue
+        if any(contains(target, words) and not any(
+            i != target and keys[i] == keys[target] and contains(i, words) for i in [*peers, winner]
+        ) for words in required):
             continue
         at, other = ranked.index(target), ranked.index(winner)
         ranked[at], ranked[other] = winner, target

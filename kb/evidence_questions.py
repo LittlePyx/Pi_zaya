@@ -41,6 +41,8 @@ _MEASUREMENT = re.compile(
     r"|[A-Za-zα-ω]\s*=\s*\d"
 )
 _RANGE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:to\b|[-–—]|至|到)\s*\d", re.I)
+DIMENSIONS = frozenset({"frequency", "duration", "latency", "distance", "wavelength", "temperature", "delay",
+                        "percentage", "fraction", "percent", "频率", "温度", "距离", "时延", "波长"})
 _MEASURE_TYPES = (
     ({"frequency", "频率", "频段"}, re.compile(r"\d\s*[mMkKGT]?Hz\b", re.I)),
     ({"length", "distance", "wavelength", "距离", "长度", "波长"}, re.compile(r"\d\s*(?:[a-zA-Zμµ]?m|[kMG]?pc|ly|AU)\b")),
@@ -189,6 +191,10 @@ class QuestionPart:
     keywords: frozenset[str]
     direct: tuple[str, ...]
     numeric: bool
+
+    @property
+    def asks_for_value(self) -> bool:
+        return self.numeric or not DIMENSIONS.isdisjoint(self.keywords)
 
 
 def question_parts(query: str) -> list[QuestionPart]:
