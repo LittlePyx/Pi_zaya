@@ -40,7 +40,10 @@ function parseScenario(input: string | null): ReaderRegressionScenario {
 export default function ReaderRegressionPage() {
   const params = useMemo(() => new URLSearchParams(window.location.search), [])
   const scenario = parseScenario(params.get('scenario'))
-  const payload = useMemo(() => buildReaderRegressionPayload(scenario), [scenario])
+  const payload = useMemo(() => {
+    const value = buildReaderRegressionPayload(scenario)
+    return params.get('requestLocate') === '1' ? { ...value, locateRequestId: 17 } : value
+  }, [params, scenario])
   const documentOverride = useMemo(() => buildReaderRegressionDocResponse(scenario), [scenario])
   const [sessionHighlights, setSessionHighlights] = useState<ReaderSessionHighlight[]>(() => (
     params.get('seedHighlight') === '1'

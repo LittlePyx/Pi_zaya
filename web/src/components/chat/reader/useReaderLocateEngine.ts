@@ -4,7 +4,7 @@ import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
 import { findPagePassage, markPagePassage } from './readerPagePassage'
-import { readerTargetPage } from './readerPageMarkers'
+import { readerScrollPage, readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
   ReaderLocateCandidate,
@@ -356,9 +356,15 @@ export function useReaderLocateEngine({
     const scheduleReliableScroll = (root: HTMLElement, target: HTMLElement, force = false) => {
       clearScheduledScrolls()
       // An initial, unrequested opening must settle before the user can select text.
-      const smooth = (locateRequestId > 0 || activeAltIndex > 0)
-        && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      if (smooth && historyScrollTop === undefined) {
+      const pulse = (locateRequestId > 0 || activeAltIndex > 0)
+        && historyScrollTop === undefined && !window.matchMedia('(prefers-reduced-motion: reduce)').matches
+      // During a page-spanning animation scroll events would publish every
+      // intermediate page to the PDF pane. Jump to the citation and pulse it
+      // there. Keep short, same-page moves smooth.
+      const destination = readerTargetPage(root, target, 0) || excerptPage
+      const smooth = pulse && Math.abs(target.getBoundingClientRect().top - root.getBoundingClientRect().top) < root.clientHeight
+        && (!destination || readerScrollPage(root, 0, destination) === destination)
+      if (pulse) {
         target.animate([{ boxShadow: '0 0 0 2px #d99b24' }, { boxShadow: '0 0 0 12px transparent' }],
           { duration: 650, iterations: 2, easing: 'ease-out' })
       }
@@ -371,7 +377,7 @@ export function useReaderLocateEngine({
         scrollReaderTargetIntoView(root, target, { force, smooth })
       }
       run()
-      if (smooth && historyScrollTop === undefined) {
+      if (pulse) {
         scrollTimerIds.push(window.setTimeout(run, 720))
         return
       }

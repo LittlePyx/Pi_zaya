@@ -11,6 +11,7 @@ const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
 const browser = await chromium.launch({ headless: true, args: ['--disable-background-networking'] })
 let step = 'load conversation'
+let pdfCheck
 try {
   const page = await browser.newPage({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' })
   page.setDefaultTimeout(15000)
@@ -26,6 +27,7 @@ try {
   await page.reload()
   const pages = []
   for (const [i, card] of cards.entries()) {
+    pdfCheck = undefined
     step = `card ${i + 1} - literal`
     if (i) await page.goto(url)
     await check(chips).toHaveCount(cards.length)
@@ -55,28 +57,44 @@ try {
     const expectedPage = new RegExp(`^P${card.page_start} /`)
     await check(page.getByTestId('reader-page-indicator')).toHaveText(expectedPage)
 
-    step = `card ${i + 1} - original PDF and highlighted region`
+    const pdfStage = phase => { step = `card ${i + 1} - PDF ${phase}` }
+    pdfCheck = { expectedPage: card.page_start }
+    pdfStage('request')
     const [response] = await Promise.all([
       page.waitForResponse(r => new URL(r.url()).pathname === '/api/figures/page-info'),
       page.getByTestId('reader-view-mode-pdf').click(),
     ])
+    pdfStage('response')
+    pdfCheck.status = response.status()
     const info = await response.json()
     const params = new URL(response.url()).searchParams
+    pdfCheck.actualPage = info.page
+    pdfCheck.matched = info.highlight_matched
+    pdfCheck.boxCount = info.highlight_boxes?.length
+    pdfStage('source file')
     expect(info.pdf_name === paths.basename(card.source_path, '.md') + '.pdf').toBe(true)
+    pdfStage('physical page and highlight match')
     expect(info.page === card.page_start && info.highlight_matched).toBe(true)
+    pdfStage('literal highlight query')
     expect(params.get('highlight_text') === card.reader_evidence_quote).toBe(true)
+    pdfStage('displayed page')
     await check(page.getByTestId('reader-inline-pdf-indicator')).toHaveText(expectedPage)
+    pdfStage('image visibility')
     const image = page.getByTestId('reader-inline-pdf-image')
     await check(image).toBeVisible()
+    pdfStage('image decode')
     await check.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(100)
+    pdfStage('visible highlight')
     const regions = page.getByTestId('reader-inline-pdf-highlight-box')
     await check(regions.first()).toBeVisible()
+    pdfStage('highlight count')
     await check(regions).toHaveCount(info.highlight_boxes.length)
     pages.push({ page: card.page_start, marks: await marks.count(), regions: await regions.count() })
   }
   process.stdout.write(JSON.stringify({ cards: pages.length, pages }))
-} catch {
-  console.error(`Reader check failed at ${step}`)
+} catch (error) {
+  // The original assertion or URL can include private text and absolute paths.
+  console.error(`Reader check failed at ${step} (${error?.name || 'Error'})`, pdfCheck || '')
   process.exitCode = 1
 } finally {
   await browser.close()

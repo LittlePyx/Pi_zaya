@@ -882,6 +882,46 @@ test('physical page markers keep quote, toolbar and PDF in sync when block pages
   await expect(indicator).toHaveText('P2 / 4')
 })
 
+test('switching to PDF immediately after a distant citation opens its physical page', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 640 })
+  await page.emulateMedia({ reducedMotion: 'no-preference' })
+  const doc = buildReaderRegressionDocResponse('strict-quote')
+  const pages = Array.from({ length: 9 }, (_, i) => {
+    const marker = `<!-- kb_page: ${i + 1} -->`
+    const paragraphs = Array.from({ length: 30 }, (_, j) => `Reference paragraph ${j} on page ${i + 1}.`)
+    return [marker, ...(i === 7 ? [doc.markdown] : paragraphs)].join('\n\n')
+  })
+  await page.route('**/api/references/reader/doc', route => route.fulfill({ json: { ...doc, markdown: pages.join('\n\n') } }))
+  const requests: { page: number; snippet: string }[] = []
+  await page.route('**/api/figures/page-info**', route => {
+    const query = new URL(route.request().url()).searchParams
+    const p = Number(query.get('page'))
+    requests.push({ page: p, snippet: query.get('highlight_text') || '' })
+    return route.fulfill({ json: {
+      available: true, page: p, page_count: 9, source_id: doc.source_path,
+      highlight_matched: p === 8, highlight_boxes: p === 8 ? [{ x: 0.2, y: 0.4, w: 0.6, h: 0.1 }] : [],
+    } })
+  })
+  await page.route('**/api/figures/page-render**', route => route.fulfill({
+    contentType: 'image/svg+xml', body: '<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"/>',
+  }))
+  await page.goto('/__reader_test__?scenario=strict-quote&useApiDoc=1&requestLocate=1', { waitUntil: 'domcontentloaded' })
+  // Switch during the first few scroll frames, without waiting for a page number.
+  await page.waitForFunction(() => document.querySelector('.kb-reader-inline-hit') && document.querySelector('.kb-reader-focus'))
+  await page.evaluate(() => new Promise<void>(resolve => {
+    requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+  }))
+  await page.getByTestId('reader-view-mode-pdf').click()
+  await expect.poll(() => requests.length).toBeGreaterThan(0)
+  expect(requests[0]).toEqual({ page: 8, snippet: expect.stringContaining('SCI compresses') })
+  await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P8 / 9')
+  await expect(page.getByTestId('reader-inline-pdf-highlight-box')).toHaveCount(1)
+  await page.getByTestId('reader-inline-pdf-next').click()
+  await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P9 / 9')
+  await page.getByTestId('reader-view-mode-markdown').click()
+  await expect(page.getByTestId('reader-page-indicator')).toHaveText('P9 / 9')
+})
+
 test('physical page markers allow scrolling and quick jump without indexed blocks', async ({ page }) => {
   const doc = buildReaderRegressionDocResponse('strict-quote')
   const markdown = ['<!-- kb_page: 1 -->', doc.markdown, '<!-- kb_page: 2 -->', 'Continuation.\n\n'.repeat(30)].join('\n\n')
