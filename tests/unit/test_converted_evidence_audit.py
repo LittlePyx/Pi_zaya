@@ -44,3 +44,27 @@ def test_converted_audit_cannot_credit_a_page_match_as_a_single_chunk_match(tmp_
     assert (path.parent / "assets" / "chart.svg").read_text() == "<svg/>"
     assert all(h["id"] == h["meta"]["chunk_id"] == f"trial:{i}" for i, h in enumerate(chunks))
     assert report["in_chunk"] == report["on_page"] == ["delay.1", "delay.4"]
+
+
+@pytest.mark.parametrize("relative", ["trial.md", "trial/trial.md", "wrong/trial.md", "trial/trial.txt"])
+def test_reader_accepts_only_the_two_verified_document_layouts(tmp_path, monkeypatch, relative):
+    import json
+    from types import SimpleNamespace
+
+    from tools.research_qa import audit_pdf_glyphs, local_reader_audit
+
+    payload = {"pages": [{"rank": n, "page": 2, "boxes": []} for n in (1, 2)]}
+    monkeypatch.setattr(local_reader_audit.subprocess, "run",
+                        lambda *a, **kw: SimpleNamespace(stdout=json.dumps(payload)))
+    monkeypatch.setattr(audit_pdf_glyphs, "check_centers", lambda pdf, *a: {"checked": pdf.name})
+    source = tmp_path / "markdown" / relative
+    hits = [{"text": "Trial measurement", "meta": {"page_start": 2, "source_path": str(source)}}] * 2
+
+    def read():
+        return local_reader_audit.check_reader("conv", hits, work=tmp_path, script=tmp_path, port=1, table=True)
+
+    if relative in {"trial.md", "trial/trial.md"}:
+        assert all(row["checked"] == "trial.pdf" for row in read()["pages"])
+    else:
+        with pytest.raises(ValueError, match="source or page"):
+            read()

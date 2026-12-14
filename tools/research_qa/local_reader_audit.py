@@ -62,7 +62,10 @@ def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port:
             raise ValueError("Unknown reader candidate")
         hit = hits[rank - 1]
         source = Path(hit["meta"]["source_path"])
-        if source.parent != work / "markdown" or hit["meta"]["page_start"] != entry["page"]:
+        # Whole-paper runs keep a private assets directory next to each paper.
+        # Accept only the two exact layouts created by the fixture.
+        allowed = (work / "markdown", work / "markdown" / source.stem)
+        if source.suffix != ".md" or source.parent not in allowed or hit["meta"]["page_start"] != entry["page"]:
             raise ValueError("Unexpected reader source or page")
         pdf = work / "pdfs" / source.with_suffix(".pdf").name
         entry.update(check_centers(pdf, entry["page"], cited_passage(hit)[:900], entry.pop("boxes")))
