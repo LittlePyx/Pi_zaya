@@ -9,7 +9,36 @@ from typing import Callable
 
 
 def _words(value: str) -> list[str]:
-    return re.findall(r"[a-z]+|\d+(?:\.\d+)?|[\u4e00-\u9fff]", value.casefold())
+    # A missing sign or decimal point changes the measurement. Keep math
+    # exponents attached to the base, even when the base itself is numeric.
+    pieces = re.findall(
+        r"(?:[+−±-]\s*)?(?:\d*\.\d+|\d+)(?:e[+−-]?\d+)?(?:\$\^\{[+−-]?\d+\}\$|[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)?"
+        r"|[a-z]+(?:\$\^\{[+−-]?\d+\}\$|[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)?|[\u4e00-\u9fff]", value.casefold(),
+    )
+    return ["".join(word.split()) for word in pieces]
+
+
+def _without_label(text: str, hit: dict) -> str:
+    """A title repeated at the start of a passage can leave just a page label."""
+    titled = re.match(r"^\*\*[^*]+\*\*(?:(?: \((.{1,110}?)\))? — |(?:（(.{1,110}?)）)?——)", text)
+    if titled:
+        label = titled[1] or titled[2] or ""
+        text = text[titled.end():]
+    else:
+        page_only = re.match(r"^\((page \d+(?:–\d+)?)\) |^（(第 \d+(?:–\d+)? 页)）", text)
+        if not page_only:
+            return text
+        label = page_only[1] or page_only[2]
+        text = text[page_only.end():]
+    page = re.search(r"(?:^|, )(?:page (\d+(?:–\d+)?)|第 (\d+(?:–\d+)?) 页)$", label)
+    if page:
+        meta = hit.get("meta") or {}
+        start = int(meta.get("page_start") or 0)
+        end = int(meta.get("page_end") or start)
+        expected = f"{start}–{end}" if end > start else str(start)
+        if (page[1] or page[2]) != expected:
+            raise ValueError("Displayed page label does not match bound citation")
+    return text
 
 
 def visible_groups(answer: str, hits: list[dict], groups: list[dict], covers: Callable) -> tuple[int, int]:
@@ -26,14 +55,12 @@ def visible_groups(answer: str, hits: list[dict], groups: list[dict], covers: Ca
         index = int(bound[1])
         if not 1 <= index <= len(hits):
             raise ValueError("Displayed citation has no matching passage")
-        text = line[2:bound.start()].strip()
-        if text.startswith(("**", "(page ", "（第 ")):
-            text = re.split(r" — |——", text, maxsplit=1)[-1]
+        text = _without_label(line[2:bound.start()].strip(), hits[index - 1])
         # Display removes in-paper citation numbers, Markdown and clipped
         # sentence boundaries. Every remaining token must still occur in order
         # in this one slot. Never give credit for a match in another candidate.
         available = iter(_words(cited_passage(hits[index - 1])[:900]))
-        tokens = _words(text.strip(" .…"))
+        tokens = _words(text.strip(" …"))
         if not tokens or not all(t in available for t in tokens):
             raise ValueError(f"Displayed text does not match bound citation {index}")
         displayed.append({**hits[index - 1], "text": text})

@@ -6,7 +6,7 @@ import re
 
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.excerpt_boundaries import (
-    ELLIPSIS, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page,
+    ELLIPSIS, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT, displayed_excerpt, measurement_window, numbered_labels, single_page,
     statement_sources, statement_window,
 )
 from kb.multi_evidence_retrieval import excerpt_relevance
@@ -70,6 +70,7 @@ def _preview(sentence: str, position: int, limit: int = 340) -> tuple[str, bool,
     end = start + limit
     if end < len(sentence) and (space := sentence.rfind(" ", end - 45, end)) > position:
         end = space
+    start, end = measurement_window(sentence, start, end, limit)
     return sentence[start:end].strip(), start > 0, end < len(sentence)
 
 
@@ -132,6 +133,8 @@ def prepare_local_passages(
                 continue
             offset = min(direct or exact.values()) if exact else min((low.index(t) for t in overlap if t in low), default=0)
             quote, left, right = _preview(sentence, offset)
+            if not quote:
+                continue
             candidate = {**meta, "local_evidence_excerpt": quote, "excerpt_left_clipped": left, "excerpt_right_clipped": right}
             if score > best:
                 best, chosen = score, candidate

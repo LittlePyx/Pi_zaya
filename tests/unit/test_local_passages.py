@@ -206,6 +206,49 @@ def _local_message_packet(query, hits, *, edit=None, packet_only=False):
     return packet
 
 
+def test_preview_and_saved_reference_keep_leading_signs_unit_powers_and_decimals():
+    for measurement in ("-5.3 mV", ".75 ms", "-.25 V", "− 1.5 K", "10$^{3}$ K", "1.2 cm$^{2}$", "92 A cm$^{-2}$"):
+        sentence = f"{measurement} was the measurement at the reference condition."
+        for field in (None, "local_evidence_excerpt", "citation_plan_evidence_quote"):
+            hit = _hit(1, "calibration.md", sentence, 1, 1)
+            if field:
+                hit["meta"][field] = sentence
+            assert tools._extract_readable_evidence_sentence(hit).startswith(measurement)
+            packet = _local_message_packet("What was the measurement?", [hit])
+            assert measurement in packet["rendered_body"]
+            assert sentence == packet["cite_details"][0]["reader_evidence_quote"]
+    sample = _hit(1, "x.md", "The authors$^{2,3}$ recorded a gain of 10$^{-3}$ in this setup.")
+    assert tools._extract_readable_evidence_sentence(sample) == "The authors recorded a gain of 10$^{-3}$ in this setup"
+
+
+def test_clipped_display_cannot_turn_the_start_of_a_value_into_a_smaller_measurement():
+    from kb.excerpt_boundaries import clip_display
+
+    for token in ("234.75", "-0.006", "1e-8", "10$^{3}$", "cm$^{-2}$", "10⁻³"):
+        sentence = "The measured response was " + token + " at the sensor."
+        start = sentence.index(token)
+        for limit in range(start + 1, start + len(token)):
+            assert clip_display(sentence, limit) == "The measured response was"
+    assert clip_display("测得响应为0.24伏", 7) == "测得响应为"
+    assert clip_display("中文测试原文", 4) == "中文测试"
+
+
+def test_chinese_source_window_does_not_turn_a_negative_number_positive_or_clip_its_exponent():
+    from kb.agent.local_passage import _preview
+    from kb.excerpt_boundaries import measurement_window
+
+    for token in ("-5.35", "− 5.35", ".75", "1.23e-15", "10$^{3}$", "10⁻³", "2.3cm$^{-2}$"):
+        sentence = "前文" * 12 + token + "毫伏" + "后文" * 36
+        start = sentence.index(token)
+        for cut in range(start + 1, start + len(token)):
+            a, b = measurement_window(sentence, cut, cut + 28, 28)
+            assert b - a <= 28 and sentence[a:b].startswith(token)
+            quote, left, right = _preview(sentence, 0, cut)
+            assert quote == sentence[:start] and not left and right
+    text = "前文" * 3 + "-25.4毫伏" + "后文" * 20
+    assert _preview(text, 13, 18)[0].startswith("-25.4")
+
+
 def test_local_excerpt_reopen_replays_only_complete_sentences_inside_the_original_page():
     from kb.excerpt_boundaries import displayed_excerpt
 

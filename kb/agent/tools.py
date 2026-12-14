@@ -8,7 +8,7 @@ from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.evidence_rank_slots import basket_slots
-from kb.excerpt_boundaries import MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt
+from kb.excerpt_boundaries import MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, clip_display, displayed_excerpt
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
 from kb.turn_performance import measure_phase
@@ -769,17 +769,18 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
         max_chars = MAX_PAIRED_PREVIEW if pair else MAX_PREVIEW
     if pair:
         raw_text = pair
-    # Strip internal prompt/source wrappers and in-paper citation markers like (ref. 12), [9,10], $^{9,10}$
+    # Remove reference markers without treating a mathematical superscript
+    # (including a negative exponent or a unit power) as a citation number.
     text = re.sub(r"\[Source passage\s*\d+:[^\]]*\]", " ", raw_text, flags=re.IGNORECASE)
     text = re.sub(r"\(\s*refs?\.?\s*[0-9,\-–\s]+\)", " ", text, flags=re.IGNORECASE)
-    text = re.sub(r"\$\^\{\s*[0-9,\-–\s]+\}\$", "", text)
+    text = re.sub(r"(?<=[A-Za-z]{3})\$\^\{\s*\d+(?:\s*[,–-]\s*\d+)+\s*\}\$", " ", text)
     text = re.sub(r"\[[0-9][0-9,\-–\s]*\]", " ", text)
     text = re.sub(r"(?:^|\n)\s*#{1,6}\s+[^\n]+", " ", text)
     text = re.sub(r"(?:^|\s)#{1,6}\s*", " ", text)
     text = re.sub(r"[*_`|]+", " ", text) if not excerpt else text
     text = re.sub(r"\s+", " ", text).strip()
     candidates = [
-        part.strip(" -:;,.。；：")
+        part.lstrip(" :;。；：").rstrip(" :;,.。；：")
         for part in SENTENCE_SPLIT.split(text)[:8]
     ]
     viable = [part for part in candidates if len(part) >= 32]
@@ -788,10 +789,10 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
     # excerpts. Keep those literal, including any equation signs or suffixes.
     if not excerpt:
         sentence = re.sub(r"[.!?。！？]+\s+", "; ", sentence)
-    out = _clip(sentence, max_chars).rstrip(" -:;,.。；：")
+    out = clip_display(sentence, max_chars)
     # Remove any trailing dangling open-parenthesis fragment like "(ref" or "(Fig"
     if not excerpt:
-        out = re.sub(r"\s*\([^()]{0,24}$", "", out).rstrip(" -:;,.。；：")
+        out = re.sub(r"\s*\((?:refs?\.?|figs?\.?)\s*$", "", out, flags=re.I).rstrip(" :;,.。；：")
     if excerpt and out:
         if meta.get("excerpt_left_clipped"):
             out = "…" + out

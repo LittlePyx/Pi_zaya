@@ -123,6 +123,44 @@ def statement_window(text: str, labels: list[str], meta: dict) -> dict | None:
     return {"local_evidence_excerpt": raw, "local_excerpt_joined": end != ends[0], "local_phrase_match": True}
 
 
+_POWER = r"(?:\$\^\{[+−-]?\d+\}\$|\^\{?[+−-]?\d+\}?|[⁺⁻⁰¹²³⁴⁵⁶⁷⁸⁹]+)"
+_QUANTITY = re.compile(
+    r"(?:[+−±-][ \t]{0,4})?(?:\d+(?:[.,]\d+)*|\.\d+)(?:[eE][+−-]?\d+)?"
+    rf"[A-Za-zµμΩ%‰°]{{0,12}}{_POWER}?"
+    rf"|[A-Za-zµμΩ]{{1,12}}{_POWER}"
+)
+
+
+def _whole_number_edge(text: str, edge: int) -> int:
+    if 0 < edge < len(text):
+        for token in _QUANTITY.finditer(text, max(0, edge - 96), edge + 96):
+            if token.start() < edge < token.end():
+                return token.start()
+    return edge
+
+
+def measurement_window(text: str, start: int, end: int, limit: int) -> tuple[int, int]:
+    """Never start inside a signed measurement or end after only its mantissa."""
+    start = _whole_number_edge(text, start)
+    end = _whole_number_edge(text, min(end, start + limit))
+    return start, max(start, end)
+
+
+def clip_display(sentence: str, limit: int) -> str:
+    """Clip a normalized preview without inventing a shorter number or unit."""
+    end = _whole_number_edge(sentence, limit)
+    out = sentence[:end]
+    if len(sentence) > limit:
+        # Rewind a split Latin word, formula or numeric token. CJK prose does
+        # not require whitespace, so keep a boundary between Han characters.
+        tail = re.search(r"[A-Za-z0-9.,+−^_$%{}⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺-]+$", out)
+        if tail and re.match(r"[A-Za-z0-9+−^_$%{}⁰¹²³⁴⁵⁶⁷⁸⁹⁻⁺-]|[.,]\d", sentence[end:]):
+            out = out[:tail.start()]
+        if out.count("$") % 2:
+            out = out.rsplit("$", 1)[0]
+    return out.rstrip(" :;,.。；：")
+
+
 def safe_gap(text: str) -> bool:
     return not (_QUALIFIER.search(text) or BLOCK_BOUNDARY.search(text))
 

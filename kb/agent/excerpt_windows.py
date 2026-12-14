@@ -6,7 +6,7 @@ import re
 from dataclasses import dataclass
 
 from kb.excerpt_boundaries import (
-    BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, safe_gap,
+    BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
 from kb.multi_evidence_retrieval import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _facets, _words
 
@@ -148,6 +148,7 @@ class ExcerptFocus:
                         a = space + 1
                     if b < len(value) and (space := value.rfind(" ", b - 36, b)) > a:
                         b = space
+                    a, b = measurement_window(value, a, b, MAX_PREVIEW)
                     clipped = (a > 0, b < len(value))
                     if item := self._sentence(text, offset + a, offset + b, seen, clipped):
                         candidates.append(item)

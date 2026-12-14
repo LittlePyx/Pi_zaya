@@ -137,6 +137,22 @@ def test_offline_probe_requires_the_answer_to_show_the_right_cited_source_and_va
         visible_groups(answer.replace("850", "580"), hits, groups, covers)
 
 
+def test_offline_audit_handles_a_repeated_title_without_awarding_page_label_tokens():
+    from tools.research_qa.offline_turn_audit import visible_groups
+
+    text = "DataLite measured a response of -5.2 mV and a delay of .75 ms in 10$^{3}$ trials."
+    hits = [_hit(1, text, "DataLite.md", 3)]
+    groups = [{"paper": "DataLite", "page": 3, "terms": [word]} for word in ("response", "page", "第")]
+    for label in ("(page 3) ", "（第 3 页）", "**Source** (Methods, page 3) — ", "**测试**（方法, 第 3 页）——"):
+        answer = f"- {label}{text} [1]."
+        assert visible_groups(answer, hits, groups, covers) == (1, 1)
+        with pytest.raises(ValueError, match="page label"):
+            visible_groups(answer.replace("3", "4", 1), hits, groups, covers)
+        for wrong in (text.replace("-5.2", "5.2"), text.replace(".75", "75"), text.replace("$^{3}$", "")):
+            with pytest.raises(ValueError, match="bound citation"):
+                visible_groups(f"- {label}{wrong} [1].", hits, groups, covers)
+
+
 def test_mixed_library_reuses_scored_questions_and_deduplicates_by_edition():
     from tools.research_qa.audit_default_local_turns import _fixture
 
