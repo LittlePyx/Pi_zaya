@@ -1,0 +1,84 @@
+from __future__ import annotations
+
+from copy import deepcopy
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from tools.research_qa import audit_grouped_table_turns as audit
+
+
+def _page():
+    labels = ["z50", "z100", *[f"a{i}" for i in range(34)], "msl", "u100", "q100"]
+    headers = ["ID"] + [f"{group} / {metric}" for group in audit._GROUPS for metric in "ptn"]
+    rows = [headers, ["---"] * 10, *[[s, *list("123456789")] for s in labels]]
+    return "\n".join("| " + " | ".join(row) + " |" for row in rows)
+
+
+def test_followup_questions_keep_absolute_row_positions_and_cannot_drop_unknown_rows():
+    cases = audit._cases(_page(), "remaining")
+    assert len(cases) == 34 and len(audit._cases(_page(), "initial")) == 5
+    assert "10 days" in cases[0]["prompt"] and cases[0]["prompt"].startswith("What")
+    assert "12 hours" in cases[1]["prompt"] and "显著性" in cases[1]["prompt"]
+    assert [c["index"] for c in cases] == list(range(3, 37))
+    for source in [_page().replace("a10 ", "a11 "), _page().replace("msl", "missing"),
+                   _page().replace("2 days", "3 days")]:
+        with pytest.raises(ValueError):
+            audit._cases(source, "all")
+
+
+def test_seeing_the_right_page_or_label_alone_never_counts_as_an_exact_result():
+    case = audit._cases(_page(), "initial")[0]
+    row = case["row"]
+    caption = "Table 5. Detailed significance test results."
+    document = {"source_path": "example.md", "page_start": 50, "page_end": 50}
+    hit = {"text": row, "meta": {**document, "table_number": 5, "table_row_index": 1, "table_row_label": "z50",
+                                  "table_caption": caption, "local_grouped_row": True, "citation_plan_evidence_quote": row}}
+    table = {"caption": caption, "headers": case["headers"], "values": case["values"], "check_columns": False,
+             "anchor": "c1", "prose_anchor": ""}
+    card = {**document, "reader_evidence_quote": row, "anchor": "c1"}
+    pdf = {"page": 50, "rank": 1, "verified": True, "match": "passage"}
+
+    def check(h=hit, t=table, c=card, a=row, p=pdf):
+        saved = {"content": a, "meta": {"paper_guide_contracts": {"render_packet": {"cite_details": [c]}},
+                                         "local_evidence_tables": [t]}}
+        return audit._check(case, "example.md", [h], row, saved, [p])
+
+    assert check()["verified"]
+    wrong = deepcopy(table)
+    wrong["values"][3], wrong["values"][4] = wrong["values"][4], wrong["values"][3]
+    assert not check(t=wrong)["verified"]
+    assert not check(h={**hit, "text": "a different row"})["verified"]
+    assert not check(t={**table, "headers": table["headers"][1:]})["verified"]
+    assert not check(c={**card, "source_path": "other.md"})["verified"]
+    assert not check(c={**card, "anchor": "other"})["verified"]
+    assert not check(a=row.replace("1", "2"))["verified"]
+    assert not check(p={**pdf, "match": "partial"})["verified"]
+    assert not check(p={**pdf, "verified": False})["verified"]
+    assert not audit._check(case, "", [], "", {}, [])["verified"]
+    assert all(s not in json.dumps(check()) for s in ["example.md", case["prompt"], case["row"]])
+
+
+def test_explicit_one_row_mode_does_not_relax_four_card_reader_checks(tmp_path, monkeypatch):
+    from tools.research_qa import audit_pdf_glyphs, local_reader_audit
+
+    payload = {"cards": 1, "pages": [
+        {"rank": 1, "page": 1, "match": "passage", "boxes": [[0, 0, 1, 1]]}
+    ]}
+    monkeypatch.setattr(local_reader_audit.subprocess, "run",
+                        lambda *a, **kw: SimpleNamespace(stdout=json.dumps(payload)))
+    monkeypatch.setattr(audit_pdf_glyphs, "check_centers", lambda *a: {"alphanumeric": 5, "digits": 2})
+    source = tmp_path / "markdown" / "sample.md"
+    hits = [{"text": "The change was 14%.", "meta": {"page_start": 1, "source_path": str(source)}}]
+
+    def read(**kw):
+        return local_reader_audit.check_reader("conv", hits, work=tmp_path, script=tmp_path, port=1, **kw)
+
+    assert read(grouped=True)["pages"][0]["verified"]
+    for mode in [{}, {"table": True}, {"grouped": True, "other": True}, {"grouped": True, "table": True}]:
+        with pytest.raises(ValueError):
+            read(**mode)
+    payload["pages"][0]["match"] = "partial"
+    with pytest.raises(ValueError, match="complete passage"):
+        read(grouped=True)

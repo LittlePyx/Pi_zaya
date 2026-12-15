@@ -58,18 +58,21 @@ def reader_session(work: Path):
 
 
 def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int, table: bool = False,
-                 other: bool = False) -> dict:
+                 other: bool = False, grouped: bool = False) -> dict:
     from kb.evidence_precision import cited_passage
     from tools.research_qa.audit_pdf_glyphs import check_centers, glyph_verdict
 
+    if sum((table, other, grouped)) > 1:
+        raise ValueError("Table, single grouped row and other-page reader checks are distinct")
     run = subprocess.run(
         ["node", str(script)], cwd=work, check=True, timeout=210,
-        input=json.dumps({"port": port, "conv": conv, "table": table, "other": other}),
+        input=json.dumps({"port": port, "conv": conv, "table": table, "other": other, "grouped": grouped}),
         text=True, encoding="utf-8", stdout=subprocess.PIPE,
     )
     result = json.loads(run.stdout)
     pages = result["pages"]
-    valid_count = 1 <= len(pages) <= 2 and not result["cards"] if other else len(pages) == (2 if table else 4)
+    expected = 1 if grouped else 2 if table else 4
+    valid_count = 1 <= len(pages) <= 2 and not result["cards"] if other else len(pages) == expected
     if len({p["rank"] for p in pages}) != len(pages) or not valid_count:
         raise ValueError("Reader must show all requested distinct candidates")
     for entry in pages:
@@ -92,4 +95,6 @@ def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port:
             entry.update(glyph_verdict(pdf, entry["page"], quote, "partial", boxes))
         else:
             raise ValueError("A citation must show a complete passage")
+    if not other and result["cards"] != expected:
+        raise ValueError("Unexpected number of reader cards")
     return result

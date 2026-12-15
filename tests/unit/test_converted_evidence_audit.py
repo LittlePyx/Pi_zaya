@@ -53,7 +53,7 @@ def test_reader_accepts_only_the_two_verified_document_layouts(tmp_path, monkeyp
 
     from tools.research_qa import audit_pdf_glyphs, local_reader_audit
 
-    payload = {"pages": [{"rank": n, "page": 2, "match": "passage", "boxes": [[0, 0, 1, 1]]} for n in (1, 2)]}
+    payload = {"cards": 2, "pages": [{"rank": n, "page": 2, "match": "passage", "boxes": [[0, 0, 1, 1]]} for n in (1, 2)]}
     monkeypatch.setattr(local_reader_audit.subprocess, "run",
                         lambda *a, **kw: SimpleNamespace(stdout=json.dumps(payload)))
     monkeypatch.setattr(audit_pdf_glyphs, "check_centers", lambda pdf, *a: {"checked": pdf.name})

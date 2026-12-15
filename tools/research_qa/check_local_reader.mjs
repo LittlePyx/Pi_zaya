@@ -5,7 +5,7 @@ import { win32 as paths } from 'node:path'
 
 const require = createRequire(new URL('../../web/package.json', import.meta.url))
 const { chromium, expect } = require('@playwright/test')
-const { port, conv, table, other } = JSON.parse(readFileSync(0, 'utf8'))
+const { port, conv, table, other, grouped } = JSON.parse(readFileSync(0, 'utf8'))
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid test port')
 const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
@@ -31,8 +31,12 @@ try {
   expect(response.status()).toBe(200)
   const reply = (await response.json()).messages.at(-1)
   const cards = reply.meta.paper_guide_contracts.render_packet.cite_details
-  expect(cards.length).toBe(4)
+  expect(cards.length).toBe(grouped ? 1 : 4)
   const pair = reply.meta.local_evidence_tables?.[0]
+  if (grouped) {
+    expect(reply.meta.local_evidence_tables).toHaveLength(1)
+    expect(pair.anchor === cards[0].anchor && !pair.check_columns && !pair.prose_anchor).toBe(true)
+  }
   const extra = reply.meta.local_evidence_other_pages || []
   const targets = other ? extra.map(({ slot, page, source_anchor }) => {
     const original = reply.meta.answer_quality.citation_plan.slots[slot - 1]
@@ -99,6 +103,22 @@ try {
     step = `card ${i + 1} - reopen message`
     if (i) await page.goto(url)
     await check(chips).toHaveCount(cards.length)
+    if (grouped) {
+      step = 'read every header and value in the saved table card'
+      const grid = page.getByTestId('local-evidence-tables').locator('table')
+      await check(grid).toHaveCount(1)
+      await check(grid).toBeVisible()
+      expect(await grid.locator('caption').textContent() === pair.caption).toBe(true)
+      for (const [section, values] of [['thead', pair.headers], ['tbody', pair.values]]) {
+        const cells = grid.locator(section + ' tr > :is(th, td)')
+        await check(cells).toHaveCount(values.length)
+        for (const [j, value] of values.entries()) {
+          await cells.nth(j).scrollIntoViewIfNeeded()
+          await check(cells.nth(j)).toBeVisible()
+          expect(await cells.nth(j).textContent() === value).toBe(true)
+        }
+      }
+    }
     step = `card ${i + 1} - literal`
     const started = performance.now()
     if (other) {
@@ -108,7 +128,7 @@ try {
       await row.press('Enter')
       await check(page.getByTestId('citation-popover')).toBeHidden()
     } else {
-      const chip = table
+      const chip = table || grouped
         ? page.getByTestId('local-evidence-tables').locator(`button[data-review-anchor="${card.anchor}"]`)
         : page.locator(`a[href="#${card.anchor}"]`).first()
       await chip.scrollIntoViewIfNeeded()
@@ -131,7 +151,7 @@ try {
     const focusMs = Math.round(performance.now() - started)
     const marks = reader.locator('mark.kb-reader-inline-hit')
     const binding = reply.meta.local_evidence_tables?.find(t => t.anchor === card.anchor)
-    if (table && !i) expect(binding).toBe(pair)
+    if ((table || grouped) && !i) expect(binding === pair).toBe(true)
     await check.poll(() => marks.evaluateAll((items, { text, pageNo, row }) => {
       const normalize = s => s.replace(/\s+/g, ' ').trim()
       const source = []
