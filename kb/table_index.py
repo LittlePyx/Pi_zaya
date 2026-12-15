@@ -320,6 +320,19 @@ def _table_location_prefix(table: dict[str, Any]) -> str:
     return ". ".join(parts)
 
 
+def table_value_text(text: str, meta: dict[str, Any]) -> str:
+    """Score the row or metric values without the repeated search-only prefix."""
+    if meta.get("structured_kind") not in ("table_row", "table_metric"):
+        return text
+    number = str(meta.get("table_number") or 0)
+    if not re.fullmatch(r"\d{1,9}", number):
+        return text
+    prefix = _table_location_prefix({
+        "table_number": int(number), "heading_path": meta.get("heading_path"), "caption": meta.get("table_caption"),
+    })
+    return text.removeprefix(prefix + ". ")
+
+
 def _table_metric_context(table: dict[str, Any]) -> str:
     caption = re.sub(r"\[[^\]]+\]", " ", str(table.get("caption") or ""))
     caption = re.sub(r"\s+", " ", caption).strip(" .:;,-")

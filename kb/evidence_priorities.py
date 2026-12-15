@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from kb.evidence_coverage import bibliography_fragment
+from kb.evidence_coverage import bibliography_fragment, ranking_body
 from kb.evidence_fields import detail_bonus, parameter_support, requested_fields, without_references
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
@@ -137,6 +137,7 @@ def regional_scores(
     parts: list[QuestionPart], rows: list[dict], weights: list[dict[str, float]], *, features=passage_features,
 ) -> list[list[float]]:
     objectives = [Objective.from_part(p) for p in parts]
+    prompt = " ".join(p.text for p in parts)
     wanted = set().union(*(g.terms for g in objectives))
     scores = []
     identifiers = [set(EXPLICIT_IDENTIFIER.findall(p.text)) for p in parts]
@@ -149,8 +150,8 @@ def regional_scores(
         if not source or (hit.get("meta") or {}).get("evidence_ready") is False:
             scores.append(best)
             continue
-        body = str(hit.get("text") or "")
-        if not allow_refs and bibliography_fragment(body[:6000]):
+        body = ranking_body(hit, prompt)
+        if not body or (not allow_refs and bibliography_fragment(body)):
             scores.append(best)
             continue
         for plain, tokens in features(body[:6000]):

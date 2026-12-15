@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
-from kb.evidence_coverage import Excerpt as _Excerpt, prioritize_coverage
+from kb.evidence_coverage import Excerpt as _Excerpt, prioritize_coverage, ranking_body
 from kb.evidence_methods import method_requests, prioritize_methods
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
@@ -290,7 +290,7 @@ def diversify_evidence(
     facets = _facets(query)
     if not facets:
         return order
-    bodies = [str(h.get("text") or "")[:6000] for h in hits[:160]]
+    bodies = [ranking_body(h, query) for h in hits[:160]]
     _abbreviations(facets, bodies)
     terms = set().union(*(words for words, _ in facets))
     wants_quantity = any(quantity for _, quantity in facets)

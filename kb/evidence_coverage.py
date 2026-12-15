@@ -11,6 +11,7 @@ from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings,
 )
 from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, numbered_labels
+from kb.table_index import table_value_text
 
 
 @dataclass(frozen=True)
@@ -50,6 +51,29 @@ _REFERENCE_REQUEST = re.compile(
 
 _VOLUME_PAGES = re.compile(r"\b\d{1,4}(?:\(\d+\))?\s*[,;:]\s*\d+\s*[-–]\s*\d+\s*\((?:19|20)\d{2}\)")
 _YEAR_WITH_PAGES = re.compile(r"\b(?:19|20)\d{2}\s*[,;:]\s*\d{1,4}(?:\(\d+\))?\s*[:,]\s*\d+\s*[-–]\s*\d+")
+
+
+_LIST_HEADING = re.compile(
+    r"(?:^|\s+/\s+)(?:supplement(?:ary|al)?\s+)?(?:references?(?: and (?:notes|links))?|bibliography|works cited|参考文献)\s*[:：]?\s*$",
+    re.I,
+)
+_TABLE_REQUEST = re.compile(
+    r"(?<![A-Za-z])(?:tables?|tab\.?)(?![A-Za-z])|\b(?:rows?|columns?|cells?)\b"
+    r"|表格|表\s*[S\d一二三四五六七八九十]|表[中内注]|行列", re.I,
+)
+
+
+def ranking_body(hit: dict, prompt: str) -> str:
+    """Use content for subquestion competition, keeping original BM25 hits intact."""
+    meta = hit.get("meta") or {}
+    if _LIST_HEADING.search(str(meta.get("heading_path") or "")) and not _REFERENCE_REQUEST.search(prompt):
+        return ""
+    text = str(hit.get("text") or "")[:6000]
+    if re.fullmatch(r"\s*#{1,6}[ \t]+[^\n]+\s*", text):
+        return ""
+    if meta.get("structured_kind") and not _TABLE_REQUEST.search(prompt):
+        return table_value_text(text, meta)
+    return text
 
 
 def bibliography_fragment(quote: str) -> bool:
