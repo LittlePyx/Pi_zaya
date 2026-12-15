@@ -57,12 +57,29 @@ def _inspect_edges(folded: str, pages: list[str], converted: list[str], a: int, 
     return "unresolved"
 
 
+def _whole_entry_present(folded: str, pages: list[str], a: int, b: int) -> bool:
+    """Require one uninterrupted occurrence, starting and ending on the stated pages."""
+    if not folded or not 1 <= a <= b <= len(pages):
+        return False
+    if a == b:
+        return folded in pages[a - 1]
+    segment = pages[a - 1:b]
+    if not all(segment):
+        return False
+    joined = "".join(segment)
+    # Leave at least one character on the last page. An earlier occurrence
+    # entirely on the first page must not mask a later, spanning one.
+    last_start = len(joined) - len(segment[-1])
+    pos = joined.find(folded, max(0, last_start - len(folded) + 1))
+    return 0 <= pos < len(segment[0])
+
+
 def _measure(section: dict, pages: list[str], converted: list[str], rule: tuple) -> dict:
     start, counts, first, last = rule
     expected = dict(enumerate(counts, start=start))
     rows = section.get("refs") or []
     observed = Counter(int(row.get("page_start") or 0) for row in rows)
-    edge_misses, contamination = {}, []
+    edge_misses, contamination, whole_misses = {}, [], []
     visible_fields = Counter()
     for row in rows:
         raw = row["reference_text"]
@@ -70,6 +87,8 @@ def _measure(section: dict, pages: list[str], converted: list[str], rule: tuple)
         folded = _fold(re.sub(r"^\[\d+\]\s*", "", raw))
         if reason := _inspect_edges(folded, pages, converted, a, b):
             edge_misses[row["reference_number"]] = reason
+        if not _whole_entry_present(folded, pages, a, b):
+            whole_misses.append(row["reference_number"])
         if re.search(r"!\[|kb_page:|kb_source_recovery|^#{1,6}\s|\$\$", raw, re.M):
             contamination.append(row["reference_number"])
         parsed = row if row.get("synthetic_reference_number") else parse_reference_line_metadata(raw)
@@ -80,7 +99,7 @@ def _measure(section: dict, pages: list[str], converted: list[str], rule: tuple)
           and _fold(first) in _fold(rows[0]["reference_text"]) and _fold(last) in _fold(rows[-1]["reference_text"]))
     return dict(physical_start=start, counts=expected, observed=dict(observed), total=len(rows),
                 structure_ok=ok, contamination=contamination, edge_misses=edge_misses,
-                fields_found_in_entry=dict(visible_fields))
+                whole_misses=whole_misses, fields_found_in_entry=dict(visible_fields))
 
 
 def audit(pdf_dir: Path, converted_dir: Path) -> dict:
@@ -101,6 +120,7 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
     all_lists = [g for group in output.values() for g in group]
     return dict(papers=output, total=sum(g["total"] for g in all_lists),
                 edge_misses=sum(len(g["edge_misses"]) for g in all_lists),
+                whole_misses=sum(len(g["whole_misses"]) for g in all_lists),
                 unresolved=sum(c == "unresolved" for g in all_lists for c in g["edge_misses"].values()),
                 structure_ok=all(g["structure_ok"] for g in all_lists))
 
@@ -109,9 +129,13 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pdf-dir", required=True, type=Path, help="Directory containing the heldout PDFs")
     parser.add_argument("--converted-dir", required=True, type=Path, help="Parent of <paper-id>/output.md")
+    parser.add_argument("--require-contiguous", action="store_true",
+                        help="Also fail if a whole normalized reference is not contiguous on the declared PDF pages")
     args = parser.parse_args()
     result = audit(args.pdf_dir, args.converted_dir)
     print(json.dumps(result, indent=2, ensure_ascii=False))
+    if args.require_contiguous and result["whole_misses"]:
+        return 1
     return 0 if result["structure_ok"] and not result["unresolved"] else 1
 
 
