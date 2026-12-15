@@ -198,75 +198,91 @@ def test_chat_stream_stops_after_total_visible_output_deadline(monkeypatch):
     assert len(pieces) < 20
 
 
-def test_chat_stream_routes_share_one_total_deadline(monkeypatch):
-    class _DelayedCompletions(_FakeCompletions):
-        def __init__(self, delay_s: float, pieces: list[str]) -> None:
-            super().__init__(pieces=pieces)
-            self.delay_s = delay_s
+def _check_shared_deadline(monkeypatch, *, first_token: bool, pause: bool = False):
+    import queue
+    from types import SimpleNamespace
 
-        def create(self, **kwargs):
-            self.calls.append(dict(kwargs))
-            time.sleep(self.delay_s)
-            return [_FakeEvent(piece) for piece in self.pieces]
+    import pytest
+    import kb.llm as llm_module
 
-    settings = _FakeSettings()
-    settings.auto_route = True
-    primary = _DelayedCompletions(0.06, ["late primary"])
-    secondary = _DelayedCompletions(0.06, ["late secondary"])
+    # Exercise both real route workers and the actual queue timeout selected
+    # by the consumer. A scheduler pause on CI must not determine which
+    # deadline expired first. Model each response as arriving after 60 ms.
+    now = 0.0
+    waits = []
+
+    class DelayedDelivery(queue.Queue):
+        def get(self, *, timeout):
+            nonlocal now
+            event = super().get(timeout=5)  # watchdog for a broken worker only
+            waits.append(timeout)
+            if pause or timeout <= 0.06:
+                now += 0.09 if pause else timeout
+                raise queue.Empty
+            now += 0.06
+            return event
+
+    monkeypatch.setattr(llm_module, "time", SimpleNamespace(monotonic=lambda: now))
+    monkeypatch.setattr(llm_module, "queue", SimpleNamespace(Queue=DelayedDelivery, Empty=queue.Empty))
+    primary = _FakeCompletions(pieces=["late primary"])
+    secondary = _FakeCompletions(pieces=["late secondary"])
     ds = DeepSeekChat.__new__(DeepSeekChat)
-    ds._settings = settings
+    ds._settings = _FakeSettings()
+    ds._settings.auto_route = True
     ds._text_client = _FakeClient(primary)
     ds._vision_client = _FakeClient(secondary)
     monkeypatch.setattr(ds, "_first_visible_token_timeout_s", lambda: 0.05)
-    monkeypatch.setattr(ds, "_stream_total_timeout_s", lambda: 0.08)
-
-    started = time.monotonic()
-    try:
+    monkeypatch.setattr(ds, "_first_visible_token_total_timeout_s", lambda: 0.08 if first_token else 0.3)
+    monkeypatch.setattr(ds, "_stream_total_timeout_s", lambda: 0.3 if first_token else 0.08)
+    expected = "first visible token across provider routes" if first_token else "total visible-output deadline"
+    with pytest.raises(TimeoutError, match=expected):
         list(ds.chat_stream(messages=[{"role": "user", "content": "hello"}]))
-    except TimeoutError as exc:
-        assert "total visible-output deadline" in str(exc)
-    else:
-        raise AssertionError("provider routes must share one total deadline")
-
-    assert time.monotonic() - started < 0.14
+    assert waits == pytest.approx([0.05] if pause else [0.05, 0.03])
+    assert now == pytest.approx(0.09 if pause else 0.08)
     assert len(primary.calls) == 1
-    assert len(secondary.calls) == 1
+    assert len(secondary.calls) == (0 if pause else 1)
+
+
+def test_chat_stream_routes_share_one_total_deadline(monkeypatch):
+    _check_shared_deadline(monkeypatch, first_token=False)
 
 
 def test_chat_stream_routes_share_one_first_visible_deadline(monkeypatch):
-    class _DelayedCompletions(_FakeCompletions):
-        def __init__(self, delay_s: float, pieces: list[str]) -> None:
-            super().__init__(pieces=pieces)
-            self.delay_s = delay_s
+    _check_shared_deadline(monkeypatch, first_token=True)
 
-        def create(self, **kwargs):
-            self.calls.append(dict(kwargs))
-            time.sleep(self.delay_s)
-            return [_FakeEvent(piece) for piece in self.pieces]
 
-    settings = _FakeSettings()
-    settings.auto_route = True
-    primary = _DelayedCompletions(0.06, ["late primary"])
-    secondary = _DelayedCompletions(0.06, ["late secondary"])
+def test_no_second_route_after_a_pause_consumes_the_first_token_budget(monkeypatch):
+    _check_shared_deadline(monkeypatch, first_token=True, pause=True)
+
+
+def test_no_second_route_after_a_pause_consumes_the_total_budget(monkeypatch):
+    _check_shared_deadline(monkeypatch, first_token=False, pause=True)
+
+
+def test_client_setup_cannot_dispatch_or_count_a_call_after_the_deadline(monkeypatch):
+    from types import SimpleNamespace
+
+    import pytest
+    import kb.llm as llm_module
+
+    clock = {"now": 10.0}
+    observations = []
+
+    def slow_setup(*args, **kwargs):
+        clock["now"] = 12.0
+
+    monkeypatch.setattr(llm_module, "time", SimpleNamespace(monotonic=lambda: clock["now"]))
+    monkeypatch.setattr(llm_module, "_deepseek_completion_extra_body", slow_setup)
+    monkeypatch.setattr(llm_module, "record_model_call_observation", lambda **kw: observations.append(kw))
     ds = DeepSeekChat.__new__(DeepSeekChat)
-    ds._settings = settings
-    ds._text_client = _FakeClient(primary)
-    ds._vision_client = _FakeClient(secondary)
-    monkeypatch.setattr(ds, "_first_visible_token_timeout_s", lambda: 0.05)
-    monkeypatch.setattr(ds, "_first_visible_token_total_timeout_s", lambda: 0.08)
-    monkeypatch.setattr(ds, "_stream_total_timeout_s", lambda: 0.3)
-
-    started = time.monotonic()
-    try:
-        list(ds.chat_stream(messages=[{"role": "user", "content": "hello"}]))
-    except TimeoutError as exc:
-        assert "first visible token across provider routes" in str(exc)
-    else:
-        raise AssertionError("provider routes must share one first-visible deadline")
-
-    assert time.monotonic() - started < 0.14
-    assert len(primary.calls) == 1
-    assert len(secondary.calls) == 1
+    ds._settings = _FakeSettings()
+    client = _FakeCompletions(pieces=["unexpected"])
+    with pytest.raises(TimeoutError, match="first visible token across provider routes"):
+        list(ds._stream_route_with_visible_deadlines(
+            client=_FakeClient(client), route_kind="text", model="test", messages=[],
+            temperature=0.2, max_tokens=10, request_timeout_s=10, deadline=20.0, first_visible_deadline=11.0,
+        ))
+    assert client.calls == observations == []
 
 
 def test_queued_first_piece_cannot_cross_shared_deadline(monkeypatch):

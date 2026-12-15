@@ -551,10 +551,13 @@ class DeepSeekChat:
             stream_started_at + self._first_visible_token_total_timeout_s(),
         )
         for route_index, (route_client, route_model, route_timeout, route_kind) in enumerate(routes):
-            if time.monotonic() >= stream_deadline:
+            now = time.monotonic()
+            if now >= stream_deadline:
                 raise TimeoutError(
                     f"LLM stream exceeded the {total_timeout_s:.1f}s total visible-output deadline"
                 )
+            if now >= first_visible_deadline:
+                raise TimeoutError("LLM stream timed out waiting for the first visible token across provider routes")
             emitted = False
             try:
                 for piece in self._stream_route_with_visible_deadlines(
@@ -613,6 +616,7 @@ class DeepSeekChat:
             outcome = "completed"
             call_error: BaseException | None = None
             terminal_event: tuple[str, Any] = ("done", None)
+            expired_before_request = False
             route_api_key: str | None = None
             route_base_url: str | None = None
             is_real_sdk_client = isinstance(client, OpenAI)
@@ -659,6 +663,13 @@ class DeepSeekChat:
                         meter.note_budget(extra_body.get("thinking_budget"))
                     if extra_body.get("enable_thinking") is True:
                         request_kwargs["max_tokens"] = max(int(max_tokens), 4096)
+                # Worker scheduling and SDK client creation also consume the
+                # shared budget. Never dispatch after the consumer has left.
+                now = time.monotonic()
+                if (stop.is_set() or (deadline is not None and now >= deadline)
+                        or (first_visible_deadline is not None and now >= first_visible_deadline)):
+                    expired_before_request = True
+                    return
                 resp = route_client.chat.completions.create(
                     **request_kwargs,
                 )
@@ -691,16 +702,17 @@ class DeepSeekChat:
                 )
                 terminal_event = ("error", exc)
             finally:
-                record_model_call_observation(
-                    route_kind=route_kind,
-                    started_at=started_at,
-                    outcome=outcome,
-                    attempt_count=1,
-                    streaming=True,
-                    usage_source=usage_counts,
-                    meter=meter,
-                    error=call_error,
-                )
+                if not expired_before_request:
+                    record_model_call_observation(
+                        route_kind=route_kind,
+                        started_at=started_at,
+                        outcome=outcome,
+                        attempt_count=1,
+                        streaming=True,
+                        usage_source=usage_counts,
+                        meter=meter,
+                        error=call_error,
+                    )
                 if owns_client:
                     try:
                         route_client.close()
