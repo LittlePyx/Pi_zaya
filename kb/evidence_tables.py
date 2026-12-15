@@ -145,6 +145,10 @@ def verified_table_row(hit: dict, quote: str) -> TableRow | None:
     meta = hit.get("meta") or {}
     if meta.get("local_table_row") is not True or not page_key(hit):
         return None
+    if meta.get("local_grouped_row"):
+        from kb.grouped_table_evidence import verified_grouped_row
+
+        return verified_grouped_row(hit, quote)
     labels = _labels(str(meta.get("table_caption") or ""))
     if len(labels) != 1:
         return None

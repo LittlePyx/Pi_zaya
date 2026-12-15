@@ -9,6 +9,7 @@ from typing import Any
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.evidence_rank_slots import basket_slots
 from kb.evidence_tables import implicit_table_query, table_request
+from kb.grouped_table_evidence import bind_grouped_row
 from kb.excerpt_boundaries import MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, clip_display, displayed_excerpt
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
@@ -521,9 +522,14 @@ def _retrieve_evidence_impl(
         allow_translate=True, allow_expand=False, local_terms=aliases, local_db_dir=db_root,
         source_slots=basket_slots(groups, limit),
     )
-    joint = bool(not getattr(settings, "text_api_key", None) and not aliases
-                 and (table_request(query) or implicit_table_query(query)))
-    if joint:
+    local = not getattr(settings, "text_api_key", None) and not aliases
+    single_scope = len(requested_paths) <= 1 and len(groups) <= 1
+    grouped = bind_grouped_row(query, hits, chunks) if local and not exact_lookup and single_scope else None
+    joint = bool(local and (table_request(query) or implicit_table_query(query)))
+    if grouped is not None:
+        hits = grouped
+        scores = [_score(hit) for hit in hits]
+    elif joint:
         hits = bind_table_passages(query, hits)
         scores = [_score(hit) for hit in hits]
     if requested_paths and (len(groups) > 1 or exact_lookup):
@@ -540,6 +546,7 @@ def _retrieve_evidence_impl(
         "used_translation": bool(used_translation),
         "query_variants": list(query_variants or []),
         "requested_source_count": len(requested_paths),
+        **({"grouped_row_unavailable": True} if grouped == [] else {}),
         "observation": f"Retrieved {len(hits)} evidence snippet(s).",
     }
 
@@ -879,6 +886,11 @@ def _fallback_grounded_answer(
     prefer_zh = _has_cjk(query)
     if not hits:
         gate = (agent_notes or {}).get("evidence_gate")
+        if isinstance(gate, dict) and "unverified_table_row" in (gate.get("reasons") or []):
+            if prefer_zh:
+                return "无法核实唯一的原表行。请选定一篇文献，核对表号、行名和列组。若文献使用旧索引，请重新建立索引后再试。"
+            return ("I could not verify a unique table row. Select one paper and check the table number, "
+                    "row label and column group. Reindex the paper if the index is outdated.")
         if isinstance(gate, dict) and "no_glossary_passage" in (gate.get("reasons") or []):
             if prefer_zh:
                 return "当前范围的检索结果中，未找到包含完整术语或已配置别名的可引原文。请核对术语表中的拼写和缩写，或扩大检索范围后重试。"

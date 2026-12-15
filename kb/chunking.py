@@ -388,11 +388,10 @@ def chunk_markdown(
         meta = dict(chunk.get("meta") or {})
         meta["chunk_schema_version"] = CHUNK_SCHEMA_VERSION
         chunk["meta"] = meta
-    chunks.extend(
-        table_chunks_from_markdown(
-            md,
-            source_path=source_path,
-            schema_version=CHUNK_SCHEMA_VERSION,
-        )
-    )
+    tables = table_chunks_from_markdown(md, source_path=source_path, schema_version=CHUNK_SCHEMA_VERSION)
+    if tables:
+        from .grouped_table_evidence import stamp_grouped_rows
+
+        stamp_grouped_rows(md, tables, chunks)
+        chunks.extend(tables)
     return chunks
