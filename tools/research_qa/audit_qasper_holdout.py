@@ -24,6 +24,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.research_qa.audit_default_local_turns import _environment, _local_network
+from tools.research_qa.visible_evidence_control import ask, sentence_goals, sentence_scores
 
 DIGESTS = {
     "dev": "2ae7ee62a65b1c4225791c70de80c2aad4e8998cf1fd4f09a53103db4f21af93",
@@ -78,33 +79,17 @@ def disjoint_pair(rows: list[dict], questions: list[dict]) -> list[tuple[str, st
     return []
 
 
-def _audit_turn(db: Path, paper: str, prompt: str, goals: list[set[str]]) -> dict:
-    from kb.agent.runner import run_research_agent
-
-    source = paper + ".md"
-    result = run_research_agent(
-        prompt, db_dir=db, settings=None, top_k=6, external_supplement_mode="disabled",
-        query_scope="current_paper", current_source_path=source,
-    )
-    hits, trace = result["hits"], result["agent_trace"]
-    if trace["status"] != "done" or any(r["calls"] for r in trace.get("phase_metrics", {}).values()):
-        raise ValueError("Unexpected status or external call")
-    if any(h["meta"]["source_path"] != source for h in hits) or len(hits) > 6:
-        raise ValueError("Source or candidate limit violated")
-    shown = [int(n) for n in re.findall(r"^-[^\n]* \[(\d+)\]\.$", result["answer"], re.M)]
-    if any(not 1 <= n <= len(hits) for n in shown) or len(shown) > 4:
-        raise ValueError("Displayed citation has no candidate or exceeds the display budget")
-    # The store issues sequential storage IDs. The source paragraph's ID is
-    # preserved in metadata and must be the basis for all comparisons.
-    source_ids = [h["meta"]["chunk_id"] for h in hits]
-    return {
-        metric: [int(bool(set(ids) & targets)) for targets in goals]
-        for metric, ids in (("found", source_ids), ("shown", [source_ids[i - 1] for i in shown]))
-    }
+def _audit_turn(db: Path, paper: str, prompt: str, goals: list[set[str]], lines=None) -> dict:
+    turn = ask(db, paper, prompt)
+    outcome = turn.paragraph_scores(goals)
+    if lines is not None:
+        outcome.update({"sentence_" + key: values for key, values in sentence_scores(turn, lines).items()})
+    return outcome
 
 
-def evaluate(records: dict, root: Path, *, register_only: bool) -> dict:
+def evaluate(records: dict, root: Path, *, register_only: bool, sentences: bool = False) -> dict:
     manifest = {}
+    sentence_manifest = {}
     scores = {}
     for paper, record in sorted(records.items()):
         rows = paragraphs(paper, record)
@@ -112,6 +97,9 @@ def evaluate(records: dict, root: Path, *, register_only: bool) -> dict:
         if not pair:
             continue
         manifest[paper] = [(uid, sorted(ids)) for uid, _, ids in pair]
+        lines = sentence_goals(rows, record["qas"], pair) if sentences else None
+        if lines is not None:
+            sentence_manifest[paper] = [{key: sorted(values) for key, values in goal.items()} for goal in lines]
         if register_only:
             continue
         from kb.retriever_cache import clear_retriever_cache
@@ -122,10 +110,11 @@ def evaluate(records: dict, root: Path, *, register_only: bool) -> dict:
         save_docs_index(db, {paper: {"num_chunks": len(rows), "index_status": "ready"}})
         # Only the original words enter the product. IDs are kept by the scorer.
         prompt = " ".join(q if q.endswith("?") else q + "?" for _, q, _ in pair)
-        together = _audit_turn(db, paper, prompt, [ids for _, _, ids in pair])
-        singles = [_audit_turn(db, paper, q, [ids]) for _, q, ids in pair]
+        together = _audit_turn(db, paper, prompt, [ids for _, _, ids in pair], lines)
+        singles = [_audit_turn(db, paper, q, [ids], [lines[i]] if lines is not None else None)
+                   for i, (_, q, ids) in enumerate(pair)]
         scores[paper] = {"paired": together,
-                         "single": {key: [r[key][0] for r in singles] for key in ("found", "shown")}}
+                         "single": {key: [r[key][0] for r in singles] for key in together}}
         clear_retriever_cache()
     summary = {}
     for mode in ("paired", "single"):
@@ -133,10 +122,15 @@ def evaluate(records: dict, root: Path, *, register_only: bool) -> dict:
             summary[mode] = {
                 metric: {"groups": sum(sum(r[mode][metric]) for r in scores.values()),
                          "both": sum(all(r[mode][metric]) for r in scores.values())}
-                for metric in ("found", "shown")
+                for metric in next(iter(scores.values()))[mode]
             }
     digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode("utf8")).hexdigest()
-    return {"papers": len(manifest), "selection_sha256": digest, "results": summary, "details": scores}
+    output = {"papers": len(manifest), "selection_sha256": digest, "results": summary, "details": scores}
+    if sentences:
+        output["sentence_sha256"] = hashlib.sha256(json.dumps(sentence_manifest, sort_keys=True).encode()).hexdigest()
+        output["eligible_questions"] = sum(bool(g) for goals in sentence_manifest.values() for g in goals)
+        output["eligible_pairs"] = sum(all(goals) for goals in sentence_manifest.values())
+    return output
 
 
 def main() -> None:
@@ -144,6 +138,7 @@ def main() -> None:
     parser.add_argument("corpus", type=Path)
     parser.add_argument("--split", choices=("dev", "train-study", "train-check", "test"), default="dev")
     parser.add_argument("--register-only", action="store_true")
+    parser.add_argument("--sentences", action="store_true", help="Also check complete highlighted sentences")
     args = parser.parse_args()
     records = load_records(args.corpus, args.split.split("-")[0])
     if args.split.startswith("train-"):
@@ -151,7 +146,7 @@ def main() -> None:
     with TemporaryDirectory(prefix="pi-zaya-qasper-") as temp:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
-            print(json.dumps(evaluate(records, root, register_only=args.register_only), indent=2))
+            print(json.dumps(evaluate(records, root, register_only=args.register_only, sentences=args.sentences), indent=2))
 
 
 if __name__ == "__main__":
