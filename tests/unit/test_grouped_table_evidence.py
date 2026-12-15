@@ -44,6 +44,7 @@ def test_split_table_with_adjacent_caption_returns_one_whole_source_row(below, q
     assert chunks == original and bound["id"] == target["id"]
     assert CAPTION not in bound["text"]
     assert bound["text"] in [c["text"] for c in chunks if not c["meta"].get("structured_kind")]
+    assert bound["meta"]["local_grouped_column"] == "8 hours"
     assert bound["meta"]["citation_plan_evidence_quote"] == _row(17)
     row = verified_table_row(bound, _row(17))
     assert row.index == 17 and row.header == HEADER and row.caption == CAPTION
@@ -141,7 +142,7 @@ def test_row_replay_checks_the_bound_question_and_strips_stale_cards():
     chunks = _chunks()
     rows = bind_grouped_row(QUERY, [_target(chunks)], chunks)
     for question, valid in [(QUERY, True), (QUERY.replace("A17", "A18"), False),
-                            (QUERY.replace("8 hours", "18 hours"), False)]:
+                            (QUERY.replace("8 hours", "18 hours"), False), (QUERY.replace("8 hours", "2 hours"), False)]:
         hits, plan, paths = build_local_evidence_system_a_plan(rows)
         rec = {"id": 7, "role": "assistant", "content": _fallback_grounded_answer(QUERY, rows), "meta": {
             "local_evidence_only": True, "refs_user_msg_id": 6, "local_evidence_tables": ["old"],
@@ -152,6 +153,7 @@ def test_row_replay_checks_the_bound_question_and_strips_stale_cards():
         tables = rec["meta"].get("local_evidence_tables")
         assert bool(tables) == valid
         if valid:
+            assert tables[0]["column_group"] == "8 hours"
             assert tables[0]["values"] == ["A17", "17.1", "107", "17.8", "117"]
             assert _row(17) in rec["content"] and _row(16) not in rec["content"]
 

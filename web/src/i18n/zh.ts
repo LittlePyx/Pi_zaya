@@ -2580,6 +2580,8 @@ export const S = {
   reader_excerpt_missing_text: '已打开原页，未能唯一匹配完整摘录。请对照原文核查。',
   reader_excerpt_missing_page: '找不到唯一的原页标记。请核对文献版本和页码。',
   local_table_title: '表格与正文核对',
+  local_table_group_title: '表格原行核对',
+  local_table_all_columns: '查看全部 {count} 列',
   local_table_row: '查看表格行',
   local_table_prose: '查看同页正文',
   local_table_no_prose: '本次摘录中未找到同页明确引用该表的正文。',

@@ -171,11 +171,14 @@ def _named_row(prompt: str, meta: dict) -> bool:
     return isinstance(name, str) and 2 <= len(name) <= 80 and not name.isdecimal() and _named(prompt, name)
 
 
-def matches_grouped_prompt(query: str, meta: dict) -> bool:
+def requested_group(query: str, meta: dict) -> str:
+    """Return only the original parent label of the unique requested column group."""
     prompt = _prompt(query)
-    return (grouped_request(prompt) == str(meta.get("table_number")) and _named_row(prompt, meta)
-            and sum(_mentions_group(prompt, p) for p in _parents(meta.get("table_headers"))) == 1
-            and len(_DURATION.findall(prompt)) <= 1)
+    if (grouped_request(prompt) != str(meta.get("table_number")) or not _named_row(prompt, meta)
+            or len(_DURATION.findall(prompt)) > 1):
+        return ""
+    groups = [p for p in _parents(meta.get("table_headers")) if _mentions_group(prompt, p)]
+    return groups[0] if len(groups) == 1 else ""
 
 
 def bind_grouped_row(query: str, hits: list[dict], chunks: list[dict]) -> list[dict] | None:
@@ -212,8 +215,8 @@ def bind_grouped_row(query: str, hits: list[dict], chunks: list[dict]) -> list[d
         return []
     target = matches[0]
     meta = target["meta"]
-    if (not matches_grouped_prompt(prompt, meta) or not meta.get("table_group_digest")
-            or meta.get("citation_plan_evidence_quote")):
+    group = requested_group(prompt, meta)
+    if not group or not meta.get("table_group_digest") or meta.get("citation_plan_evidence_quote"):
         return []
     key = page_key(target)
     same = [h for h in chunks if named(h)]
@@ -229,6 +232,6 @@ def bind_grouped_row(query: str, hits: list[dict], chunks: list[dict]) -> list[d
         if row := _literal_row(text, meta):
             return [{**target, "text": text, "meta": {
                 **meta, "local_table_row": True, "local_grouped_row": True,
-                "citation_plan_evidence_quote": row.row,
+                "local_grouped_column": group, "citation_plan_evidence_quote": row.row,
             }}]
     return []

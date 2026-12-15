@@ -12,7 +12,7 @@ from kb.citation_card import compose_citation_card
 from kb.evidence_tables import (
     implicit_table_query, link_table_questions, page_key, prose_mentions, table_request, verified_table_row,
 )
-from kb.grouped_table_evidence import grouped_request, matches_grouped_prompt
+from kb.grouped_table_evidence import grouped_request, requested_group
 from kb.markdown_rendering import _md_to_plain_text, _normalize_copy_citation_links
 from kb.paper_guide_contracts import _build_paper_guide_render_packet_model, _paper_guide_model_dump
 from kb.retrieval_source_scope import source_path_key
@@ -206,11 +206,17 @@ def _table_links(prompt: str, visible: list[VisibleExcerpt], bound: dict[str, di
     result = []
     for item in visible:
         hit = bound[item.anchor]
-        if hit["meta"].get("local_grouped_row") and not matches_grouped_prompt(prompt, hit["meta"]):
+        meta = hit["meta"]
+        row = verified_table_row(hit, str(meta.get("citation_plan_evidence_quote") or ""))
+        if not row or (label and row.label != label):
             continue
-        row = verified_table_row(hit, str(hit["meta"].get("citation_plan_evidence_quote") or ""))
-        if row and (not label or row.label == label):
-            result.append({**row.display(), "anchor": item.anchor, "prose_anchor": prose.get(page_key(hit), "")})
+        table = {**row.display(), "anchor": item.anchor, "prose_anchor": prose.get(page_key(hit), "")}
+        if meta.get("local_grouped_row"):
+            group = requested_group(prompt, meta)
+            if not group or group != meta.get("local_grouped_column"):
+                continue
+            table["column_group"] = group
+        result.append(table)
     return result
 
 

@@ -53,7 +53,9 @@ def _cases(page: str, subset: str) -> list[dict]:
     for i, row in enumerate(cells[2:], 1):
         part, prompt = _question(i, row[0])
         if subset in ("all", part):
-            result.append(dict(index=i, part=part, prompt=prompt, row=lines[i + 1], headers=cells[0], values=row))
+            group, = [g for g in _GROUPS if g in prompt]
+            result.append(dict(index=i, part=part, prompt=prompt, group=group, row=lines[i + 1],
+                               headers=cells[0], values=row))
     return result
 
 
@@ -74,7 +76,8 @@ def _check(case: dict, path: str, hits: list[dict], answer: str, saved: dict, ca
              and str(meta.get("table_caption")).startswith("Table 5. Detailed significance test results"))
     quoted = (row in hit.get("text", "").splitlines() and row == meta.get("citation_plan_evidence_quote")
               == card.get("reader_evidence_quote") and answer.count(row) == 1 and saved.get("content") == answer)
-    grid = (table.get("caption") == meta.get("table_caption") and table.get("headers") == case["headers"]
+    grid = (table.get("column_group") == meta.get("local_grouped_column") == case["group"]
+            and table.get("caption") == meta.get("table_caption") and table.get("headers") == case["headers"]
             and table.get("values") == case["values"] and table.get("check_columns") is False
             and bool(table.get("anchor")) and table["anchor"] == card.get("anchor") and not table.get("prose_anchor"))
     exact = (len(cards) == 1 and cards[0]["rank"] == 1 and cards[0]["page"] == 50
@@ -86,7 +89,7 @@ def _check(case: dict, path: str, hits: list[dict], answer: str, saved: dict, ca
 
 def _prepare(root: Path, pdf_dir: Path, converted_dir: Path) -> tuple[dict, dict]:
     from tools.research_qa import audit_multi_evidence as qa
-    from tools.research_qa.audit_converted_outputs import snapshot
+    from tools.research_qa.converted_evidence_audit import prepare_converted_document
 
     db = root / "db"
     db.mkdir(exist_ok=True)
@@ -95,23 +98,12 @@ def _prepare(root: Path, pdf_dir: Path, converted_dir: Path) -> tuple[dict, dict
     manifest, signatures, paths = {}, {}, {}
     for key, spec in plan["sources"].items():
         pdf = pdf_dir / f"{key}.pdf"
-        original = converted_dir / key
-        if sha256(pdf.read_bytes()).hexdigest() != spec["sha256"]:
-            raise ValueError("Unexpected PDF edition")
-        signatures[key] = {k: v for k, v in snapshot(original, spec).items() if k != "pages"}
         path = root / "markdown" / key / f"{key}.md"
-        path.parent.mkdir(parents=True)
+        chunks, info = prepare_converted_document(pdf, path, converted_dir / key, spec["pages"], [], reuse=spec)
+        signatures[key] = {k: info[k] for k in ("config", "converter", "sha256")}
         shutil.copyfile(pdf, root / "pdfs" / pdf.name)
-        text = (original / "output.md").read_text(encoding="utf-8")
-        if sha256(text.encode()).hexdigest() != signatures[key]["sha256"]:
-            raise ValueError("The inspected conversion changed before indexing")
-        path.write_text(text, encoding="utf-8")
-        if (original / "assets").is_dir():
-            shutil.copytree(original / "assets", path.parent / "assets")
         paths[key] = str(path)
-        chunks = qa.chunk_markdown(text, path.name)
-        for i, hit in enumerate(chunks):
-            hit["id"] = hit["meta"]["chunk_id"] = f"{key}:{i}"
+        for hit in chunks:
             hit["meta"]["source_path"] = str(path)
         qa.write_doc_chunks(db, key, chunks)
         manifest[key] = {"path": str(path), "num_chunks": len(chunks), "index_status": "ready"}

@@ -468,3 +468,86 @@ test('a bold printed caption requires the whole label and literal caption on its
   expect(result.supplement).toBe(true)
   expect(result.failures).toEqual(Array(10).fill(false))
 })
+
+
+test('a narrow grouped card shows the requested values before the scrollable original row', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 })
+  const id = 'local-grouped-row'
+  const anchor = 'kb-cite-local-2-0-1'
+  const values = ['D12', '1.1', '25', '2.3', '60', '< $10^{-7}$', '78']
+  const headers = ['Unit', ...['2 hours', '8 hours', '12 hours'].flatMap(group =>
+    [group + ' / p', group + ' / n ' + '$' + '{}_{eff}$'])]
+  const literal = '| ' + values.join(' | ') + ' |'
+  const table = { anchor, headers, values, prose_anchor: '', column_group: '12 hours',
+    check_columns: false, note: '', caption: 'Table 4. Detector measurements under each condition.' }
+  const card = { num: 1, anchor, page_start: 3, page_end: 3, binding_status: 'grounded', citation_route: 'system_a',
+    title: 'Detector', source_name: 'Detector', source_path: 'Detector.md', evidence_source: 'local_evidence_excerpt',
+    reader_evidence_quote: literal, evidence_quote: literal, card_evidence: literal }
+  const content = '- ' + literal + ' [1](#' + anchor + ').'
+  const packet = { version: 1, answer_markdown: content, rendered_body: content, rendered_content: content, cite_details: [card] }
+  await installAppShellMocks(page, {
+    rootConversations: [{ id, title: 'Detector', project_id: null, created_at: 1, updated_at: 2 }],
+  })
+  await installIdleReferenceMocks(page)
+  await installEmptyCitationShelfMock(page)
+  await page.route('**/api/conversations/local-grouped-row/messages**', route => route.fulfill({
+    json: { messages: [
+      { id: 1, role: 'user', content: 'In Table 4 what was measured for D12 at 12 hours?', created_at: 1 },
+      { id: 2, role: 'assistant', content, created_at: 2, refs_user_msg_id: 1, meta: {
+        local_evidence_only: true, local_evidence_tables: [table], paper_guide_contracts: { render_packet: packet },
+      } },
+    ], has_more_before: false },
+  }))
+  await page.goto('/?conversation=' + id)
+  const group = page.getByTestId('local-evidence-group')
+  await expect(group).toBeVisible()
+  await expect(group.locator('strong')).toHaveText('D12')
+  await expect(group.locator('.kb-local-group-label span')).toHaveText('12 hours')
+  await expect(group.locator('dd')).toHaveText(['< 10-7', '78'])
+  await expect(group.locator('sup')).toHaveText('-7')
+  await expect(group.locator('sub')).toHaveText('eff')
+  await expect(group.locator('p')).toHaveText(table.caption)
+  await expect(group.locator('table')).toBeHidden()
+  for (const width of [320, 390, 820, 1440]) {
+    await page.setViewportSize({ width, height: 850 })
+    await expect.poll(() => group.evaluate(root => {
+      const bounds = root.getBoundingClientRect()
+      return bounds.left >= 0 && bounds.right <= innerWidth && root.scrollWidth <= root.clientWidth + 1
+        && [...root.querySelectorAll('dt,dd')].every(el => el.scrollWidth <= el.clientWidth + 1)
+    })).toBe(true)
+  }
+  await page.setViewportSize({ width: 390, height: 850 })
+  await group.locator('summary').press('Enter')
+  await expect(group.locator('table')).toBeVisible()
+  await expect(group.locator('thead th')).toHaveText(headers)
+  await expect(group.locator('tbody tr > *')).toHaveText(values)
+  const scroller = group.getByRole('region')
+  await scroller.evaluate(el => { el.scrollLeft = el.scrollWidth })
+  await expect(group.locator('tbody th')).toBeInViewport()
+  await expect(group.locator('tbody td').last()).toBeInViewport()
+  await group.locator('summary').press('Enter')
+  await page.getByTestId('local-evidence-tables').locator('button').press('Enter')
+  await expect(page.getByTestId('citation-popover-system-a-evidence')).toContainText('D12')
+})
+
+test('a grouped card cannot manufacture an unverified metric or match a similarly named column', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const results = await page.evaluate(async () => {
+    const { validTable, groupColumns } = await import('/src/components/chat/localTableBinding.ts')
+    const table = { anchor: 'a', prose_anchor: '', column_group: '2 days', values: ['X8', '3', '17', '2', '21'],
+      headers: ['Name', '12 days / p', '12 days / n', '2 days / p', '2 days / n'],
+      check_columns: false, caption: 'Table 2. Measurements', note: '' }
+    const detail = { sourcePath: 'D.md', pageStart: 3, pageEnd: 3, readerEvidenceQuote: '| X8 | 3 | 17 | 2 | 21 |' }
+    const targets = new Map([['a', { detail }]])
+    const invalid = [
+      { column_group: 'days' }, { column_group: '' }, { column_group: 2 }, { check_columns: true },
+      { headers: [...table.headers.slice(0, 4), '2 days / wrong'] },
+      { headers: [...table.headers.slice(0, 4), '2 days / p'] },
+      { headers: [0, 1, 3, 2, 4].map(i => table.headers[i]) },
+      { values: ['X8', '3', '17', '21', '2'] },
+    ]
+    return { correct: validTable(table, targets), selected: groupColumns(table),
+      anyInvalid: invalid.some(change => validTable({ ...table, ...change }, targets)) }
+  })
+  expect(results).toEqual({ correct: true, selected: [3, 4], anyInvalid: false })
+})

@@ -142,3 +142,81 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+.kb-local-group {
+  container-type: inline-size;
+}
+
+.kb-local-group-label {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+
+.kb-local-group-label > span {
+  color: color-mix(in srgb, var(--accent) 60%, var(--text-main));
+  font-weight: 600;
+}
+
+.kb-local-group dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 128px), 1fr));
+  gap: 1px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: var(--border);
+  margin: 6px 0 10px;
+}
+
+.kb-local-group dl > div {
+  padding: 6px 12px;
+  min-width: 0;
+  background: var(--panel);
+}
+
+.kb-local-group dt {
+  color: var(--muted-text);
+}
+
+.kb-local-group dd {
+  margin: 0;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  font-size: 14px;
+  line-height: 1.7;
+}
+
+@container (max-width: 260px) {
+  .kb-local-group dl > div {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 10px;
+  }
+}
+
+.kb-local-group :is(sup, sub) {
+  line-height: 0;
+}
+
+.kb-local-group .kb-local-table-scroll :is(th, td) {
+  min-width: 12ch;
+  overflow-wrap: normal;
+  word-break: normal;
+  white-space: pre;
+  max-width: none;
+}
+
+.kb-local-group .kb-local-table-scroll th:first-child {
+  position: sticky;
+  inset-inline-start: 0;
+  min-width: 8ch;
+  max-width: 12ch;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  background: var(--panel);
+  border-inline-end: 1px solid var(--border);
+}

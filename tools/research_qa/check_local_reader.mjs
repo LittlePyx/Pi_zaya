@@ -105,10 +105,37 @@ try {
     await check(chips).toHaveCount(cards.length)
     if (grouped) {
       step = 'read every header and value in the saved table card'
-      const grid = page.getByTestId('local-evidence-tables').locator('table')
+      const focus = page.getByTestId('local-evidence-group')
+      await check(focus).toBeVisible()
+      expect(await focus.locator('.kb-local-group-label strong').textContent() === pair.values[0]).toBe(true)
+      expect(await focus.locator('.kb-local-group-label span').textContent() === pair.column_group).toBe(true)
+      expect(await focus.locator('p').textContent() === pair.caption).toBe(true)
+      const metrics = pair.headers.map((header, i) => ({ header, i }))
+        .filter(({ header, i }) => i && header.startsWith(pair.column_group + ' / '))
+      expect(metrics.length).toBeGreaterThan(1)
+      await check(focus.locator('dl > div')).toHaveCount(metrics.length)
+      for (const [n, { header, i }] of metrics.entries()) {
+        for (const [selector, original] of [['dt', header.split(' / ')[1]], ['dd', pair.values[i]]]) {
+          const cell = focus.locator(selector).nth(n)
+          await check(cell).toBeVisible()
+          const matches = await cell.evaluate((el, source) => {
+            const script = el.querySelector('sub, sup')
+            if (!script) return el.textContent === source
+            const value = source.match(/\$([a-zA-Z0-9]+|\{\})([_^])\{([^{}]+)\}\$/)
+            if (!value || script.tagName !== (value[2] === '^' ? 'SUP' : 'SUB')) return false
+            const literal = (value[1] === '{}' ? '' : value[1]) + value[3]
+            return script.textContent === value[3] && script.getClientRects().length > 0
+              && el.textContent === source.replace(value[0], literal)
+          }, original)
+          expect(matches).toBe(true)
+        }
+      }
+      const grid = focus.locator('table')
       await check(grid).toHaveCount(1)
+      await check(grid).toBeHidden()
+      await focus.locator('details > summary').press('Enter')
       await check(grid).toBeVisible()
-      expect(await grid.locator('caption').textContent() === pair.caption).toBe(true)
+      expect(await grid.getAttribute('aria-label') === pair.caption).toBe(true)
       for (const [section, values] of [['thead', pair.headers], ['tbody', pair.values]]) {
         const cells = grid.locator(section + ' tr > :is(th, td)')
         await check(cells).toHaveCount(values.length)

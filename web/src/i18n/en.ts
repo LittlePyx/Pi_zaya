@@ -2579,6 +2579,8 @@ export const S = {
   reader_excerpt_missing_text: 'The page opened, but the full excerpt has no unique match. Check the original text.',
   reader_excerpt_missing_page: 'The source page is missing or ambiguous. Check the paper version and page number.',
   local_table_title: 'Check the table against the text',
+  local_table_group_title: 'Check the original row',
+  local_table_all_columns: 'View all {count} columns',
   local_table_row: 'View table row',
   local_table_prose: 'View text on this page',
   local_table_no_prose: 'None of these excerpts explicitly refers to this table on the same page.',

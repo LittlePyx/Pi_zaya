@@ -34,9 +34,9 @@ def test_seeing_the_right_page_or_label_alone_never_counts_as_an_exact_result():
     caption = "Table 5. Detailed significance test results."
     document = {"source_path": "example.md", "page_start": 50, "page_end": 50}
     hit = {"text": row, "meta": {**document, "table_number": 5, "table_row_index": 1, "table_row_label": "z50",
-                                  "table_caption": caption, "local_grouped_row": True, "citation_plan_evidence_quote": row}}
+                                  "table_caption": caption, "local_grouped_row": True, "local_grouped_column": "12 hours", "citation_plan_evidence_quote": row}}
     table = {"caption": caption, "headers": case["headers"], "values": case["values"], "check_columns": False,
-             "anchor": "c1", "prose_anchor": ""}
+             "anchor": "c1", "prose_anchor": "", "column_group": "12 hours"}
     card = {**document, "reader_evidence_quote": row, "anchor": "c1"}
     pdf = {"page": 50, "rank": 1, "verified": True, "match": "passage"}
 
@@ -49,6 +49,7 @@ def test_seeing_the_right_page_or_label_alone_never_counts_as_an_exact_result():
     wrong = deepcopy(table)
     wrong["values"][3], wrong["values"][4] = wrong["values"][4], wrong["values"][3]
     assert not check(t=wrong)["verified"]
+    assert not check(t={**table, "column_group": "10 days"})["verified"]
     assert not check(h={**hit, "text": "a different row"})["verified"]
     assert not check(t={**table, "headers": table["headers"][1:]})["verified"]
     assert not check(c={**card, "source_path": "other.md"})["verified"]
