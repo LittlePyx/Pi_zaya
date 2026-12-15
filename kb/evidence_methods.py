@@ -5,7 +5,8 @@ import re
 from dataclasses import dataclass
 
 from kb.evidence_fields import dataset_names, requested_fields
-from kb.evidence_questions import DIMENSIONS, QuestionPart, question_parts
+from kb.evidence_method_statements import asks_sample_count, sample_count
+from kb.evidence_questions import DIMENSIONS, QuestionPart, question_parts, settings
 
 _REPORT = re.compile(
     r"\b(?:we|our)\b[^.!?;\n]{0,72}\b(?:use[ds]?|adopt\w*|collect\w*|build|built|report\w*|assess\w*|"
@@ -83,6 +84,61 @@ def method_requests(query: str) -> list[tuple[bool, ...]]:
             or len({p.names for p in parts if p.names}) > 1):
         return []
     return [tuple(bool(rx.search(p.text)) for rx in (_CORPUS, _MEASURE, _RESULT, _CONTROL)) for p in parts]
+
+
+_DATA_SOURCE = re.compile(
+    r"\b(?:from|consists? of|compris\w*|contains?|includes?|(?:used|collected|obtained) (?:for|in)|"
+    r"(?:train\w*|evaluat\w*|test\w*) on|based on)\b|来自|来源|收集|采集|包含|组成", re.I,
+)
+_DATA_NAME = re.compile(
+    r"\b(?:[A-Z][a-z]+[A-Z]\w*|[A-Z]{2,})\b|"
+    r"\b(?:drawn from|obtained from|evaluated on|trained on) (?:the )?[A-Z][\w-]+"
+)
+_TENTATIVE = re.compile(
+    r"[?？…]|\[\.{3}\]|\b(?:future work|we (?:plan|intend|hope|aim) to|we will|we would|previous studies|"
+    r"prior work|related work|hypothetically|if we)\b|未来工作|计划在|我们将|相关工作|如果我们", re.I,
+)
+_CHANGE = re.compile(r"\b\d+(?:\.\d+)?[ -]?(?:%|(?:percentage )?points?\b|个百分点)")
+_MEASURED = re.compile(r"\b(?:measur\w*|evaluat\w*|report\w*|calculat\w*|comput\w*|score\w*)\b|评估|衡量|计算|报告", re.I)
+_PHASE = frozenset({"pretraining", "finetuning", "training", "inference", "validation", "test", "rated", "optimized"})
+
+
+def method_answers(
+    parts: list[QuestionPart], requests: list[tuple[bool, ...]], sentence: str,
+) -> list[float]:
+    """Score one visible sentence for selection, never for acceptance as a verified answer."""
+    scores = [0.0] * len(parts)
+    if not requests or _TENTATIVE.search(sentence):
+        return scores
+    hints = MethodHints.read(sentence)
+    corpus = bool(_CORPUS.search(sentence))
+    names = bool(corpus and (_DATA_NAME.search(sentence) or dataset_names(sentence)))
+    sourced = bool(corpus and _DATA_SOURCE.search(sentence))
+    for j, (part, (data, metric, comparison, baseline)) in enumerate(zip(parts, requests)):
+        if not (data or metric or comparison or baseline or "data" in part.keywords):
+            continue
+        if any(not re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", sentence.casefold())
+               for name in part.names or part.context):
+            continue
+        if part.conditions & _PHASE and not (part.conditions & _PHASE) <= settings(sentence):
+            continue
+        requested = {v.lower() for v in _METRIC.findall(part.text)}
+        if requested and not requested <= {v.lower() for v in _METRIC.findall(sentence)}:
+            continue
+        metric = metric or {"performance", "measure"} <= part.keywords
+        if metric and hints.metrics:
+            scores[j] = 3.5 if hints.owned or _MEASURED.search(sentence) or _MEASURE.search(sentence) else 2.75
+        if data or "data" in part.keywords:
+            if asks_sample_count(part.text):
+                if sample_count(sentence, corpus=corpus):
+                    scores[j] = max(scores[j], 3.5)
+            elif sourced and (names or hints.owned):
+                scores[j] = max(scores[j], 2.5)
+        if comparison and not baseline and hints.comparison and _CHANGE.search(sentence):
+            scores[j] = max(scores[j], 2.5)
+        if baseline and hints.baseline and hints.owned:
+            scores[j] = max(scores[j], 2.5)
+    return scores
 
 
 def prioritize_methods(

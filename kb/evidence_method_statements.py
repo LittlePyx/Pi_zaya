@@ -32,6 +32,9 @@ _COUNT = re.compile(
     rf"|\b(?:data\s*set|corpus|cohort|(?:training|validation|test) set)\s+size\s*(?:is|was|=|:|of)?\s*"
     rf"{_QUANTITY}(?![\w%]|[.,]\d)", re.I,
 )
+_DATA_VOLUME = re.compile(
+    rf"(?<![\w.,+−-]){_QUANTITY}\s+(?:(?:web)?pages|queries|texts|titles)\b", re.I,
+)
 _BATCH_PREFIX = re.compile(
     r"\b(?:mini[ -]?)?batch(?:es)?\b[^.!?;:\n]{0,28}$|(?:每批|批量|批次)[^。？！；\n]{0,12}$", re.I,
 )
@@ -44,12 +47,13 @@ def asks_sample_count(text: str) -> bool:
     return bool(_ASK.search(text) and _DATA.search(text) and not _SETTING.search(text))
 
 
-def sample_count(text: str) -> bool:
+def sample_count(text: str, *, corpus: bool = False) -> bool:
     """A lexical ranking cue only. Never infer or transfer a value to another passage."""
-    for match in _COUNT.finditer(text):
-        if (not _BATCH_PREFIX.search(text, max(0, match.start() - 48), match.start())
-                and not _PER_BATCH.match(text, match.end())):
-            return True
+    for pattern in ((_COUNT, _DATA_VOLUME) if corpus else (_COUNT,)):
+        for match in pattern.finditer(text):
+            if (not _BATCH_PREFIX.search(text, max(0, match.start() - 48), match.start())
+                    and not _PER_BATCH.match(text, match.end())):
+                return True
     return False
 
 
