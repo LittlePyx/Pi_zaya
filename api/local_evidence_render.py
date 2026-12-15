@@ -9,7 +9,9 @@ from api.citation_marker_integrity import reconcile_render_packet
 from api.message_render_contract import project_render_packet_to_record
 from api.source_card_contract import card_with_literal_excerpt
 from kb.citation_card import compose_citation_card
-from kb.evidence_tables import link_table_questions, page_key, prose_mentions, table_request, verified_table_row
+from kb.evidence_tables import (
+    implicit_table_query, link_table_questions, page_key, prose_mentions, table_request, verified_table_row,
+)
 from kb.markdown_rendering import _md_to_plain_text, _normalize_copy_citation_links
 from kb.paper_guide_contracts import _build_paper_guide_render_packet_model, _paper_guide_model_dump
 from kb.retrieval_source_scope import source_path_key
@@ -131,13 +133,13 @@ def _review_prompt(refs: dict | None, owner: int, previous: dict | None) -> str:
 
 def _table_links(prompt: str, visible: list[VisibleExcerpt], bound: dict[str, dict]) -> list[dict]:
     label = table_request(prompt)
-    if not label:
+    if not label and not implicit_table_query(prompt):
         return []
     prose = {}
     for item in visible:
         hit = bound[item.anchor]
         meta = hit["meta"]
-        if (meta.get("local_table_prose") == label and not meta.get("structured_kind")
+        if (label and meta.get("local_table_prose") == label and not meta.get("structured_kind")
                 and (key := page_key(hit)) and prose_mentions(item.text, label)
                 and meta.get("citation_plan_evidence_quote") in prose_mentions(str(hit.get("text") or ""), label)):
             prose.setdefault(key, item.anchor)
@@ -145,7 +147,7 @@ def _table_links(prompt: str, visible: list[VisibleExcerpt], bound: dict[str, di
     for item in visible:
         hit = bound[item.anchor]
         row = verified_table_row(hit, str(hit["meta"].get("citation_plan_evidence_quote") or ""))
-        if row and row.label == label:
+        if row and (not label or row.label == label):
             result.append({**row.display(), "anchor": item.anchor, "prose_anchor": prose.get(page_key(hit), "")})
     return result
 

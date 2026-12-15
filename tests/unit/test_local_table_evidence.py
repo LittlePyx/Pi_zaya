@@ -263,3 +263,62 @@ def test_metric_pair_requires_one_block_on_the_same_page_with_matching_metadata(
     else:
         meta["table_block_id"] = "other"
     assert bind_table_passages(_TWO_ROWS, [*rows, *ordinary]) == ordinary
+
+
+_IMPLICIT = "Which sensors were evaluated? What was the latency and sampling frequency of Delta?"
+
+
+def test_implicit_compound_table_values_reopen_from_the_printed_row_only():
+    chunks = chunk_markdown(PAPER, "Detector.md")
+    original = deepcopy(chunks)
+    bound = bind_table_passages(_IMPLICIT, chunks)
+    assert chunks == original
+    rows = [h for h in bound if h["meta"].get("local_table_row")]
+    assert len(rows) == 2 and not any(h["meta"].get("structured_kind") == "table_metric" for h in bound)
+    assert rows[0]["meta"]["citation_plan_evidence_quote"] == "| Delta | 3.1 | 120 |"
+    assert rows[0]["meta"]["citation_plan_evidence_quote"] in rows[0]["text"]
+    meta, text = _reopen(rows, _IMPLICIT)
+    assert "Latency (ms) = " not in text
+    table = meta["local_evidence_tables"][0]
+    assert table["values"] == ["Delta", "3.1", "120"] and not table["prose_anchor"]
+    assert table["headers"] == ["Sensor", "Latency (ms)", "Frequency (Hz)"]
+
+    def changed(_record, hits):
+        hits[0]["text"] = hits[0]["text"].replace("Latency (ms)", "Latency (s)")
+    tampered, _ = _reopen(rows, _IMPLICIT, corrupt=changed)
+    assert not any(t["values"][0] == "Delta" for t in tampered.get("local_evidence_tables", []))
+
+
+@pytest.mark.parametrize("reason", ["page", "paper", "heading", "candidate", "conflict", "multiple", "missing"])
+def test_implicit_row_cannot_borrow_a_value_from_another_table_or_paper(reason):
+    chunks = chunk_markdown(PAPER, "Detector.md")
+    ordinary = [h for h in chunks if not h["meta"].get("structured_kind")]
+    lookup = [h for h in chunks if h["meta"].get("structured_kind")]
+    if reason == "page":
+        for hit in ordinary:
+            hit["meta"].update(page_start=4, page_end=4)
+    elif reason == "paper":
+        for hit in ordinary:
+            hit["meta"]["source_path"] = "Elsewhere.md"
+    elif reason == "heading":
+        for hit in ordinary:
+            hit["text"] = hit["text"].replace("Latency (ms)", "Latency (s)")
+    elif reason == "candidate":
+        for hit in lookup:
+            hit["meta"]["evidence_ready"] = False
+    elif reason == "conflict":
+        second = deepcopy(next(h for h in lookup if h["meta"].get("structured_kind") == "table_row"))
+        second["meta"]["table_block_id"] += "-another"
+        lookup.append(second)
+    elif reason == "multiple":
+        for hit in ordinary.copy():
+            ordinary.append({**hit, "text": hit["text"].replace("3.1", "5.9").replace("7.3", "8.5")})
+    else:
+        ordinary = []
+    assert bind_table_passages(_IMPLICIT, [*lookup, *ordinary]) == ordinary
+
+
+def test_single_question_and_multiple_named_tables_keep_their_existing_lookup_mode():
+    chunks = chunk_markdown(PAPER, "Detector.md")
+    for q in ("What was Delta's latency?", "What is in Table 1? What is in Table 2?"):
+        assert bind_table_passages(q, chunks) is chunks

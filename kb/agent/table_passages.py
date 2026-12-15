@@ -5,7 +5,9 @@ import re
 from collections import defaultdict
 
 from kb.evidence_questions import _words, question_parts
-from kb.evidence_tables import TableRow, joint_table_request, page_key, prose_mentions, table_request, table_rows
+from kb.evidence_tables import (
+    TableRow, implicit_table_query, joint_table_request, page_key, prose_mentions, table_request, table_rows,
+)
 from kb.table_index import _split_markdown_row
 
 
@@ -94,11 +96,58 @@ def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dic
     return [*bound, *ordinary]
 
 
+def _implicit_rows(hits: list[dict]) -> list[dict]:
+    """A compound question can retrieve a generated table index without naming a table.
+
+    Preserve the candidate order. Only the original page can supply a quotation.
+    A metric series combines several rows and cannot be quoted as one passage.
+    """
+    kinds = ("table_metric", "table_row")
+    if not any((h.get("meta") or {}).get("structured_kind") in kinds for h in hits):
+        return hits
+    blocks = defaultdict(set)
+    pages = defaultdict(list)
+    for hit in hits[:160]:
+        meta = hit.get("meta") or {}
+        key = page_key(hit)
+        if not key or meta.get("citation_plan_evidence_quote"):
+            continue
+        kind = meta.get("structured_kind")
+        label = str(meta.get("table_number") or "")
+        if kind == "table_row" and re.fullmatch(r"[1-9]\d{0,2}", label):
+            blocks[key, label].add(str(meta.get("table_block_id") or ""))
+        elif not kind and "|" in (text := str(hit.get("text") or "")):
+            pages[key].append(text)
+
+    sources = {}
+    for (key, label), ids in blocks.items():
+        if len(ids) == 1 and "" not in ids:
+            sources[key, label] = {
+                row: text for text in pages[key] for row in table_rows(text, label)
+            }
+    result = []
+    for rank, hit in enumerate(hits):
+        meta = hit.get("meta") or {}
+        if meta.get("structured_kind") not in kinds:
+            result.append(hit)
+            continue
+        if rank >= 160 or meta.get("structured_kind") != "table_row" or meta.get("citation_plan_evidence_quote"):
+            continue
+        page = sources.get((page_key(hit), str(meta.get("table_number") or "")), {})
+        matches = [row for row in page if row.matches(meta)]
+        if len(matches) == 1:
+            row = matches[0]
+            result.append({**hit, "text": page[row], "meta": {
+                **meta, "citation_plan_evidence_quote": row.row, "local_table_row": True,
+            }})
+    return result
+
+
 def bind_table_passages(query: str, hits: list[dict]) -> list[dict]:
     """Use only the current scoped BM25 pool. Synthetic search strings are never quoted here."""
     label = table_request(query)
     if not label:
-        return hits
+        return _implicit_rows(hits) if implicit_table_query(query) else hits
     prompt = re.split(r"(?im)^QUERY SCOPE:", query[:1600], maxsplit=1)[0]
     keywords = set(_words(prompt))
     blocks = defaultdict(dict)

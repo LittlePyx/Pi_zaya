@@ -41,6 +41,12 @@ def table_request(query: str) -> str:
     return next(iter(labels)) if len(labels) == 1 and (_JOINT.search(prompt) or question_parts(prompt)) else ""
 
 
+def implicit_table_query(query: str) -> bool:
+    """Only multi-part questions that do not ask for a specific numbered table."""
+    prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0]
+    return len(prompt) <= 1600 and not _labels(prompt) and bool(question_parts(prompt))
+
+
 def page_key(hit: dict) -> tuple[str, str] | None:
     meta = hit.get("meta") or {}
     source = source_path_key(meta.get("source_path"))
