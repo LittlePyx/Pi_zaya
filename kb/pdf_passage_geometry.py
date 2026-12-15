@@ -71,14 +71,14 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
     return "".join(text), glyphs
 
 
-def _fragment(text: str, start: int, end: int, *, note: bool = False) -> bool:
+def _fragment(text: str, start: int, end: int, *, note: bool = False, leading_note: bool = False) -> bool:
     """Reject cut words, exponents, signs and decimal parts. Keep CJK substrings."""
     left, right = text[max(0, start - 16):start], text[end:end + 16]
     first, last = text[start], text[end - 1]
     if ((_SCIENTIFIC_TOKEN.fullmatch(first) and _SCIENTIFIC_TOKEN.fullmatch(left[-1:]))
             or (_SCIENTIFIC_TOKEN.fullmatch(last) and _SCIENTIFIC_TOKEN.fullmatch(right[:1]))):
         return True
-    if first.isdigit() and (_SIGN.search(left) or left.endswith((".", ",", "^", "_"))):
+    if first.isdigit() and not leading_note and (_SIGN.search(left) or left.endswith((".", ",", "^", "_"))):
         return True
     if last.isdigit() and re.match(r"(?:[.,]\d|\s*[%‰°^_])", right):
         return True
@@ -96,6 +96,14 @@ def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
     """Yield original offsets, including overlapping and line-wrapped matches."""
     pattern = re.compile(r"(?=(" + r"\s+".join(re.escape(w) for w in phrase.split()) + r"))")
     callouts = [p for p in layout.markers if text[p - 2:p - 1].isdigit()] if layout else []
+    # Some conversions retain a raised footnote number at the start of
+    # the next sentence. Keep the glyph, and require its matching footnote
+    # lower on the page before allowing a digit immediately after a stop.
+    prefix = re.match(r"[1-9]\d?\s+[A-Z][a-z]", phrase)
+
+    def leading_note(pos: int) -> bool:
+        return bool(prefix and layout and layout.has_note(pos))
+
     wraps = {m.start() for m in _WRAP.finditer(text)}
     for skip in (set(), wraps | {i + 1 for i in wraps}):
         if skip:
@@ -107,7 +115,7 @@ def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
         for match in pattern.finditer(candidate):
             start, end = match.span(1)
             a, b = offsets[start], offsets[end - 1] + 1
-            if _fragment(candidate, start, end, note=bool(layout and layout.has_note(b))):
+            if _fragment(candidate, start, end, note=bool(layout and layout.has_note(b)), leading_note=leading_note(a)):
                 continue
             if callouts and bisect_right(callouts, a) < bisect_left(callouts, b):
                 # A superscript after the stop must not be read as a decimal digit.
@@ -115,7 +123,7 @@ def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
             yield a, b
         if layout is not None:
             for start, end in layout.ranges(text, phrase, skip):
-                if not _fragment(text, start, end, note=layout.has_note(end)):
+                if not _fragment(text, start, end, note=layout.has_note(end), leading_note=leading_note(start)):
                     yield start, end
         if not wraps:
             break

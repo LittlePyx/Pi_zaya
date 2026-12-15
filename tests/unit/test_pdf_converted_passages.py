@@ -198,3 +198,24 @@ def test_citation_spacing_and_labeled_cutoffs_keep_every_sign_and_identifier(mon
         doc, page, _ = _page_with_runs(monkeypatch, [[text]])
         with doc:
             assert passage_geometry(page, query) == ("none", [])
+
+
+def test_a_leading_footnote_needs_the_raised_number_and_its_actual_note(monkeypatch):
+    sentence = " This estimate changed in the next trial."
+    doc, page, lines = _page_with_runs(monkeypatch, [
+        ["The tolerance was 3e-5.", "2", sentence], ["2", "The input was fixed."],
+    ])
+    with doc:
+        quote = "2" + sentence
+        for marker in (lines[0]["spans"][1], lines[1]["spans"][0]):
+            assert passage_geometry(page, quote) == ("none", [])
+            x, y = marker["origin"]
+            marker.update(origin=(x, y - 4), size=7, flags=1)
+        kind, boxes = passage_geometry(page, quote)
+        assert kind == "passage" and len(boxes) == 1
+        assert boxes[0]["x"] == pytest.approx(lines[0]["spans"][1]["bbox"][0] / page.rect.width)
+        assert passage_geometry(page, sentence.strip())[0] == "passage"
+        for wrong in ("2", "3" + sentence, "3e-5.2" + sentence):
+            assert passage_geometry(page, wrong) == ("none", [])
+        lines[1]["spans"][0]["chars"][0]["c"] = "3"
+        assert passage_geometry(page, quote) == ("none", [])
