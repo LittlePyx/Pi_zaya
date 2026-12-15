@@ -1096,3 +1096,42 @@ test('keyboard image preview cycles in both directions and restores the figure b
   await expect(dialog).toHaveCount(0)
   await expect(opener).toBeFocused()
 })
+
+test('reader keeps repeated ordinals in separate main and supplementary bibliographies', async ({ page }) => {
+  const doc = buildReaderRegressionDocResponse('citation-links')
+  const [first, second] = doc.cite_details!
+  const main = { ...first, reference_scope: 'main', reference_scope_line: 1 }
+  const extraRaw = second.raw.replace('[2]', '[1]')
+  const intro = [
+    '# Citation Fixture', '', '<!-- kb_page: 1 -->', '## Results', 'The main camera is described in [1].',
+    '', '## References', '', main.raw, '', '<!-- kb_page: 2 -->', '',
+  ]
+  const extra = {
+    ...second, num: 1, display_num: 1, linked_nums: [1], anchor: 'kb-cite-reader-fixture-supplement_1-1',
+    raw: extraRaw, cite_fmt: extraRaw, card_reference_entry: extraRaw,
+    reference_scope: 'supplement_1', reference_scope_line: intro.length + 1,
+  }
+  const markdown = [...intro, '## Supplementary materials', '',
+    'The supplemental camera uses [1]. Compare $x[1]$.', '', '## References', '', extraRaw].join('\n')
+  await page.route('**/api/references/reader/doc', (route) => route.fulfill({
+    json: { ...doc, markdown, cite_details: [main, extra], reference_cite_details: [main, extra] },
+  }))
+  await page.goto('/__reader_test__?scenario=citation-links&useApiDoc=1', { waitUntil: 'domcontentloaded' })
+  const root = page.getByTestId('reader-content')
+  const chips = root.locator('.kb-cite-chip-sysb')
+  const entries = root.locator('.kb-md-reference-entry')
+  await expect(chips).toHaveCount(2)
+  await expect(entries).toHaveCount(2)
+  await expect(chips.first()).toHaveAttribute('href', '#' + main.anchor)
+  await expect(chips.last()).toHaveAttribute('href', '#' + extra.anchor)
+  const popover = page.locator('.kb-cite-pop')
+  for (const links of [chips, entries]) {
+    for (const [i, title] of [first.title, second.title].entries()) {
+      await links.nth(i).click()
+      await expect(popover).toContainText(title)
+      await expect(popover).not.toContainText(i ? first.title : second.title)
+      await popover.locator('.kb-cite-pop-close').click()
+      await expect(popover).toHaveCount(0)
+    }
+  }
+})

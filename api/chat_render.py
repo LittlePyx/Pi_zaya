@@ -78,6 +78,7 @@ from kb.evidence_text import (
 from kb.evidence_binding import explicit_claim_relations_covered
 from kb.evidence_term_mapping import method_identity_conflicts
 from kb.config import load_settings
+from kb.reference_context import lookup_cited_reference
 from kb.reference_index import extract_references_map_from_md, load_reference_index, resolve_reference_entry
 from kb.markdown_rendering import (
     _md_to_plain_text,
@@ -15764,18 +15765,15 @@ def _fallback_render_structured_citations(md: str, hits: list[dict], *, anchor_n
 
         ref_rec: dict | None = None
         try:
-            resolved = resolve_reference_entry(
-                index_data,
-                source_path,
-                int(ref_num),
-                source_sha1=sha_by_source.get(source_path, ""),
+            resolved, scoped = lookup_cited_reference(
+                resolve_reference_entry, index_data, source_path, int(ref_num), hits, source_sha1=sha_by_source.get(source_path, ""),
             )
+            if scoped and not resolved:
+                return None
         except Exception:
             resolved = None
-        if isinstance(resolved, dict):
-            ref0 = resolved.get("ref")
-            if isinstance(ref0, dict):
-                ref_rec = dict(ref0)
+        if isinstance(resolved, dict) and isinstance(resolved.get("ref"), dict):
+            ref_rec = dict(resolved["ref"])
 
         if not isinstance(ref_rec, dict):
             ref_map = _load_ref_map(source_path)

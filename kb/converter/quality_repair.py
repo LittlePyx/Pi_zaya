@@ -50,7 +50,12 @@ from .tables import (
     repair_detached_markdown_table_rows_document,
 )
 from .text_utils import _normalize_text, contains_only_detached_accent_mojibake, normalize_detached_accents
-from .reference_citation_diagnostics import plausible_reference_citation_indices as _plausible_reference_citation_indices
+from kb.reference_sections import HEADING, SUPPLEMENT_HEADING, normalize_headings, reference_scopes
+from .reference_layout import reference_display_reflow, restore_from_path, source_proves_missing_entries
+from .reference_citation_diagnostics import (
+    plausible_reference_citation_indices as _plausible_reference_citation_indices,
+    _reference_map_missing_numbers, _reference_gap_is_material, _reference_map_has_short_truncated_entries,
+)
 from .pdf_heading_fragments import demote_fraction_heading_fragments
 from .pdf_image_prose import recover_pdf_prose_structure
 from kb.source_locator_receipts import write_pdf_prose_repair
@@ -148,94 +153,6 @@ def _cache_page_marker_offsets(
             if oldest is None:
                 break
             _PAGE_MARKER_OFFSETS_CACHE.pop(oldest, None)
-
-
-def _reference_map_missing_numbers(ref_map: dict[int, str]) -> list[int]:
-    refs: set[int] = set()
-    for raw_key, raw_value in (ref_map if isinstance(ref_map, dict) else {}).items():
-        try:
-            n = int(raw_key)
-        except Exception:
-            continue
-        if n <= 0 or not str(raw_value or "").strip():
-            continue
-        refs.add(n)
-    if len(refs) < 8:
-        return []
-    first = min(refs)
-    last = max(refs)
-    if first != 1 or last < 8:
-        return []
-    return sorted(int(n) for n in (set(range(first, last + 1)) - refs))
-
-
-def _reference_gap_is_material(ref_map: dict[int, str]) -> bool:
-    missing = _reference_map_missing_numbers(ref_map)
-    if not missing:
-        return False
-    last = 0
-    for raw_key in (ref_map if isinstance(ref_map, dict) else {}).keys():
-        try:
-            last = max(last, int(raw_key))
-        except Exception:
-            continue
-    if last < 8:
-        return False
-    # A small tail gap can come from intentionally omitted supplement-only refs.
-    # Interior gaps are almost always conversion damage.
-    return any(int(n) < last for n in missing)
-
-
-def _reference_map_has_short_truncated_entries(ref_map: dict[int, str]) -> bool:
-    rows: list[tuple[int, str]] = []
-    for raw_key, raw_value in (ref_map if isinstance(ref_map, dict) else {}).items():
-        try:
-            n = int(raw_key)
-        except Exception:
-            continue
-        text = re.sub(r"\s+", " ", str(raw_value or "")).strip()
-        if n > 0 and text:
-            rows.append((n, text))
-    if len(rows) < 8:
-        return False
-    bad_short = 0
-    for _, text in sorted(rows):
-        body = re.sub(r"^\s*(?:\[\s*\d{1,4}\s*\]|\d{1,4}[.)])\s*", "", text).strip(" .;:,")
-        if not body:
-            continue
-        if re.search(r"\b(?:18|19|20)\d{2}\b|https?://|www\.|\bdoi\s*:|10\.\d{4,9}/", body, flags=re.IGNORECASE):
-            continue
-        if re.search(
-            r"\b(?:journal|proceedings?|proc\.?|ieee|acm|spie|springer|wiley|opt\.?|optics?|"
-            r"photonics?|phys\.?|nature|science|letters?|review|commun\.?|express|trans\.?)\b"
-            r".*(?:\b\d{1,4}\s*,\s*)?[A-Za-z]?\d{3,}\s*$",
-            body,
-            flags=re.IGNORECASE,
-        ):
-            continue
-        words = re.findall(r"[A-Za-z][A-Za-z'\-]*", body)
-        # A bibliography entry that reaches the next PDF page can be much
-        # longer than the compact-entry heuristic below while still ending in
-        # a converter-owned line-wrap hyphen (for example ``view syn-``).
-        # Treat that terminal hyphen as sufficient evidence of truncation so
-        # the source-backed reference rebuild gets a chance to join the tail.
-        if body.endswith("-") and len(words) >= 4:
-            return True
-        if len(body) <= 32 and len(words) <= 5 and re.search(r"\bet\s+al\.?$", body, flags=re.IGNORECASE):
-            return True
-        if (
-            len(body) <= 140
-            and len(words) >= 4
-            and (
-                body.endswith(("-", ","))
-                or re.search(r"\b(?:a|an|and|based|for|from|in|of|on|over|the|to|using|with)\s*$", body, re.IGNORECASE)
-            )
-        ):
-            bad_short += 1
-            continue
-        if len(body) <= 90 and len(words) >= 4:
-            bad_short += 1
-    return bad_short >= 2
 
 
 def _reference_map_has_inflated_tail(before_map: dict[int, str], recovered_map: dict[int, str]) -> bool:
@@ -1627,7 +1544,7 @@ def _document_profile(md_path: Path, text: str) -> dict[str, Any]:
 
 
 def _reference_layout(text: str) -> dict[str, Any]:
-    lines = str(text or "").splitlines()
+    lines = normalize_headings(str(text or "")).splitlines()
     ref_idx = -1
     for idx, line in enumerate(lines):
         if REFERENCES_HEADING_RE.match((line or "").strip()):
@@ -1655,6 +1572,8 @@ def _reference_layout(text: str) -> dict[str, Any]:
         if re.match(r"^\[\d{1,4}\]\s+", st):
             ref_count += 1
             continue
+        if SUPPLEMENT_HEADING.match(st):
+            break
         if BODY_SECTION_HEADING_RE.match(st):
             if has_closing_before_refs and re.match(r"^(#{1,6})\s+(?:online\s+)?(?:materials?\s+and\s+)?methods?\s*$", st, re.I):
                 methods_lvl = len(st.split()[0])
@@ -2552,6 +2471,17 @@ def _source_page_anchor_alignment_quality(text: str, pdf_path: Path | None) -> d
 
 
 def _reference_index_truncated(text: str, metrics: dict[str, Any]) -> bool:
+    scopes = reference_scopes(text)
+    if len(scopes) > 1:
+        for scope in scopes:
+            refs = extract_references_map_from_md(scope.text)
+            lines = len(re.findall(r"(?m)^\[(\d{1,4})\]\s+", scope.text))
+            if _reference_index_truncated(scope.text, {
+                "reference_line_count": max(len(refs), lines),
+                "max_reference_index": max(refs, default=0), "extracted_reference_count": len(refs),
+            }):
+                return True
+        return False
     reference_lines = int(metrics.get("reference_line_count") or 0)
     max_index = int(metrics.get("max_reference_index") or 0)
     extracted = int(metrics.get("extracted_reference_count") or 0)
@@ -2561,9 +2491,12 @@ def _reference_index_truncated(text: str, metrics: dict[str, Any]) -> bool:
         return True
     ref_map = extract_references_map_from_md(text)
     first_index = min(ref_map) if ref_map else 0
-    ref_heading = re.search(r"(?mi)^#{1,6}\s+(?:References|Bibliography)\s*$", str(text or ""))
+    ref_heading = HEADING.search(normalize_headings(text))
     body = str(text or "")[: int(ref_heading.start())] if ref_heading else str(text or "")
-    cited_indices = _plausible_reference_citation_indices(body)
+    # Internal sequential IDs of author-year entries are not printed
+    # reference labels. A year in brackets is never a missing ordinal.
+    numeric = any(re.match(r"^\[\d+\]", raw) for raw in ref_map.values())
+    cited_indices = _plausible_reference_citation_indices(body) if numeric else set()
     if first_index == 1 and max(cited_indices, default=0) > max_index:
         return True
     if first_index > 1:
@@ -2617,7 +2550,9 @@ def _source_quality_view(
         **ref_layout,
         "abstract_autofix_likely": abstract_autofix_likely,
         "source_text_loss": bool(source_text_loss),
-        "reference_index_truncated": _reference_index_truncated(text, metrics),
+        "reference_index_truncated": _reference_index_truncated(text, metrics) or source_proves_missing_entries(
+            text, pdf_path if pdf_stats.get("available") else None, int(metrics.get("extracted_reference_count") or 0),
+        ),
     }
 
 
@@ -2637,6 +2572,8 @@ def _move_early_references_to_end(md: str) -> tuple[str, bool]:
         if re.match(r"^\[\d{1,4}\]\s+", st):
             ref_count += 1
             continue
+        if SUPPLEMENT_HEADING.match(st):
+            return md, False
         if BODY_SECTION_HEADING_RE.match(st):
             body_idx = idx
             break
@@ -4933,6 +4870,11 @@ def _post_reference_tail_should_precede_references(lines: list[str]) -> bool:
 def _backfill_references_from_pdf_text(md_text: str, md_path: Path, source_pdf_path: Path | str | None = None) -> tuple[str, bool]:
     text = str(md_text or "")
     pdf_path = Path(source_pdf_path).expanduser() if source_pdf_path else _guess_source_pdf_for_md(md_path)
+    restored, details = restore_from_path(text, pdf_path)
+    if details:
+        return restored, True
+    if len(reference_scopes(text)) > 1:
+        return text, False
     before_map = extract_references_map_from_md(text)
     before_extracted = len(before_map)
     before_missing = set(_reference_map_missing_numbers(before_map))
@@ -5193,6 +5135,8 @@ def repair_markdown_text(
         text, changed = repair_prose_fidelity(text, notation_events=notation_events)
         if changed:
             applied.append("repair_prose_fidelity")
+    if "pdf_reference_backfill" in applied and len(applied) > 1:
+        text, _ = restore_from_path(text, source_pdf_path or _guess_source_pdf_for_md(path))
     changed_text = text != before_text
     if changed_text:
         after_metrics = _metric_view(path, text)
@@ -5209,10 +5153,9 @@ def repair_markdown_text(
         after_source_quality = before_source_quality
         after_issue_codes = before_issue_codes
     regression_reasons = _regression_reasons(before_text, text) if changed_text else []
-    if (
-        "prose_dominant_display_math" in active_codes
-        and "prose_dominant_display_math" not in after_issue_codes
-        and "display_math_dropped" in regression_reasons
+    if "display_math_dropped" in regression_reasons and (
+        ("prose_dominant_display_math" in active_codes and "prose_dominant_display_math" not in after_issue_codes)
+        or ("pdf_reference_backfill" in applied and reference_display_reflow(before_text, text))
     ):
         # Removing a display-math block is the intended repair when that block
         # was deterministically classified and unwrapped as natural-language
@@ -5360,8 +5303,9 @@ def repair_markdown_text(
                 # the target alignment/missing-page issue was resolved.
                 step_reasons = [reason for reason in step_reasons if reason != "analyzer_warnings_increased"]
             if (
-                label == "unwrap_prose_display_math"
-                and "prose_dominant_display_math" not in _issue_codes_from_metrics(_metric_view(path, candidate))
+                (label == "unwrap_prose_display_math"
+                 and "prose_dominant_display_math" not in _issue_codes_from_metrics(_metric_view(path, candidate)))
+                or (label == "pdf_reference_backfill" and reference_display_reflow(fallback_text, candidate))
             ):
                 step_reasons = [reason for reason in step_reasons if reason != "display_math_dropped"]
             if (
@@ -5434,8 +5378,8 @@ def repair_markdown_text(
                 source_quality=fallback_source_quality,
             )
             if (
-                "unwrap_prose_display_math" in fallback_applied
-                and "prose_dominant_display_math" not in fallback_issue_codes
+                ("unwrap_prose_display_math" in fallback_applied and "prose_dominant_display_math" not in fallback_issue_codes)
+                or ("pdf_reference_backfill" in fallback_applied and reference_display_reflow(before_text, fallback_text))
             ):
                 fallback_reasons = [reason for reason in fallback_reasons if reason != "display_math_dropped"]
             fallback_reasons = _dedupe_codes(

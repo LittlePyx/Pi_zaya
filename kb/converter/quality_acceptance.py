@@ -16,6 +16,7 @@ from kb.converter.page_math_boundaries import unclosed_display_math_pages
 from kb.converter.tables import markdown_table_issue_counts
 from kb.converter.text_utils import count_mojibake
 from kb.reference_index import extract_references_map_from_md
+from kb.reference_sections import reference_scopes
 
 
 _PAGE_MARKER_RE = re.compile(r"<!--\s*kb_page:\s*(\d+)\s*-->", re.IGNORECASE)
@@ -232,18 +233,15 @@ def summarize_conversion_quality(md_path: Path, md_text: str | None = None) -> C
     text = path.read_text(encoding="utf-8", errors="replace") if md_text is None else str(md_text or "")
     base = summarize_markdown_quality(text)
     page_count, page_min, page_max, page_gaps = _page_marker_stats(text)
-    references = extract_references_map_from_md(text)
+    lists = [extract_references_map_from_md(section.text) for section in reference_scopes(text)]
+    count = sum(map(len, lists))
     table_issues = markdown_table_issue_counts(text)
     prose_display_math_count, display_math_link_count = _display_math_content_issue_counts(text)
     retry_count, retry_math_text_count, retry_equation_count, retry_other_count, retry_kind_counts = (
         _conversion_retry_stats(text)
     )
-    detected_reference_count = max(int(base.reference_line_count), len(references))
-    max_reference_index = (
-        max(references.keys(), default=0)
-        if references
-        else int(base.max_reference_index)
-    )
+    detected_reference_count = max(int(base.reference_line_count), count)
+    max_reference_index = max((n for refs in lists for n in refs), default=int(base.max_reference_index))
     return ConversionQualityMetrics(
         chars=base.chars,
         lines=base.lines,
@@ -281,7 +279,7 @@ def summarize_conversion_quality(md_path: Path, md_text: str | None = None) -> C
         conversion_retry_other_count=retry_other_count,
         conversion_retry_kind_counts=retry_kind_counts,
         reference_line_count=detected_reference_count,
-        extracted_reference_count=len(references),
+        extracted_reference_count=count,
         max_reference_index=max_reference_index,
         body_citation_marker_count=base.body_citation_marker_count,
         body_citation_expanded_index_count=base.body_citation_expanded_index_count,

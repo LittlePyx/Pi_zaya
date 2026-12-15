@@ -5,6 +5,8 @@ from pathlib import Path
 import re
 from typing import Any
 
+from kb.reference_records import paragraph_records
+from kb.reference_sections import HEADING, normalize_headings
 from kb.source_filters import is_excluded_source_path
 
 _REF_HEAD_RE = re.compile(
@@ -153,12 +155,12 @@ def _extract_author_year_reference_records_from_md(md_text: str) -> list[dict[st
     """
 
     md = (md_text or "").replace("\r\n", "\n").replace("\r", "\n")
-    lines = md.split("\n")
+    lines = normalize_headings(md).split("\n")
     ref_i = next(
         (
             index
             for index, line in enumerate(lines)
-            if _REF_HEAD_RE.match(str(line or "").strip())
+            if HEADING.match(str(line or "").strip())
         ),
         None,
     )
@@ -178,11 +180,15 @@ def _extract_author_year_reference_records_from_md(md_text: str) -> list[dict[st
     bounded_tail: list[tuple[int, str]] = []
     for index, line in enumerate(lines[ref_i + 1 :], start=ref_i + 1):
         stripped = str(line or "").strip()
-        if re.match(r"^#{1,6}\s+\S+", stripped) and not _REF_HEAD_RE.match(stripped):
+        if stripped.startswith("![") or (re.match(r"^#{1,6}\s+\S+", stripped) and not _REF_HEAD_RE.match(stripped)):
             break
         bounded_tail.append((index, str(line or "")))
-    if not bounded_tail:
+    if not bounded_tail or any(
+        _REF_START_BRACKET_RE.match(line.strip()) or _REF_START_DOT_RE.match(line.strip()) for _, line in bounded_tail
+    ):
         return []
+    if complete := paragraph_records(bounded_tail, current_page):
+        return complete
 
     from kb.converter.reference_markdown import _format_author_year_references_block
 

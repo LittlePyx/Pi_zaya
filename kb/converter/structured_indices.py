@@ -8,6 +8,7 @@ from typing import Any
 from kb.citation_meta import extract_first_author_family_hint, extract_first_doi, extract_year_hint
 from kb.evidence_text import looks_author_list_context, looks_bibliography_entry_context
 from kb.inpaper_citation_grounding import iter_inpaper_numeric_citations, parse_ref_num_set
+from kb.reference_sections import reference_scopes
 from kb.reference_index import (
     _fallback_title_from_raw_reference,
     build_reference_catalog_from_md,
@@ -909,13 +910,35 @@ def _build_reference_index_payload(
     catalog = load_reference_catalog_for_md(md_path)
     ref_map = reference_catalog_to_map(catalog)
     md_ref_map = extract_references_map_from_md(md_text)
-    if _reference_catalog_stale_for_markdown(ref_map, md_ref_map):
+    scopes = reference_scopes(md_text)
+    if len(scopes) > 1 or catalog.get("supplementary_sections") or _reference_catalog_stale_for_markdown(ref_map, md_ref_map):
         catalog = build_reference_catalog_from_md(
             md_text,
             source_path=str(md_path.resolve(strict=False)),
             source_name=md_path.name,
         )
         ref_map = reference_catalog_to_map(catalog)
+    if len(scopes) == 1:
+        return _section_payload(md_path, catalog, ref_map, blocks or [])
+    # The same number can be printed twice. Preserve the source block and
+    # the original line numbers, and never pool mentions across lists.
+    groups = [catalog, *catalog.get("supplementary_sections", [])]
+    results = []
+    for index, (scope, group) in enumerate(zip(scopes, groups)):
+        until = scopes[index + 1].line if index + 1 < len(scopes) else len(md_text) + 1
+        selected = [block for block in (blocks or []) if isinstance(block, dict)
+                    and scope.line <= int(block.get("line_start") or 0) < until
+                    and int(block.get("line_end") or 0) < until]
+        payload = _section_payload(md_path, group, reference_catalog_to_map(group), selected)
+        payload.update(scope=scope.key, start_line=scope.line, start_page=scope.page, end_page=scope.last_page,
+                       shared_start=scope.shared_start)
+        results.append(payload)
+    results[0]["supplementary_sections"] = results[1:]
+    results[0]["total_ref_count"] = sum(z["ref_count"] for z in results)
+    return results[0]
+
+
+def _section_payload(md_path: Path, catalog: dict, ref_map: dict, blocks: list[dict]) -> dict:
     refs_by_num: dict[int, dict[str, Any]] = {}
     for item in list(catalog.get("refs") or []):
         if not isinstance(item, dict):
@@ -927,8 +950,9 @@ def _build_reference_index_payload(
         if ref_num > 0:
             refs_by_num[ref_num] = dict(item)
 
-    mention_map = _collect_reference_mentions(list(blocks or []))
-    source_location_map = _collect_reference_source_locations(list(blocks or []))
+    synthetic = any(z.get("synthetic_reference_number") for z in refs_by_num.values())
+    mention_map = {} if synthetic else _collect_reference_mentions(blocks)
+    source_location_map = {} if synthetic else _collect_reference_source_locations(blocks)
     mention_total = sum(len(rows) for rows in mention_map.values())
     references: list[dict[str, Any]] = []
     for ref_num in sorted(ref_map.keys()):
@@ -963,7 +987,7 @@ def _build_reference_index_payload(
             rec["crossref_ok"] = bool(meta.get("crossref_ok"))
         source_location = source_location_map.get(int(ref_num)) or {}
         for field in ("source_page", "page_start", "page_end", "source_block_id"):
-            value = source_location.get(field, meta.get(field))
+            value = meta.get(field) or source_location.get(field)
             if value not in (None, "", 0):
                 rec[field] = value
         for field in ("reference_style", "synthetic_reference_number"):

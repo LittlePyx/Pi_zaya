@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, type RefObject } from 'react'
 import type { CiteDetail } from '../citationState'
+import type { ReaderCitation } from './readerCitationScopes'
 import type { ReaderCitationPopoverOpenEvent } from '../useReaderCitationPopover'
 
 interface UseReaderInlineCitationHoverOptions {
   open: boolean
   contentRef: RefObject<HTMLDivElement | null>
-  citeDetails: CiteDetail[]
+  citeDetails: ReaderCitation[]
   markdown: string
   showCitation: (detail: CiteDetail, event: ReaderCitationPopoverOpenEvent) => void
   closeCitation: () => void
@@ -34,12 +35,14 @@ export function useReaderInlineCitationHover({
 
   const citeByNum = useMemo(() => {
     const map = new Map<number, CiteDetail>()
+    const repeated = new Set<number>()
     for (const item of citeDetails || []) {
+      if (item?.syntheticNumber || item?.scopeLine) continue
       const n = Number(item?.num || item?.displayNum || 0)
-      if (Number.isInteger(n) && n > 0 && !map.has(n)) {
-        map.set(n, item)
-      }
+      if (map.has(n)) repeated.add(n)
+      if (Number.isInteger(n) && n > 0) map.set(n, item)
     }
+    for (const n of repeated) map.delete(n)
     return map
   }, [citeDetails])
 

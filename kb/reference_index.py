@@ -1,4 +1,4 @@
-﻿from __future__ import annotations
+from __future__ import annotations
 
 import difflib
 import json
@@ -26,6 +26,8 @@ from kb.citation_meta import (
 )
 from kb.store import atomic_write_json, compute_file_sha1
 from kb.source_filters import is_excluded_source_path
+from kb.reference_records import enrich_catalog, supplementary_index, untitled_citation
+from kb.reference_sections import HEADING, publisher_byline, reference_rows, reference_scopes, scope_for_page
 from kb.reference_index_fs import (
     _extract_author_year_reference_records_from_md,
     _is_reference_map_post_references_stop_line,
@@ -44,7 +46,7 @@ REFERENCE_LOOKUP_VERSION = 13
 # Increment this independently of metadata lookup behavior whenever Markdown
 # reference parsing changes. It prevents unchanged documents from reusing refs
 # produced by an older parser.
-REFERENCE_PARSER_VERSION = 4
+REFERENCE_PARSER_VERSION = 5
 
 _REF_HEAD_RE = re.compile(
     r"^#{1,6}\s+(references(?:\s+and\s+(?:notes|links))?|bibliography)\b",
@@ -137,36 +139,12 @@ _COMPACT_REFERENCE_VENUE_RE = re.compile(
 )
 
 
-def _author_year_entry_identity(text: str) -> dict[str, str]:
-    """Extract conservative local metadata from an author-year entry."""
-
-    raw = re.sub(r"\s+", " ", str(text or "")).strip()
-    year = extract_year_hint(raw)
-    if not raw or not year:
-        return {}
-    year_matches = list(re.finditer(rf"\b{re.escape(year)}[a-z]?\.?(?=\s|$)", raw, re.I))
-    if not year_matches:
-        return {"year": year}
-    year_match = year_matches[-1]
-    prefix = raw[: year_match.start()].strip(" .;,")
-    authors = re.split(r"\.\s+", prefix)[-1].strip(" .;,")
-    suffix = raw[year_match.end() :].lstrip(" .;,")
-    title = re.split(
-        r"\.\s+(?=(?:In\b|Proceedings\b|arXiv\b|CoRR\b|[A-Z][\w& -]{2,80},\s*\d))",
-        suffix,
-        maxsplit=1,
-        flags=re.IGNORECASE,
-    )[0].strip(" .;,")
-    out = {"year": year}
-    if len(authors) >= 3 and not re.search(r"(?i)^(?:preprint|arxiv|corr)\b", authors):
-        out["authors"] = authors
-    if len(title) >= 8:
-        out["title"] = title
-    return out
+def extract_references_map_from_md(md_text: str, *, source_page: int | None = None) -> dict[int, str]:
+    scope = scope_for_page(reference_scopes(md_text), source_page)
+    return _extract_reference_section(scope.text) if scope else {}
 
 
-def extract_references_map_from_md(md_text: str) -> dict[int, str]:
-    md = (md_text or "").replace("\r\n", "\n").replace("\r", "\n")
+def _extract_reference_section(md: str) -> dict[int, str]:
     if not md.strip():
         return {}
     lines = md.split("\n")
@@ -174,7 +152,7 @@ def extract_references_map_from_md(md_text: str) -> dict[int, str]:
     ref_i: int | None = None
     for i, ln in enumerate(lines):
         s = (ln or "").strip()
-        if _REF_HEAD_RE.match(s):
+        if HEADING.match(s) or _REF_HEAD_RE.match(s):
             ref_i = i
             break
 
@@ -241,6 +219,8 @@ def extract_references_map_from_md(md_text: str) -> dict[int, str]:
                 return max(0, j - 1)
         return max(0, best_idx - 1)
 
+    if ref_i is not None and (records := _extract_author_year_reference_records_from_md(md)):
+        return {int(r["reference_number"]): str(r["reference_text"]) for r in records}
     if ref_i is None:
         ref_i = _fallback_ref_start_index(lines)
     if ref_i is None:
@@ -368,7 +348,7 @@ def extract_references_map_from_md(md_text: str) -> dict[int, str]:
         for s in _split_embedded_ref_segments(raw):
             if not s:
                 continue
-            if _REF_HEAD_RE.match(s):
+            if HEADING.match(s) or _REF_HEAD_RE.match(s):
                 _flush()
                 in_references = True
                 continue
@@ -380,6 +360,12 @@ def extract_references_map_from_md(md_text: str) -> dict[int, str]:
                     in_references = False
                 continue
 
+            if s.startswith("![") or re.match(r"^[*_]{1,2}(?:fig(?:ure)?\.?|table)\s+\d+[.:]", s, re.I):
+                continue
+            if cur_n is not None and not _REF_START_BRACKET_RE.match(s) and publisher_byline(s):
+                _flush()
+                in_references = False
+                continue
             if (out or cur_n is not None) and _is_reference_map_post_references_stop_line(s):
                 if _running_header_before_next_reference(raw_index):
                     continue
@@ -415,13 +401,7 @@ def extract_references_map_from_md(md_text: str) -> dict[int, str]:
 
     _flush()
     cleaned = _cleanup_reference_number_noise(out)
-    if cleaned:
-        return cleaned
-    author_year_records = _extract_author_year_reference_records_from_md(md)
-    return {
-        int(item["reference_number"]): str(item["reference_text"])
-        for item in author_year_records
-    }
+    return cleaned
 
 
 def _cleanup_reference_number_noise(ref_map: dict[int, str]) -> dict[int, str]:
@@ -559,40 +539,23 @@ def build_reference_catalog_from_md(
     source_name: str = "",
     source_sha1: str = "",
 ) -> dict:
-    ref_map = extract_references_map_from_md(md_text)
-    catalog = build_reference_catalog_from_ref_map(
-        ref_map,
-        source_path=source_path,
-        source_name=source_name,
-        source_sha1=source_sha1,
-    )
-    author_year_records = _extract_author_year_reference_records_from_md(md_text)
-    author_year_by_number = {
-        int(item.get("reference_number") or 0): dict(item)
-        for item in author_year_records
-        if int(item.get("reference_number") or 0) > 0
-    }
-    if author_year_by_number and len(author_year_by_number) == len(ref_map):
-        for row in list(catalog.get("refs") or []):
-            if not isinstance(row, dict):
-                continue
-            number = int(row.get("reference_number") or 0)
-            source_record = author_year_by_number.get(number)
-            if not source_record:
-                continue
-            row["reference_style"] = "author_year"
-            row["synthetic_reference_number"] = True
-            source_page = int(source_record.get("source_page") or 0)
-            if source_page > 0:
-                row["source_page"] = source_page
-                row["page_start"] = source_page
-                row["page_end"] = source_page
-            identity = _author_year_entry_identity(str(row.get("reference_text") or ""))
-            for key in ("authors", "title", "year"):
-                value = str(identity.get(key) or "").strip()
-                if value:
-                    row[key] = value
-    return catalog
+    sections = []
+    for scope in reference_scopes(md_text):
+        ref_map = _extract_reference_section(scope.text)
+        catalog = build_reference_catalog_from_ref_map(
+            ref_map, source_path=source_path, source_name=source_name, source_sha1=source_sha1,
+        )
+        enrich_catalog(catalog, scope, _extract_author_year_reference_records_from_md(scope.text),
+                       parse_reference_line_metadata)
+        if sections:
+            catalog.update(scope=scope.key, start_page=scope.page, end_page=scope.last_page,
+                           start_line=scope.line, shared_start=scope.shared_start)
+        sections.append(catalog)
+    main = sections[0]
+    if len(sections) > 1:
+        main["supplementary_sections"] = sections[1:]
+        main["total_ref_count"] = sum(section["ref_count"] for section in sections)
+    return main
 
 
 def _reference_catalog_path_for_md(md_path: Path | str) -> Path:
@@ -981,6 +944,8 @@ def _fallback_meta_from_raw_reference(raw: str) -> dict[str, str]:
     if not s:
         return {}
 
+    if compact := untitled_citation(s):
+        return compact
     out: dict[str, str] = {}
     year = _extract_reference_year_hint(s)
     if year:
@@ -1445,6 +1410,8 @@ def _fallback_title_from_raw_reference(raw: str) -> str:
     s = re.sub(r"^\[(\d{1,4})\]\s*", "", s).strip()
     s = re.sub(r"^(\d{1,4})\.\s*", "", s).strip()
 
+    if untitled_citation(s):
+        return ""
     mq = _QUOTED_TITLE_RE.search(s)
     if mq:
         q = str(mq.group(1) or "").strip(" .;:,")
@@ -3612,6 +3579,8 @@ def resolve_reference_entry(
     ref_num: int,
     *,
     source_sha1: str = "",
+    source_page: int | None = None,
+    reference_scope: str = "",
 ) -> dict | None:
     if not isinstance(index_data, dict):
         return None
@@ -3630,7 +3599,7 @@ def resolve_reference_entry(
     if src_key and src_key in docs:
         d = docs.get(src_key)
         if isinstance(d, dict):
-            refs = d.get("refs")
+            refs = reference_rows(d, page=source_page, scope=reference_scope)
             if isinstance(refs, dict):
                 item = refs.get(ref_key)
                 if isinstance(item, dict):
@@ -3641,6 +3610,9 @@ def resolve_reference_entry(
                         "ref": item,
                     }
 
+            if reference_scope or source_page:
+                return None
+
     source_sha1 = str(source_sha1 or "").strip().lower()
     if source_sha1:
         for d in docs.values():
@@ -3649,7 +3621,7 @@ def resolve_reference_entry(
             d_sha1 = str(d.get("sha1") or "").strip().lower()
             if not d_sha1 or d_sha1 != source_sha1:
                 continue
-            refs = d.get("refs")
+            refs = reference_rows(d, page=source_page, scope=reference_scope)
             if not isinstance(refs, dict):
                 continue
             item = refs.get(ref_key)
@@ -3668,7 +3640,7 @@ def resolve_reference_entry(
         for d in docs.values():
             if not isinstance(d, dict):
                 continue
-            refs = d.get("refs")
+            refs = reference_rows(d, page=source_page, scope=reference_scope)
             if not isinstance(refs, dict):
                 continue
             item = refs.get(ref_key)
@@ -3711,7 +3683,7 @@ def resolve_reference_entry(
         if want_name and d_name and (want_name != d_name):
             if (not want_stem) or (want_stem != d_stem):
                 continue
-        refs = d.get("refs")
+        refs = reference_rows(d, page=source_page, scope=reference_scope)
         if not isinstance(refs, dict):
             continue
         item = refs.get(ref_key)
@@ -4081,13 +4053,17 @@ def build_reference_index(
                     source_name=p.name,
                     source_sha1=sha1,
                 )
-                if not reference_catalog_to_map(reference_catalog) and ref_map:
+                if refreshed := reference_catalog_to_map(reference_catalog):
+                    ref_map = refreshed
+                elif ref_map and not reference_catalog_prepped:
                     reference_catalog = build_reference_catalog_from_ref_map(
                         ref_map,
                         source_path=src_path,
                         source_name=p.name,
                         source_sha1=sha1,
                     )
+                else:
+                    ref_map = {}
                 try:
                     _save_json(_reference_catalog_path_for_md(p), reference_catalog)
                 except Exception:
@@ -4256,7 +4232,7 @@ def build_reference_index(
                 doi_hint = extract_first_doi(raw)
                 promising_ref = bool(is_promising_reference_text(raw))
     
-                if source_ref_rows:
+                if source_ref_rows and not catalog_ref.get("synthetic_reference_number"):
                     mapped_by_number = False
                     mapped_exact_order = False
                     mapped_loose_number = False
@@ -4519,7 +4495,10 @@ def build_reference_index(
                     "parse_confidence": _reference_parse_confidence(raw),
                     "tail_continuity_status": str(reference_catalog.get("tail_continuity_status") or "").strip(),
                 }
+                if catalog_ref.get("synthetic_reference_number") and not rec["crossref_ok"]:
+                    rec.update({k: catalog_ref[k] for k in ("authors", "year", "title", "venue") if catalog_ref.get(k)})
                 for field in (
+                    "reference_entry_id",
                     "reference_style",
                     "synthetic_reference_number",
                     "source_page",
@@ -4565,6 +4544,7 @@ def build_reference_index(
                 "reference_parser_version": int(REFERENCE_PARSER_VERSION),
                 "reference_catalog_status": str(reference_catalog.get("tail_continuity_status") or "").strip(),
                 "reference_catalog_ref_count": int(reference_catalog.get("ref_count") or 0),
+                "supplementary_sections": supplementary_index(reference_catalog, parse_reference_line_metadata),
                 "reference_catalog_missing_numbers": list(reference_catalog.get("missing_numbers") or []),
                 "refs": refs_obj,
                 **quality_fields,

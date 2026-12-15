@@ -1,4 +1,5 @@
 from __future__ import annotations
+from kb.reference_context import lookup_cited_reference
 from kb.reference_origin_binding import origin_sentence_score, origin_topic_identifier
 from kb.citation_marker_context import numeric_marker_is_content, strip_citation_offset, strip_citation_decoration
 from kb.source_passage_evidence import bind_source_passage_primary, citation_plan_locator_quote
@@ -1052,10 +1053,8 @@ def _promote_numeric_inpaper_refs(
         return answer
 
     # Resolve each candidate ref number against each source's reference index.
-    # When exactly ONE source has this ref -> promote.
-    # 0 matches -> not a bibliography ref (probably a hit citation), leave as [n].
-    # >1 matches -> try proximity disambiguation: check which source name
-    # appears near [n] in the answer text.  If still ambiguous, leave as [n].
+    # Promote unique matches. Try source name proximity for ties, leaving
+    # ambiguous numbers unchanged.
     ref_valid: dict[int, tuple[str, str]] = {}  # n -> (source_path, sid)
 
     # Pre-build display-name tokens for each unique source.
@@ -1074,7 +1073,7 @@ def _promote_numeric_inpaper_refs(
         matched: list[tuple[str, str]] = []  # (sp, sid)
         for sp, sid in unique_sources:
             try:
-                entry = _resolve_reference_entry(_idx, sp, n)
+                entry, _ = lookup_cited_reference(_resolve_reference_entry, _idx, sp, n, answer_hits)
                 if isinstance(entry, dict) and entry.get("ref"):
                     matched.append((sp, sid))
             except Exception:

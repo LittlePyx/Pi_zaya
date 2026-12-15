@@ -1,4 +1,4 @@
-﻿import { Children, cloneElement, isValidElement, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
+import { Children, cloneElement, isValidElement, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { createContext, Fragment, useContext, useState } from 'react'
 import { MarkdownImagePreview } from './MarkdownImagePreview'
 import type { ComponentPropsWithoutRef } from 'react'
@@ -11,6 +11,7 @@ import rehypeKatex from 'rehype-katex'
 import rehypeHighlight from 'rehype-highlight'
 import { citationInlineLabel, type CiteDetail } from './citationState'
 import { linkifyPlainCitationSegment, readerReferenceLabel, resolvePlainCitationDetail } from './plainCitationLinks'
+import { buildCitationNumberMap, firstReferenceEntryDetail, renderReaderCitations } from './reader/readerCitationScopes'
 import type { ReaderDocAnchor, ReaderDocBlock } from '../../api/references'
 import { createReaderBlockResolver, normalizeReaderAnchorKind, type ReaderAnchorToken, type ReaderBlockResolver } from './reader/readerBlockResolver'
 
@@ -504,38 +505,6 @@ function firstCitationDetailInNode(node: ReactNode, byAnchor: Map<string, CiteDe
     if (detail) return detail
   }
   return firstCitationDetailInNode(props.children, byAnchor)
-}
-
-function buildCitationNumberMap(citeDetails: CiteDetail[]): Map<number, CiteDetail[]> {
-  const byNum = new Map<number, CiteDetail[]>()
-  for (const detail of citeDetails) {
-    const anchor = String(detail.anchor || '').trim()
-    if (!anchor) continue
-    const nums = new Set<number>()
-    const primary = Number(detail.num || 0)
-    if (Number.isFinite(primary) && primary > 0) nums.add(primary)
-    if (Array.isArray(detail.linkedNums)) {
-      for (const raw of detail.linkedNums) {
-        const num = Number(raw || 0)
-        if (Number.isFinite(num) && num > 0) nums.add(num)
-      }
-    }
-    for (const num of nums) {
-      const list = byNum.get(num) || []
-      list.push(detail)
-      byNum.set(num, list)
-    }
-  }
-  return byNum
-}
-
-function firstReferenceEntryDetail(text: string, byNum: Map<number, CiteDetail[]>): CiteDetail | null {
-  if (byNum.size <= 0) return null
-  const match = String(text || '').trim().match(/^\[?\s*(\d{1,4})\s*\]?/)
-  const num = Number(match?.[1] || 0)
-  if (!Number.isFinite(num) || num <= 0) return null
-  const candidates = byNum.get(num) || []
-  return candidates.find((detail) => detail.isInpaper) || candidates[0] || null
 }
 
 function looksLikeAuthorAffiliationCitationLine(text: string): boolean {
@@ -2201,13 +2170,13 @@ export function MarkdownRenderer({
   const S = useT()
   const [preview, setPreview] = useState<{ src: string; alt: string } | null>(null)
   const rawContent = String(content || '')
-  const normalizedContent = variant === 'reader'
-    ? normalizeReaderMarkdown(rawContent)
-    : normalize(rawContent)
   const citationByNum = buildCitationNumberMap(citeDetails)
-  const renderContent = linkifyPlainCitations
-    ? linkifyPlainCitationMarkers(normalizedContent, citeDetails, citationByNum, variant === 'reader' && preserveReferenceGroups)
-    : normalizedContent
+  const renderContent = variant === 'reader'
+    ? renderReaderCitations(rawContent, citeDetails, normalizeReaderMarkdown, (part, details) =>
+        linkifyPlainCitations ? linkifyPlainCitationMarkers(part, details, buildCitationNumberMap(details), preserveReferenceGroups) : part)
+    : linkifyPlainCitations
+      ? linkifyPlainCitationMarkers(normalize(rawContent), citeDetails, citationByNum)
+      : normalize(rawContent)
   const byAnchor = new Map(citeDetails.map((detail) => [detail.anchor, detail]))
   const duplicateCitationAnchors = new Set<string>()
   if (byAnchor.size > 0) {

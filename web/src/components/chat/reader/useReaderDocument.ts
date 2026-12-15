@@ -10,6 +10,7 @@ import {
   type ReaderDocResponse,
 } from '../../../api/references'
 import { normalizeCiteDetail, type CiteDetail } from '../citationState'
+import { readerCitation } from './readerCitationScopes'
 
 interface UseReaderDocumentOptions {
   open: boolean
@@ -41,7 +42,7 @@ function normalizeReaderCiteDetails(value: unknown): CiteDetail[] {
     const key = String(detail.anchor || '').trim()
     if (!key || seen.has(key)) continue
     seen.add(key)
-    out.push(detail)
+    out.push(readerCitation(detail, raw))
   }
   return out
 }

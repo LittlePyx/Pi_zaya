@@ -14,6 +14,7 @@ from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, 
 from kb.llm import DeepSeekChat
 from kb.turn_performance import measure_phase
 from kb.rag import build_messages
+from kb.reference_context import lookup_cited_reference
 from kb.reference_index import load_reference_index, resolve_reference_entry
 from kb.multi_evidence_retrieval import (
     complementary_excerpts, excerpt_relevance, search_hits_with_fallback,
@@ -630,7 +631,9 @@ def retrieve_references(
             )
         evidence_preview = _clip(doc.get("text") or " ".join(list(meta.get("ref_show_snippets") or [])[:1]), 360)
         for ref_num in ref_nums:
-            resolved = resolve_reference_entry(index_data, source_path, int(ref_num), source_sha1=source_sha1)
+            resolved, _ = lookup_cited_reference(
+                resolve_reference_entry, index_data, source_path, int(ref_num), hits, source_sha1=source_sha1,
+            )
             if not isinstance(resolved, dict):
                 continue
             resolved_source_path = str(resolved.get("source_path") or source_path).strip().lower()

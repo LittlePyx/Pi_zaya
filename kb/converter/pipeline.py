@@ -174,6 +174,8 @@ from .formula_markdown import (
     formula_to_plain_text,
 )
 from .post_references import _is_post_references_resume_heading_line
+from kb.reference_sections import reference_scopes
+from .reference_layout import restore_reference_layout
 from .reference_integrity import include_boundary_markers, reference_recovery_regression_reasons
 from .reference_markdown import (
     fix_references_format,
@@ -712,6 +714,22 @@ class PDFConverter:
         auto_repair_result["notation_review"] = notation_events
 
         final_md = collapse_pdf_caption_copies(final_md, doc)
+        if not partial_range and self._references_recovery_enabled():
+            # General paragraph repair can reflow the bibliography. Rebuild
+            # only complete, source-verified lists on their original pages.
+            try:
+                final_md, sections = restore_reference_layout(
+                    final_md, doc, min_entries=self._reference_recovery_min_entries(),
+                )
+                if sections:
+                    auto_repair_result["changed"] = True
+                    auto_repair_result.setdefault("applied", []).append("pdf_reference_layout")
+                    auto_repair_result["reference_layout"] = sections
+                    # The sidecar must describe the actual saved Markdown.
+                    for key in ("after", "source_quality_after", "issue_codes_after", "remaining_issue_codes"):
+                        auto_repair_result.pop(key, None)
+            except Exception as exc:
+                print(f"[WARN] reference layout recovery skipped: {exc}", flush=True)
         # Quality repair may safely restore page text and image links from the
         # conversion cache.  Asset cleanup must therefore run only after that
         # transaction has accepted the final Markdown; otherwise referenced
@@ -1494,7 +1512,7 @@ class PDFConverter:
         return formatted.strip(), entry_count
 
     def _recover_references_from_pdf_if_needed(self, md: str, doc) -> tuple[str, dict[str, Any]]:
-        if not self._references_recovery_enabled():
+        if not self._references_recovery_enabled() or len(reference_scopes(md)) > 1:
             return md, {}
         before_count = reference_markdown_entry_count(md)
         before_map = extract_references_map_from_md(md)

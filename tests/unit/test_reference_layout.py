@@ -1,0 +1,169 @@
+from __future__ import annotations
+
+import pytest
+
+from kb.converter.reference_citation_diagnostics import plausible_reference_citation_indices
+from kb.converter.reference_layout import restore_reference_layout, source_proves_missing_entries
+from kb.reference_index import build_reference_catalog_from_md
+
+fitz = pytest.importorskip("fitz")
+
+BODY = "<!-- kb_page: 1 -->\n\n## S UPPLEMENTARY material\n\nOur observation [1] is preserved.\n\n"
+TAIL = "## Appendix A\n\n[3] This is a numbered step and not a publication.\n\n![Figure 4](a.png)\n"
+MARKER = "<!-- kb_page: 2 -->"
+ENTRIES = [
+    ("A. Adams (2018). First collection of blue samples.", "Journal of Testing, 8, 12-15."),
+    ("B. Brown (2019). Second study of seasonal effects.", "Proceedings of the Testing Society, 9, 5-7."),
+    ("C. Cook (2020). A field guide to orbital parameters.", "Journal of Testing, 10, 143-156."),
+    ("D. Davis (2021). Observed trends in the active group.", "Review of Field Work, 15, 9-10."),
+    ("E. Evans (2022). Two additional sample sets.", "Conference on Trial Evidence, 11, 120-131."),
+]
+
+
+def _paper(doc, *, numbered=False, gap=False, indent=True):
+    def draw(page, y, line, x=70):
+        page.insert_text((x, y), line, fontsize=10)
+
+    page = doc.new_page()
+    draw(page, 78, "References")
+    y = 99
+    chunks = [["## R EFERENCES"], []]
+    for i, (author, venue) in enumerate(ENTRIES, 1):
+        label = (f"[{i + int(gap and i >= 3)}] " if numbered else "")
+        draw(page, y, label + author)
+        chunks[int(i > 3)].append(label + author)
+        if i == 3:
+            page = doc.new_page()
+            y = 70
+        draw(page, y + 15, venue, 83 if indent else 70)
+        chunks[int(i >= 3)].append(venue)
+        y += 30
+    draw(page, y + 18, "Appendix A")
+    draw(page, y + 33, "[3] This is a numbered step and not a publication.")
+    return (BODY + chunks[0][0] + "\n\n" + " ".join(chunks[0][1:]) + "\n\n" + MARKER + "\n\n"
+            + " ".join(chunks[1]) + "\n\n" + TAIL)
+
+
+@pytest.mark.parametrize("numbered", [True, False])
+def test_restore_keeps_the_two_pages_of_one_entry_and_does_not_swallow_appendix(numbered):
+    with fitz.open() as doc:
+        before = _paper(doc, numbered=numbered)
+        result, changes = restore_reference_layout(before, doc)
+        assert len(changes) == 1 and changes[0]["entry_count"] == 5
+        assert result.startswith(BODY + "## References\n\n")
+        assert result.endswith(TAIL) and result.count(MARKER) == 1
+        assert MARKER + "\n\n  Journal of Testing, 10" in result
+        assert restore_reference_layout(result, doc) == (result, [])
+    cat = build_reference_catalog_from_md(result)
+    assert cat["ref_count"] == 5
+    middle = cat["refs"][2]
+    assert (middle["page_start"], middle["page_end"]) == (1, 2)
+    assert middle["reference_text"].endswith("143-156.")
+    assert "numbered step" not in str(cat)
+    if not numbered:
+        assert middle["synthetic_reference_number"] and middle["year"] == "2020"
+        assert middle["title"] == "A field guide to orbital parameters"
+        assert "Cook" in middle["authors"]
+
+
+def test_diagnose_collapsed_author_year_only_if_the_source_is_available(tmp_path):
+    path = tmp_path / "paper.pdf"
+    with fitz.open() as doc:
+        before = _paper(doc)
+        doc.save(path)
+        restored, _ = restore_reference_layout(before, doc)
+    assert not source_proves_missing_entries(before, None, 2)
+    assert source_proves_missing_entries(before, path, 2)
+    assert not source_proves_missing_entries(restored, path, 5)
+
+
+@pytest.mark.parametrize("insert", [
+    "Personal annotation.", "我的批注", "<!-- reviewed -->", "![Figure 5](assets/s.png)", "| Data | value |",
+])
+def test_short_unrelated_content_in_a_long_bibliography_aborts_rewrite(insert):
+    with fitz.open() as doc:
+        before = _paper(doc).replace(MARKER, insert + "\n\n" + MARKER)
+        assert restore_reference_layout(before, doc) == (before, [])
+
+
+def test_mismatched_edition_partial_document_and_missing_number_are_not_repaired():
+    with fitz.open() as doc:
+        before = _paper(doc)
+        for edition in (
+            before.replace("2018", "1998"), before.replace(MARKER, ""), before.replace(MARKER, MARKER + "\n" + MARKER),
+            before.replace("## R EFERENCES", "~~~md\n## R EFERENCES"),
+        ):
+            assert restore_reference_layout(edition, doc) == (edition, [])
+    for options in ({"numbered": True, "gap": True}, {"indent": False}):
+        with fitz.open() as doc:
+            before = _paper(doc, **options)
+            assert restore_reference_layout(before, doc) == (before, [])
+
+
+def test_coordinate_values_and_real_citations_on_one_line():
+    text = "We measured [300, 400, 600, 1000] hPa following [9, 11, 12] with the method of [5]."
+    assert plausible_reference_citation_indices(text) == {5, 9, 11, 12}
+
+
+def test_bibliographic_display_artifacts_need_matching_text_on_the_same_page():
+    from kb.converter.reference_layout import reference_display_reflow
+
+    source = "<!-- kb_page: 1 -->\n\n## References\n\n"
+    url = "example.org / science / abstract / 54321."
+    event = "Machine Learning (ICML), June 16 - 20, 2022. 2"
+    printed = source + "https://example.org/science/abstract/54321.\n\n" + event + "\n\n" + MARKER
+    before = source + f"$$\n{url}\n$$\n\n$$\n{event}\n$$\n\n" + MARKER
+    assert reference_display_reflow(before, printed)
+    assert not reference_display_reflow(before, printed.replace("54321", "54322"))
+    assert not reference_display_reflow(before, source + MARKER + printed[len(source):-len(MARKER)])
+    assert not reference_display_reflow(before + "\n$$\na=b\n$$", printed + "\na=b")
+    with fitz.open() as doc:
+        before = _paper(doc, numbered=True).replace(MARKER, "$$\na=b\n$$\n\n" + MARKER)
+        assert restore_reference_layout(before, doc) == (before, [])
+
+
+def test_compact_journal_and_preprint_do_not_invent_titles():
+    from kb.reference_index import _fallback_title_from_raw_reference, parse_reference_line_metadata
+
+    journal = "[1] A. Green et al. (Example Collaboration), Phys. Rev. D 99, 123456 (2021)."
+    preprint = "[2] B. Adams, K. Lee, and J. Thomas, arXiv:1903.12345."
+    for raw in (journal, preprint):
+        assert not _fallback_title_from_raw_reference(raw)
+        assert not parse_reference_line_metadata(raw).get("title")
+    parsed = parse_reference_line_metadata(journal)
+    assert parsed["venue"] == "Phys. Rev. D" and parsed["year"] == "2021"
+    assert parsed["volume"] == "99" and parsed["pages"] == "123456"
+    titled = '[3] A. Green, "The structure of the sample", Phys. Rev. D 99, 123456 (2021).'
+    assert parse_reference_line_metadata(titled)["title"] == "The structure of the sample"
+
+
+def test_different_date_placements_and_surnames_do_not_split_an_author_list():
+    from kb.converter.reference_layout import _printed_accents
+    from kb.reference_index import parse_reference_line_metadata
+    from kb.reference_records import author_year_identity
+
+    def identity(value):
+        return author_year_identity(value, parse_reference_line_metadata)
+
+    assert _printed_accents("Rubi˜no-Mart´ın, K¨ohler, Hloˇzek") == "Rubiño-Martín, Köhler, Hložek"
+    assert _printed_accents("x ~ n \u0060a\u0060") == "x ~ n \u0060a\u0060"
+    record = identity("Anna Bell, John Smith, and J. Small. What changed? Journal of Observations, 2017.")
+    assert record["authors"].endswith("J. Small") and record["title"] == "What changed"
+    record = identity("Consortium for Science Collaboration IV, First results. II. Uncertainty. 2019, J., 3, 54")
+    assert record["authors"].endswith("Collaboration IV") and record["title"].startswith("First results. II.")
+    record = identity("Smith, J., & Green, S. 2022, Sample Analysis (Cambridge)")
+    assert record["title"] == "Sample Analysis" and record["year"] == "2022"
+    record = identity("Adams, J., & Brown, K., How far can samples go? 2023, Journal, 25, 92")
+    assert record["title"] == "How far can samples go"
+    record = identity("Ronald E. New. Chapter 7: Model Selection. 2009. doi: 10.1000/ch7.")
+    assert record["year"] == "2009" and record["title"].startswith("Chapter 7")
+
+
+def test_audit_records_first_pass_misses_even_when_physical_continuation_is_confirmed():
+    from tools.research_qa.audit_reference_catalogs import _inspect_edges
+
+    pages = ["abcdefghijklmnopqrstuvwxyz012345", "xy12345678"]
+    folded = pages[0] + pages[1]
+    assert _inspect_edges(folded, pages, [pages[0], "  xy12345678"], 1, 2) == "short_continuation"
+    assert _inspect_edges(folded, pages, [pages[0], "xy12345678"], 1, 2) == "unresolved"
+    assert _inspect_edges(folded, pages, [pages[0], "  xy12345678"], 1, 1) == "unresolved"

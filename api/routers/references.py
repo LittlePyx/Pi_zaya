@@ -90,10 +90,10 @@ from kb.reference_query_family import (
 from kb.paper_guide_shared import _source_name_from_md_path
 from kb.reference_index import (
     REFERENCE_LOOKUP_VERSION,
-    extract_references_map_from_md,
     load_reference_index,
     resolve_reference_entry,
 )
+from api.reader_reference_scopes import reader_references
 from kb.source_blocks import load_source_blocks, source_blocks_to_reader_anchors
 from kb.shelf_reader_locator import maintain_shelf_reader_locator
 from api.sse import sse_generator, sse_response
@@ -7151,89 +7151,19 @@ def _resolve_reader_reference_entry(
     source_path: str,
     md_path: Path,
     ref_num: int,
+    reference_scope: str = "",
 ) -> dict | None:
     for candidate in [source_path, str(md_path)]:
         raw = str(candidate or "").strip()
         if not raw:
             continue
         try:
-            resolved = resolve_reference_entry(index_data, raw, int(ref_num))
+            resolved = resolve_reference_entry(index_data, raw, int(ref_num), reference_scope=reference_scope)
         except Exception:
             resolved = None
         if isinstance(resolved, dict):
             return resolved
     return None
-
-
-_READER_BODY_CITATION_RE = re.compile(
-    r"(?<!!)\[([Rr]?\d{1,4}(?:\s*[,，、;；\-–—−]\s*[Rr]?\d{1,4})*)\](?!\()",
-)
-
-
-def _reader_references_heading_line_index(lines: list[str]) -> int | None:
-    for idx, line in enumerate(lines):
-        text = str(line or "").strip()
-        if re.match(r"^#{1,6}\s*(?:references|bibliography|参考文献)\b", text, flags=re.I):
-            return idx
-    return None
-
-
-def _reader_first_body_heading_index(lines: list[str]) -> int:
-    for idx, line in enumerate(lines):
-        text = str(line or "").strip()
-        if re.match(r"^#{2,6}\s+\S", text):
-            return idx
-    return 0
-
-
-def _expand_reader_citation_body(body: str) -> list[int]:
-    matches = list(re.finditer(r"[Rr]?\d{1,4}", str(body or "")))
-    out: list[int] = []
-    idx = 0
-    while idx < len(matches):
-        current = matches[idx]
-        try:
-            start_num = int(re.sub(r"^[Rr]", "", current.group(0)))
-        except Exception:
-            idx += 1
-            continue
-        nxt = matches[idx + 1] if idx + 1 < len(matches) else None
-        if nxt is not None:
-            sep = str(body or "")[current.end():nxt.start()]
-            try:
-                end_num = int(re.sub(r"^[Rr]", "", nxt.group(0)))
-            except Exception:
-                end_num = 0
-            if re.fullmatch(r"\s*[-–—−]\s*", sep or "") and start_num > 0 and end_num >= start_num and (end_num - start_num) <= 64:
-                out.extend(range(start_num, end_num + 1))
-                idx += 2
-                continue
-        if start_num > 0:
-            out.append(start_num)
-        idx += 1
-    return out
-
-
-def _reader_body_cited_reference_numbers(md_text: str, *, known_ref_nums: set[int]) -> list[int]:
-    if not known_ref_nums:
-        return []
-    lines = str(md_text or "").replace("\r\n", "\n").replace("\r", "\n").split("\n")
-    if not lines:
-        return []
-    start_idx = _reader_first_body_heading_index(lines)
-    refs_idx = _reader_references_heading_line_index(lines)
-    end_idx = refs_idx if refs_idx is not None and refs_idx > start_idx else len(lines)
-    body = "\n".join(lines[start_idx:end_idx])
-    if not body:
-        return []
-    max_known = max(known_ref_nums)
-    max_allowed = min(600, max_known + 5)
-    nums: set[int] = set()
-    for match in _READER_BODY_CITATION_RE.finditer(body):
-        for num in _expand_reader_citation_body(match.group(1)):
-            if 1 <= int(num) <= max_allowed:
-                nums.add(int(num))
-    return sorted(nums)
 
 
 def _compose_missing_reader_reference_card(rec: dict, *, ref_num: int, note: str) -> dict:
@@ -7282,32 +7212,38 @@ def _reader_reference_cite_details(
     md_path: Path,
     doc_hash: str,
 ) -> list[dict]:
-    ref_map = extract_references_map_from_md(md_text)
-    if not ref_map:
+    references = reader_references(md_text)
+    if not references:
         return []
     index_data = _reader_reference_index_data()
     anchor_sig = hashlib.sha1(
         f"{str(md_path)}|{doc_hash}".encode("utf-8", errors="ignore"),
     ).hexdigest()[:12]
     out: list[dict] = []
-    known_ref_nums = set(int(n) for n in ref_map.keys() if int(n) > 0)
-    cited_nums = set(_reader_body_cited_reference_numbers(md_text, known_ref_nums=known_ref_nums))
-    all_nums = sorted(known_ref_nums | (cited_nums - known_ref_nums))
+    locale = str(load_prefs().get("ui_locale") or "").strip()
     try:
         library_records: list[dict] | None = _lib_store().list_citation_records(limit=8000)
     except Exception:
         library_records = None
-    for ref_num in all_nums[:600]:
+    for item in references:
+        ref_num = item.number
         resolved = _resolve_reader_reference_entry(
             index_data,
             source_path=source_path,
             md_path=md_path,
             ref_num=ref_num,
+            reference_scope=item.scope.key if item.scoped else "",
         )
         ref = resolved.get("ref") if isinstance(resolved, dict) and isinstance(resolved.get("ref"), dict) else {}
-        raw_ref = str(ref.get("raw") or ref_map.get(ref_num) or "").strip()
+        raw_ref = str(item.entry.get("reference_text") or "").strip()
+        if item.scoped and (str(ref.get("raw") or "").strip() != raw_ref):
+            ref = {}
+        if item.entry.get("synthetic_reference_number"):
+            ref = {**ref, **item.entry}
+        if not item.scoped:
+            raw_ref = raw_ref or str(ref.get("raw") or "").strip()
         missing_reference_entry = not raw_ref
-        if missing_reference_entry and ref_num not in cited_nums:
+        if missing_reference_entry and not item.cited:
             continue
         missing_note = (
             f"Reference [{ref_num}] is cited in the opened Reader document, "
@@ -7317,7 +7253,8 @@ def _reader_reference_cite_details(
             raw_ref = missing_note
         if not raw_ref:
             continue
-        anchor = f"kb-cite-reader-{anchor_sig}-{ref_num}"
+        suffix = "" if item.scope.key == "main" else "-" + item.scope.key
+        anchor = f"kb-cite-reader-{anchor_sig}{suffix}-{ref_num}"
         context = missing_note if missing_reference_entry else f"The opened paper cites this upstream work as reference [{ref_num}]."
         rec = {
             "num": ref_num,
@@ -7341,8 +7278,9 @@ def _reader_reference_cite_details(
             "pages": str(ref.get("pages") or "").strip(),
             "doi": str(ref.get("doi") or "").strip(),
             "doi_url": str(ref.get("doi_url") or "").strip(),
-            "heading_path": "References",
-            "location_label": f"{source_name} / References / [{ref_num}]",
+            **item.fields(),
+            "heading_path": item.heading,
+            "location_label": f"{source_name} / {item.heading} / [{ref_num}]",
             "evidence_quote": context,
             "evidence_source": "reader_missing_reference_entry" if missing_reference_entry else "reader_reference_link",
             "citation_context": context,
@@ -7355,7 +7293,7 @@ def _reader_reference_cite_details(
             "binding_confidence": 0.35 if missing_reference_entry else (1.0 if ref else 0.72),
             "binding_reason": "Cited in text, but the bibliography entry is missing from the converted References section." if missing_reference_entry else "Resolved from the opened paper's local reference list.",
             "card_reference_entry": "" if missing_reference_entry else raw_ref,
-            "render_locale": str(load_prefs().get("ui_locale") or "").strip(),
+            "render_locale": locale,
         }
         if missing_reference_entry:
             rec["title"] = f"Reference [{ref_num}]"

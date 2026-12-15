@@ -83,6 +83,12 @@ export interface ReaderDocOutlineQuality {
   issues?: string[]
 }
 
+export interface ReaderCitationRecord extends Record<string, unknown> {
+  reference_scope?: string
+  reference_scope_line?: number
+  synthetic_reference_number?: boolean
+}
+
 export interface ReaderDocResponse {
   ok: boolean
   source_path: string
@@ -94,8 +100,8 @@ export interface ReaderDocResponse {
   anchors?: ReaderDocAnchor[]
   blocks?: ReaderDocBlock[]
   locator_resolution?: ReaderDocLocatorResolution | null
-  cite_details?: Array<Record<string, unknown>>
-  reference_cite_details?: Array<Record<string, unknown>>
+  cite_details?: ReaderCitationRecord[]
+  reference_cite_details?: ReaderCitationRecord[]
 }
 
 export interface ShelfReaderLocatorMaintenanceItem {

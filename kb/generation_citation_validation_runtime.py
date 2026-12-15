@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from kb.reference_context import lookup_cited_reference, rows_for_evidence
 from kb.inpaper_citation_grounding import parse_ref_num_set
 from kb.citation_marker_context import numeric_marker_is_content
 from kb.paper_guide_contracts import (
@@ -399,16 +400,13 @@ def _validate_structured_citations(
         if key in resolved_ref_cache:
             return resolved_ref_cache[key]
         try:
-            got = resolve_reference_entry(
-                index_data,
-                src,
-                n,
-                source_sha1=sha_by_source.get(src, ""),
+            got, scoped = lookup_cited_reference(
+                resolve_reference_entry, index_data, src, n, answer_hits, source_sha1=sha_by_source.get(src, ""),
             )
         except Exception:
-            got = None
+            got, scoped = None, False
         ref = got.get("ref") if isinstance(got, dict) and isinstance(got.get("ref"), dict) else None
-        if not isinstance(ref, dict):
+        if not scoped and not isinstance(ref, dict):
             ref = _structured_source_refs(src).get(int(n))
         resolved_ref_cache[key] = ref
         return ref
@@ -420,6 +418,10 @@ def _validate_structured_citations(
         cached = source_refs_cache.get(src)
         if isinstance(cached, dict):
             return cached
+        scoped = rows_for_evidence(index_data, src, answer_hits, sha1=sha_by_source.get(src, ""))
+        if scoped is not None:
+            source_refs_cache[src] = scoped
+            return scoped
         refs = source_refs_from_index(index_data, src, source_sha1=sha_by_source.get(src, ""))
         structured_refs = _structured_source_refs(src)
         merged = dict(refs or {})
