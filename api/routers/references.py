@@ -7238,8 +7238,6 @@ def _reader_reference_cite_details(
         raw_ref = str(item.entry.get("reference_text") or "").strip()
         if item.scoped and (str(ref.get("raw") or "").strip() != raw_ref):
             ref = {}
-        if item.entry.get("synthetic_reference_number"):
-            ref = {**ref, **item.entry}
         if not item.scoped:
             raw_ref = raw_ref or str(ref.get("raw") or "").strip()
         missing_reference_entry = not raw_ref

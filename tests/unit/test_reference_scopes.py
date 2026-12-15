@@ -191,3 +191,44 @@ def test_reader_boundaries_survive_an_empty_or_truncated_supplement(monkeypatch)
     rows = reader.reader_references(PAPER)
     assert len(rows) == 600
     assert all(r.fields()["reference_next_scope_line"] == expected for r in rows)
+
+
+AUTHOR_LIST = """Alice Harris and Daniel Norton. 2013. The first observation of the sky.
+
+John Smith and Anita Peters. 2016. A survey of deep space. Nature 20, 1-6.
+"""
+
+
+def test_unprinted_ordinals_remain_searchable_but_do_not_create_numbered_cards(source, monkeypatch):
+    text = PAPER[:PAPER.index("[1] Adams")] + AUTHOR_LIST
+    source.write_text(text, encoding="utf-8")
+    rows = ri.build_reference_catalog_from_md(text)["refs"]
+    assert len(rows) == 2 and all(row["synthetic_reference_number"] for row in rows)
+    assert "Harris" in rows[0]["authors"] and rows[1]["year"] == "2016"
+    monkeypatch.setattr(router, "_reader_reference_index_data", lambda: pytest.fail("no printed links to resolve"))
+    assert router._reader_reference_cite_details(
+        text, source_path=str(source), source_name=source.name, md_path=source, doc_hash="trial",
+    ) == []
+
+
+def test_unprinted_ordinals_do_not_consume_link_slots_or_reuse_adjacent_scope_numbers(monkeypatch):
+    from api import reader_reference_scopes as reader
+
+    start = PAPER.index("[1] Adams")
+    middle = PAPER.index("<!-- kb_page: 2 -->")
+    unnumbered_main = PAPER[:start] + AUTHOR_LIST + "\n" + PAPER[middle:]
+    links = reader.reader_references(unnumbered_main)
+    assert [(r.scope.key, r.number) for r in links] == [("supplement_1", 1)]
+    assert "Brown" in links[0].entry["reference_text"]
+    assert links[0].fields()["reference_scope_line"] == reference_scopes(unnumbered_main)[1].line
+    unnumbered_supplement = PAPER[:PAPER.index("[1] Brown")] + AUTHOR_LIST
+    links = reader.reader_references(unnumbered_supplement)
+    assert [(r.scope.key, r.number) for r in links] == [("main", 1), ("main", 2)]
+    assert all(r.next_scope_line == reference_scopes(unnumbered_supplement)[1].line for r in links)
+
+    monkeypatch.setattr(reader, "build_reference_catalog_from_md", lambda _: {
+        "refs": [{"reference_number": n, "synthetic_reference_number": True} for n in range(1, 601)],
+        "supplementary_sections": [{"refs": [{"reference_number": 1}]}],
+    })
+    links = reader.reader_references(PAPER)
+    assert [(r.scope.key, r.number) for r in links] == [("supplement_1", 1)]

@@ -113,11 +113,16 @@ def reader_references(markdown: str) -> list[ReaderReference]:
         # Preserve the next boundary even when its list is empty or falls
         # outside the record limit. Ordinals must not leak across that line.
         stop = scopes[pos + 1].line if pos + 1 < len(scopes) else 0
-        by_number = {int(item["reference_number"]): item for item in catalog["refs"]}
+        # An author-year list still belongs in the catalog and the rendered
+        # Markdown. Its internal IDs are not printed [n] links. They must
+        # neither generate reader cards nor exhaust a later section's quota.
+        rows = catalog["refs"]
+        by_number = {int(item["reference_number"]): item for item in rows
+                     if not item.get("synthetic_reference_number")}
         if not by_number:
             continue
         known = set(by_number)
-        synthetic = any(z.get("synthetic_reference_number") for z in by_number.values())
+        synthetic = any(z.get("synthetic_reference_number") for z in rows)
         cited = set() if synthetic else set(_reader_body_cited_reference_numbers(group.text, known_ref_nums=known))
         for n in sorted(known | cited):
             references.append(ReaderReference(group, n, by_number.get(n, {}), n in cited, len(scopes) > 1, stop))
