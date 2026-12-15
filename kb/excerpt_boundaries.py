@@ -18,7 +18,17 @@ SENTENCE_SPLIT = re.compile(
     r"(?<!\bet al\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bvs\.)(?<!\bcf\.)(?<!\bNo\.)"
     r"\s+|(?<=[。！？])\s*|\n\s*\n", re.I,
 )
-BLOCK_BOUNDARY = re.compile(r"<!--|(?m:^[ \t]*(?:#{1,6}[ \t]|arXiv:\d{4}\.\d{4,5}(?:v\d+)?\b|!\[|\||~~~|[$][$]|\x60{3}|<table\b))", re.I)
+# A labeled caption may itself supply evidence, but never join prose above it.
+# Some PDFs expose a displayed equation as one inline math line and a tag.
+BLOCK_BOUNDARY = re.compile(
+    r"<!--|(?m:^[ \t]*(?:#{1,6}[ \t]|arXiv:\d{4}\.\d{4,5}(?:v\d+)?\b|!\[|\||~~~|[$][$]|\x60{3}|<table\b"
+    r"|\$[^$\r\n]{2,1200}\$[ \t]*\r?\n[ \t]*\(\d{1,4}[a-z]?\)[ \t]*\r?$))"
+    # Older converters turned linked panel prose ("Figure 7b shows ...")
+    # into a bold label followed by the split panel letter.
+    r"|\n[ \t]*\*\*(?:Table\s+S?\d{1,3}[a-z]?[.:]\*\*"
+    r"|Figure\s+S?\d{1,3}[a-z]?[.:]\*\*(?![ \t]+[a-z] (?:show|depict|illustrate|compare|present|summarize)s?\b))",
+    re.I,
+)
 _FORMAL_NAMES = {"命题": "proposition", "引理": "lemma", "定理": "theorem", "推论": "corollary", "定义": "definition"}
 _NUMBERED = re.compile(
     "(" + "|".join(_FORMAL_NAMES) + r"|(?<![A-Za-z])(?:" + "|".join(_FORMAL_NAMES.values()) + ")"

@@ -169,3 +169,69 @@ def test_later_corrections_are_never_hidden_by_an_ellipsis(qualifier):
     from kb.excerpt_boundaries import safe_gap
 
     assert not safe_gap(f"The original measurements were {qualifier} by the authors.")
+
+
+def test_next_bold_caption_does_not_extend_the_previous_panel():
+    question = "What is the prediction error of the baselines? How many observations are shown for each model?"
+    left = "The baseline prediction error on the validation set is 1.3 percent."
+    right = "**Table 7.** Number of observations per model: 12, 23 and 34."
+    source = left + "\n" + right
+    assert cited_passage(_pick(question, source)) in (left, right)
+    forged = {"local_evidence_excerpt": source, "page_start": 2, "page_end": 2, "local_excerpt_joined": True}
+    assert not displayed_excerpt(source, forged)
+    assert cited_passage(_pick(question, right)) == right
+
+
+def test_numbered_math_cannot_be_clipped_into_a_prose_answer_or_omitted_between_claims():
+    from kb.excerpt_boundaries import safe_gap
+
+    math = "$p_{i}=f(x_{i})$\n(12b)"
+    assert not safe_gap("\n" + math + "\n")
+    assert safe_gap(" We evaluated $p_{i}$ in the appendix. ")
+    text = "We estimate the prior using\n" + math + "\nand the data. The prior was estimated using 800 images."
+    q = "How was the prior estimated? How many images did the authors use?"
+    assert cited_passage(_pick(q, text)) == "The prior was estimated using 800 images."
+
+
+def test_stacked_chart_labels_cannot_supply_missing_measurements():
+    from kb.agent.excerpt_context import title_or_ticks
+
+    legend = "ModelB, 6 hours ModelB, 8 hours\nModelB, 1 day ModelB, 2 days\nModelB, 7 days Control"
+    assert title_or_ticks(legend)
+    assert not title_or_ticks("ModelB, 6 hours after fitting, was used.\nModelB, 1 day after training, was tested.")
+    intro = "ModelB was fitted with observations from a network of 44 stations."
+    quote = cited_passage(_pick("How was ModelB fitted? How many days were observed?", intro + "\n" + legend))
+    assert quote == intro
+
+
+def test_a_detached_note_after_the_previous_stop_does_not_become_a_measurement():
+    from kb.agent.excerpt_context import prose_ranges
+
+    statement = "Our best configuration used 18 channels."
+    text = "A correction was applied. 2\n" + statement
+    assert [text[a:b] for a, b in prose_ranges(text)] == ["A correction was applied.", statement]
+    for prefix in ("", "Under the assumption\n", "Earlier data.\n", "Within the range "):
+        source = prefix + "2\nhours of sampling were required for each test."
+        assert any("2\nhours" in source[a:b] for a, b in prose_ranges(source))
+
+
+def test_split_panel_reference_is_still_prose_but_a_new_caption_is_a_boundary():
+    from kb.excerpt_boundaries import BLOCK_BOUNDARY
+
+    prefix = "Panel (b) was corrected after review.\n"
+    assert not BLOCK_BOUNDARY.search(prefix + "**Figure 7.** b shows how the error varies over time.")
+    assert BLOCK_BOUNDARY.search(prefix + "**Figure 8.** Error by epoch for the second experiment.")
+    assert BLOCK_BOUNDARY.search(prefix + "**Table 8.** b shows a different evaluation.")
+
+
+@pytest.mark.parametrize("distractor", [
+    "The encoder controls the rate-distortion tradeoff.",
+    "Different settings yield different bit rates.",
+    "We also recorded the frame rate at 25 Hz.",
+])
+def test_other_rate_does_not_supply_the_missing_learning_schedule(distractor):
+    q = "How were the image patches sampled? Which optimizer and learning rate were used?"
+    sentence = "We sampled random image patches from each photograph."
+    assert cited_passage(_pick(q, sentence + " " + distractor)) == sentence
+    actual = "Training began at a learning rate of 0.002."
+    assert actual in cited_passage(_pick(q, sentence + " " + actual))

@@ -14,6 +14,9 @@ from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, 
 
 from .excerpt_context import adjacent_support, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks
 
+_OTHER_RATE = re.compile(
+    r"\b(?:(?:bit|frame|sampling|sample|error|dropout)[ ‐-]+rates?|rate[ ‐-]+distortion)\b", re.I,
+)
 _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d+(?:[.,]\d+)*(?![\w.]\d)")
 _CITATION = re.compile(
     r"\[\s*\d+(?:[,\s–-]+\d+)*\s*\]|\b(?:figure|fig|table|eq|section|sec)\.?\s*\d+(?:\.\d+)*"
@@ -56,7 +59,7 @@ def _adjacent(text: str, first: _Sentence, last: _Sentence) -> bool:
 def _span(text: str, items: list[_Sentence], *, paired: bool) -> dict | None:
     items = sorted(items, key=lambda s: s.start)
     start, end = items[0].start, items[-1].end
-    if end - start > MAX_BINDING:
+    if end - start > MAX_BINDING or BLOCK_BOUNDARY.search(text[start:end]):
         return None
     window = {"local_evidence_excerpt": text[start:end], "local_excerpt_joined": True}
     size = end - start
@@ -184,6 +187,11 @@ class ExcerptFocus:
         ):
             overlap = terms & matched
             related = part.keywords & additional
+            # The word "rate" alone cannot connect an optimizer question to
+            # compression, sampling, or the error rate of another experiment.
+            if (overlap == {"rate"} and "learning" in terms
+                    and not re.search(r"\brates?\b", _OTHER_RATE.sub("", plain), re.I)):
+                overlap = set()
             dim = bool(dims and dims & expected_dims)
             if not overlap and not related and not dim:
                 scores.append(0.0)
@@ -221,6 +229,8 @@ class ExcerptFocus:
             score = quality * value / math.sqrt(max(2, len(terms)))
             extra = detail_bonus(part, part.keywords.intersection(normalized), plain)
             scores.append(score + 0.42 * extra)
+        if not any(scores):
+            return None
         return _Sentence(start, end, tuple(scores), bool(numbers), " ".join(sentence.split()) in seen, clipped,
                          frozenset(self.direct_words.intersection(normalized)))
 

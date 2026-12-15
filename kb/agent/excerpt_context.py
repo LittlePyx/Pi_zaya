@@ -9,6 +9,10 @@ from kb.evidence_questions import _RANGE, settings
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, SENTENCE_SPLIT
 
 _AXIS_TICKS = re.compile(r"(?:^|\n)(?:[ \t]*[-+−]?\d{1,4}(?:\.\d+)?[ \t]*\n){4}")
+_LEGEND = re.compile(r"(?m)^([A-Za-z][\w-]{2,40}),[ \t]+\d+(?:\.\d+)?[ \t]+[A-Za-z]+\b")
+_TRAILING_NOTE = re.compile(
+    r"[1-9]\d?[ \t]*\r?\n(?=Our |We |The |These |This |In [a-z]+, )"
+)
 _DIMENSION = re.compile(r"(?<![A-Za-z0-9.])(?:([123])\s*[-‐]?\s*d(?:imensional)?\b|([一二三123])维)", re.I)
 _SIZE = str.maketrans("一二三", "123")
 
@@ -89,6 +93,11 @@ def _sentences(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
     for boundary in SENTENCE_SPLIT.finditer(text, start, end):
         yield from _split_exponent_note(text, start, boundary.start())
         start = boundary.end()
+        # A short callout attached to the preceding stop does not measure
+        # the next sentence. Keep list items and wrapped quantities intact.
+        if (boundary.group().strip(" \t") == "" and text[boundary.start() - 1:boundary.start()] == "."
+                and (note := _TRAILING_NOTE.match(text, start, end))):
+            start = note.end()
     yield from _split_exponent_note(text, start, end)
 
 
@@ -107,6 +116,10 @@ def dimensions(text: str) -> frozenset[str]:
 
 def title_or_ticks(sentence: str) -> bool:
     """A period on an author's initial can make the title look like a complete answer."""
+    if sentence.count("\n") >= 2 and not sentence.endswith((".", "?", "!", "。")):
+        labels = _LEGEND.findall(sentence)
+        if len(labels) >= 3 and len(set(labels)) == 1:
+            return True
     return bool(_VENUE.search(sentence) or "\n" in sentence and (
         _BYLINE.fullmatch(sentence) or _AXIS_TICKS.search(sentence) or _AXIS_VALUE.fullmatch(sentence)
     ))
