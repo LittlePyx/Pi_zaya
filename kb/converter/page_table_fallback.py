@@ -10,6 +10,7 @@ except ImportError:
     fitz = None
 
 from .geometry_utils import _rect_area, _rect_intersection_area, _overlap_1d
+from .interval_table_geometry import regions
 from .tables import _PYMUPDF_TABLE_FINDER_LOCK, _page_maybe_has_table_from_dict
 from .text_utils import _normalize_text
 
@@ -183,7 +184,7 @@ def inject_table_image_fallbacks(
             continue
         ident = (m.group(1) or "").strip()
         label = f"Table {ident}" if ident else "Table"
-        caption_rows.append({"idx": idx, "label": label})
+        caption_rows.append({"idx": idx, "label": label, "number": ident.upper()})
     if not caption_rows:
         return md
 
@@ -201,15 +202,33 @@ def inject_table_image_fallbacks(
         return True
 
     missing_caps = [c for c in caption_rows if _needs_table_image_at(int(c["idx"]))]
+    # On pages with several bordered measurement tables, a nearby grid may
+    # belong to the previous caption. Match the printed number before cropping.
+    boxes = {}
+    if missing_caps or len(caption_rows) > 1:
+        try:
+            data = page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)
+            boxes = {r.number: fitz.Rect(r.box) for r in regions(page, data)}
+        except (AttributeError, TypeError, ValueError, KeyError, IndexError, RuntimeError):
+            pass
+    if boxes and len(boxes) == len(caption_rows) and set(boxes) == {c["number"] for c in caption_rows}:
+        missing_caps = []
+        for i, cap in enumerate(caption_rows):
+            stop = caption_rows[i + 1]["idx"] if i + 1 < len(caption_rows) else len(lines)
+            own_lines = lines[cap["idx"] + 1:stop]
+            prior = lines[max(0, cap["idx"] - 4):cap["idx"]]
+            if not any(table_img_re.search(line) for line in prior) and not any(md_table_re.match(line) for line in own_lines):
+                missing_caps.append(cap)
+        table_rects = [boxes[c["number"]] for c in missing_caps]
+    elif missing_caps:
+        table_rects = detect_table_rects_for_fallback(
+            page,
+            page_index=page_index,
+            pdf_path=pdf_path,
+            visual_rects=visual_rects,
+        )
     if not missing_caps:
         return md
-
-    table_rects = detect_table_rects_for_fallback(
-        page,
-        page_index=page_index,
-        pdf_path=pdf_path,
-        visual_rects=visual_rects,
-    )
     if not table_rects:
         try:
             print(f"[TABLE_FALLBACK] page {page_index+1}: no table rects detected for {len(missing_caps)} caption(s)", flush=True)

@@ -22,6 +22,7 @@ from .table_horizontal_headers import horizontal_header_grids
 from .table_source_lines import simple_ruled_tables, swallows_prose
 from .text_utils import _normalize_text
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _overlap_1d
+from .interval_table_cells import interval_tables
 
 
 # PyMuPDF's find_tables resets module-level CHARS. A later Table.extract()
@@ -1492,13 +1493,27 @@ def _extract_tables_by_layout(
 
     candidates: list[tuple[fitz.Rect, str, float]] = []
     ruled: list[tuple[fitz.Rect, str, float]] = []
+    bounded = []
     if caption_rects or has_table_hint:
+        # A full physical table, including paired errors and grouped headings,
+        # takes precedence over a guessed text grid spanning the same region.
+        for region, cells in interval_tables(page, d or {}):
+            bounded.append(fitz.Rect(region.box))
+            md = _table_rows_to_markdown(cells)
+            if md:
+                ruled.append((bounded[-1], md, _markdown_table_quality_score(md)))
+        if bounded and len(bounded) == len(caption_rects):
+            return [(rect, table) for rect, table, _ in ruled]
         for box, cells in simple_ruled_tables(page, d or {}):
+            if any(fitz.Rect(box).intersects(r) for r in bounded):
+                continue
             md = _table_rows_to_markdown(cells)
             if md:
                 ruled.append((fitz.Rect(box), md, _markdown_table_quality_score(md)))
         for grid in horizontal_header_grids(page):
             rect = fitz.Rect(grid.bbox)
+            if any(rect.intersects(r) for r in bounded):
+                continue
             if not _has_nearby_table_caption(rect) and not has_table_hint:
                 continue
             md = _table_rows_to_markdown([grid.columns, *grid.data])
@@ -1535,7 +1550,7 @@ def _extract_tables_by_layout(
         for rect, raw, grid in snapshots:
             # Text-strategy columns can cut the digits of an aligned source
             # cell in half. A complete grid has stronger physical evidence.
-            if uses_text_strategy and overlaps_ruled(rect):
+            if any(rect.intersects(r) for r in bounded) or (uses_text_strategy and overlaps_ruled(rect)):
                 continue
             md = None
             try:
@@ -1588,7 +1603,7 @@ def _extract_tables_by_layout(
 
     if (not candidates) and use_pdfplumber_fallback and (pdf_path is not None) and has_table_hint:
         for rect, md in _extract_tables_by_pdfplumber(pdf_path, page_index):
-            if overlaps_ruled(rect) or swallows_prose(d or {}, rect, md):
+            if any(rect.intersects(r) for r in bounded) or overlaps_ruled(rect) or swallows_prose(d or {}, rect, md):
                 continue
             score = _markdown_table_quality_score(md)
             if score > 0.0:
