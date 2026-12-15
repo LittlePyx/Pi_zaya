@@ -24,6 +24,16 @@ def _hash(text: str) -> str:
     return sha256(text.encode("utf-8")).hexdigest()
 
 
+def _display_math(text: str, number: int) -> list[str]:
+    """Keep ordered, separate block hashes so a prose edit cannot mask lost notation."""
+    from kb.converter.page_math_boundaries import _delimiter_spans_outside_fences
+
+    spans = _delimiter_spans_outside_fences(text)
+    if len(spans) % 2:
+        raise ValueError(f"Unpaired display math delimiter on page {number}")
+    return [_hash(text[start:end]) for (_, start), (end, _) in zip(spans[::2], spans[1::2])]
+
+
 def _assets(root: Path, number: int, text: str) -> dict:
     groups = {"figures": [], "table_images": []}
     for target in re.findall(r"!\[[^\]]*\]\(([^)]*)\)", text):
@@ -53,13 +63,17 @@ def snapshot(root: Path, spec: dict) -> dict:
     for n, body in enumerate(split_pages(text, spec["pages"]), 1):
         folder = cache / "pages" / f"{n:05d}"
         entry = json.loads((folder / "entry.json").read_text(encoding="utf-8"))
-        digest = sha256((folder / "page.txt").read_bytes()).hexdigest()
+        raw = (folder / "page.txt").read_bytes()
+        digest = sha256(raw).hexdigest()
         if (entry["page_number"] != n or entry["status"] != "ready" or entry["markdown_sha256"] != digest
                 or any(entry[k] != manifest[k] for k in ("config_fingerprint", "page_output_fingerprint"))):
             raise ValueError(f"Page snapshot is incomplete or stale on page {n}")
         rows = [s for s in body.splitlines() if s.strip().startswith("|") and s.strip().endswith("|")]
         pictures = _assets(root, n, body)
-        pages[n] = dict(md=_hash(body), raw=digest, tables=_hash("\n".join(rows)), rows=len(rows), **pictures)
+        pages[n] = dict(
+            md=_hash(body), raw=digest, tables=_hash("\n".join(rows)), rows=len(rows), **pictures,
+            display_math=_display_math(body, n), raw_display_math=_display_math(raw.decode("utf-8"), n),
+        )
     return dict(sha256=_hash(text), pages=pages, config=manifest["config_fingerprint"],
                 converter=manifest["page_output_fingerprint"])
 
@@ -74,7 +88,7 @@ def compare(a: Path, b: Path, sources: dict) -> dict:
             raise ValueError(f"Both sides point to the same output for {key}")
         left, right = snapshot(a / key, spec), snapshot(b / key, spec)
         changed = {}
-        for field in ("md", "raw", "tables", "figures", "table_images"):
+        for field in ("md", "raw", "tables", "figures", "table_images", "display_math", "raw_display_math"):
             changed[field] = [n for n, page in left["pages"].items() if page[field] != right["pages"][n][field]]
             totals[field] += len(changed[field])
         same = left["sha256"] == right["sha256"] and not any(changed.values())

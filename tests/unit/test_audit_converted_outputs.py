@@ -40,7 +40,10 @@ def test_every_page_and_referenced_asset_count_even_if_markdown_is_identical(tmp
     assert "Body." not in json.dumps(stat)
     c = _make(tmp_path / "c", picture=b"changed pixels", raw=b"changed run")
     changed = audit.compare(a, c, _SOURCE)["papers"]["paper"]["changed"]
-    assert changed == {"md": [], "raw": [1], "tables": [], "figures": [1], "table_images": []}
+    assert changed == {
+        "md": [], "raw": [1], "tables": [], "figures": [1], "table_images": [],
+        "display_math": [], "raw_display_math": [],
+    }
     d = _make(tmp_path / "d", text=_PAGE.replace("| 3 |", "| 4 |"))
     diff = audit.compare(a, d, _SOURCE)
     assert diff["totals"]["stable_papers"] == 0 and diff["papers"]["paper"]["changed"]["tables"] == [1]
@@ -64,3 +67,24 @@ def test_independent_work_and_matching_edition_are_required(tmp_path):
     (b / "paper/.conversion_cache/pages/00001/page.txt").write_text("overwritten", encoding="utf8")
     with pytest.raises(ValueError, match="stale"):
         audit.compare(a, b, _SOURCE)
+
+
+def test_formula_changes_are_separate_from_prose_and_page_snapshots(tmp_path):
+    formula = "$$\nN_{e}ff\n$$\n\n$$x=2$$"
+    a = _make(tmp_path / "a", text=_PAGE + "\n" + formula, raw=formula.encode())
+    b = _make(tmp_path / "b", text=_PAGE.replace("Body.", "Text.") + "\n" + formula,
+              raw=formula.replace("_{e}", "e").encode())
+    c = _make(tmp_path / "c", text=_PAGE + "\n$$x=2$$\n\n$$\nN_{e}ff\n$$", raw=formula.encode())
+    result = audit.compare(a, b, _SOURCE)
+    assert "N_{e}" not in json.dumps(result)
+    changed = result["papers"]["paper"]["changed"]
+    assert changed["display_math"] == [] and changed["raw_display_math"] == [1]
+    changed = audit.compare(a, c, _SOURCE)["papers"]["paper"]["changed"]
+    assert changed["display_math"] == [2] and changed["raw_display_math"] == []
+
+
+def test_math_audit_ignores_escapes_and_fences_and_rejects_incomplete_blocks(tmp_path):
+    text = "\\$$ and normal prose\n~~~py\n$$\n~~~\n$$x=2$$"
+    assert audit._display_math(text, 1) == [sha256(b"x=2").hexdigest()]
+    with pytest.raises(ValueError, match="Unpaired display math delimiter on page 2"):
+        audit.snapshot(_make(tmp_path / "a", text=_PAGE + "\n$$\nmissing") / "paper", _SOURCE["paper"])
