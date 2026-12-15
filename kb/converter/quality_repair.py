@@ -5109,11 +5109,8 @@ def repair_markdown_text(
             or "postprocess_markdown" in active_strategy_names
             or had_source_recovery
         ):
-            # Reference formatting may deliberately rebuild an unnumbered
-            # bibliography and thereby discard a source-text recovery made
-            # earlier in this transaction. Post-processing can also expose a
-            # previously latent page-level corruption. Re-run the source-
-            # proven repair after it; healthy pages are a no-op.
+            # Recheck after post-processing exposes page corruption or
+            # reflows an unnumbered bibliography over a recovered page.
             text, changed = _recover_corrupted_source_pages_from_pdf_text(text, path, source_pdf_path)
             if changed and "recover_corrupted_source_pages" not in applied:
                 applied.append("recover_corrupted_source_pages")
@@ -5130,8 +5127,11 @@ def repair_markdown_text(
             applied.append("ensure_page_anchor")
 
     notation_events: list[dict] = []
+    prose_pdf = None
+    if source_repairs_enabled and "prose_fidelity" in requested_codes:
+        prose_pdf = source_pdf_path or _guess_source_pdf_for_md(path)
     if "repair_prose_fidelity" in active_strategy_names or not requested_codes:
-        text, changed = repair_prose_fidelity(text, notation_events=notation_events)
+        text, changed = repair_prose_fidelity(text, notation_events=notation_events, source_pdf=prose_pdf)
         if changed:
             applied.append("repair_prose_fidelity")
     if "pdf_reference_backfill" in applied and len(applied) > 1:
@@ -5205,7 +5205,7 @@ def repair_markdown_text(
             candidate = fallback_text
             changed = False
             if label == "repair_prose_fidelity":
-                candidate, changed = repair_prose_fidelity(fallback_text, notation_events=notation_events)
+                candidate, changed = repair_prose_fidelity(fallback_text, notation_events=notation_events, source_pdf=prose_pdf)
             elif label == "repair_detached_table_rows":
                 candidate, changed = _repair_detached_table_rows_only(fallback_text)
             elif label == "repair_inline_math_boundaries":

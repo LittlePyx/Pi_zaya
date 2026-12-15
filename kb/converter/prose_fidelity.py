@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterator
+from pathlib import Path
 
 _PAGE = re.compile(r"<!--\s*kb_page\s*:\s*(\d+)\s*-->", re.I)
 _AXIS = re.compile(r"(?:wavelength|intensity|frequency|time|distance|voltage|power|position|amplitude|temperature|波长|强度|频率)\s*[\[(](?:[mkμuGn]?Hz|[mkμun]?m|[mμun]?s|dB|K|°C|m?V|m?W|a\.?\s*u\.?)[\])]", re.I)
@@ -181,6 +182,7 @@ def cross_page_sentence(left: str, right: str) -> tuple[str, str, str]:
 
 def repair_prose_fidelity(
     text: str, *, preserve_page_marker_spacing: bool = False, notation_events: list[dict] | None = None,
+    source_pdf: Path | str | None = None,
 ) -> tuple[str, bool]:
     lines = text.split("\n")
     protected = ""
@@ -229,4 +231,17 @@ def repair_prose_fidelity(
             offset += len(part) + (len(parts[index + 1]) if index + 1 < len(parts) else 0)
         lines[i] = "".join(parts)
     result = "\n".join(line for i, line in enumerate(lines) if i not in skip)
+    # Explicit repair of previously imported Markdown. Fresh conversions
+    # reuse the open document once all pages have been assembled.
+    if source_pdf:
+        from .pdf_figure_captions import finalize_pdf_prose
+
+        try:
+            import fitz
+
+            with fitz.open(str(source_pdf)) as document:
+                result = finalize_pdf_prose(result, document)
+        except Exception:
+            # The existing source-independent repairs are still applicable.
+            pass
     return result, result != text

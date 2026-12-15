@@ -1,4 +1,4 @@
-"""Collapse converter copies of one printed caption without merging the panels."""
+"""Verify suspended hyphens and replicated image captions against the printed page."""
 
 from __future__ import annotations
 
@@ -147,3 +147,66 @@ def collapse_pdf_caption_copies(text: str, document) -> str:
         # Do not turn the blank line before a terminal copy into a new suffix.
         return output.rstrip("\r\n") + text[len(text.rstrip("\r\n")):]
     return output
+
+
+# The converter can mistake a suspended compound ("low- and high-frequency")
+# for a line-end word break. Never guess which apparent suffix was a word.
+_SUSPENDED = re.compile(r"(?<![\w-])([A-Za-z]{2,32})-[ \t]+(and|or)(?:[ \t]+|[ \t]*\r?\n[ \t]*)([A-Za-z]{2,32})\b")
+_JOINED = re.compile(r"(?<![\w-])([A-Za-z]{2,32}(?:and|or))[ \t]+([A-Za-z]{2,32})\b")
+
+
+def _printed_prefixes(document, number: int) -> dict[tuple[str, str], str]:
+    try:
+        source = get_pdf_text(document[number - 1], "text")
+    except Exception:
+        return {}
+    matches = _SUSPENDED.findall(source)
+    if not matches:
+        return {}
+    words = set(re.findall(r"[A-Za-z]+", source))
+    return {(left + join, right): f"{left}- {join}" for left, join, right in matches if left + join not in words}
+
+
+def finalize_pdf_prose(text: str, document) -> str:
+    """Restore same-line conjunctions before verifying complete printed captions."""
+    markers = [int(m[1]) for m in _PAGE.finditer(text)]
+    if not markers or markers != sorted(set(markers)):
+        return text
+    page = 0
+    prefixes = None
+    fence = ""
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        token = line.strip()
+        if fence:
+            if _PAGE.fullmatch(token):
+                return text
+            if token.startswith(fence) and not token[len(fence):].strip(fence[0]).strip():
+                fence = ""
+            continue
+        if match := _FENCE.match(token):
+            fence = match[1]
+        elif token.startswith(("$$", r"\[")):
+            end = "$$" if token.startswith("$$") else r"\]"
+            if end not in token[2:]:
+                fence = end
+        elif marker := _PAGE.fullmatch(token):
+            page, prefixes = int(marker[1]), None
+        elif (page and token and not token.startswith(("!", "#", ">", "<", "|"))
+              and not line.startswith(("    ", "\t")) and not re.search(r"[\x60$|<>\\@]|\]\(|\S/|/\S", line)
+              and _JOINED.search(line)):
+            # Permit ordinary bracketed citations elsewhere in the sentence.
+            # An incomplete, nested or ambiguous bracket is never editable.
+            plain = re.sub(r"\[[^\[\]]*\]", "", line)
+            if "[" in plain or "]" in plain:
+                continue
+            if prefixes is None:
+                prefixes = _printed_prefixes(document, page)
+            if prefixes:
+                parts = re.split(r"(\[[^\[\]]*\])", line)
+                for j in range(0, len(parts), 2):
+                    parts[j] = _JOINED.sub(
+                        lambda m: prefixes.get((m[1], m[2]), m[1]) + m[0][len(m[1]):], parts[j],
+                    )
+                lines[i] = "".join(parts)
+    return collapse_pdf_caption_copies("".join(lines), document)

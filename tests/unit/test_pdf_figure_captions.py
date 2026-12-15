@@ -138,3 +138,77 @@ def test_page_cleanup_does_not_erase_symbols_for_comparison(first, second):
     caption = "**Figure 5.** Response at "
     md = "\n\n".join([caption + first, caption + second])
     assert cleanup_page_local_image_markdown(md, page_index=1) == md
+
+
+def test_source_confirms_shared_hyphen_before_removing_a_duplicate_caption():
+    from kb.converter.pdf_figure_captions import finalize_pdf_prose
+
+    raw = "Figure 12: Comparison of the low- and high-frequency responses / down- or upsampling at 8 kHz."
+    printed = "**Figure 12.** " + raw.split(": ")[1]
+    corrupted = printed.replace("low- and", "lowand").replace("down- or", "downor")
+    extra = corrupted.replace("responses", "re sponses")
+    md = "\r\n\r\n".join([MARKER, OWNER, corrupted, extra, OTHER])
+    expected = "\r\n\r\n".join([MARKER, OWNER, printed, OTHER])
+    with fitz.open() as doc:
+        doc.new_page()
+        doc.new_page().insert_text((30, 40), raw, fontsize=8)
+        assert finalize_pdf_prose(md, doc) == expected
+        assert finalize_pdf_prose(expected, doc) == expected
+        changed = finalize_pdf_prose(md.replace(extra, extra.replace("8 kHz", "18 kHz")), doc)
+        assert changed.count("**Figure 12.**") == 2 and "18 kHz" in changed
+        wrong_page = md.replace(MARKER, "<!-- kb_page: 1 -->").replace("page_2", "page_1")
+        assert finalize_pdf_prose(wrong_page, doc) == wrong_page
+
+
+def test_suspended_compound_requires_page_proof_and_leaves_code_links_and_numbers_alone():
+    from kb.converter.pdf_figure_captions import finalize_pdf_prose
+
+    before = "Measured the shortand long-term response of 23 runs."
+    after = before.replace("shortand", "short- and")
+    protected = ["shortand different words", "pre-shortand long-term", "shortand 23", "$shortand long-term$",
+                 "[shortand long-term]", "[shortand long-term](link)", "    " + before, "http://a.org/" + before, "| shortand long-term |", "~~~py\n" + before + "\n~~~",
+                 "\x60shortand long-term\x60", "$$\n" + before + "\n$$"]
+    suffix = "\n\n" + "\n\n".join(protected)
+    md = MARKER + "\n" + before
+    for source, want in [(after, after), (after.replace("- and", "-\nand"), before),
+                         (after + "\n" + before, before), (after.replace("long", "wrong"), before)]:
+        with fitz.open() as doc:
+            doc.new_page()
+            doc.new_page().insert_text((25, 40), source, fontsize=8)
+            assert finalize_pdf_prose(md + suffix, doc) == MARKER + "\n" + want + suffix
+            refs = "[Author et al., 2021] "
+            assert finalize_pdf_prose(MARKER + "\n" + refs + before, doc) == MARKER + "\n" + refs + want
+            assert finalize_pdf_prose(md + "\n" + md, doc) == md + "\n" + md
+            assert finalize_pdf_prose("~~~\n" + md + "\n~~~", doc) == "~~~\n" + md + "\n~~~"
+
+
+def test_requested_prose_repair_for_old_output_verifies_original_without_updating_files(tmp_path):
+    from kb.converter.quality_repair import repair_markdown_text
+
+    pdf = tmp_path / "source.pdf"
+    md = tmp_path / "output.md"
+    before = "The shortand long-term forecasts use the same observations."
+    after = before.replace("shortand", "short- and")
+    prefix = "<!-- kb_page: 1 -->\n\n" + (OTHER + " ") * 9 + "\n\n"
+    old = prefix + GIVEN + "\n\n" + before
+    md.write_text(old, encoding="utf-8")
+    with fitz.open() as doc:
+        doc.new_page()
+        page = doc.new_page()
+        page.insert_text((30, 50), SOURCE + "\n" + after, fontsize=8)
+        doc.save(pdf)
+
+    def repair(text, source):
+        return repair_markdown_text(
+            md, text, issue_codes=["prose_fidelity"], source_pdf_path=source,
+            allow_source_pdf_inference=False,
+        )
+
+    for absent in (None, tmp_path / "absent.pdf"):
+        assert repair(old, absent)["repaired_text"] == old
+    result = repair(old, pdf)
+    assert result["ok"], result["regression_reasons"]
+    assert result["applied"] == ["repair_prose_fidelity"]
+    assert result["repaired_text"] == prefix + EXPECTED + "\n\n" + after
+    assert not repair(result["repaired_text"], pdf)["changed"]
+    assert md.read_text(encoding="utf-8") == old

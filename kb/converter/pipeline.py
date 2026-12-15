@@ -42,7 +42,7 @@ from .tables import _is_markdown_table_sane, table_text_to_markdown
 from .block_classifier import _looks_like_math_block, _looks_like_code_block
 from .llm_worker import LLMWorker
 from .post_processing import postprocess_markdown
-from .pdf_figure_captions import collapse_pdf_caption_copies
+from .pdf_figure_captions import finalize_pdf_prose
 from .pdf_image_prose import recover_pdf_prose_structure
 from .page_math_boundaries import (
     repair_page_display_math_boundaries,
@@ -649,7 +649,11 @@ class PDFConverter:
         auto_repair_result = self._merge_auto_repair_results(source_repair_result, auto_repair_result)
         auto_repair_result["notation_review"] = notation_events
 
-        final_md = collapse_pdf_caption_copies(final_md, doc)
+        verified_md = finalize_pdf_prose(final_md, doc)
+        if verified_md != final_md:
+            final_md = verified_md
+            auto_repair_result["changed"] = True
+            auto_repair_result.setdefault("applied", []).append("pdf_verified_prose")
         if not partial_range and self._references_recovery_enabled():
             # General paragraph repair can reflow the bibliography. Rebuild
             # only complete, source-verified lists on their original pages.
@@ -661,11 +665,12 @@ class PDFConverter:
                     auto_repair_result["changed"] = True
                     auto_repair_result.setdefault("applied", []).append("pdf_reference_layout")
                     auto_repair_result["reference_layout"] = sections
-                    # The sidecar must describe the actual saved Markdown.
-                    for key in ("after", "source_quality_after", "issue_codes_after", "remaining_issue_codes"):
-                        auto_repair_result.pop(key, None)
             except Exception as exc:
                 print(f"[WARN] reference layout recovery skipped: {exc}", flush=True)
+        # The sidecar must describe the actual saved Markdown.
+        if any(key in auto_repair_result.get("applied", ()) for key in ("pdf_verified_prose", "pdf_reference_layout")):
+            for key in ("after", "source_quality_after", "issue_codes_after", "remaining_issue_codes"):
+                auto_repair_result.pop(key, None)
         # Quality repair may safely restore page text and image links from the
         # conversion cache.  Asset cleanup must therefore run only after that
         # transaction has accepted the final Markdown; otherwise referenced
