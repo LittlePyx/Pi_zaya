@@ -1,0 +1,101 @@
+"""Moving one saved candidate into view must not manufacture a new citation."""
+from __future__ import annotations
+
+from copy import deepcopy
+
+import pytest
+
+from kb.agent.tools import _extract_readable_evidence_sentence, _fallback_grounded_answer
+from kb.multi_evidence_retrieval import complementary_excerpts
+
+
+_QUERY = "How large was the dataset? Which evaluation metrics were used?"
+_ZH = "这个数据集有多大？使用了哪些评估指标？"
+_ROWS = (
+    "The dataset consists of 16,421 observations collected in the first study.",
+    "Evaluation metrics are detailed in the appendix.",
+    "Dataset statistics are summarized in the next section.",
+    "Additional details of the metrics are discussed below.",
+    "An introduction to this research area follows.",
+    "We report precision and recall for both systems at each threshold.",
+)
+
+
+def _hits(rows=_ROWS):
+    return [{"id": str(i), "score": 0.1, "text": text, "meta": {
+        "source_path": "Study.md", "chunk_id": str(i), "page_start": i, "page_end": i,
+        "evidence_ready": True, "local_evidence_excerpt": text,
+    }} for i, text in enumerate(rows, 1)]
+
+
+def _display(hits, query=_QUERY, *, full=False, render=_extract_readable_evidence_sentence):
+    return complementary_excerpts(query, hits, list(enumerate(hits[:4], 1)), full_library=full, render_preview=render)
+
+
+@pytest.mark.parametrize("query", [_QUERY, _ZH])
+def test_one_real_statement_can_replace_a_redundant_excerpt_with_its_own_page_and_number(query):
+    hits = _hits()
+    unchanged = deepcopy(hits)
+    assert [i for i, _ in _display(hits, query, render=None)] == [1, 2, 3, 4]
+    selected = _display(hits, query)
+    ids = [i for i, _ in selected]
+    assert ids[:2] == [1, 2] and len(set(ids)) == 4 and 6 in ids and 5 not in ids
+    assert all(h is hits[i - 1] for i, h in selected)
+    answer = _fallback_grounded_answer(query, hits, agent_notes={"research_run": {"query_scope": "current_paper"}})
+    assert answer.count("\n- ") == 4 and "16,421" in answer
+    assert "precision and recall for both systems at each threshold [6]" in answer
+    assert ("第 6 页" if query == _ZH else "page 6") in answer
+    assert hits == unchanged
+
+
+def test_a_complete_description_of_the_authors_action_needs_an_actual_question_term():
+    query = "How is the signal assembled? What are the filtering criteria?"
+    rows = [
+        "The signal is assembled using a calibrated field grid.",
+        "Filtering criteria are specific to each group of signals.",
+        "The filtering criteria are briefly outlined here.",
+        "An introduction to the filtering task follows.",
+        "We use two filtering criteria based on curvature and noise.",
+        "We use this procedure to produce results in our study.",
+    ]
+    assert [i for i, _ in _display(_hits(rows), query)] == [1, 2, 3, 5]
+    rows[4] = "We plan to use two filtering criteria in future work."
+    assert [i for i, _ in _display(_hits(rows), query)] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("extra", [
+    {"local_phrase_match": True}, {"structured_kind": "table_row"}, {"local_table_row": True},
+    {"evidence_ready": False}, {"source_path": "Different.md"}, {"source_path": ""},
+    {"local_excerpt_joined": True}, {"local_companion_of": 3}, {"page_end": 7},
+    {"citation_plan_evidence_quote": _ROWS[-1]}, {"excerpt_right_clipped": True},
+    {"excerpt_left_clipped": True}, {"local_evidence_excerpt": "We report precision and recall for the wrong study."},
+])
+def test_ineligible_fixed_or_unbound_evidence_cannot_initiate_a_swap(extra):
+    hits = _hits()
+    hits[-1]["meta"].update(extra)
+    assert [i for i, _ in _display(hits)] == [i for i, _ in _display(hits, render=None)]
+
+
+def test_the_only_eligible_later_candidate_keeps_its_original_number():
+    hits = _hits()
+    hits[4]["meta"]["excerpt_left_clipped"] = True
+    assert 6 in [i for i, _ in _display(hits)]
+    hits[3]["meta"]["excerpt_left_clipped"] = True
+    assert [i for i, _ in _display(hits)] == [1, 2, 3, 4]
+
+
+def test_no_hidden_statement_or_cross_sentence_subject_can_move_a_preview():
+    other = "An unrelated introduction to earlier studies follows."
+    hits = _hits((*_ROWS[:5], other + " " + _ROWS[-1]))
+    hits[-1]["meta"]["local_evidence_excerpt"] = other
+    assert [i for i, _ in _display(hits)] == [1, 2, 3, 4]
+    hits[-1]["meta"]["local_evidence_excerpt"] = hits[-1]["text"]
+    assert [i for i, _ in _display(hits, render=lambda h: h["text"])] == [1, 2, 3, 4]
+    assert [i for i, _ in _display(hits, render=lambda h: other if h is hits[-1] else h["text"])] == [1, 2, 3, 4]
+
+
+def test_preserve_multiple_sample_sizes_and_keep_the_full_library_path_unchanged():
+    protected = _hits((*_ROWS[:2], "The secondary dataset contains 230 observations.",
+                       "The validation split contains 42 samples.", *_ROWS[4:]))
+    assert [i for i, _ in _display(protected)] == [1, 2, 3, 4]
+    assert [i for i, _ in _display(_hits(), full=True)] == [1, 2, 3, 4]

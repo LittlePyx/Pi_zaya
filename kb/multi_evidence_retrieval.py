@@ -10,6 +10,7 @@ from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
 from kb.evidence_coverage import Excerpt as _Excerpt, prioritize_coverage, ranking_body
+from kb.evidence_method_display import prefer_visible_statement
 from kb.evidence_methods import method_requests, prioritize_methods
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
@@ -143,7 +144,7 @@ def _prefer_explicit_phrases(
 
 def complementary_excerpts(
     query: str, hits: list[dict], selected: list[tuple[int, dict]],
-    *, full_library: bool = False,
+    *, full_library: bool = False, render_preview: Callable[[dict], str] | None = None,
 ) -> list[tuple[int, dict]]:
     """Prefer complementary evidence and keep each excerpt's original citation number."""
     if not 1 < len(selected) < len(hits) <= 160:
@@ -258,6 +259,8 @@ def complementary_excerpts(
     if full_library:
         _prefer_explicit_phrases(prompt, hits, result, candidates)
     prioritize_coverage(prompt, hits, result, candidates, original=selected, full_library=full_library)
+    if render_preview and not full_library and result == selected:
+        prefer_visible_statement(prompt, hits, result, candidates, render_preview)
     return result
 
 

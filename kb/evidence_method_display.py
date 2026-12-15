@@ -1,0 +1,130 @@
+"""Use a spare display position for stronger evidence in the same paper."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import Callable
+
+from kb.evidence_coverage import (
+    Excerpt, _CAPTION, _label_block, bibliography_fragment, covered_aspects, excerpt_cues,
+)
+from kb.evidence_method_balance import distinctive_terms, study_voice
+from kb.evidence_method_statements import declared_roles, requested_role, sample_count
+from kb.evidence_methods import (
+    MethodHints, is_method_statement, matches_method_subject, method_answers, method_requests,
+)
+from kb.evidence_questions import QuestionPart, _EXPERIMENT_ID, question_parts
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, SENTENCE_SPLIT, numbered_labels, single_page
+
+
+@dataclass(frozen=True)
+class _Support:
+    strength: list[float]
+    aspects: set[tuple[int, str]]
+    reported: bool
+    protected: bool
+
+
+def _support(
+    parts: list[QuestionPart], requests: list[tuple[bool, ...]], quote: str, keywords: list[set[str]],
+) -> _Support:
+    cues = excerpt_cues(parts, quote)
+    aspects = covered_aspects(cues, requests)
+    words = distinctive_terms(quote)
+    hints = MethodHints.read(quote)
+    action, report = study_voice(quote, hints)
+    roles = declared_roles(quote)
+    protected = sample_count(quote)
+    reported = False
+    strength = []
+    for j, (part, cue, answer) in enumerate(zip(parts, cues, method_answers(parts, requests, quote))):
+        if requested_role(part) in roles:
+            answer = 4
+        if answer:
+            aspects.add((j, "statement"))
+        if cue.pairs:
+            aspects.add((j, "phrase"))
+        if cue.value or (cue.terms and cue.number and part.numeric):
+            protected = True
+        common = words & keywords[j]
+        matches = matches_method_subject(part, quote)
+        if matches and (part.names or part.context) and cue.terms:
+            aspects.add((j, "subject"))
+        if answer or (matches and common and hints.owned and is_method_statement(quote)):
+            reported = True
+        voice = action + report if matches and (cue.score or answer) else 0
+        strength.append(max(0.0, cue.score + answer + voice + 0.5 * len(common)))
+    return _Support(strength, aspects, reported, protected)
+
+
+def _replacement(items: list[_Support]) -> tuple[int, int] | None:
+    """Protect the lead, the best visible match for every part and all previous roles."""
+    columns = list(zip(*(row.strength for row in items)))
+    scaled = [[value / max(1.0, max(col)) for value in col] for col in columns]
+    prior = [max(col[:4]) for col in scaled]
+    before = set.union(*(row.aspects for row in items[:4]))
+
+    def relevance(i: int) -> float:
+        values = [col[i] for col in scaled]
+        return 0.5 * (max(values) + sum(values) / len(values))
+
+    # Give close calls to the incumbent. A new leader for one question
+    # is worth more than another mention of an already covered topic.
+    best, choice = 0.25, None
+    for new in range(4, len(items)):
+        if not items[new].reported:
+            continue
+        for old in (3, 2):
+            if items[old].protected:
+                continue
+            group = [i for i in range(4) if i != old] + [new]
+            if not before <= set.union(*(items[i].aspects for i in group)):
+                continue
+            after = [max(col[i] for i in group) for col in scaled]
+            if any(a < b for a, b in zip(after, prior)):
+                continue
+            gain = sum(after) - sum(prior) + relevance(new) - relevance(old)
+            if gain > best:
+                best, choice = gain, (old, new)
+    return choice
+
+
+def prefer_visible_statement(
+    prompt: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
+    preview: Callable[[dict], str],
+) -> None:
+    """Only reconsider an untouched first four. Never change the hit set or citation numbers."""
+    if (not 4 < len(hits) <= 6 or len(candidates) != len(hits) or [i for i, _ in result] != [1, 2, 3, 4]
+            or len({item.source for item in candidates.values()}) != 1
+            or _EXPERIMENT_ID.search(prompt) or numbered_labels(prompt)):
+        return
+    requests = method_requests(prompt)
+    if not requests:
+        return
+    parts = question_parts(prompt)
+    quotes = {}
+    for i, hit in enumerate(hits, 1):
+        meta, item = hit["meta"], candidates[i]
+        if (item.diagram or item.identifiers or meta.get("local_excerpt_joined") or meta.get("local_companion_of")
+                or meta.get("structured_kind") or meta.get("local_table_row")
+                or (meta.get("page_start") or meta.get("page_end")) and not single_page(meta)
+                or BLOCK_BOUNDARY.search(item.quote) or _CAPTION.search(item.quote) or _label_block(item.quote)
+                or bibliography_fragment(item.quote)):
+            return
+        # Reading cards can omit part of the excerpt. Use the exact same
+        # visible text as the final bullet, never the body behind it.
+        sentence = preview(hit)
+        if (not sentence or sentence in quotes or sentence not in item.quote
+                or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped")
+                or len([s for s in SENTENCE_SPLIT.split(sentence) if s.strip()]) != 1):
+            if i <= 4:
+                return
+            continue
+        quotes[sentence] = i
+    if len(quotes) <= 4:
+        return
+    keywords = [distinctive_terms(p.text) for p in parts]
+    items = [_support(parts, requests, quote, keywords) for quote in quotes]
+    if change := _replacement(items):
+        old, new = change
+        index = list(quotes.values())[new]
+        result[old] = index, hits[index - 1]

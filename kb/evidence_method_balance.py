@@ -60,6 +60,16 @@ def _terms(text: str) -> list[str]:
             else w for w in words]
 
 
+def distinctive_terms(text: str) -> set[str]:
+    return set(_terms(text)) - _WEAK
+
+
+def study_voice(body: str, hints: MethodHints) -> tuple[int, int]:
+    action = int(hints.owned) + bool(_ACTION.search(body))
+    report = int(bool(_REPORT.search(body))) - int(bool(_FUTURE.search(body)))
+    return action, report
+
+
 @dataclass(frozen=True)
 class _Passage:
     pairs: set[tuple[str, str]]
@@ -81,14 +91,15 @@ class _Passage:
             body = ""
         words = _terms(body)
         hints = MethodHints.read(body)
+        action, report = study_voice(body, hints)
         data = min(3, hints.data) + ("dataset" in words) + bool(_COLLECTION.search(body))
         return cls(
             set(zip(words, words[1:])),
-            int(hints.owned) + bool(_ACTION.search(body)), bool(_SIZE.search(body)),
+            action, bool(_SIZE.search(body)),
             data + 0.35 * min(3, len(set(_NAMES.findall(body)))), hints.metrics,
             min(4, hints.comparison) + bool(hints.metrics) + ("%" in body),
             hints.baseline + bool(_CONTROL.search(body)), min(3, len(_ENUMERATION.findall(body))),
-            Counter(words), sample_count(body), int(bool(_REPORT.search(body))) - int(bool(_FUTURE.search(body))),
+            Counter(words), sample_count(body), report,
             declared_roles(body) if statements else set(),
         )
 

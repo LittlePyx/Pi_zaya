@@ -279,6 +279,25 @@ def _fill_missing_values(
             result[pos] = best, hits[best - 1]
 
 
+def covered_aspects(cues: list[Cue], requests: list[tuple[bool, ...]]) -> set[tuple[int, str]]:
+    covered = set()
+    for j, cue in enumerate(cues):
+        if cue.terms:
+            covered.add((j, "topic"))
+        if any(requests[j]):
+            if cue.terms and MethodHints.read(cue.sentence).strength(requests[j]):
+                covered.add((j, "method"))
+        elif len(cue.terms) >= 2:
+            covered.add((j, "specific"))
+            if cue.technical_phrase:
+                covered.add((j, "phrase"))
+        if cue.condition and cue.terms:
+            covered.add((j, "condition"))
+        if cue.value:
+            covered.add((j, "value"))
+    return covered
+
+
 def _keep_balanced_excerpts(
     prompt: str, original: list[tuple[int, dict]], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
     cues: dict[int, list[Cue]],
@@ -293,26 +312,10 @@ def _keep_balanced_excerpts(
     requests = method_requests(prompt)
     if not requests:
         return
-    hints = {c.sentence: MethodHints.read(c.sentence) for i in before | after for c in cues[i] if c.terms}
+    aspects = {i: covered_aspects(cues[i], requests) for i in before | after}
 
     def coverage(indices: set[int]) -> set[tuple[int, str]]:
-        covered = set()
-        for i in indices:
-            for j, cue in enumerate(cues[i]):
-                if cue.terms:
-                    covered.add((j, "topic"))
-                if any(requests[j]):
-                    if cue.terms and hints[cue.sentence].strength(requests[j]):
-                        covered.add((j, "method"))
-                elif len(cue.terms) >= 2:
-                    covered.add((j, "specific"))
-                    if cue.technical_phrase:
-                        covered.add((j, "phrase"))
-                if cue.condition and cue.terms:
-                    covered.add((j, "condition"))
-                if cue.value:
-                    covered.add((j, "value"))
-        return covered
+        return set().union(*(aspects[i] for i in indices))
 
     # The four slots already include strong matches for different questions.
     # Change them only to fill a gap without dropping another part or condition.

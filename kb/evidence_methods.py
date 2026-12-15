@@ -103,12 +103,26 @@ _MEASURED = re.compile(r"\b(?:measur\w*|evaluat\w*|report\w*|calculat\w*|comput\
 _PHASE = frozenset({"pretraining", "finetuning", "training", "inference", "validation", "test", "rated", "optimized"})
 
 
+def is_method_statement(sentence: str) -> bool:
+    return not _TENTATIVE.search(sentence)
+
+
+def matches_method_subject(part: QuestionPart, sentence: str) -> bool:
+    if any(not re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", sentence.casefold())
+           for name in part.names or part.context):
+        return False
+    if part.conditions & _PHASE and not (part.conditions & _PHASE) <= settings(sentence):
+        return False
+    requested = {v.lower() for v in _METRIC.findall(part.text)}
+    return not requested or requested <= {v.lower() for v in _METRIC.findall(sentence)}
+
+
 def method_answers(
     parts: list[QuestionPart], requests: list[tuple[bool, ...]], sentence: str,
 ) -> list[float]:
     """Score one visible sentence for selection, never for acceptance as a verified answer."""
     scores = [0.0] * len(parts)
-    if not requests or _TENTATIVE.search(sentence):
+    if not requests or not is_method_statement(sentence):
         return scores
     hints = MethodHints.read(sentence)
     corpus = bool(_CORPUS.search(sentence))
@@ -117,13 +131,7 @@ def method_answers(
     for j, (part, (data, metric, comparison, baseline)) in enumerate(zip(parts, requests)):
         if not (data or metric or comparison or baseline or "data" in part.keywords):
             continue
-        if any(not re.search(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", sentence.casefold())
-               for name in part.names or part.context):
-            continue
-        if part.conditions & _PHASE and not (part.conditions & _PHASE) <= settings(sentence):
-            continue
-        requested = {v.lower() for v in _METRIC.findall(part.text)}
-        if requested and not requested <= {v.lower() for v in _METRIC.findall(sentence)}:
+        if not matches_method_subject(part, sentence):
             continue
         metric = metric or {"performance", "measure"} <= part.keywords
         if metric and hints.metrics:

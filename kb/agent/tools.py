@@ -898,7 +898,9 @@ def _fallback_grounded_answer(
     if source_limit == 4:
         run = (agent_notes or {}).get("research_run")
         full_library = isinstance(run, dict) and run.get("query_scope") == "library"
-        selected_hits = complementary_excerpts(query, hits, selected_hits, full_library=full_library)
+        selected_hits = complementary_excerpts(
+            query, hits, selected_hits, full_library=full_library, render_preview=_extract_readable_evidence_sentence,
+        )
         selected_hits = visible_companions(query, hits, selected_hits)
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)
         if full_library and len({_source_path(h) for _, h in selected_hits}) > 1:
