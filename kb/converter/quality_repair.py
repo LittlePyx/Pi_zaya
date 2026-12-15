@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import difflib
-import heapq
 import hashlib
 import json
 import os
@@ -22,6 +21,7 @@ from .abstract_headings import insert_abstract_heading_only as _insert_abstract_
 from .prose_fidelity import notation_review, repair_prose_fidelity
 from .post_processing import postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
+from .page_alignment_beam import select_page_path
 from .page_math_boundaries import repair_page_display_math_boundaries
 from .post_references import _is_post_references_resume_heading_line, can_relocate_early_references
 from .reference_integrity import include_boundary_markers, reference_recovery_regression_reasons
@@ -3137,49 +3137,11 @@ def _select_page_alignment_offsets(
         for page_index, page_tokens in enumerate(page_tokens_by_index)
     ]
 
-    # State: matched pages, quality score, last Markdown token index, selected (page_no, token_index) pairs.
-    states: list[tuple[int, float, int, tuple[tuple[int, int], ...]]] = [(0, 0.0, -1, tuple())]
-    for page_no in range(2, len(page_tokens_by_index) + 1):
-        new_states = list(states)
-        for matched, quality, last_token_index, offsets in states:
-            for md_token_index, rare, page_token_start in page_candidates[page_no - 1]:
-                if md_token_index <= last_token_index:
-                    continue
-                score = quality + float(rare * 4.0) - float(page_token_start) * 0.4
-                new_states.append(
-                    (
-                        matched + 1,
-                        score,
-                        int(md_token_index),
-                        offsets + ((int(page_no), int(md_token_index)),),
-                    )
-                )
-        if len(new_states) > PAGE_ALIGNMENT_BEAM_SIZE:
-            def _state_key(
-                item: tuple[int, float, int, tuple[tuple[int, int], ...]],
-            ) -> tuple[int, float, int]:
-                return int(item[0]), float(item[1]), -int(item[2])
-
-            by_matched: dict[int, list[tuple[int, float, int, tuple[tuple[int, int], ...]]]] = {}
-            for state in new_states:
-                by_matched.setdefault(int(state[0]), []).append(state)
-            # This is equivalent to sorting the full candidate set and taking
-            # at most PAGE_ALIGNMENT_BEAM_PER_MATCH from each matched-page
-            # bucket, then the global beam.  Heap selection avoids repeatedly
-            # sorting tens of thousands of states on long papers while keeping
-            # the same evidence-alignment scores and acceptance behavior.
-            eligible: list[tuple[int, float, int, tuple[tuple[int, int], ...]]] = []
-            for bucket in by_matched.values():
-                eligible.extend(
-                    heapq.nlargest(PAGE_ALIGNMENT_BEAM_PER_MATCH, bucket, key=_state_key)
-                )
-            states = heapq.nlargest(PAGE_ALIGNMENT_BEAM_SIZE, eligible, key=_state_key)
-        else:
-            states = new_states
-
-    best = max(states, key=lambda item: (int(item[0]), float(item[1]), -int(item[2])), default=states[0])
+    path = select_page_path(
+        page_candidates, limit=PAGE_ALIGNMENT_BEAM_SIZE, per_count=PAGE_ALIGNMENT_BEAM_PER_MATCH,
+    )
     offsets: dict[int, int] = {1: 0}
-    for page_no, md_token_index in best[3]:
+    for page_no, md_token_index in path:
         try:
             offsets[int(page_no)] = int(md_tokens[int(md_token_index)][1])
         except Exception:
@@ -3345,6 +3307,9 @@ def _page_marker_offsets_from_pdf_text(
 
             if len(current_offsets) > len(best_offsets):
                 best_offsets = current_offsets
+                # Equal coverage keeps the first width. A full match cannot be improved.
+                if len(best_offsets) == pdf_page_count:
+                    break
         offsets = _adjust_offsets_for_skipped_leading_pdf_pages(str(md_text or ""), path, best_offsets)
     finally:
         try:
