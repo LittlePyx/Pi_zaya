@@ -96,9 +96,10 @@ def audit(root: Path, folder: Path, workers: int) -> dict:
         key = (row["paper"], row["page"])
         artwork.setdefault(key, set()).add(tuple(row.get("figures", ())))
         distinct.setdefault(key, set()).add((row.get("markdown_sha256"), tuple(row.get("images", ()))))
+    stable = {key for key, values in distinct.items() if len(values) == 1 and all(h for h, _ in values)}
     return dict(workers=workers, pages=len(tasks), valid=sum(r["valid"] for r in rows),
-                stable_with_figures=sum(len(a) == 1 and len(distinct[k]) == 1 for k, a in artwork.items()),
-                stable=sum(len(v) == 1 and all(h for h, _ in v) for v in distinct.values()), runs=rows)
+                stable_with_figures=sum(len(artwork[key]) == 1 for key in stable),
+                stable=len(stable), runs=rows)
 
 
 def main() -> int:

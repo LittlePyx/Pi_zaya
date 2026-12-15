@@ -1,0 +1,122 @@
+"""Create fresh offline whole-paper outputs, or compare two independent conversions."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from tempfile import TemporaryDirectory
+from unittest.mock import patch
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from tools.research_qa import audit_default_local_turns as offline
+from tools.research_qa.converted_evidence_audit import convert_pdf, split_pages
+
+
+def _hash(text: str) -> str:
+    return sha256(text.encode("utf-8")).hexdigest()
+
+
+def _assets(root: Path, number: int, text: str) -> dict:
+    groups = {"figures": [], "table_images": []}
+    for target in re.findall(r"!\[[^\]]*\]\(([^)]*)\)", text):
+        match = re.fullmatch(r"\./assets/(page_(\d+)_(fig|table)_\d+\.png)", target)
+        if not match or int(match[2]) != number:
+            raise ValueError(f"Unexpected or displaced asset on page {number}")
+        path = (root / "assets" / match[1]).resolve(strict=True)
+        if not path.is_relative_to(root.resolve()):
+            raise ValueError("Asset is outside its conversion directory")
+        content = path.read_bytes()
+        if not content.startswith(b"\x89PNG\r\n\x1a\n"):
+            raise ValueError(f"Invalid image on page {number}")
+        groups["figures" if match[3] == "fig" else "table_images"].append(sha256(content).hexdigest())
+    return groups
+
+
+def snapshot(root: Path, spec: dict) -> dict:
+    """Keep hashes and counts only. Missing outputs cannot count as agreement."""
+    cache = root / ".conversion_cache"
+    manifest = json.loads((cache / "manifest.json").read_text(encoding="utf-8"))
+    if (manifest["status"] != "ready" or manifest["hits"] or manifest["total_pages"] != spec["pages"]
+            or manifest["source_fingerprint"] != spec["sha256"]
+            or sorted(manifest["stored"]) != list(range(1, spec["pages"] + 1))):
+        raise ValueError("A fresh conversion of every page in the pinned edition is required")
+    text = (root / "output.md").read_text(encoding="utf-8")
+    pages = {}
+    for n, body in enumerate(split_pages(text, spec["pages"]), 1):
+        folder = cache / "pages" / f"{n:05d}"
+        entry = json.loads((folder / "entry.json").read_text(encoding="utf-8"))
+        digest = sha256((folder / "page.txt").read_bytes()).hexdigest()
+        if (entry["page_number"] != n or entry["status"] != "ready" or entry["markdown_sha256"] != digest
+                or any(entry[k] != manifest[k] for k in ("config_fingerprint", "page_output_fingerprint"))):
+            raise ValueError(f"Page snapshot is incomplete or stale on page {n}")
+        rows = [s for s in body.splitlines() if s.strip().startswith("|") and s.strip().endswith("|")]
+        pictures = _assets(root, n, body)
+        pages[n] = dict(md=_hash(body), raw=digest, tables=_hash("\n".join(rows)), rows=len(rows), **pictures)
+    return dict(sha256=_hash(text), pages=pages, config=manifest["config_fingerprint"],
+                converter=manifest["page_output_fingerprint"])
+
+
+def compare(a: Path, b: Path, sources: dict) -> dict:
+    if a.samefile(b):
+        raise ValueError("Use two different directories")
+    papers = {}
+    totals = Counter()
+    for key, spec in sources.items():
+        if (a / key).samefile(b / key):
+            raise ValueError(f"Both sides point to the same output for {key}")
+        left, right = snapshot(a / key, spec), snapshot(b / key, spec)
+        changed = {}
+        for field in ("md", "raw", "tables", "figures", "table_images"):
+            changed[field] = [n for n, page in left["pages"].items() if page[field] != right["pages"][n][field]]
+            totals[field] += len(changed[field])
+        same = left["sha256"] == right["sha256"] and not any(changed.values())
+        totals["pages"] += len(left["pages"])
+        totals["stable_papers"] += int(same)
+        papers[key] = dict(same=same, changed=changed, same_converter=left["converter"] == right["converter"],
+                           same_config=left["config"] == right["config"], a=left, b=right)
+    return dict(papers=papers, totals=dict(totals))
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    create = modes.add_parser("convert", help="Retain all eight offline conversions in a new directory")
+    create.add_argument("--pdf-dir", type=Path, required=True)
+    create.add_argument("--output-dir", type=Path, required=True)
+    create.add_argument("--serial", action="store_true")
+    check = modes.add_parser("compare", help="Report differences and fail if any output changed")
+    check.add_argument("a", type=Path)
+    check.add_argument("b", type=Path)
+    args = parser.parse_args()
+    with TemporaryDirectory(prefix="pi-zaya-whole-") as tmp:
+        env = offline._environment(Path(tmp).resolve())
+        if args.mode == "convert" and args.serial:
+            env["KB_PDF_NO_LLM_PAGE_WORKERS"] = "1"
+        with patch.dict(os.environ, env, clear=True), offline._local_network(), patch("dotenv.load_dotenv", return_value=False):
+            from tools.research_qa.audit_multi_evidence import COLLECTIONS, _pages, load_plan
+
+            sources = load_plan(COLLECTIONS["heldout"])["sources"]
+            if args.mode == "convert":
+                out = args.output_dir.resolve()
+                out.mkdir(parents=True, exist_ok=False)
+                for key, spec in sources.items():
+                    pdf = args.pdf_dir.resolve() / f"{key}.pdf"
+                    _pages(pdf, spec)
+                    convert_pdf(pdf, out / key, spec["pages"])
+                    print(key, snapshot(out / key, spec)["sha256"], flush=True)
+                return 0
+            result = compare(args.a, args.b, sources)
+            print(json.dumps(result, indent=2))
+            return 0 if result["totals"]["stable_papers"] == len(sources) else 1
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
