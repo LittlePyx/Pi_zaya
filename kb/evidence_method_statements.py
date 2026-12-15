@@ -2,9 +2,39 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterator
 
-from kb.evidence_questions import QuestionPart
+from kb.evidence_questions import QuestionPart, _words, concepts
 from kb.excerpt_boundaries import SENTENCE_SPLIT
+
+_MOTION = (
+    r"(?:improv(?:e[ds]?|ing|ements?)|increas(?:e[ds]?|ing)|decreas(?:e[ds]?|ing)|"
+    r"reduc(?:e[ds]?|ing|tions?)|gains?|drops?|better|higher|lower|faster|slower|outperform(?:s|ed)?)"
+)
+_MOTION_ZH = r"(?:提升|提高|改进|降低|减少|增加|下降|增长|上升|超过)"
+_CHANGE_REQUEST = re.compile(rf"\b{_MOTION}\b|{_MOTION_ZH}", re.I)
+_AMOUNT = r"(?<![a-z0-9.])\d+(?:\.\d+)?[ -]?(?:[%％]|(?:percentage[ -])?points?\b|个百分点)"
+_REPORTED_CHANGE = re.compile(
+    rf"(?:\b{_MOTION}\b(?: [\w-]+){{0,3}} (?:by|of)|\b{_MOTION}\b|{_MOTION_ZH}了?)\s*"
+    rf"(?:(?:about|approximately|over|up to) |约)?{_AMOUNT}(?!\s+(?:of|to)\b)"
+    rf"|{_AMOUNT}(?:[ -](?:relative |absolute )?{_MOTION}\b|\s*的?{_MOTION_ZH})", re.I,
+)
+_GENERAL = frozenset(
+    "how by over well previous proposed new prior model method system approach author performance "
+    "relative absolute point percentage amount large much compared compare achieve show reported".split()
+)
+
+
+def change_clauses(part: QuestionPart, sentence: str) -> Iterator[str]:
+    """Skip unrelated proportions and keep a change in its own clause."""
+    if not _CHANGE_REQUEST.search(part.text):
+        return
+    topic = set(concepts(_words(_CHANGE_REQUEST.sub(" ", part.text)))) - _GENERAL
+    for clause in re.split(r"[;；。]|\b(?:but|while|whereas)\b", sentence, flags=re.I):
+        if (_REPORTED_CHANGE.search(clause) and (not topic or topic.intersection(concepts(_words(clause))))
+                and not re.search(r"\b(?:if|would|might|could|will|may|can)\b|可能|如果|有望|预计|计划", clause, re.I)):
+            yield clause
+
 
 _ASK = re.compile(
     r"\b(?:how (?:many|big|large|much data)|size|number|amount|count|volume)\b|多少|几(?:个|名|条|张|例)|规模|数量|多大|样本量", re.I,

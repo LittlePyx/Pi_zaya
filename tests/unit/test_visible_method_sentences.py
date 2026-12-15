@@ -76,3 +76,38 @@ def test_requested_metric_cannot_be_supplied_by_a_different_metric():
 ])
 def test_batch_or_future_quantity_is_not_the_size_of_the_study(text):
     assert not _scores(_DATA, text)[0]
+
+
+@pytest.mark.parametrize(("question", "sentence"), [
+    ("How does the method compare with other models?", "The model improved accuracy by 14%."),
+    ("What factors affect performance?", "Our validation split contains 5% of all observations."),
+    ("What was the improvement?", "Performance improved when we used 100% of the training set."),
+    ("What was the improvement?", "Our score increased to 99% relative to the last run."),
+    ("What was the improvement?", "We saw an improvement in 20% of the trials."),
+    ("What was the improvement?", "We plan to increase performance by 18%."),
+    ("What was the improvement?", "The model could improve performance by 8%."),
+    ("How much did test accuracy improve?", "Test accuracy did not change; validation accuracy rose by 3%."),
+    ("How much did test accuracy improve?", "Test accuracy was stable but validation accuracy improved by 3%."),
+    ("How much did overhead decrease?", "We achieved a 7% increase in throughput."),
+    ("How much did overhead decrease?", "We reduced costs by 10%, while overhead remained constant."),
+    ("How much did accuracy improve?", "We reduced costs by 10%; accuracy remained constant."),
+    ("性能提高了多少？", "本研究采用数据的50%进行训练，性能也有所提高。"),
+])
+def test_percentage_requires_a_requested_change_in_the_subject(question, sentence):
+    assert not _scores(question + " What corpus was used?", sentence)[0]
+
+
+@pytest.mark.parametrize(("question", "sentence"), [
+    ("What was the improvement?", "We observed an increase of 3.5 percentage points."),
+    ("What was the improvement?", "The model achieved a 6% relative improvement."),
+    ("How much did overhead decrease?", "We reduced the median overhead by about 17%."),
+    ("How much did overhead decrease?", "Overhead actually increased by 10%."),
+    ("性能提高了多少？", "模型性能提高了2.5个百分点。"),
+])
+def test_a_measured_change_can_also_contradict_the_question(question, sentence):
+    assert _scores(question + " What corpus was used?", sentence)[0] > 0
+
+def test_existing_dimension_policy_has_precedence_over_the_generic_percentage_bonus():
+    q = "How much did latency decrease? What corpus was used?"
+    assert not method_requests(q)
+    assert not any(_scores(q, "Latency decreased by 18%."))

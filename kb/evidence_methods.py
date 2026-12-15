@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 from kb.evidence_fields import dataset_names, requested_fields
-from kb.evidence_method_statements import asks_sample_count, sample_count
+from kb.evidence_method_statements import asks_sample_count, change_clauses, sample_count
 from kb.evidence_questions import DIMENSIONS, QuestionPart, question_parts, settings
 
 _REPORT = re.compile(
@@ -98,7 +98,6 @@ _TENTATIVE = re.compile(
     r"[?？…]|\[\.{3}\]|\b(?:future work|we (?:plan|intend|hope|aim) to|we will|we would|previous studies|"
     r"prior work|related work|hypothetically|if we)\b|未来工作|计划在|我们将|相关工作|如果我们", re.I,
 )
-_CHANGE = re.compile(r"\b\d+(?:\.\d+)?[ -]?(?:%|(?:percentage )?points?\b|个百分点)")
 _MEASURED = re.compile(r"\b(?:measur\w*|evaluat\w*|report\w*|calculat\w*|comput\w*|score\w*)\b|评估|衡量|计算|报告", re.I)
 _PHASE = frozenset({"pretraining", "finetuning", "training", "inference", "validation", "test", "rated", "optimized"})
 
@@ -128,8 +127,12 @@ def method_answers(
     corpus = bool(_CORPUS.search(sentence))
     names = bool(corpus and (_DATA_NAME.search(sentence) or dataset_names(sentence)))
     sourced = bool(corpus and _DATA_SOURCE.search(sentence))
+    amount = any(token in sentence for token in ("%", "％", "点")) or "point" in sentence.lower()
     for j, (part, (data, metric, comparison, baseline)) in enumerate(zip(parts, requests)):
-        if not (data or metric or comparison or baseline or "data" in part.keywords):
+        change = amount and not baseline and any(
+            matches_method_subject(part, clause) for clause in change_clauses(part, sentence)
+        )
+        if not (data or metric or comparison or baseline or change or "data" in part.keywords):
             continue
         if not matches_method_subject(part, sentence):
             continue
@@ -142,7 +145,7 @@ def method_answers(
                     scores[j] = max(scores[j], 3.5)
             elif sourced and (names or hints.owned):
                 scores[j] = max(scores[j], 2.5)
-        if comparison and not baseline and hints.comparison and _CHANGE.search(sentence):
+        if change:
             scores[j] = max(scores[j], 2.5)
         if baseline and hints.baseline and hints.owned:
             scores[j] = max(scores[j], 2.5)

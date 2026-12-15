@@ -99,3 +99,31 @@ def test_preserve_multiple_sample_sizes_and_keep_the_full_library_path_unchanged
                        "The validation split contains 42 samples.", *_ROWS[4:]))
     assert [i for i, _ in _display(protected)] == [1, 2, 3, 4]
     assert [i for i, _ in _display(_hits(), full=True)] == [1, 2, 3, 4]
+
+
+def test_a_new_statement_cannot_displace_the_only_mention_of_either_requested_condition():
+    query = "Which filtering criteria were used for curvature and noise? Which metrics did they report?"
+    rows = [
+        "Filtering criteria included the number of edges in the signal.",
+        "The evaluation metrics are given in the supplement.",
+        "The curvature of the raw signal was also important.",
+        "A test for noise is necessary to distinguish these cases.",
+        "We report precision and recall across all of the models.",
+        "The experimental setup is given in the appendix.",
+    ]
+    assert [i for i, _ in _display(_hits(rows), query)] == [1, 2, 3, 4]
+    rows[0] = "Filtering criteria for noise included the number of edges in the signal."
+    assert [i for i, _ in _display(_hits(rows), query)] == [1, 2, 3, 5]
+
+
+def test_there_is_no_reason_to_swap_for_another_first_person_description_of_the_same_steps():
+    query = "Which filtering criteria were used for curvature and noise? How was the grid constructed?"
+    rows = [
+        "We use filtering criteria for curvature and noise to measure signal loss.",
+        "We constructed the grid using the simplest available method.",
+        "The graph traces the entire vertex set.",
+        "Data are always collected in sequence.",
+        "We use filtering criteria for curvature across all of the models.",
+        "The experimental setup is given in the appendix.",
+    ]
+    assert [i for i, _ in _display(_hits(rows), query)] == [1, 2, 3, 4]

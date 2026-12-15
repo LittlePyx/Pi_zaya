@@ -19,6 +19,7 @@ from kb.excerpt_boundaries import BLOCK_BOUNDARY, SENTENCE_SPLIT, numbered_label
 @dataclass(frozen=True)
 class _Support:
     strength: list[float]
+    literal: list[float]
     aspects: set[tuple[int, str]]
     reported: bool
     protected: bool
@@ -41,8 +42,12 @@ def _support(
             answer = 4
         if answer:
             aspects.add((j, "statement"))
+        # "Topic present" alone cannot distinguish two requested conditions.
+        aspects.update((j, "term/" + word) for word in cue.terms)
         if cue.pairs:
             aspects.add((j, "phrase"))
+        if cue.technical_phrase:
+            aspects.add((j, "technical"))
         if cue.value or (cue.terms and cue.number and part.numeric):
             protected = True
         common = words & keywords[j]
@@ -53,7 +58,7 @@ def _support(
             reported = True
         voice = action + report if matches and (cue.score or answer) else 0
         strength.append(max(0.0, cue.score + answer + voice + 0.5 * len(common)))
-    return _Support(strength, aspects, reported, protected)
+    return _Support(strength, [cue.score for cue in cues], aspects, reported, protected)
 
 
 def _replacement(items: list[_Support]) -> tuple[int, int] | None:
@@ -61,6 +66,10 @@ def _replacement(items: list[_Support]) -> tuple[int, int] | None:
     columns = list(zip(*(row.strength for row in items)))
     scaled = [[value / max(1.0, max(col)) for value in col] for col in columns]
     prior = [max(col[:4]) for col in scaled]
+    # A first-person report can win on salience alone. Preserve the strongest
+    # literal clue for every question independently of that reporting bonus.
+    literal = list(zip(*(row.literal for row in items)))
+    peaks = [max(col[:4]) for col in literal]
     before = set.union(*(row.aspects for row in items[:4]))
 
     def relevance(i: int) -> float:
@@ -73,11 +82,18 @@ def _replacement(items: list[_Support]) -> tuple[int, int] | None:
     for new in range(4, len(items)):
         if not items[new].reported:
             continue
+        adds = items[new].aspects - before
+        if not (any(col[new] > score for col, score in zip(scaled, prior)) or
+                any(kind in {"statement", "method", "specific", "condition", "subject", "phrase", "technical"}
+                    for _, kind in adds)):
+            continue
         for old in (3, 2):
             if items[old].protected:
                 continue
             group = [i for i in range(4) if i != old] + [new]
             if not before <= set.union(*(items[i].aspects for i in group)):
+                continue
+            if any(max(col[i] for i in group) < score for col, score in zip(literal, peaks)):
                 continue
             after = [max(col[i] for i in group) for col in scaled]
             if any(a < b for a, b in zip(after, prior)):
