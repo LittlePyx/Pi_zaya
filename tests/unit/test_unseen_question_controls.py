@@ -105,3 +105,19 @@ def test_product_receives_only_unlabelled_input_and_separate_questions_are_reuse
     assert result["results"]["paired"]["found"] == {"groups": 1, "both": 0}
     with pytest.raises(ValueError):
         audit.evaluate([Paper("../elsewhere", paper.rows, paper.questions)], tmp_path, register_only=True)
+
+
+def test_second_pair_excludes_even_duplicate_text_of_a_previous_question(tmp_path):
+    paper, = peer_papers(_tables())
+    ids = [r["meta"]["chunk_id"] for r in paper.rows]
+    extended = Paper(paper.name, paper.rows, paper.questions + [
+        Question("d", "Where is method a?", paragraphs={ids[2]}),
+        Question("e", "Which samples?", paragraphs={ids[0]}),
+    ])
+    first = audit.evaluate([extended], tmp_path, register_only=True)
+    second = audit.evaluate([extended], tmp_path, register_only=True, second_pair=True)
+    assert first["pair_ids"][paper.name] == ["a", "c"]
+    assert second["pair_ids"][paper.name] == ["b", "e"]
+    assert first["corpus_sha256"] == second["corpus_sha256"]
+    assert first["selection_sha256"] != second["selection_sha256"]
+    assert first["questions"] == 5 and second["questions"] == 2

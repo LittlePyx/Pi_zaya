@@ -81,7 +81,7 @@ def _summarize(details: dict) -> dict:
     return summary
 
 
-def evaluate(papers: Iterable[Paper], root: Path, *, register_only: bool) -> dict:
+def evaluate(papers: Iterable[Paper], root: Path, *, register_only: bool, second_pair: bool = False) -> dict:
     sources, selection, details, pairs = {}, {}, {}, {}
     chunks = questions = 0
     for paper in papers:
@@ -91,6 +91,12 @@ def evaluate(papers: Iterable[Paper], root: Path, *, register_only: bool) -> dic
                 or any(not q.locations for q in paper.questions)):
             raise ValueError("Missing, repeated or unsafe source or question")
         pair = first_pair(paper.questions)
+        if second_pair:
+            used = {q.prompt for q in pair}
+            pair = first_pair([q for q in paper.questions if q.prompt not in used])
+            # The primary run already covers every single. For this comparison
+            # only replay the two new prompts, separately and together.
+            paper = Paper(name, paper.rows, pair)
         sources[name] = _digest([(r["id"], r["text"], r["meta"].get("page_start")) for r in paper.rows])
         chunks += len(paper.rows)
         questions += len(paper.questions)
@@ -112,6 +118,7 @@ def main() -> None:
     parser.add_argument("dataset", choices=("peerqa", "qasa"))
     parser.add_argument("corpus", type=Path, help="PeerQA parquet directory or QASA JSON")
     parser.add_argument("--pdf-dir", type=Path)
+    parser.add_argument("--second-pair", action="store_true", help="Remove both original prompts before pairing again")
     parser.add_argument("--register-only", action="store_true", help="Build the manifest without asking questions")
     args = parser.parse_args()
     if (args.dataset == "qasa") != bool(args.pdf_dir):
@@ -122,7 +129,9 @@ def main() -> None:
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
             papers = (load_peerqa(args.corpus) if args.dataset == "peerqa"
                       else load_qasa(args.corpus, args.pdf_dir, exclusions))
-            result = evaluate(papers, root, register_only=args.register_only)
+            result = evaluate(papers, root, register_only=args.register_only, second_pair=args.second_pair)
+            if args.second_pair:
+                result["second_pair"] = True
     print(json.dumps({"dataset": args.dataset, "excluded": exclusions, **result}, indent=2))
 
 

@@ -87,13 +87,18 @@ def _audit_turn(db: Path, paper: str, prompt: str, goals: list[set[str]], lines=
     return outcome
 
 
-def evaluate(records: dict, root: Path, *, register_only: bool, sentences: bool = False) -> dict:
+def evaluate(
+    records: dict, root: Path, *, register_only: bool, sentences: bool = False, second_pair: bool = False,
+) -> dict:
     manifest = {}
     sentence_manifest = {}
     scores = {}
     for paper, record in sorted(records.items()):
         rows = paragraphs(paper, record)
         pair = disjoint_pair(rows, record["qas"])
+        if pair and second_pair:
+            used = {q for _, q, _ in pair}
+            pair = disjoint_pair(rows, [x for x in record["qas"] if x["question"].strip() not in used])
         if not pair:
             continue
         manifest[paper] = [(uid, sorted(ids)) for uid, _, ids in pair]
@@ -126,6 +131,8 @@ def evaluate(records: dict, root: Path, *, register_only: bool, sentences: bool 
             }
     digest = hashlib.sha256(json.dumps(manifest, sort_keys=True).encode("utf8")).hexdigest()
     output = {"papers": len(manifest), "selection_sha256": digest, "results": summary, "details": scores}
+    if second_pair:
+        output["second_pair"] = True
     if sentences:
         output["sentence_sha256"] = hashlib.sha256(json.dumps(sentence_manifest, sort_keys=True).encode()).hexdigest()
         output["eligible_questions"] = sum(bool(g) for goals in sentence_manifest.values() for g in goals)
@@ -138,6 +145,7 @@ def main() -> None:
     parser.add_argument("corpus", type=Path)
     parser.add_argument("--split", choices=("dev", "train-study", "train-check", "test"), default="dev")
     parser.add_argument("--register-only", action="store_true")
+    parser.add_argument("--second-pair", action="store_true", help="Remove both original prompts before pairing again")
     parser.add_argument("--sentences", action="store_true", help="Also check complete highlighted sentences")
     args = parser.parse_args()
     records = load_records(args.corpus, args.split.split("-")[0])
@@ -146,7 +154,9 @@ def main() -> None:
     with TemporaryDirectory(prefix="pi-zaya-qasper-") as temp:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
-            print(json.dumps(evaluate(records, root, register_only=args.register_only, sentences=args.sentences), indent=2))
+            report = evaluate(records, root, register_only=args.register_only, sentences=args.sentences,
+                              second_pair=args.second_pair)
+            print(json.dumps(report, indent=2))
 
 
 if __name__ == "__main__":
