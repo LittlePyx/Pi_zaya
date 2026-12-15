@@ -582,7 +582,10 @@ def plan_conversion_quality_repair(issue_codes: list[str] | None, metrics: dict[
             "no_llm": False,
             "replace": False,
             "md_autofix_first": True,
-            "reason": "Remaining issues are covered by deterministic Markdown repair.",
+            "reason": (
+                "Some issues can be repaired automatically. Others require manual review."
+                if review_actions else "Remaining issues are covered by deterministic Markdown repair."
+            ),
             "issue_codes": codes,
             "reconvert_issue_codes": [],
             "autofix_issue_codes": [str(item.get("code") or "") for item in autofix_actions],

@@ -123,3 +123,32 @@ def test_oracle_does_not_use_runtime_glyph_names_or_an_ambiguous_declaration():
     for invalid in [before, after.replace("(", "["), after.replace("␁", ")"), after.replace("x", "y")]:
         with pytest.raises(ValueError):
             compare(before, invalid, printed, 1)
+
+
+def test_review_pages_stay_visible_when_other_repairs_are_available():
+    plan = plan_conversion_quality_repair(["analyzer_warnings", "unresolved_pdf_glyphs"])
+    source = {
+        "document_type": "research_article", "source_pdf_available": True, "pdf_page_count": 19,
+        "page_alignment_confidence": "high", "unresolved_pdf_glyphs": 4, "unresolved_pdf_glyph_pages": [15],
+    }
+    view = quality_center_summary({"repair_plan": plan, "source_quality": source, "auto_repair": {"applied": ["other"]}})
+    assert plan["autofix_issue_codes"] == ["analyzer_warnings"]
+    assert plan["review_issue_codes"] == ["unresolved_pdf_glyphs"] and "review" in plan["reason"]
+    assert view["action"] == "autofix" and "部分" in view["action_label"]
+    assert "第 15 页" in view["message"] and "占位符" in view["message"]
+    # LibraryFileQualityLine only displays four badges.
+    assert any("第 15 页" in badge for badge in view["badges"][:4])
+
+
+def test_different_review_and_reconversion_actions_do_not_hide_manual_checks():
+    plan = plan_conversion_quality_repair(["stray_inline_math", "out_of_order_sections"])
+    view = quality_center_summary({"repair_plan": plan})
+    assert view["status"] == "autofix" and "部分" in view["action_label"]
+    assert "核对" in view["message"] and "章节" in view["message"]
+    plan = plan_conversion_quality_repair(["unresolved_pdf_glyphs"])
+    source = {"source_text_loss": True, "unresolved_pdf_glyph_pages": [7, 11]}
+    view = quality_center_summary({"repair_plan": {**plan, "action": "reconvert"}, "source_quality": source})
+    assert view["status"] == "reconvert" and view["severity"] == "error"
+    assert "重新转换" in view["message"] and "7、11" in view["message"]
+    view = quality_center_summary({"repair_plan": {**plan, "action": "none"}})
+    assert view["status"] == "review" and "占位符" in view["message"]
