@@ -88,3 +88,28 @@ def test_math_audit_ignores_escapes_and_fences_and_rejects_incomplete_blocks(tmp
     assert audit._display_math(text, 1) == [sha256(b"x=2").hexdigest()]
     with pytest.raises(ValueError, match="Unpaired display math delimiter on page 2"):
         audit.snapshot(_make(tmp_path / "a", text=_PAGE + "\n$$\nmissing") / "paper", _SOURCE["paper"])
+
+
+def test_alignment_reports_missing_positions_without_changing_markers(tmp_path, monkeypatch):
+    from kb.converter import quality_repair
+    from tools.research_qa import audit_multi_evidence
+
+    converted = _make(tmp_path / "converted")
+    calls = []
+
+    def offsets(text, path, snap_to_line_start):
+        assert text == _PAGE and path == tmp_path / "paper.pdf" and not snap_to_line_start
+        return {1: 0}
+
+    monkeypatch.setattr(audit_multi_evidence, "_pages", lambda path, spec: calls.append((path, spec)))
+    monkeypatch.setattr(quality_repair, "_page_marker_offsets_from_pdf_text", offsets)
+    report = audit.alignment(tmp_path, converted, _SOURCE)["paper"]
+    assert calls == [(tmp_path / "paper.pdf", _SOURCE["paper"])]
+    assert report["offsets"] == {1: 0} and report["missing"] == [2]
+    assert report["cpu_ms"] >= 0 and report["md_sha256"] == sha256(_PAGE.encode()).hexdigest()
+    assert "Body." not in json.dumps(report)
+    assert (converted / "paper/output.md").read_text(encoding="utf8") == _PAGE
+
+    monkeypatch.setattr(quality_repair, "_page_marker_offsets_from_pdf_text", lambda *a, **k: {1: 0, 3: 8})
+    with pytest.raises(ValueError, match="Invalid page"):
+        audit.alignment(tmp_path, converted, _SOURCE)

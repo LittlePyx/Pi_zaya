@@ -1,4 +1,4 @@
-"""Create fresh offline whole-paper outputs, or compare two independent conversions."""
+"""Convert, compare or measure PDF page alignment on the fixed offline collection."""
 from __future__ import annotations
 
 import argparse
@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import sys
+import time
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
@@ -99,6 +100,31 @@ def compare(a: Path, b: Path, sources: dict) -> dict:
     return dict(papers=papers, totals=dict(totals))
 
 
+def alignment(pdf_dir: Path, converted_dir: Path, sources: dict) -> dict:
+    """Measure only offset inference. The first offset can be the default page origin."""
+    from kb.converter.quality_repair import _page_marker_offsets_from_pdf_text
+    from tools.research_qa.audit_multi_evidence import _pages
+
+    papers = {}
+    for key, spec in sources.items():
+        pdf, folder = pdf_dir / f"{key}.pdf", converted_dir / key
+        _pages(pdf, spec)
+        source = snapshot(folder, spec)
+        text = (folder / "output.md").read_text(encoding="utf-8")
+        if _hash(text) != source["sha256"]:
+            raise ValueError(f"Conversion changed during alignment check for {key}")
+        start = time.process_time_ns()
+        offsets = _page_marker_offsets_from_pdf_text(text, pdf, snap_to_line_start=False)
+        elapsed = time.process_time_ns() - start
+        if any(n not in source["pages"] or not 0 <= pos <= len(text) for n, pos in offsets.items()):
+            raise ValueError(f"Invalid page or text offset for {key}")
+        papers[key] = dict(
+            source_sha256=spec["sha256"], md_sha256=source["sha256"], cpu_ms=round(elapsed / 1e6, 3),
+            offsets=offsets, missing=sorted(source["pages"].keys() - offsets.keys()),
+        )
+    return papers
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
@@ -109,6 +135,9 @@ def main() -> int:
     check = modes.add_parser("compare", help="Report differences and fail if any output changed")
     check.add_argument("a", type=Path)
     check.add_argument("b", type=Path)
+    align = modes.add_parser("align", help="Report character offsets and CPU time in a fresh process")
+    align.add_argument("--pdf-dir", type=Path, required=True)
+    align.add_argument("--converted-dir", type=Path, required=True)
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pi-zaya-whole-") as tmp:
         env = offline._environment(Path(tmp).resolve())
@@ -126,6 +155,10 @@ def main() -> int:
                     _pages(pdf, spec)
                     convert_pdf(pdf, out / key, spec["pages"])
                     print(key, snapshot(out / key, spec)["sha256"], flush=True)
+                return 0
+            if args.mode == "align":
+                report = alignment(args.pdf_dir.resolve(), args.converted_dir.resolve(), sources)
+                print(json.dumps(report, indent=2))
                 return 0
             result = compare(args.a, args.b, sources)
             print(json.dumps(result, indent=2))
