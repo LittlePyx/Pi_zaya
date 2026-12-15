@@ -64,7 +64,19 @@ class TableLayout:
         from .converter.pdf_numeric_spans import line_text
 
         runs = [dict(s, text=v) for s, v in zip(spans, values)]
-        value = _cell(line_text(runs, table=True))
+        # NFKC expands the isolated TeX tilde to a space and combining mark.
+        # Reconstruct only a single proven overprint, never a nearby operator.
+        # Keep offsets in the original folded stream for the actual boxes.
+        if values.count(" \u0303") == 1:
+            from .converter.table_source_lines import _overmarks
+
+            mark = runs[values.index(" \u0303")]
+            if ([c["c"] for c in mark.get("chars", ())] == ["˜"]
+                    and all(run.get("origin") for run in runs)):
+                mark["text"] = "˜"
+            value = _cell(_overmarks(line_text(runs, table=True), runs))
+        else:
+            value = _cell(line_text(runs, table=True))
         self.lines.append((value, start, start + sum(map(len, values))))
 
     def ranges(self, text: str, cells: list[str]) -> Iterator[list[tuple[int, int]]]:

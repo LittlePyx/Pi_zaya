@@ -98,16 +98,43 @@ def test_repetitive_compact_text_never_guesses_one_location(monkeypatch):
         assert passage_geometry(page, "a" * 16 + " a") == ("ambiguous", [])
 
 
+def _place_second_cell(lines):
+    # Move a real glyph run to the right of the first cell on its baseline.
+    for span in lines[1]["spans"]:
+        x, y = span["origin"]
+        span["origin"] = (x + 140, y - 20)
+        for item in [span, *span["chars"]]:
+            x0, y0, x1, y1 = item["bbox"]
+            item["bbox"] = (x0 + 140, y0 - 20, x1 + 140, y1 - 20)
+
+
+def test_table_accent_must_overlap_the_exact_letter_from_above(monkeypatch):
+    doc, page, lines = _page_with_runs(monkeypatch, [["Run 0.42%"], ["O(", "~", "L", ")"]])
+    with doc:
+        _place_second_cell(lines)
+        _, mark, base, _ = lines[1]["spans"]
+        mark["chars"][0]["c"] = "˜"
+        query = "| Run 0.42% | O(L\u0303) |"
+        # An adjacent operator, even a raised one, is not an accent.
+        x, y = base["origin"]
+        mark["origin"] = (x, y - 2)
+        assert passage_geometry(page, query) == ("none", [])
+        a, b, c, d = base["bbox"]
+        bbox = (a, b - 2, c, d - 2)
+        mark["bbox"] = mark["chars"][0]["bbox"] = bbox
+        kind, boxes = passage_geometry(page, query)
+        assert kind == "passage" and len(boxes) == 2
+        for wrong in (query.replace("L", "K"), query.replace("\u0303", ""), query.replace("42", "47")):
+            assert passage_geometry(page, wrong) == ("none", [])
+        for shift in (0, 2, -14):
+            mark["origin"] = (x, y + shift)
+            assert passage_geometry(page, query) == ("none", [])
+
+
 def test_table_requires_the_printed_baseline_in_each_script_and_exponent(monkeypatch):
     doc, page, lines = _page_with_runs(monkeypatch, [["Trial t", "1"], ["3 x 10", "-4"]])
     with doc:
-        # Place the second cell to the right on the first row.
-        for span in lines[1]["spans"]:
-            x, y = span["origin"]
-            span["origin"] = (x + 140, y - 20)
-            for item in [span, *span["chars"]]:
-                x0, y0, x1, y1 = item["bbox"]
-                item["bbox"] = (x0 + 140, y0 - 20, x1 + 140, y1 - 20)
+        _place_second_cell(lines)
         query = "| Trial t ${}_{1}$ | 3 x $10^{-4}$ |"
         assert passage_geometry(page, query) == ("none", [])
         for index, offset in [(0, 3), (1, -4)]:

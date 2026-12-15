@@ -263,7 +263,7 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
         return "none", []
     phrase = "".join(_fold(c) for c in quote)
     if is_table_row(phrase.strip()):
-        table = TableLayout() if "$" in phrase else None
+        table = TableLayout() if "$" in phrase or "\u0303" in phrase else None
         text, glyphs = _page_text(page, table)
         return _table_geometry(page, text, glyphs, phrase.strip(), table)
     layout = PassageLayout()
