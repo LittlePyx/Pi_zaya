@@ -497,10 +497,13 @@ def persist_page_figure_metadata(
     assets_dir: Path,
     page_index: int,
     figure_entries: list[dict],
+    defer_document: bool = False,
 ) -> dict[str, dict]:
     """
     Persist per-page figure metadata (asset/crop/caption binding) and return
-    a fast lookup map by asset filename.
+    a fast lookup map by asset filename. During batch conversion a worker
+    may only write its own page. The batch owner resolves cross-page figure
+    numbers and aliases after all workers and cache restores have finished.
     """
     page_no = int(page_index) + 1
     if not figure_entries:
@@ -509,12 +512,9 @@ def persist_page_figure_metadata(
             meta_path.unlink(missing_ok=True)
         except Exception:
             pass
-        rows = _rebuild_document_figure_identity(assets_dir)
-        return {
-            str(row.get("asset_name") or ""): row
-            for row in rows
-            if int(row.get("page") or 0) == page_no and str(row.get("asset_name") or "").strip()
-        }
+        if not defer_document:
+            rebuild_document_figure_identity(assets_dir)
+        return {}
 
     rows: list[dict] = []
     for idx, item in enumerate(figure_entries, start=1):
@@ -543,7 +543,9 @@ def persist_page_figure_metadata(
         meta_path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
     except Exception:
         pass
-    enriched_rows = _rebuild_document_figure_identity(assets_dir)
+    if defer_document:
+        return {row["asset_name"]: row for row in rows}
+    enriched_rows = rebuild_document_figure_identity(assets_dir)
     return {
         str(row.get("asset_name") or ""): row
         for row in enriched_rows
@@ -757,12 +759,12 @@ def _sync_alias_files(assets_dir: Path, rows: list[dict]) -> None:
             pass
 
 
-def _rebuild_document_figure_identity(assets_dir: Path) -> list[dict]:
-    rows = _canonicalize_figure_rows(_load_all_page_rows(assets_dir))
-    if not rows:
-        _write_document_figure_index(assets_dir, [])
-        _sync_alias_files(assets_dir, [])
-        return []
+def rebuild_document_figure_identity(assets_dir: Path) -> list[dict]:
+    return _publish_figure_rows(assets_dir, _load_all_page_rows(assets_dir))
+
+
+def _publish_figure_rows(assets_dir: Path, page_rows: list[dict]) -> list[dict]:
+    rows = _canonicalize_figure_rows(page_rows)
     _write_page_indices(assets_dir, rows)
     _write_document_figure_index(assets_dir, rows)
     _sync_alias_files(assets_dir, rows)
@@ -826,6 +828,7 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
 
     rows = _canonicalize_figure_rows(_load_all_page_rows(assets_dir))
     if not rows:
+        _publish_figure_rows(assets_dir, [])
         return {}
 
     row_by_asset_key: dict[str, int] = {}
@@ -839,7 +842,6 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
                 row_by_asset_key[key.lower()] = idx
 
     lines = md.splitlines()
-    changed = False
     for line_index, raw in enumerate(lines):
         match = _MD_IMG_RE.match(raw or "")
         if not match:
@@ -851,29 +853,13 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
         parsed = _find_markdown_caption_for_image(lines, line_index)
         if not parsed:
             continue
-        row = dict(rows[row_idx])
-        if parsed.get("caption") and str(row.get("caption") or "").strip() != str(parsed.get("caption") or "").strip():
-            row["caption"] = parsed.get("caption")
-            changed = True
-        if parsed.get("fig_ident") and str(row.get("fig_ident") or "").strip() != str(parsed.get("fig_ident") or "").strip():
-            row["fig_ident"] = parsed.get("fig_ident")
-            changed = True
-        if parsed.get("fig_no") and _int_or_zero(row.get("fig_no")) != int(parsed.get("fig_no") or 0):
-            row["fig_no"] = int(parsed.get("fig_no") or 0)
-            changed = True
-        rows[row_idx] = row
+        for field in ("caption", "fig_ident", "fig_no"):
+            if parsed.get(field):
+                rows[row_idx][field] = parsed[field]
 
-    if not changed:
-        return {
-            str(row.get("asset_name") or ""): row
-            for row in _canonicalize_figure_rows(rows)
-            if str(row.get("asset_name") or "").strip()
-        }
-
-    updated_rows = _canonicalize_figure_rows(rows)
-    _write_page_indices(assets_dir, updated_rows)
-    _write_document_figure_index(assets_dir, updated_rows)
-    _sync_alias_files(assets_dir, updated_rows)
+    # Cleanup may remove a duplicate number or a whole page, even when
+    # all captions remain unchanged.
+    updated_rows = _publish_figure_rows(assets_dir, rows)
     return {
         str(row.get("asset_name") or ""): row
         for row in updated_rows

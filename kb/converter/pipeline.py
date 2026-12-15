@@ -72,6 +72,7 @@ from .page_figure_metadata import (
     match_figure_entries_with_captions,
     split_visual_rects_by_internal_captions,
     persist_page_figure_metadata,
+    rebuild_document_figure_identity,
     build_page_figure_mapping_hint,
     reconcile_figure_metadata_from_markdown,
 )
@@ -569,6 +570,9 @@ class PDFConverter:
             print(f"[CONVERTER_STAGE] {stage_name}", flush=True)
 
         _conversion_stage("assembling")
+        # All workers are done. Quality repair can now rely on the complete
+        # figure index, including pages restored from the conversion cache.
+        rebuild_document_figure_identity(assets_dir)
             
         final_md = self._join_selected_page_markdown(
             md_pages,
@@ -2487,6 +2491,7 @@ class PDFConverter:
             assets_dir=assets_dir,
             page_index=page_index,
             figure_entries=figure_entries,
+            defer_document=True,
         )
 
     @staticmethod

@@ -14,7 +14,7 @@ from .config import canonical_speed_mode
 
 
 PAGE_CACHE_SCHEMA_VERSION = 2
-PAGE_OUTPUT_ALGORITHM_VERSION = 2
+PAGE_OUTPUT_ALGORITHM_VERSION = 3
 PAGE_CACHE_DIR_NAME = ".conversion_cache"
 
 # Hash files whose whole purpose contributes to the cached, per-page Markdown
