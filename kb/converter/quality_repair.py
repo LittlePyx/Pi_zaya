@@ -20,6 +20,7 @@ from kb.pdf_page_access import get_pdf_text
 from .abstract_headings import insert_abstract_heading_only as _insert_abstract_heading_only
 from .prose_fidelity import notation_review, repair_prose_fidelity
 from .pdf_heading_evidence import heading_diagnostics
+from .quality_page_text import quality_page_text, reuse_quality_text
 from .post_processing import postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
 from .page_alignment_beam import select_page_path
@@ -330,6 +331,7 @@ def append_conversion_repair_attempt(
     return row
 
 
+@reuse_quality_text
 def write_conversion_quality_result(
     md_path: Path | str,
     *,
@@ -743,7 +745,7 @@ def _restore_numbered_headings_from_pdf_text(
         try:
             for page_index in range(int(doc.page_count)):
                 candidates: dict[str, list[str]] = {}
-                for raw_line in str(get_pdf_text(doc.load_page(page_index), "text") or "").splitlines():
+                for raw_line in str(quality_page_text(doc.load_page(page_index)) or "").splitlines():
                     match = source_heading_re.match(raw_line)
                     if not match:
                         continue
@@ -1237,7 +1239,7 @@ def _pdf_page_caption_candidates(page: Any) -> list[dict[str, Any]]:
         pass
 
     try:
-        for raw in str(get_pdf_text(page, "text") or "").splitlines():
+        for raw in str(quality_page_text(page) or "").splitlines():
             add(raw)
     except Exception:
         pass
@@ -1514,7 +1516,7 @@ def _pdf_source_stats(source_pdf_path: Path | str | None) -> dict[str, Any]:
         page_count = len(doc)
         for page_index in range(page_count):
             try:
-                text_chars += len(str(get_pdf_text(doc.load_page(page_index), "text") or "").strip())
+                text_chars += len(str(quality_page_text(doc.load_page(page_index)) or "").strip())
             except Exception:
                 continue
     finally:
@@ -2053,7 +2055,7 @@ def _source_page_coverage_quality(text: str, pdf_path: Path | None) -> dict[str,
             page_no = page_index + 1
             try:
                 page = doc.load_page(page_index)
-                page_text = str(get_pdf_text(page, "text") or "")
+                page_text = str(quality_page_text(page) or "")
                 page_blocks = list(get_pdf_text(page, "blocks", sort=True) or [])
                 page_width = getattr(getattr(page, "rect", None), "width", 0)
             except Exception:
@@ -2310,7 +2312,7 @@ def _source_table_page_anchor_alignment_quality(text: str, pdf_path: Path | None
         return empty
     try:
         page_tokens = [
-            _table_page_alignment_tokens(str(get_pdf_text(doc.load_page(page_index), "text") or ""))
+            _table_page_alignment_tokens(str(quality_page_text(doc.load_page(page_index)) or ""))
             for page_index in range(len(doc))
         ]
     finally:
@@ -2426,7 +2428,7 @@ def _source_page_anchor_alignment_quality(text: str, pdf_path: Path | None) -> d
                 if page_no <= 0 or page_no > len(doc):
                     continue
                 try:
-                    page_text = str(get_pdf_text(doc.load_page(page_no - 1), "text") or "")
+                    page_text = str(quality_page_text(doc.load_page(page_no - 1)) or "")
                 except Exception:
                     page_text = ""
                 page_tokens = _rare_source_tokens(page_text)
@@ -3216,11 +3218,11 @@ def _adjust_offsets_for_skipped_leading_pdf_pages(
     try:
         if first_page > len(doc):
             return offsets
-        first_text = str(get_pdf_text(doc.load_page(first_page - 1), "text") or "")
+        first_text = str(quality_page_text(doc.load_page(first_page - 1)) or "")
         first_coverage = _source_page_token_coverage(first_text, head)
         previous_coverages: list[float] = []
         for page_index in range(0, max(0, first_page - 1)):
-            previous_text = str(get_pdf_text(doc.load_page(page_index), "text") or "")
+            previous_text = str(quality_page_text(doc.load_page(page_index)) or "")
             previous_coverages.append(_source_page_token_coverage(previous_text, head))
     except Exception:
         return offsets
@@ -3238,7 +3240,7 @@ def _adjust_offsets_for_skipped_leading_pdf_pages(
             try:
                 skipped_pages_are_landing_pages = all(
                     _pdf_page_looks_like_download_landing_page(
-                        str(get_pdf_text(doc.load_page(page_index), "text") or "")
+                        str(quality_page_text(doc.load_page(page_index)) or "")
                     )
                     for page_index in range(0, max(0, first_page - 1))
                 )
@@ -3298,7 +3300,7 @@ def _page_marker_offsets_from_pdf_text(
         page_tokens_by_index: list[list[tuple[str, int]]] = []
         for page_index in range(pdf_page_count):
             try:
-                page_text = get_pdf_text(doc.load_page(page_index), "text")
+                page_text = quality_page_text(doc.load_page(page_index))
             except Exception:
                 page_text = ""
             page_tokens_by_index.append(_word_tokens_with_offsets(page_text))
@@ -3866,7 +3868,7 @@ def _recover_missing_source_pages_from_pdf_text(md_text: str, md_path: Path, sou
                         page_no < first_marker
                         and 1 <= page_no <= len(doc)
                         and _pdf_page_looks_like_download_landing_page(
-                            str(get_pdf_text(doc.load_page(page_no - 1), "text") or "")
+                            str(quality_page_text(doc.load_page(page_no - 1)) or "")
                         )
                     )
                 ]
@@ -4474,7 +4476,7 @@ def _extract_pdf_reference_markdown(pdf_path: Path) -> tuple[str, int]:
         for page_index in range(len(doc)):
             try:
                 page = doc.load_page(page_index)
-                plain_text = str(get_pdf_text(page, "text") or "")
+                plain_text = str(quality_page_text(page) or "")
                 ordered_text = reference_ordered_page_text(page, fallback_text=plain_text).strip()
                 plain_numbers = _pdf_page_reference_start_numbers(plain_text)
                 ordered_numbers = _pdf_page_reference_start_numbers(ordered_text)
@@ -4882,6 +4884,7 @@ def _backfill_references_from_pdf_text(md_text: str, md_path: Path, source_pdf_p
     return fixed, True
 
 
+@reuse_quality_text
 def repair_markdown_text(
     md_path: Path | str,
     md_text: str,
