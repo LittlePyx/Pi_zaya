@@ -21,7 +21,7 @@ _SETTING = frozenset("warmup decay weight momentum optimizer step epoch size lea
                      "kernel width frequency wavelength pretraining finetuning rate interval".split())
 _VALUE = re.compile(r"(?<![\w.-])\d+(?:[.,]\d+)*(?:\s*(?:[%×°±]|[kMG]\b))?(?![A-Za-z])")
 _ASSIGN = re.compile(r"(?:[=:]|(?:\bis|\bwas|\bof|set to|trained for|used?|with|at|by|for)\s+|为)\s*[-+−]?\d", re.I)
-_FIGURE = re.compile(r"\[(?:\d+[,\s–-]*)+\]|\b(?:figure|fig|table|eq|section|sec)\.?\s*\d+(?:\.\d+)*|\b(?:19|20)\d{2}\b", re.I)
+_FIGURE = re.compile(r"\[\d[\d,\s–-]*\]|\b(?:figure|fig|table|eq|section|sec)\.?\s*\d+(?:\.\d+)*|\b(?:19|20)\d{2}\b", re.I)
 _ACTION = re.compile(
     r"\b(?:we (?:use|train|introduce|set|employ|apply|follow|replace|choose|obtain)|"
     r"our (?:approach|experiment|model)|used|obtained|measured|chosen|achieve[sd]?|proposed)\b"

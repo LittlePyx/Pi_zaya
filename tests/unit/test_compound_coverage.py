@@ -174,3 +174,54 @@ def test_whole_library_can_replace_repeated_background_but_keeps_a_distinct_meas
     answer = _fallback_grounded_answer(q, hits, agent_notes={"research_run": {"query_scope": "library"}})
     assert all(t in answer for t in ("8 ns", "25 ms", "45 kHz"))
     assert "[4]" in _fallback_grounded_answer(q, hits, agent_notes={"research_run": {"query_scope": "basket"}})
+
+
+def test_preparation_and_display_reuse_question_analysis_only_within_each_call(monkeypatch, tmp_path):
+    from kb import evidence_questions
+    from kb.agent.runner import _prepare_scoped_evidence
+
+    query = "What was the output power? What was the sampling rate?"
+    rows = _hits([
+        ("a", "We used a sampling rate of 25 GHz."),
+        ("a", "The output power was 65 W."),
+        ("b", "Detector calibration preceded every measurement."),
+        ("b", "The sampling rate was held constant."),
+        ("a", "We performed three trials."),
+        ("a", "Temperature did not change."),
+    ])
+    split = evidence_questions._parts
+    seen = []
+
+    def count(prompt):
+        seen.append(prompt)
+        return split(prompt)
+
+    monkeypatch.setattr(evidence_questions, "_parts", count)
+    for _ in range(2):
+        seen.clear()
+        hits, _confidence = _prepare_scoped_evidence(query, deepcopy(rows), {}, {"query_scope": "library"}, tmp_path, None)
+        assert seen == [query]
+        seen.clear()
+        answer = _fallback_grounded_answer(query, hits, agent_notes={"research_run": {"query_scope": "library"}})
+        assert "25 GHz" in answer and "65 W" in answer
+        assert seen == [query]
+
+
+def test_reference_ranges_need_two_printed_entries_even_when_years_repeat():
+    for year in ("1957", "2026"):
+        first = f"A. Lee. Solar studies. 14: 151-160 ({year})."
+        second = f"T. Lin. Sun studies. 18(1), 89–100 ({year})."
+        assert bibliography_fragment(first + " " + second)
+        assert not bibliography_fragment(first + f" Reported by Lee in {year}.")
+        assert not bibliography_fragment("The sensors, 19-20 and 20-21, were used in 2026.")
+    assert bibliography_fragment("A. Lee, 1991, 20: 51-62. B. Lee, 2002, 22: 15–22.")
+
+
+def test_citation_lists_keep_decimal_values_and_unclosed_numeric_labels():
+    from kb.evidence_priorities import passage_features
+
+    line = "Sensors [12, 14–16,19-21] used 0.15 mW and [٢, ٣] used 5.2 mW."
+    plain = passage_features(line)[0][0]
+    assert "[" not in plain and "0.15 mW" in plain and "5.2 mW" in plain
+    unfinished = "Measured levels [12345678 at the first detector."
+    assert passage_features(unfinished)[0][0] == unfinished

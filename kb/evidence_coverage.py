@@ -78,6 +78,10 @@ def ranking_body(hit: dict, prompt: str) -> str:
 
 def bibliography_fragment(quote: str) -> bool:
     """Two journal/year/page ranges in a short preview are not two measured results."""
+    # Both patterns need a printed year and a page range in each match.
+    # Avoid scanning the entire passage twice when two matches are impossible.
+    if quote.count("19") + quote.count("20") < 2 or quote.count("-") + quote.count("–") < 2:
+        return False
     return len(_YEAR_WITH_PAGES.findall(quote)) >= 2 or len(_VOLUME_PAGES.findall(quote)) >= 2
 
 

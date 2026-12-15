@@ -13,6 +13,7 @@ from typing import Any
 
 from kb.reference_query_family import prompt_requests_answer_audit
 from kb.claim_verification_observability import record_production_claim_verification
+from kb.render_computation_cache import with_render_computation_cache
 from kb.retrieval_source_scope import basket_source, scoped_source_groups
 from kb.retrieval_terms import local_term_expansion
 from kb.local_observability import emit_local_observation
@@ -378,6 +379,7 @@ def _assess_retrieval_confidence(
     }
 
 
+@with_render_computation_cache
 def _prepare_scoped_evidence(
     query: str, scoped_hits: list[dict], result: dict, scope_context: dict,
     db_dir: str | Path, settings: Any,

@@ -16,6 +16,7 @@ from kb.turn_performance import measure_phase
 from kb.rag import build_messages
 from kb.reference_context import lookup_cited_reference
 from kb.reference_index import load_reference_index, resolve_reference_entry
+from kb.render_computation_cache import with_render_computation_cache
 from kb.multi_evidence_retrieval import (
     complementary_excerpts, excerpt_relevance, search_hits_with_fallback,
 )
@@ -867,6 +868,7 @@ def _format_grounded_evidence_bullet(
     return f"- {prefix}{sentence} [{index}]."
 
 
+@with_render_computation_cache
 def _fallback_grounded_answer(
     query: str,
     hits: list[dict[str, Any]],
