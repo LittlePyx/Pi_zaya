@@ -19,6 +19,7 @@ from kb.pdf_page_access import get_pdf_text
 
 from .abstract_headings import insert_abstract_heading_only as _insert_abstract_heading_only
 from .prose_fidelity import notation_review, repair_prose_fidelity
+from .pdf_heading_evidence import heading_diagnostics
 from .post_processing import postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
 from .page_alignment_beam import select_page_path
@@ -969,7 +970,8 @@ def _issue_codes_from_context(
 ) -> list[str]:
     quality = source_quality if isinstance(source_quality, dict) else _source_quality_view(md_path, text, metrics)
     codes = _issue_codes_from_metrics(metrics)
-    codes.extend(["prose_fidelity"] if repair_prose_fidelity(text)[1] else [])
+    if quality.get("source_heading_demotions") or repair_prose_fidelity(text)[1]:
+        codes.append("prose_fidelity")
     if quality.get("source_pdf_paragraph_repair_available"):
         codes.append("fragmented_pdf_prose")
     if quality.get("source_inline_prose_math_repair_available") and "prose_dominant_display_math" not in codes:
@@ -2543,6 +2545,7 @@ def _source_quality_view(
         **profile,
         "source_pdf_path": str((pdf_stats or {}).get("path") or (pdf_path or "")),
         "source_pdf_available": bool(pdf_stats.get("available")),
+        "source_heading_demotions": heading_diagnostics(text, pdf_path) if pdf_stats.get("available") else {},
         "source_inline_prose_math_repair_available": recover_inline_prose_fragments(text, pdf_path)[1] if pdf_path and pdf_stats.get("available") else False,
         "source_pdf_paragraph_repair_available": join_verified_pdf_paragraphs(text, pdf_path)[1] if pdf_path and pdf_stats.get("available") else False,
         "pdf_page_count": int(pdf_stats.get("page_count") or 0),
@@ -5092,7 +5095,7 @@ def repair_markdown_text(
 
     notation_events: list[dict] = []
     prose_pdf = None
-    if source_repairs_enabled and "prose_fidelity" in requested_codes:
+    if source_repairs_enabled and "prose_fidelity" in active_codes:
         prose_pdf = source_pdf_path or _guess_source_pdf_for_md(path)
     if "repair_prose_fidelity" in active_strategy_names or not requested_codes:
         text, changed = repair_prose_fidelity(text, notation_events=notation_events, source_pdf=prose_pdf)

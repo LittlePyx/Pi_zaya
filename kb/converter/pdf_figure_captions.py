@@ -7,13 +7,12 @@ from collections import Counter, defaultdict
 
 from kb.pdf_page_access import get_pdf_text
 
+from .pdf_heading_evidence import FENCE as _FENCE, PAGE as _PAGE, demote_pdf_headings
 from .text_utils import LIGATURES
 
-_PAGE = re.compile(r"<!--\s*kb_page:\s*([1-9]\d{0,5})\s*-->")
 _IMAGE = re.compile(r"!\[Figure (\d{1,4})\]\(\./assets/page_(\d+)_fig_\d+\.png\)")
 _CAPTION = re.compile(r"\*\*Figure (\d{1,4})\.\*\* (.+)")
 _LIGATURES = str.maketrans(LIGATURES)
-_FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
 
 
 def _tokens(text: str) -> list[str]:
@@ -168,7 +167,7 @@ def _printed_prefixes(document, number: int) -> dict[tuple[str, str], str]:
 
 
 def finalize_pdf_prose(text: str, document) -> str:
-    """Restore same-line conjunctions before verifying complete printed captions."""
+    """Verify conjunctions, captions and headings after the last text-only pass."""
     markers = [int(m[1]) for m in _PAGE.finditer(text)]
     if not markers or markers != sorted(set(markers)):
         return text
@@ -209,4 +208,4 @@ def finalize_pdf_prose(text: str, document) -> str:
                         lambda m: prefixes.get((m[1], m[2]), m[1]) + m[0][len(m[1]):], parts[j],
                     )
                 lines[i] = "".join(parts)
-    return collapse_pdf_caption_copies("".join(lines), document)
+    return demote_pdf_headings(collapse_pdf_caption_copies("".join(lines), document), document)
