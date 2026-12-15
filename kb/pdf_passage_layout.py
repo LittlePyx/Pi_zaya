@@ -18,12 +18,24 @@ _SPLIT_PANEL = re.compile(
     r"(?m)^\*\*Figure (\d{1,3})\.\*\* ([a-z](?:[-–—][a-z])?)"
     r"(?= (?:show|depict|illustrate|compare|present|summarize)s?\b)"
 )
+_REFERENCE_RUN = re.compile(r"\[[1-9]\d{0,2}(?:,[1-9]\d{0,2}){2,24}\]")
+_LABELED_CUTOFF = re.compile(r"(?<=[A-Za-z0-9]): ([<>]) (?=(?:19|20)\d{2}\b)")
 _MAX_COMPARISONS = 500_000
 
 
 def printed_phrases(quote: str) -> Iterator[str]:
     """Reverse only documented converter spellings. Verify every variant on the physical page."""
     yield quote
+    # Inline references and labeled year cutoffs can be respaced during
+    # conversion. Never strip arbitrary whitespace inside a number or sign.
+    references = _REFERENCE_RUN.sub(lambda m: m[0].replace(",", ", "), quote)
+    cutoffs = _LABELED_CUTOFF.sub(r":\1", quote)
+    if references != quote:
+        yield references
+    if cutoffs != quote:
+        yield cutoffs
+        if references != quote:
+            yield _LABELED_CUTOFF.sub(r":\1", references)
     # Legacy caption cleanup split the panel suffix from a linked number
     # inside prose. Check both readings against the full page for ambiguity.
     panel = _SPLIT_PANEL.search(quote)

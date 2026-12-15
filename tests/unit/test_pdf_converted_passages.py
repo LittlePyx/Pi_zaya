@@ -179,3 +179,22 @@ def test_equation_minus_cannot_become_a_scientific_exponent(monkeypatch):
     doc, page, _ = _page_with_runs(monkeypatch, [["The reported value was 6e - 5 (Figure 3b)."]])
     with doc:
         assert passage_geometry(page, "The reported value was 6e - 5(Figure3b).") == ("none", [])
+
+
+def test_citation_spacing_and_labeled_cutoffs_keep_every_sign_and_identifier(monkeypatch):
+    printed = "As reported [2, 8, 13], Alpha:<2019 and Beta:>2020 were evaluated."
+    quote = "As reported [2,8,13], Alpha: < 2019 and Beta: > 2020 were evaluated."
+    doc, page, _ = _page_with_runs(monkeypatch, [[printed]])
+    with doc:
+        assert passage_geometry(page, quote)[0] == "passage"
+        for other in (quote.replace("8,13", "13,8"), quote.replace("> 2020", "< 2020"),
+                      quote.replace("2019", "2018"), quote.replace(": < ", ": ")):
+            assert passage_geometry(page, other) == ("none", [])
+    doc, page, _ = _page_with_runs(monkeypatch, [[printed], [quote]])
+    with doc:
+        assert passage_geometry(page, quote) == ("ambiguous", [])
+    for text, query in (("The batch size was 1, 024 samples.", "The batch size was 1,024 samples."),
+                        ("The ratio was 0.51 for fitting.", "The ratio was 0.5 1 for fitting.")):
+        doc, page, _ = _page_with_runs(monkeypatch, [[text]])
+        with doc:
+            assert passage_geometry(page, query) == ("none", [])
