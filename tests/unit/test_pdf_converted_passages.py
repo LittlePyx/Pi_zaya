@@ -118,3 +118,37 @@ def test_table_requires_the_printed_baseline_in_each_script_and_exponent(monkeyp
         assert kind == "passage" and len(boxes) == 2
         for broken in (query.replace("_", "^"), query.replace("-4", "4"), query.replace("_{1}", "_{2}")):
             assert passage_geometry(page, broken) == ("none", [])
+
+
+def test_a_legacy_compacted_reference_requires_the_printed_exponent_and_same_figure(monkeypatch):
+    from kb.converter.pdf_numeric_spans import line_text
+
+    doc, page, lines = _page_with_runs(monkeypatch, [["The final rate was 6.2e", "-", "5 (Figure", " 3", "b)."]])
+    with doc:
+        runs = [dict(s, text="".join(c["c"] for c in s["chars"])) for s in lines[0]["spans"]]
+        assert line_text(runs) == "The final rate was 6.2e-5 (Figure 3b)."
+        legacy = "The final rate was 6.2e - 5(Figure3b)."
+        assert passage_geometry(page, legacy)[0] == "passage"
+        assert passage_geometry(page, legacy.replace("-", "−"))[0] == "passage"
+        for value in (legacy.replace("-", "+"), legacy.replace("5(", "6("), legacy.replace("3b", "3a"),
+                      legacy.replace("6.2", "62"), legacy.replace("Figure", "Table")):
+            assert passage_geometry(page, value) == ("none", [])
+
+
+def test_a_caption_must_match_its_exact_label_and_cannot_mask_ambiguity(monkeypatch):
+    quote = "**Table 4.** Accuracy in the second cohort."
+    printed = "Table 4: Accuracy in the second cohort."
+    doc, page, _ = _page_with_runs(monkeypatch, [[printed]])
+    with doc:
+        assert passage_geometry(page, quote)[0] == "passage"
+        for other in (quote.replace("4", "14"), quote.replace("Table", "Figure"), quote.replace("second", "first")):
+            assert passage_geometry(page, other) == ("none", [])
+    doc, page, _ = _page_with_runs(monkeypatch, [[printed], [printed.replace(":", ".")]])
+    with doc:
+        assert passage_geometry(page, quote) == ("ambiguous", [])
+
+
+def test_equation_minus_cannot_become_a_scientific_exponent(monkeypatch):
+    doc, page, _ = _page_with_runs(monkeypatch, [["The reported value was 6e - 5 (Figure 3b)."]])
+    with doc:
+        assert passage_geometry(page, "The reported value was 6e - 5(Figure3b).") == ("none", [])

@@ -6,7 +6,7 @@ import unicodedata
 from itertools import chain
 from typing import Any
 
-from .pdf_passage_layout import PassageLayout, TableLayout, TooManyLayoutMatches
+from .pdf_passage_layout import PassageLayout, TableLayout, TooManyLayoutMatches, printed_phrases
 
 # A soft wrap inside a word may disappear during conversion. Never join
 # numbers, separate blocks (two newlines), or a dash inside an equation.
@@ -214,10 +214,11 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
     text, glyphs = _page_text(page, layout)
     found = None
     try:
-        for start, end in _occurrences(text, phrase, layout):
-            if found is not None and found != (start, end):
-                return "ambiguous", []
-            found = (start, end)
+        for printed in printed_phrases(phrase):
+            for start, end in _occurrences(text, printed, layout):
+                if found is not None and found != (start, end):
+                    return "ambiguous", []
+                found = (start, end)
     except TooManyLayoutMatches:
         return "ambiguous", []
     if found is None:

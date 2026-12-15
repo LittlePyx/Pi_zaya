@@ -10,7 +10,27 @@ _QUOTES = str.maketrans("‘’“”", "''\"\"")
 _POWER = re.compile(r"\$10\^\{([+-]?\d{1,3})\}\$")
 _KEPT_WRAP = re.compile(r"(?<=[A-Za-z])-\s+(?=[a-z])")
 _MIN_LAYOUT_CHARACTERS = 12
+_CAPTION = re.compile(r"^\*\*((?:Figure|Table) S?\d{1,3}[a-z]?)\.\*\*\s+(?=\S)")
+_LINKED_EXPONENT = re.compile(
+    r"(?<![\w.])(\d+(?:\.\d+)?[eE]) ([-−+]) (\d{1,3})\((Figure|Table)(\d{1,3}[a-z]?)\)"
+)
 _MAX_COMPARISONS = 500_000
+
+
+def printed_phrases(quote: str) -> Iterator[str]:
+    """Reverse only documented converter spellings. Verify every variant on the physical page."""
+    yield quote
+    if label := _CAPTION.match(quote):
+        for punctuation in (":", ".", " |"):
+            yield label[1] + punctuation + " " + quote[label.end():]
+    # Earlier conversions sometimes compacted a parenthesized figure reference
+    # into a split scientific-notation token. Demand the whole printed token.
+    match = _LINKED_EXPONENT.search(quote)
+    if match and not _LINKED_EXPONENT.search(quote, match.end()):
+        mantissa, sign, exponent, kind, number = match.groups()
+        for printed in ("-−" if sign in "-−" else "+"):
+            token = f"{mantissa}{printed}{exponent} ({kind} {number})"
+            yield quote[:match.start()] + token + quote[match.end():]
 
 
 class TooManyLayoutMatches(ValueError):

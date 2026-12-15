@@ -9,6 +9,8 @@ from .pdf_math_geometry import styled_span_text
 
 
 _NUMBER = re.compile(
+    r"(?<![\w.])\d+(?:\.\d+)?[eE][+−-]\d{1,3}(?!\w|\.\d)"
+    r"(?: \((?:Figure|Table) \d{1,3}[a-z]?\))?|"
     r"(?<!\d)\d+(?:[.×–]\d+)+(?:[fpnµμmkMG]?(?:s|Hz|V|W|A|J|m|g)(?!\w))?|(?<!\w)\d+[kK](?!\w)"
 )
 _SIGNED_EXPONENT = re.compile(r"[+−-]\d{1,3}")
