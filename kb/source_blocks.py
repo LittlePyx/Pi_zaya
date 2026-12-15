@@ -48,6 +48,7 @@ _MD_TABLE_RE = re.compile(r"^\s*\|.*\|\s*$")
 _MD_FENCE_RE = re.compile(r"^\s*(```+|~~~+)\s*")
 _MD_IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)]+)\)")
 _PAGE_MARKER_RE = re.compile(r"^\s*<!--\s*kb_page\s*:\s*(\d{1,5})\s*-->\s*$", re.IGNORECASE)
+_EXPLICIT_TABLE_CAPTION = re.compile(r"(?i)^table\.?\s*#?\d+\s*[.:：]")
 _TABLE_CAPTION_START_RE = re.compile(r"^\s*(?:table\.?\s*#?\s*)(\d{1,4})\b", re.IGNORECASE)
 _BOX_START_RE = re.compile(r"^\s*<!--\s*box:start\s+id=(\d+)\s*-->\s*$", re.IGNORECASE)
 _BOX_END_RE = re.compile(r"^\s*<!--\s*box:end(?:\s+id=(\d+))?\s*-->\s*$", re.IGNORECASE)
@@ -489,7 +490,7 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
                 old_page = bound_pages.get(last_id, 0)
                 local = (last_page == cap_page and 0 < old_page < cap_page - 1
                          and caption.get("number") == last_table.get("number")
-                         and re.match(r"(?i)^table\.?\s*#?\d+\s*[.:：]", str(caption.get("text") or "")))
+                         and _EXPLICIT_TABLE_CAPTION.match(str(caption.get("text") or "")))
                 if last_id not in bound_pages or local:
                     bind(last_table, caption)
                     continue
@@ -504,6 +505,16 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
             for caption in pending
             if 0 <= int(line_no - int(caption.get("line") or 0)) <= 80
         ]
+        # A previous page may have an unparsed table. Its caption can
+        # survive the line window when footers disappear. Prefer an
+        # explicit local label even across long multi-paragraph notes,
+        # but keep a run of consecutive captions spanning the break.
+        page = int(table.get("page_start") or 0)
+        if pending and 0 < int(pending[0]["page"]) < page:
+            start = next((i for i, cap in enumerate(pending) if cap["page"] == page), None)
+            if (start and int(pending[start]["line"]) - int(pending[start - 1]["line"]) > 4
+                    and _EXPLICIT_TABLE_CAPTION.match(str(pending[start]["text"]))):
+                pending = pending[start:]
         # A sentence such as "Table 2 summarizes ..." may be dozens of
         # lines before a real Table 4 caption. Keep consecutive captions
         # together but do not let an older mention take their grid.
@@ -511,7 +522,7 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
             start = len(pending) - 1
             while start and int(pending[start]["line"]) - int(pending[start - 1]["line"]) <= 4:
                 start -= 1
-            if re.match(r"(?i)^table\.?\s*#?\d+\s*[.:：]", str(pending[start]["text"])):
+            if _EXPLICIT_TABLE_CAPTION.match(str(pending[start]["text"])):
                 pending = pending[start:]
         if pending:
             bind(table, pending.pop(0))

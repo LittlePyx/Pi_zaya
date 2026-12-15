@@ -67,6 +67,24 @@ def test_distant_old_label_cannot_displace_explicit_matching_caption_below_grid(
     ]
 
 
+@pytest.mark.parametrize("gap", [1, 28, 29, 30, 35, 40])
+def test_previous_page_without_a_grid_cannot_take_the_next_pages_explicit_caption(gap):
+    md = "<!-- kb_page: 5 -->\n\n**Table 3.** Unstructured data.\n\n" + "Long notes.\n\n" * gap
+    md += "<!-- kb_page: 6 -->\n\n**Table 4.** Experimental data.\n\n" + "Caption notes.\n\n" * 6
+    md += _GRID + "\n\n**Table 5.** Next table.\n\n" + _GRID
+    rows = [h["meta"] for h in table_chunks_from_markdown(md, source_path="p.md", schema_version=1)
+            if h["meta"]["structured_kind"] == "table_row"]
+    assert [(m["page_start"], m["table_number"], m["table_caption"]) for m in rows] == (
+        [(6, 4, "Table 4. Experimental data.")] * 2 + [(6, 5, "Table 5. Next table.")] * 2
+    )
+
+
+def test_consecutive_captions_across_a_page_break_retain_order():
+    md = "<!-- kb_page: 5 -->\n\n**Table 3.** First.\n\n<!-- kb_page: 6 -->\n\n**Table 4.** Second.\n\n"
+    tables = [b for b in build_source_blocks(md + _GRID + "\n\n" + _GRID, doc_id="a") if b["kind"] == "table"]
+    assert [b["number"] for b in tables] == [3, 4]
+
+
 def test_nearby_caption_can_span_a_page_and_leaves_the_next_caption_for_its_grid():
     md = "<!-- kb_page: 1 -->\n\n**Table 1.** First heading.\n\n<!-- kb_page: 2 -->\n\n"
     md += _GRID + "\n\n**Table 2.** Second heading.\n\n" + _GRID
