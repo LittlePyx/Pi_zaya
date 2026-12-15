@@ -238,10 +238,20 @@ def reorder(
                     reserved.setdefault(prior, set()).add(column)
         # A provisional answer from a different paper must not block the
         # actual result of a linked follow-up. Keep all other reservations.
-        options = [i for i in peers if i not in protected and i != order[0]
-                   and (i not in reserved or (reserved[i] == {j} and linked.get(j) == keys[winner] != keys[i]))
-                   and (not observed.get(i) or not observed[i].difference(
-                       observed[winner], *(observed[p] for p in peers if i != p)))]
+        available = [i for i in peers if i not in protected and i != order[0]
+                     and (not observed.get(i) or not observed[i].difference(
+                         observed[winner], *(observed[p] for p in peers if i != p)))]
+        options = [i for i in available if i not in reserved or (
+            reserved[i] == {j} and linked.get(j) == keys[winner] != keys[i]
+        )]
+        if slots and not options:
+            # A full basket quota can consist entirely of provisional
+            # answers. Only transfer a reservation within the exact source,
+            # improving every reserved part without weakening any other.
+            options = [i for i in available if keys[i] == keys[winner]
+                       and all(a >= b for a, b in zip(scores[winner], scores[i]))
+                       and all(scores[winner][col] > scores[i][col] for col in reserved[i])
+                       and (not observed.get(i) or observed[i] <= observed[winner])]
         if not options:
             continue
         target = min(options, key=lambda i: max(scores[i]) + 6 / (1 + ranked.index(i)))
