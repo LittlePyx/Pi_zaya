@@ -33,7 +33,7 @@ _UNCLOSED_INLINE_MATH_SENTENCE_RE = re.compile(
     r"Theta|Sigma|hat|mathbf|boldsymbol)[^$\n]{1,180}?)([.?!])(?=\s+[A-Z])"
 )
 _INLINE_MATH_CONNECTOR_BOUNDARY_RE = re.compile(
-    r"\$(?P<expr>[^$\n]{1,220}?)\s+(?P<connector>and|or)\s*\$(?P<next>\\?[A-Za-z])",
+    r"\$(?P<expr>[^$\n]{1,220}?)[ \t]+(?P<connector>and|or)[ \t]*\$(?P<next>\\?[A-Za-z])",
     re.IGNORECASE,
 )
 _PROSE_CONNECTOR_AS_INLINE_MATH_RE = re.compile(
@@ -362,12 +362,32 @@ def _restore_inline_math_connector_boundaries(text: str) -> str:
     if not text or "$" not in text:
         return text
 
+    # The text *between* two intact formulas can contain an assignment
+    # and a connector ("$x$ = 3 and $y$ = 4"). A closing dollar cannot
+    # start the expression being repaired. Scan each line only once.
+    closing: set[int] | None = None
+
     def _repl(match: re.Match) -> str:
+        nonlocal closing
         expr = (match.group("expr") or "").rstrip()
         # A bracketed citation alone is not mathematical evidence. Treating
         # ``[11]`` as math here moves a valid closing delimiter across the
         # citation in ``$x$ [11] or $y$`` and corrupts both formulas.
         if not re.search(r"\\[A-Za-z]+|[=<>_^{}]", expr):
+            return match.group(0)
+        if closing is None:
+            closing = set()
+            opened = False
+            for token in re.finditer(r"\\[^\n]|\$|\n", text):
+                if token[0] == "\n":
+                    opened = False
+                elif token[0] == "$":
+                    if opened:
+                        closing.add(token.start())
+                    opened = not opened
+                elif token[0] == r"\$":
+                    closing.add(token.start() + 1)
+        if match.start() in closing:
             return match.group(0)
         connector = (match.group("connector") or "").lower()
         next_token = match.group("next") or ""

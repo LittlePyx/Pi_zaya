@@ -7,7 +7,10 @@ from collections.abc import Iterator
 
 
 _QUOTES = str.maketrans("‘’“”", "''\"\"")
-_POWER = re.compile(r"\$10\^\{([+-]?\d{1,3})\}\$")
+_NOTATION = re.compile(
+    r"\$10\^\{([+-]?\d{1,3})\}\$|\$([A-Za-z])_\{([A-Za-z0-9]{1,6}(?:,[A-Za-z0-9]{1,2})?)\}\$"
+    r"|\$(\d{1,6})\^\{([A-Za-z])\}\$"
+)
 # Accept only a wrap within a Latin word, never numbers or separate blocks.
 WORD_WRAP = re.compile(r"(?<=[A-Za-z])-\n(?=[a-z])")
 _KEPT_WRAP = re.compile(r"(?<=[A-Za-z])-\s+(?=[a-z])")
@@ -106,18 +109,26 @@ class TableLayout:
             yield [(a, b) for _, a, b in row]
 
 
-def _flatten_powers(quote: str) -> tuple[str, dict[int, str]]:
-    wanted: dict[int, str] = {}
+def _flatten_notation(quote: str) -> tuple[str, dict[int, str], dict[int, str]]:
+    powers: dict[int, str] = {}
+    subscripts: dict[int, str] = {}
     removed = 0
 
     def flatten(match: re.Match) -> str:
         nonlocal removed
-        value = "10" + match[1]
-        wanted[match.start() - removed] = match[1]
+        if match[1]:
+            value = "10" + match[1]
+            powers[match.start() - removed] = match[1]
+        elif match[2]:
+            value = match[2] + match[3]
+            subscripts[match.start() - removed] = match[3]
+        else:
+            value = match[4] + match[5]
+            powers[match.start() - removed] = match[5]
         removed += len(match[0]) - len(value)
         return value
 
-    return _POWER.sub(flatten, quote), wanted
+    return _NOTATION.sub(flatten, quote), powers, subscripts
 
 
 def _decimal_boundary(text: str, pos: int) -> bool:
@@ -137,6 +148,7 @@ class PassageLayout:
     def __init__(self) -> None:
         self.boundaries: set[int] = set()
         self.powers: dict[int, str] = {}
+        self.subscripts: dict[int, str] = {}
         self.markers: dict[int, tuple[str, float]] = {}
         self.notes: dict[str, float] = {}
 
@@ -168,8 +180,17 @@ class PassageLayout:
         if len(values) < 2:
             return
         self._record_notes(spans, values, start)
+        from .converter.pdf_numeric_spans import assigned_powers, assigned_subscripts
+
+        assignments = assigned_subscripts(spans, values)
+        raised = assigned_powers(spans, values, assignments)
         pos = start
         for i, value in enumerate(values):
+            if i in raised:
+                number, exponent = raised[i]
+                self.powers[pos + len(value) - len(number)] = exponent
+            if i in assignments:
+                self.subscripts[pos + len(value) - 1] = assignments[i][1]
             if i and value and values[i - 1]:
                 left, right = spans[i - 1].get("bbox"), spans[i].get("bbox")
                 size = max(spans[i - 1].get("size") or 0, spans[i].get("size") or 0)
@@ -193,8 +214,8 @@ class PassageLayout:
 
     def ranges(self, text: str, quote: str, skip: set[int]) -> Iterator[tuple[int, int]]:
         """Locate every character, then verify every gap before accepting an interval."""
-        phrase, wanted = _flatten_powers(quote.translate(_QUOTES))
-        if wanted and not self.powers:
+        phrase, wanted, subscripts = _flatten_notation(quote.translate(_QUOTES))
+        if (wanted and not self.powers) or (subscripts and not self.subscripts):
             return
         # The converter can rejoin one word and leave another split. Remove
         # a quoted wrap only if its physical counterpart is checked below.
@@ -221,6 +242,13 @@ class PassageLayout:
             stop = pos + len(needle)
             if (wanted or self.powers) and any(
                 self.powers.get(offsets[pos + j]) != wanted.get(i) for j, i in enumerate(indices)
+            ):
+                continue
+            # Legacy plain-text excerpts remain locatable. Explicit TeX
+            # assignments require the complete printed subscript, including
+            # any index after a comma, at the same position.
+            if subscripts and any(
+                self.subscripts.get(offsets[pos + j]) != subscripts.get(i) for j, i in enumerate(indices)
             ):
                 continue
             for j in range(1, len(indices)):

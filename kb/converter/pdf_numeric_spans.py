@@ -105,6 +105,81 @@ def _tex_power(spans: list[dict], start: int, end: int, glyphs: str) -> bool:
     )
 
 
+_VARIABLE_FONT = re.compile(r"(?:[A-Z]{6}\+)?CMMI\d+")
+_SUBSCRIPT = re.compile(r"[A-Za-z0-9]{1,6}(?:,[A-Za-z0-9]{1,2})?")
+_ASSIGNMENT = re.compile(r"\s*=\s*[+−-]?\d+(?:\.\d+)?(?![\w.])")
+
+
+def assigned_subscripts(spans: list[dict], values: list[str]) -> dict[int, tuple[int, str]]:
+    """Require a touching lower run and a full-size numeric assignment on the same line."""
+    result = {}
+    if len(values) < 3 or not any("=" in v for v in values):
+        return result
+    # Work backwards so a chain can only inherit a confirmed assignment.
+    for i in range(len(values) - 3, -1, -1):
+        value = values[i]
+        if (not re.fullmatch(r"[,;:(\s]*[A-Za-z]", value) or not _VARIABLE_FONT.fullmatch(spans[i].get("font") or "")
+                or spans[i].get("flags", 0) & 1):
+            continue
+        gap = _gap(spans[i], spans[i + 1])
+        if not gap or not .12 <= gap[0] <= .45 or not .50 <= gap[2] / gap[1] <= .84:
+            continue
+        end = i + 2
+        while end < len(spans) and end <= i + 4 and _level(spans[end - 1], spans[end]):
+            end += 1
+        if end == len(spans) or end > i + 4:
+            continue
+        if not _ASSIGNMENT.match(values[end]) and not (
+            values[end].strip() == "=" and end + 1 in result and _gap(spans[end], spans[end + 1])
+        ):
+            continue
+        size = gap[1]
+        script = "".join(values[i+1:end])
+        if (not _SUBSCRIPT.fullmatch(script) or not _gap(spans[end-1], spans[end])
+                or any(s.get("flags", 0) & 1 or abs(s["origin"][1] - spans[i+1]["origin"][1]) > .05 * size
+                       or not .50 <= s["size"] / size <= .84 for s in spans[i+1:end])
+                or not .94 <= spans[end]["size"] / size <= 1.06):
+            continue
+        # A synthesized leading space can start at the previous run's
+        # origin. In that case verify the printed equals sign when present.
+        equal = spans[end]
+        offset = len(values[end]) - len(values[end].lstrip())
+        chars = equal.get("chars") or []
+        if offset < len(chars) and chars[offset].get("c") == "=":
+            baseline = chars[offset]["origin"][1]
+            tolerance = .07
+        else:
+            baseline = equal["origin"][1]
+            tolerance = .24 if offset else .07
+        if abs(baseline - spans[i]["origin"][1]) <= tolerance * size:
+            result[i] = (end, script)
+    return result
+
+
+def assigned_powers(
+    spans: list[dict], values: list[str], assignments: dict[int, tuple[int, str]],
+) -> dict[int, tuple[str, str]]:
+    """Only an isolated italic variable attached above the assigned integer."""
+    powers = {}
+    for start, (end, _) in assignments.items():
+        if end + 1 == len(values):
+            continue
+        rhs, exponent = values[end:end + 2]
+        match = re.fullmatch(r"\s*=\s*(\d{1,6})", rhs)
+        if not match or not re.fullmatch(r"[A-Za-z]", exponent):
+            continue
+        mark = spans[end + 1]
+        gap = _gap(spans[end], mark)
+        if not (gap and -.7 <= gap[0] <= -.2 and .5 <= gap[2] / gap[1] <= .84
+                and -.65 <= (mark["origin"][1] - spans[start]["origin"][1]) / gap[1] <= -.20
+                and mark.get("flags", 0) & 1 and _VARIABLE_FONT.fullmatch(mark.get("font") or "")):
+            continue
+        if end + 2 < len(values) and not re.match(r"[\s.,;:)]", values[end + 2]):
+            continue
+        powers[end] = (match[1], exponent)
+    return powers
+
+
 def printed_power(spans: list[dict], start: int, base: str) -> tuple[int, str] | None:
     """Share the exact same geometry checks between conversion and PDF lookup."""
     if not re.search(r"(?<![\w.])10$", base):
@@ -127,10 +202,21 @@ def line_text(spans: list[dict], *, table: bool = False, prose: bool = False) ->
     joins = set() if table else _numeric_joins(spans, parts)
     if prose and not table:
         joins.update(_ligature_joins(spans, parts))
+    assignments = assigned_subscripts(spans, parts) if prose and not table else {}
+    powers = assigned_powers(spans, parts, assignments)
     rendered: list[str] = []
     i = 0
     while i < len(parts):
         value = parts[i]
+        if i in powers:
+            number, exponent = powers[i]
+            rendered.append(value[:-len(number)] + "$" + number + "^{" + exponent + "}$")
+            i += 2
+            continue
+        if i in assignments:
+            i, subscript = assignments[i]
+            rendered.append(value[:-1] + "$" + value[-1] + "_{" + subscript + "}$")
+            continue
         if rendered and parts[i - 1][-1].isalnum() and (table or rendered[-1].endswith("10")):
             power = printed_power(spans, i, rendered[-1])
             if power:

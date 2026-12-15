@@ -28,7 +28,7 @@ from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line,
 from .models import TextBlock
 from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
 from .page_corner_numbers import drop_corner_number
-from .page_line_classification import looks_like_mixed_math_prose_line
+from .page_line_classification import contains_prose_assignment, looks_like_mixed_math_prose_line
 from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
 from .table_source_lines import keep_table_captions
@@ -140,7 +140,8 @@ def extract_text_blocks(
             continue
 
         line_items: list[tuple["fitz.Rect", str]] = []
-        ligatures: dict[int, list[dict]] = {}
+        prose_runs: dict[int, list[dict]] = {}
+        assignments: set[int] = set()
 
         def _line_overlaps_visual(line_rect: "fitz.Rect", line_text: str) -> bool:
             try:
@@ -230,8 +231,10 @@ def extract_text_blocks(
             if _line_overlaps_visual(lb, line_text):
                 continue
             line_items.append((lb, line_text))
-            if re.search(r"[\ufb00-\ufb06]", line_text):
-                ligatures[id(lb)] = spans
+            if re.search(r"[\ufb00-\ufb06]", line_text) or ("=" in line_text and len(spans) >= 3):
+                prose_runs[id(lb)] = spans
+                if not is_references_page and contains_prose_assignment(line_text, spans):
+                    assignments.add(id(lb))
 
         if not line_items:
             continue
@@ -295,10 +298,12 @@ def extract_text_blocks(
             return False
 
         groups: list[tuple[bool, list[tuple["fitz.Rect", str]]]] = []
-        cur_is_math = _is_math_line(line_items[0][1])
+        cur_is_math = False
         cur: list[tuple["fitz.Rect", str]] = []
         for lr, lt in line_items:
-            m = _is_math_line(lt)
+            m = id(lr) not in assignments and _is_math_line(lt)
+            if not cur:
+                cur_is_math = m
             starts_statement = bool(re.match(
                 r"^(?:Proposition|Theorem|Lemma|Corollary|Definition)\b", lt, re.I
             ))
@@ -416,7 +421,8 @@ def extract_text_blocks(
             if not is_caption:
                 group_line_texts = [x for _, x in group_lines]
                 is_math = bool(group_is_math_hint) or (
-                    not looks_like_mixed_math_prose_line(full_text_space)
+                    not any(id(rect) in assignments for rect, _ in group_lines)
+                    and not looks_like_mixed_math_prose_line(full_text_space)
                     and _looks_like_math_block(group_line_texts)
                 )
                 if not is_math:
@@ -479,12 +485,12 @@ def extract_text_blocks(
                     if heading_tag:
                         heading_level = heading_tag
 
-            # Joining a ligature can change a formula classifier's word count.
-            # Keep the original runs for every layout and classification decision.
+            # Apply source-backed spacing and inline scripts only after
+            # layout and formula classification, using the original runs.
             if not (is_math or is_caption or is_code or is_references_page):
                 prose = group_lines
-                if ligatures and not heading_level:
-                    prose = [(r, _source_line_text(ligatures[id(r)], prose=True) if id(r) in ligatures else t)
+                if prose_runs and not heading_level:
+                    prose = [(r, _source_line_text(prose_runs[id(r)], prose=True) if id(r) in prose_runs else t)
                              for r, t in group_lines]
                     full_text = " ".join(t for _, t in prose).strip()
                 spellings = getattr(converter, "_source_spellings", None)

@@ -5,6 +5,17 @@ import re
 from kb.caption_mentions import narrative_mention
 
 
+def contains_prose_assignment(text: str, spans: list[dict]) -> bool:
+    """Long prose on the same baseline can straddle one assigned parameter."""
+    if (text.count("=") != 1 or len(re.findall(r"\b[A-Za-z]{2,}\b", text)) < 8
+            or re.search(r"[∫∑∈≤≥≈\\^_{}]", text)
+            or not re.search(r"=\s*[−+-]?\d+(?:\.\d+)?\s+[A-Za-z]{2,}\b", text)):
+        return False
+    from .pdf_numeric_spans import assigned_subscripts
+
+    return bool(assigned_subscripts(spans, [s.get("text", "") for s in spans]))
+
+
 def looks_like_mixed_math_prose_line(text: str) -> bool:
     """Identify prose sentences that contain a short inline equation.
 
