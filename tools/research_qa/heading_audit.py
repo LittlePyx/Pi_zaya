@@ -51,10 +51,22 @@ def _content(md: str) -> str:
     return "".join(re.sub(r"^#{1,6} +", "", md, flags=re.M).split())
 
 
+def _repair_comparison(headings: str, with_delimiters: str, actual: str) -> dict:
+    # Keep the isolated check. A repair that also changes any unrelated prose
+    # must not pass just because it restored the expected headings.
+    return {
+        "repair_matches": actual == headings,
+        "repair_with_delimiters_matches": actual == with_delimiters,
+        "with_delimiters_sha256": sha256(with_delimiters.encode("utf8")).hexdigest(),
+        "repair_sha256": sha256(actual.encode("utf8")).hexdigest(),
+    }
+
+
 def audit(text: str, source: Path, *, md: Path, repair: bool) -> dict:
     import fitz
 
     from kb.chunking import chunk_markdown
+    from kb.converter.pdf_delimiters import restore_pdf_delimiters
     from kb.converter.pdf_heading_evidence import heading_repairs
 
     with fitz.open(str(source)) as doc:
@@ -76,6 +88,8 @@ def audit(text: str, source: Path, *, md: Path, repair: bool) -> dict:
             page = len(re.findall(r"<!--\s*kb_page:\s*\d+\s*-->", "".join(groups[:i])))
             summary["changes"].append(dict(page=page, line=i + 1, reason="split_title" if body else "bare_title",
                                            sha256=sha256(groups[i].encode("utf8")).hexdigest()))
+        if repair and summary["changes"]:
+            with_delimiters = restore_pdf_delimiters(result, doc)
     summary["before_chunks"] = len(chunk_markdown(text, str(md)))
     summary["after_chunks"] = len(chunk_markdown(result, str(md)))
     summary["before_sha256"] = sha256(text.encode("utf8")).hexdigest()
@@ -87,6 +101,5 @@ def audit(text: str, source: Path, *, md: Path, repair: bool) -> dict:
         diagnosis = fixed["source_quality_before"]["source_heading_repairs"]
         if diagnosis != summary["reasons"] or fixed["source_quality_after"]["source_heading_repairs"]:
             raise ValueError("Source diagnostics disagree with the repair")
-        summary["repair_matches"] = fixed["repaired_text"] == result
-        summary["repair_sha256"] = sha256(fixed["repaired_text"].encode("utf8")).hexdigest()
+        summary.update(_repair_comparison(result, with_delimiters, fixed["repaired_text"]))
     return summary

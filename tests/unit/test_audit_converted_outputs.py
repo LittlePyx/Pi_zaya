@@ -172,3 +172,20 @@ def test_heading_changes_are_counted_without_disclosing_content_or_moving_sectio
         _verify_changes(source, output.replace("4 hours", "5 hours"), {2: "chart"}, outline, 2)
     with pytest.raises(ValueError, match="repair locations"):
         _verify_changes(source, output.replace("## 2 Checks", "2 Checks"), {2: "chart"}, outline, 2)
+
+
+def test_heading_repair_reports_delimiters_separately_and_rejects_unrelated_edits():
+    from tools.research_qa.heading_audit import _repair_comparison
+
+    headings = "<!-- kb_page: 1 -->\n## 1. Private method\n4 hours\n$x = \x00a\x01$\n"
+    expected = headings.replace("\x00", "(").replace("\x01", ")")
+    check = _repair_comparison(headings, expected, expected)
+    assert not check["repair_matches"] and check["repair_with_delimiters_matches"]
+    assert check["repair_sha256"] == check["with_delimiters_sha256"]
+    assert "Private" not in json.dumps(check)
+    unchanged = _repair_comparison(headings, headings, headings)
+    assert unchanged["repair_matches"] and unchanged["repair_with_delimiters_matches"]
+    for extra in (expected.replace("4 hours", "5 hours"), expected.replace("1 -->", "2 -->")):
+        changed = _repair_comparison(headings, expected, extra)
+        assert not changed["repair_matches"] and not changed["repair_with_delimiters_matches"]
+        assert changed["repair_sha256"] != changed["with_delimiters_sha256"]
