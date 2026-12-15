@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from kb.evidence_fields import SPLITS, detail_bonus, without_references
+from kb.evidence_fields import SPLITS, detail_bonus, direct_multiplier, field_value, requested_fields, without_references
 from kb.evidence_methods import MethodHints, method_requests
 from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings,
@@ -42,19 +42,24 @@ _BROAD = frozenset("experiment test evaluation result model data paper method st
 _ASSIGNMENT = re.compile(r"\b\w{1,9}\s*=\s*[-+−]?\s*\d|\b(?:used?|set to|employ\w*)\s+\d", re.I)
 _CAPTION = re.compile(r"\b(?:figure|fig\.|table)\s*\d+\s*[:.]|(?:表|图)\s*\d+\s*[:：.]", re.I)
 _RATIO = re.compile(r"\d+(?:\.\d+)?\s*(?:times\b|fold\b|×|倍)", re.I)
-_JOURNAL_PAGES = re.compile(r"\b(?:19|20)\d{2}\s*[;,]\s*\d{1,4}(?:\(\d+\))?\s*:\s*\d+\s*[-–]\s*\d+")
 _REFERENCE_REQUEST = re.compile(
     r"\b(?:references?|bibliography|cited|cites?|citation|doi|authors?|journal|publication|related work)\b"
     r"|参考文献|引用|期刊|作者|题录|相关工作", re.I,
 )
 
 
+_VOLUME_PAGES = re.compile(r"\b\d{1,4}(?:\(\d+\))?\s*[,;:]\s*\d+\s*[-–]\s*\d+\s*\((?:19|20)\d{2}\)")
+_YEAR_WITH_PAGES = re.compile(r"\b(?:19|20)\d{2}\s*[,;:]\s*\d{1,4}(?:\(\d+\))?\s*[:,]\s*\d+\s*[-–]\s*\d+")
+
+
 def bibliography_fragment(quote: str) -> bool:
     """Two journal/year/page ranges in a short preview are not two measured results."""
-    return quote.count(":") >= 2 and len(_JOURNAL_PAGES.findall(quote)) >= 2
+    return len(_YEAR_WITH_PAGES.findall(quote)) >= 2 or len(_VOLUME_PAGES.findall(quote)) >= 2
 
 
 def _label_block(text: str) -> bool:
+    if len(re.findall(r"\b\d+\.\d+\b", text[:250])) >= 10:
+        return True
     return len(_NUMERIC.findall(text)) >= 8 and not re.search(
         r"\b(?:is|was|were|use[sd]?|employ\w*|report\w*|measured|result\w*|achieved?)\b|为|是|采用|使用|达到", text, re.I,
     )
@@ -90,6 +95,7 @@ def _counted_terms(value: str, terms: frozenset[str]) -> bool:
 def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
     """Score each part independently, within a single displayed sentence."""
     best = [Cue(0.0, frozenset(), 0, False, False) for _ in parts]
+    fields = [requested_fields(p) for p in parts]
     for sentence in SENTENCE_SPLIT.split(preview.replace(ELLIPSIS, "\n\n")):
         value = without_references(_REFERENCE, sentence, " ")
         tokens = concepts(_words(value))
@@ -134,11 +140,35 @@ def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
                     "resolution" in specific and len(specific) >= 2 and part.conditions <= conditions
                     and bool(_GRID.search(value))
                 )
+                if fields[i] and len(specific) >= 2 and not counted:
+                    quantified = (number and part.conditions <= conditions and not _CAPTION.search(sentence)
+                                  and len(_NUMERIC.findall(value)) <= 7 and field_value(fields[i], value))
                 topic = specific.difference(part.names, part.context)
                 technical_phrase = any(a in topic and b in topic and (a, b) in pairs
                                        for a, b in zip(part.direct, part.direct[1:]))
                 best[i] = Cue(score, specific, phrase_count, number, condition, quantified, sentence, technical_phrase)
     return best
+
+
+_BOUND = re.compile(r"(?:[<>≤≥]=?|\\[lg]eq?)\s*[-+−]?\d+(?:[.]\d+)?")
+
+
+def _paired_limits(part: QuestionPart, text: str) -> bool:
+    """A repeated requested label next to two distinct explicit bounds."""
+    if not re.search(r"\bwhich\b|哪些|哪种", part.text, re.I):
+        return False
+    phrases = set(zip(part.direct, part.direct[1:]))
+    found: dict[tuple[str, str], set[str]] = {}
+    start = 0
+    for match in _BOUND.finditer(text):
+        words = concepts(_words(text[max(start, match.start() - 40):match.start()]))
+        for pair in phrases.intersection(zip(words, words[1:])):
+            seen = found.setdefault(pair, set())
+            seen.add(match[0])
+            if len(seen) > 1:
+                return True
+        start = match.end()
+    return False
 
 
 def _fill_missing_values(
@@ -271,6 +301,7 @@ def prioritize_coverage(
     wanted = set().union(*(p.keywords for p in parts)) - _BROAD
     concepts_by_hit = {i: wanted.intersection(concepts(_words(item.quote))) for i, item in candidates.items()}
     compare = bool(re.search(r"\b(?:compare|contrast|vs)\b|对比|比较", prompt, re.I))
+    table_query = bool(re.search(r"\b(?:table|row|column|cell)s?\b|表格|行列", prompt, re.I))
     # A repeated paper with several relevant passages is a better context
     # for an elliptical follow-up than a lone match on a shared keyword.
     def support(i: int) -> list[float]:
@@ -284,6 +315,21 @@ def prioritize_coverage(
         ]
 
     scores = {i: support(i) for i in candidates}
+    # A table with condition labels next to explicit bounds can be more
+    # useful than a paragraph reporting results for those conditions.
+    bounds = {i: {j for j, part in enumerate(parts) if cue[j].pairs and _paired_limits(part, candidates[i].quote)}
+              for i, cue in cues.items()}
+    for i, indices in bounds.items():
+        for j in indices:
+            scores[i][j] += 4
+    answered: dict[int, int] = {}
+    if full_library:
+        for i, _ in result:
+            if i not in candidates:
+                continue
+            for j, p in enumerate(parts):
+                if p.names and set(p.names) <= concepts_by_hit[i] and direct_multiplier(p, candidates[i].quote):
+                    answered[j] = i
     for pos in range(len(result) - 1, 0, -1):
         index = result[pos][0]
         current = candidates.get(index)
@@ -302,18 +348,38 @@ def prioritize_coverage(
         # Bracketed reference ranges are not observed quantities.
         without_refs = without_references(_REFERENCE, current.quote, " ")
         data = bool(_NUMERIC.search(without_refs) or _MEASUREMENT.search(without_refs))
-        if current.specific and current.measured and not duplicate and not (compare and _label_block(current.quote)):
+        if any(direct_multiplier(p, current.quote) for p in parts):
+            continue
+        # If a named count is already explained by a literal multiplier,
+        # a second paper merely describing the topic need not take the
+        # place of a separate measurement or procedure.
+        background = {j for j, i in answered.items() if i in others and cues[index][j].score >= 5
+                      and not any(c.value for c in cues[index]) and not _MEASUREMENT.search(without_refs)}
+        for j in background:
+            keywords -= parts[j].keywords
+        labels = _label_block(current.quote) and "|" not in current.quote
+        limits = {i for i in candidates if candidates[i].source == current.source and i not in shown
+                  and any(cues[index][j].pairs and not any(j in bounds[k] for k in shown if k in bounds)
+                          for j in bounds[i])}
+        protected = current.specific and current.measured and not duplicate and not ((compare or not table_query) and labels)
+        if protected and not limits:
             continue
         # Named objects and the last item of a selected source are protected.
         options = {}
         for i, item in candidates.items():
             if i in shown or any(item.quote == candidates[j].quote for j in shown if j in candidates):
                 continue
-            if _label_block(item.quote):
+            if labels and current.specific and current.measured and not compare and item.source != current.source:
+                continue
+            if (protected or _label_block(item.quote)) and i not in limits:
                 continue
             extra = concepts_by_hit[i].difference(*(concepts_by_hit[j] for j in shown if j in candidates))
             if item.source != current.source:
                 if not full_library or item.source not in sources or counts[item.source] < counts[current.source]:
+                    continue
+                if background and not any(k not in background and (
+                    c.value or (c.technical_phrase and c.score >= 6)
+                ) for k, c in enumerate(cues[i])):
                     continue
                 if not keywords <= concepts_by_hit[i]:
                     continue
@@ -332,14 +398,14 @@ def prioritize_coverage(
                 # the actual method. Prefer distinct, coherent technical terms.
                 novel = max((len(c.terms) for c in cues[i] if c.terms & extra), default=0)
                 if not keywords and novel >= 2 and (not data or (not current.specific and not current.measured)
-                                                    or duplicate and novel >= 3 and _label_block(current.quote)):
+                                                    or labels and novel >= 3):
                     gain += 0.55 * novel
             if (len(counts) >= 2 and counts[item.source] > counts[current.source]
                     and max(scores[i]) >= 6 and (max(scores[i]) > max(scores[index]) * 1.5
                         or (not keywords and item.measured and not current.measured and _ASSIGNMENT.search(item.quote)))):
                 gain += 1
-            if item.source == current.source and not (extra or gain >= 1.5 and not (data and current.measured)
-                                                       or item.measured and not current.measured):
+            new_answer = gain >= 1.5 and (labels or i in limits or not (data and current.measured))
+            if item.source == current.source and not (extra or new_answer or item.measured and not current.measured):
                 continue
             if item.source != current.source and current.measured and not extra and current.pairs:
                 continue

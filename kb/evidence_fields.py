@@ -41,6 +41,18 @@ _MEASURE_WITH = re.compile(
     r"\b(?:quantif\w*|measur\w*|evaluat\w*)\s+[^.,;:!?]{1,48}?\s+(?:using|by|with|in terms of)\b"
     r"|(?:用|通过|采用).{1,32}(?:衡量|计算|测量|评估)", re.I,
 )
+_MULTIPLIER = re.compile(
+    r"\b(?:twice|double|half|triple|\d+\s+times)\s+(?:the\s+)?(?:number of\s+)?"
+    r"(?:measurements?|observations?|samples?|exposures?|readings?)\b|(?:测量|采样).{0,8}(?:加倍|翻倍|减半)", re.I,
+)
+_STEP_SERIES = re.compile(
+    r"\b\d+[,.\d]*\s*[kKmM]?\s*(?:,|and|&|/)\s*\d+[,.\d]*\s*[kKmM]?\s+(?:iterations?|steps?|epochs?)\b", re.I,
+)
+_OUTPUT = re.compile(r"\b(?:ends? with|final|output|followed by|last)\b|最后|输出", re.I)
+_OPERATION = re.compile(
+    r"\b(?:is|equals?|computed (?:as|by)|given by)\s+(?:simply |defined as )?(?:the )?(?:\w+[- ]?wise )?"
+    r"(?:sum|ratio|difference|product|division|quotient|mean|average|square root)\s+(?:of|between)\b", re.I,
+)
 SPLITS = frozenset({"training", "validation", "test"})
 
 
@@ -83,6 +95,29 @@ def parameter_support(fields: frozenset[str], region: str) -> int:
     return count
 
 
+_FIELD_VALUE = re.compile(
+    r"\s*(?:(?:of|was|is|at|to|set to|equal to|为|设为|[:：=])\s*){0,2}"
+    r"(?:[a-zA-Zα-ω][a-zA-Z_]{0,7}\s*=\s*)?[-+−]?\d", re.I,
+)
+_COUNT_BEFORE = re.compile(r"\d(?:[.,]\d+)?\s*[kKmM]?\s*$")
+
+
+def field_value(fields: frozenset[str], sentence: str) -> bool:
+    """Use explicit assignments when allocating a scarce numeric answer slot."""
+    for key in fields:
+        for match in _FIELDS[key].finditer(sentence):
+            if _FIELD_VALUE.match(sentence, match.end()):
+                return True
+            if key in {"epoch", "iteration", "warmup"} and _COUNT_BEFORE.search(sentence[:match.start()]):
+                return True
+    return False
+
+
+def direct_multiplier(part: QuestionPart, region: str) -> bool:
+    return ("measure" in part.keywords and "additional" in part.keywords
+            and bool(_MULTIPLIER.search(region)))
+
+
 def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int:
     """Give locality and distinguishing actions more weight than a repeated model name."""
     score = 0
@@ -107,6 +142,14 @@ def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int
         targets = common - {"measure", "quantify", "experiment", "image", "evaluation", "test"}
         if any(term in action[0].casefold().split() for term in targets):
             score += 5
+    if "iteration" in common and _STEP_SERIES.search(region):
+        score += 4
+    if common & {"logit", "softmax", "classification"} and _OUTPUT.search(region):
+        score += 6 if "softmax" in common or "logit" in common else 1
+    if len(common) >= 2 and (relation := _OPERATION.search(region)):
+        prefix = re.split(r"[.!?;。；]", region[:relation.start()])[-1]
+        if any(w in prefix.casefold().split() for w in common):
+            score += 5
     if "dataset" in common:
         score += 2 * min(2, len(dataset_names(region)))
     if "corpus" in common and "pretraining" in common:
@@ -116,19 +159,19 @@ def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int
     if "random" in common and _PERCENT.search(region):
         score += 3
     if "saturation" in common and ("kernel" in common or _CROSS.search(region)):
-        score += 4
+        score += 4 + 3 * bool(_CROSS.search(region))
     if "improvement" in part.keywords and len(common) >= 2 and _PERCENT.search(region):
         score += 3
     if len(common) >= 2 and common & {"peak", "maximum", "minimum", "improvement", "gain", "advantage"} and _UNIT.search(region):
         score += 3
     if "alternate" in common and len(common) >= 2:
-        score += 3
+        score += 3 + 2 * ("order" in part.keywords)
     if common & {"illumination", "light"} and len(_UNIT.findall(region)) >= 2:
         score += 4
     if "measurement" in part.keywords or "measure" in part.keywords:
         if ("measure" in common and _COUNT_CONTRAST.search(region)
                 and ({"positive", "negative", "require"} & common or "additional" in part.keywords)):
-            score += 3
+            score += 3 + 6 * bool(_MULTIPLIER.search(region))
     if "optimized" in common and _NEAR_VALUE.search(region):
         score += 2
     if "warmup" in common and "decay" in common:

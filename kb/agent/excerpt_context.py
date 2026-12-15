@@ -143,6 +143,11 @@ def adjacent_support(
     """Restore the operation, antecedent, or contrasting condition a lead depends on."""
     if dataset_names(left) != dataset_names(right):
         return False
+    if not adding_left and re.match(
+        r"^this (?:cost|overhead|redundancy|restriction|requirement|limitation) (?:can|may|could) be "
+        r"(?:avoided|reduced|removed|relaxed|eliminated)\b|^(?:该|这种)(?:开销|冗余|限制|要求)(?:可|能)", right, re.I,
+    ):
+        return True
     meaningful = shared - _GENERIC
     if not adding_left and meaningful and _FOLLOW.search(right):
         return True

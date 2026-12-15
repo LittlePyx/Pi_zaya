@@ -35,7 +35,7 @@ from .tools import (
 from .types import AgentExecutionStep, AgentTrace, AgentVerification, EvidenceStatus, QuestionType
 from .claim_review import verify_answer_citations as verify_completed_answer
 from .companion_passages import companion_passages
-from .local_passage import prepare_local_passages
+from .local_passage import bilingual_overlap, prepare_local_passages
 
 
 _RESEARCH_OBJECT_RE = re.compile(
@@ -264,6 +264,7 @@ def _hit_confidence_row(
     hit: dict[str, Any],
     *,
     scoped_source_requested: bool = False,
+    local_overlap: int = 0,
 ) -> dict[str, Any]:
     meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
     hit_terms = _confidence_terms(_hit_confidence_blob(hit))
@@ -277,6 +278,7 @@ def _hit_confidence_row(
         or score >= 8.0
         or meta_signal
         or scope_signal
+        or (local_overlap >= 3 and score > 0.0)
     )
     return {
         "source_name": str(meta.get("source_name") or meta.get("title") or "").strip(),
@@ -287,6 +289,7 @@ def _hit_confidence_row(
         "query_overlap_terms": overlap[:8],
         "metadata_signal": meta_signal,
         "scope_signal": scope_signal,
+        "local_concept_count": local_overlap,
         "useful": useful,
     }
 
@@ -297,6 +300,7 @@ def _assess_retrieval_confidence(
     *,
     scope_context: dict[str, Any] | None = None,
     query_variants: list[str] | None = None,
+    local_passages: bool = False,
 ) -> dict[str, Any]:
     candidate_hits = [hit for hit in list(hits or []) if isinstance(hit, dict)]
     query_terms = set(_confidence_terms(query))
@@ -324,6 +328,7 @@ def _assess_retrieval_confidence(
             query_terms,
             hit,
             scoped_source_requested=scoped_source_requested,
+            local_overlap=bilingual_overlap(query, hit) if local_passages else 0,
         )
         for hit in candidate_hits
     ]
@@ -393,6 +398,7 @@ def _prepare_scoped_evidence(
         scoped_hits,
         scope_context=scope_context,
         query_variants=[v for v in retrieval_variants if v] + aliases,
+        local_passages=not (aliases or exact_lookup or getattr(settings, "text_api_key", None)),
     )
     if aliases:
         # Aliases affect local confidence but their spelling must not be

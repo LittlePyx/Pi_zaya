@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from kb.evidence_coverage import bibliography_fragment
 from kb.evidence_fields import detail_bonus, parameter_support, requested_fields, without_references
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
@@ -43,7 +44,8 @@ class Objective:
     def from_part(cls, part: QuestionPart) -> Objective:
         terms = part.keywords - _GENERIC
         return cls(part, terms, frozenset(zip(part.direct, part.direct[1:])),
-                   tuple(rx for kinds, rx in _MEASURE_TYPES if kinds & terms), terms & _SETTING,
+                   tuple(rx for kinds, rx in _MEASURE_TYPES if kinds & terms
+                         and ("modulation" not in terms or part.asks_for_value)), terms & _SETTING,
                    requested_fields(part))
 
 
@@ -116,7 +118,19 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
         value += 0.75
     if number and goal.fields and goal.details & common:
         value += 1.5 * parameter_support(goal.fields, region)
-    return value + detail_bonus(part, common, region)
+    value += detail_bonus(part, common, region)
+    # A flattened matrix of numbers can appear to assign several different
+    # values to one quantity. Prefer equally relevant prose if available.
+    if number and goal.measures and len(_VALUE.findall(region)) >= 12 and not re.search(r"\btable\b|表", part.text, re.I):
+        value *= 0.75
+    # Distinguish narrative citations from parenthesized attribution of
+    # the method the authors actually used.
+    if ("et al" in region and re.search(r"\b[A-Z][\w-]+ et al\.?\s+[a-z]", region)
+            and not _ACTION.search(region) and not re.search(
+                r"\b(?:et al|review|cited|previous|earlier|other|prior work)\b|相关工作|前人|先前", part.text, re.I,
+            )):
+        value *= 0.75
+    return value
 
 
 def regional_scores(
@@ -125,6 +139,8 @@ def regional_scores(
     objectives = [Objective.from_part(p) for p in parts]
     wanted = set().union(*(g.terms for g in objectives))
     scores = []
+    identifiers = [set(EXPLICIT_IDENTIFIER.findall(p.text)) for p in parts]
+    allow_refs = any(re.search(r"\b(?:references?|bibliography|cit(?:es?|ed|ations?))\b|参考文献|引用", p.text, re.I) for p in parts)
     tied = {i for i, hints in enumerate(weights) if hints and len(parts[i].names) == 1
             and list(hints.values()).count(max(hints.values())) > 1}
     for hit in rows:
@@ -134,6 +150,9 @@ def regional_scores(
             scores.append(best)
             continue
         body = str(hit.get("text") or "")
+        if not allow_refs and bibliography_fragment(body[:6000]):
+            scores.append(best)
+            continue
         for plain, tokens in features(body[:6000]):
             matches = wanted.intersection(tokens)
             if not matches:
@@ -153,7 +172,15 @@ def regional_scores(
                     number = bool(_DIGIT.search(plain) and _VALUE.search(plain))
                 value = _score_region(goal, plain, common, pairs, phases or frozenset(), bool(number))
                 best[i] = max(best[i], value)
+        observed = set(EXPLICIT_IDENTIFIER.findall(body[:6000])) if any(identifiers) else set()
         for i, hints in enumerate(weights):
+            # An already strong local match can refer to an identifier
+            # introduced by the section heading instead of repeating it.
+            if best[i] >= 7 and parts[i].numeric and identifiers[i] & observed:
+                best[i] *= 1.45
+            if (best[i] >= 6 and len(parts[i].names) == 1 and not identifiers[i]
+                    and not parts[i].numeric and parts[i].names[0] in body[:6000].casefold().split()):
+                best[i] *= 1.2
             if i not in tied:
                 best[i] *= 1 + 0.11 * min(6, hints.get(source, 0))
         scores.append(best)
@@ -219,6 +246,20 @@ def reorder(
         ranked[at], ranked[other] = winner, target
         if at >= 3 and not observed.get(ranked[2]):
             ranked.insert(2, ranked.pop(at))
+    # Preserve a passage that answers several parts when adding another
+    # measurement from the same paper. Otherwise the source diversity pass
+    # can make room for a second, unrelated paper ahead of both answers.
+    if not slots and len(winners) >= 3 and len({keys[i] for i in ranked[:limit]}) > 1:
+        leads = [i for _, i, _ in winners if i in ranked[:limit]]
+        for i in leads:
+            if leads.count(i) < 2 or i == ranked[0]:
+                continue
+            others = [k for k in leads if keys[k] == keys[i] and k != i and k != ranked[0]]
+            if others:
+                for k in (i, others[0]):
+                    ranked.remove(k)
+                ranked[1:1] = [i, others[0]]
+                break
     return ranked
 
 

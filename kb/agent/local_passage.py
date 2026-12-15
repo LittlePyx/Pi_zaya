@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import re
 
+from kb.evidence_questions import _words, concepts, local_concepts, question_parts
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.excerpt_boundaries import (
-    ELLIPSIS, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT, displayed_excerpt, measurement_window, numbered_labels, single_page,
+    ELLIPSIS, EXPLICIT_IDENTIFIER, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, measurement_window, numbered_labels, single_page,
     statement_sources, statement_window,
 )
 from kb.multi_evidence_retrieval import excerpt_relevance
@@ -54,6 +55,32 @@ def local_evidence_quote(hit: dict) -> str:
     meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
     return str(excerpt or hit.get("text") or "")[:900]
+
+
+def bilingual_overlap(query: str, hit: dict) -> int:
+    """Count independently matched local concepts in one literal sentence.
+
+    A short, all-Chinese part may have no Latin tokens in the BM25 query.
+    Don't use a different sentence, a hidden span, or a private alias.
+    """
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    raw = str(meta.get("local_evidence_excerpt") or "")
+    if (not re.search(r"[\u4e00-\u9fff]", query) or meta.get("local_phrase_match")
+            or meta.get("citation_plan_evidence_quote") or not single_page(meta) or not raw
+            or raw not in str(hit.get("text") or "") or meta.get("evidence_ready") is False):
+        return 0
+    if not meta.get("local_excerpt_joined") and len(raw) > MAX_PREVIEW:
+        return 0
+    shown = displayed_excerpt(raw, meta) if meta.get("local_excerpt_joined") else raw
+    if not shown:
+        return 0
+    groups = [local_concepts(p) for p in question_parts(query) if not any(w.isascii() for w in p.direct)]
+    best = 0
+    for s in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
+        words = set(concepts(_words(s)))
+        for group in groups:
+            best = max(best, sum(bool(words & terms) for terms in group))
+    return best
 
 
 def passage_body(text: str) -> str:

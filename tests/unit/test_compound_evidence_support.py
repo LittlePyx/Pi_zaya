@@ -10,13 +10,15 @@ from api.local_evidence_render import build_local_evidence_system_a_plan, render
 from kb.agent import runner
 from kb.agent.companion_passages import companion_passages, visible_companions
 from kb.agent.excerpt_context import prose_ranges
-from kb.agent.local_passage import prepare_local_passages
+from kb.agent.local_passage import bilingual_overlap, prepare_local_passages
 from kb.agent.tools import _fallback_grounded_answer
-from kb.evidence_fields import period_phases, without_references
+from kb.evidence_coverage import _paired_limits, bibliography_fragment, excerpt_cues
+from kb.evidence_fields import detail_bonus, period_phases, without_references
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
 from kb.evidence_precision import cited_passage
-from kb.evidence_questions import question_parts
+from kb.evidence_priorities import reorder
+from kb.evidence_questions import _MEASURE_TYPES, question_parts
 
 _PERIOD_Q = "光谱实验的训练集覆盖哪些年份？验证集与测试集的时间划分是什么？"
 _PERIODS = (
@@ -161,3 +163,70 @@ def test_single_paper_method_slots_keep_original_lead_and_cover_both_requests():
     assert rank(question="Which dataset is used? Which metrics are cited by other papers?") == order
     rows[-1]["meta"]["evidence_ready"] = False
     assert rank() == order
+
+
+def test_bilingual_evidence_requires_independent_cues_in_one_visible_sentence():
+    query = "互补图案的投影是否稳定？延迟如何计算？"
+    match = "The complementary patterns were projected in order."
+    h = _hit(1, match, local_evidence_excerpt=match)
+    h["score"] = 0.02
+    assert bilingual_overlap(query, h) == 3
+    assert runner._assess_retrieval_confidence(query, [h], local_passages=True)["usable_hits"] == [h]
+    assert not runner._assess_retrieval_confidence(query, [h])["usable_hits"]
+    assert not runner._assess_retrieval_confidence(query, [dict(h, score=0)], local_passages=True)["usable_hits"]
+    for extra in ({"page_end": 4}, {"local_phrase_match": True}, {"evidence_ready": False},
+                  {"citation_plan_evidence_quote": match}, {"local_evidence_excerpt": "projection"}):
+        assert not bilingual_overlap(query, dict(h, meta={**h["meta"], **extra}))
+    assert not bilingual_overlap(query, dict(h, meta="invalid"))
+    split = "The patterns were complementary. A beam was projected."
+    assert bilingual_overlap(query, _hit(1, split, local_evidence_excerpt=split)) == 2
+    joined = "We used LEDs. " + match + " We took measurements."
+    gap = [len("We used LEDs."), joined.index("We took")]
+    assert not bilingual_overlap(query, _hit(
+        1, joined, local_evidence_excerpt=joined, local_excerpt_joined=True, local_excerpt_gaps=[gap],
+    ))
+    aliases = "The digital micromirror device (DMD) was attached to the arm."
+    assert bilingual_overlap("微镜阵列有多少？如何校准？", _hit(1, aliases, local_evidence_excerpt=aliases)) == 1
+
+
+def test_measurement_requires_the_requested_setting_and_quantity():
+    parts = question_parts("Orion 训练时的 batch size 是多少？动量如何设置？")
+    wrong = "Orion was trained for 180 epochs."
+    assert not excerpt_cues(parts, wrong)[0].value
+    assert not excerpt_cues(parts, "Orion varied the batch size and trained for 180 epochs.")[0].value
+    units = question_parts("How many devices use batch parallelism? What is the latency?")
+    assert excerpt_cues(units, "We use batch parallelism across 14 devices.")[0].value
+    assert excerpt_cues(parts, "Orion was trained with a batch size of 64.")[0].value
+    length = next(rx for words, rx in _MEASURE_TYPES if "length" in words)
+    assert length.search("The distance was 7.3 km.")
+    for inverse in ("7 m−1", "7 cm^{-1}", "7 m⁻²"):
+        assert not length.search(inverse)
+
+
+def test_repeated_labels_need_two_different_bounds_in_the_same_excerpt():
+    p = question_parts("Which density thresholds apply? Which data were included?")[0]
+    assert _paired_limits(p, "Low density threshold ≤0.18 High density threshold ≤0.81")
+    assert not _paired_limits(p, "Low density threshold ≤0.18 High energy threshold ≤0.81")
+    assert not _paired_limits(p, "Low density threshold ≤0.18 High density threshold ≤0.18")
+
+
+def test_operations_and_bibliographic_numbers_are_not_transferred_to_other_subjects():
+    p = question_parts("How is the filter output computed? What is the size?")[0]
+    words = frozenset({"filter", "output"})
+    assert detail_bonus(p, words, "The filter output is the sum of x and y.") > detail_bonus(
+        p, words, "We plot the filter output. The cost is the sum of x and y."
+    )
+    assert bibliography_fragment("A. Author. Lett. 3, 17–24 (2018). B. Author. J. Test 12(2), 12–18 (2022).")
+    assert not bibliography_fragment("The frequency was 14–22 Hz in 2018 and 12–18 Hz in 2022.")
+
+
+def test_multiple_answers_can_move_together_without_crossing_a_selected_source_quota():
+    sources = ["a", "b", "b", "c", "c", "d"]
+    rows = [_hit(i, "A procedure was tested.", path=s) for i, s in enumerate(sources)]
+    parts = question_parts("What is the duration? What is the delay? How was the device calibrated?")
+    scores = [[2, 2, 2] for _ in rows]
+    scores[3], scores[4] = [13, 11, 1], [2, 3, 9]
+    order = list(range(6))
+    assert reorder(parts, rows, scores, order, 6, {}) == [0, 3, 4, 1, 2, 5]
+    assert reorder(parts, rows, scores, order, 6, {"c": (1, 2)}) == order
+    assert reorder(parts, rows, scores, order, 6, {"b": (1, 2)}) == order

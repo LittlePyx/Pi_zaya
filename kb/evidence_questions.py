@@ -46,7 +46,7 @@ DIMENSIONS = frozenset({"frequency", "duration", "latency", "distance", "wavelen
                         "percentage", "fraction", "percent", "频率", "温度", "距离", "时延", "波长"})
 _MEASURE_TYPES = (
     ({"frequency", "频率", "频段"}, re.compile(r"\d\s*[mMkKGT]?Hz\b", re.I)),
-    ({"length", "distance", "wavelength", "距离", "长度", "波长"}, re.compile(r"\d\s*(?:[a-zA-Zμµ]?m|[kMG]?pc|ly|AU)\b")),
+    ({"length", "distance", "wavelength", "距离", "长度", "波长"}, re.compile(r"\d\s*(?:[a-zA-Zμµ]?m|[kMG]?pc|ly|AU)\b(?!\s*(?:\^?\{?[−+-]\d|⁻))")),
     ({"duration", "elapsed", "latency", "delay", "用时", "时延"}, re.compile(r"\d\s*(?:[fpnμµum]?s|seconds?|minutes?|hours?)\b")),
     ({"accuracy", "error", "fraction", "percent", "percentage"}, re.compile(r"\d\s*%")),
     ({"repetition", "modulation"}, re.compile(r"\d\s*[mMkKGT]?Hz\b", re.I)),
@@ -116,7 +116,7 @@ _NAME_STOP = _GENERIC | _STOP
 _SETTING = re.compile(
     r"\b(?:steps?|epochs?|batch|size|weights?|ratio|count|delay|error|width|scale|values?|default|decay|"
     r"momentum|warm[ -]?up|lr|limit|speed|resolution|dimension|heads?|channels?|gain|threshold|pairs?|how large)\b"
-    r"|取值|多远|设置|初始|频率|批量|衰减|几个|多少|阈值|比例|多大|步数|速率", re.I,
+    r"|取值|多远|设置|初始|频率|批量|衰减|几个|多少|阈值|比例|多大|步数|速率|迭代步|迭代次数", re.I,
 )
 # Additional local cues do not alter the literal query, prompt, or private glossary.
 _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
@@ -138,6 +138,7 @@ _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
     (r"准确率", "accuracy"), (r"改进|提升", "improvement"),
     (r"第一|首次", "first"), (r"相邻", "adjacent neighboring"),
     (r"输入", "input"), (r"输出", "output"), (r"上下文", "context"),
+    (r"(?i:\bclass (?:scores?|probabilities|predictions?)\b)|类别(?:得分|概率|分数)", "classifier softmax logit"),
     (r"\b(?:removed|removal|remove)\b|去除|移除", "mitigation mitigate subtracted"),
     (r"一阶矩|二阶矩", "moment"), (r"正负|有符号|\bsigned\b", "negative positive"),
     (r"(\b(?:extra|additional)\s+measurements?\b|额外测量)", "additional require more"),
@@ -212,6 +213,23 @@ class QuestionPart:
     @property
     def asks_for_value(self) -> bool:
         return self.numeric or not DIMENSIONS.isdisjoint(self.keywords)
+
+
+def local_concepts(part: QuestionPart) -> list[set[str]]:
+    """Count an English expansion such as 'learning rate' only once."""
+    generic = {"test", "time", "date", "data", "evaluation", "experiment", "model", "size", "train", "source"}
+    groups: list[set[str]] = []
+    covered = set()
+    for pattern, value in (*_ROLES, *_CUES):
+        if value == "quantity" or not (match := pattern.search(part.text)):
+            continue
+        letters = set(range(*match.span()))
+        terms = set(concepts(value.split())) - generic
+        if not terms or covered.intersection(letters) or any(terms & g for g in groups):
+            continue
+        covered.update(letters)
+        groups.append(terms)
+    return groups
 
 
 def question_parts(query: str) -> list[QuestionPart]:

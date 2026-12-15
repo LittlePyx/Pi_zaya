@@ -206,6 +206,8 @@ class ExcerptFocus:
                 value += 0.6 * sum(words.count(w) > 1 for w in overlap)
             if any(pattern.search(plain) for pattern in measures):
                 value += 3
+                if len(direct) >= 2 and part.numeric and phrases & pairs:
+                    value += 1
                 if len(direct) >= 3 and part.names and any("-" in name and name in plain.casefold() for name in part.names):
                     value += 4
             elif numbers and quantity:

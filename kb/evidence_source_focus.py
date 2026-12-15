@@ -83,6 +83,9 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
                 weight += 8
             first = concepts(list(head.tokens[:28]))
             weight += 2 * min(2, len(phrase.intersection(zip(first, first[1:]))))
+            genre = part.keywords & {"review", "tutorial", "survey", "handbook", "manual", "guideline"}
+            if genre and phrase.intersection(zip(first, first[1:])):
+                weight = weight + 5 if genre & head.title else min(1, weight)
             weights[path] = weight
         out.append(weights)
     # A leading clause such as "in the ... paper, ..." supplies a soft
@@ -186,6 +189,8 @@ class PaperPostings:
                         continue
                     value = sum(max(0.0, idf[t]) * min(2, freq[t]) for t in terms if t in freq)
                     if value > 0:
+                        if {"class", "score"} <= part.keywords and any(t in freq for t in ("logit", "logits", "softmax")):
+                            value *= 2
                         positives.append((-value, i))
                 for _, i in sorted(positives)[:width]:
                     batch.append(i)
