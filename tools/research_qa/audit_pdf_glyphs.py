@@ -1,6 +1,7 @@
 """Check actual rendered boxes against the fixed fixture's PDF text layer."""
 from __future__ import annotations
 
+import re
 import unicodedata
 from pathlib import Path
 
@@ -17,11 +18,51 @@ def _letters(value: str) -> str:
     return "".join(ch for ch in unicodedata.normalize("NFKC", value).casefold() if ch.isalnum())
 
 
+_SCRIPT = re.compile(
+    r"\$(?:([0-9]{1,6})\^\{([+-]?[0-9]{1,3}|[A-Za-z])\}|([A-Za-z])_\{([A-Za-z0-9]+(?:,[A-Za-z0-9]+)?)\})\$"
+)
+
+
+def _verify_scripts(quote: str, start: int, glyphs: list, boxes: list) -> dict:
+    """Check the printed signs, commas, case and script baselines independently of the locator."""
+    offsets = [i for i, (c, *_) in enumerate(glyphs) for _ in _letters(c)]
+    superscripts = subscripts = checked = 0
+    displacements = []
+    for token in _SCRIPT.finditer(quote):
+        raised = token[1] is not None
+        base, script = (token[1], token[2]) if raised else (token[3], token[4])
+        first = start + len(_letters(quote[:token.start()]))
+        last = first + len(_letters(base + script)) - 1
+        selected = glyphs[offsets[first]:offsets[last] + 1]
+        if "".join(g[0] for g in selected).replace("−", "-") != base + script:
+            raise IncompleteSelection("Printed notation differs in case, sign, punctuation or spacing")
+        _, _, y, size = selected[0]
+        for i, (_, (cx, cy), baseline, font_size) in enumerate(selected):
+            if not any(x <= cx <= x + w and top <= cy <= top + h for x, top, w, h in boxes):
+                raise IncompleteSelection("A printed sign or script falls outside the rendered boxes")
+            if i < len(base):
+                if abs(y - baseline) > .1 * size:
+                    raise IncompleteSelection("The base itself is split across baselines")
+                continue
+            delta = (y - baseline) * (1 if raised else -1)
+            if not (0 < font_size < .9 * size and .1 * size <= delta <= .8 * size):
+                raise IncompleteSelection("The source does not support this script direction and size")
+            displacements.append(delta)
+            checked += 1
+        superscripts += int(raised)
+        subscripts += int(not raised)
+    if not displacements:
+        return {}
+    return dict(superscripts=superscripts, subscripts=subscripts, script_glyphs=checked,
+                min_shift_mpt=round(1000 * min(displacements)), max_shift_mpt=round(1000 * max(displacements)))
+
+
 def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) -> dict[str, int]:
     """Independent of passage selection. Count omissions and spillover on unique test quotes."""
     import fitz
 
     letters, centers = [], []
+    glyphs = [] if _SCRIPT.search(quote) else None
     with fitz.open(pdf) as document:
         page = document[number - 1]
         width, height = page.rect.width, page.rect.height
@@ -32,12 +73,15 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
                 for span in line["spans"]:
                     for char in span["chars"]:
                         value = _letters(char["c"])
-                        if not value:
+                        if not value and glyphs is None:
                             continue
                         x0, y0, x1, y1 = char["bbox"]
                         pt = fitz.Point((x0 + x1) / 2, (y0 + y1) / 2) * rotation
+                        center = (pt.x / width, pt.y / height)
+                        if glyphs is not None:
+                            glyphs.append((char["c"], center, char["origin"][1], span["size"]))
                         letters.append(value)
-                        centers.extend([(pt.x / width, pt.y / height)] * len(value))
+                        centers.extend([center] * len(value))
 
     text, target = "".join(letters), _letters(quote)
     start = text.find(target)
@@ -52,7 +96,8 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
     missing, extra = len(expected - marked), len(marked - expected)
     if missing or extra:
         raise IncompleteSelection(f"PDF selection missed {missing} and included {extra} other character centers")
-    return {"alphanumeric": len(target), "digits": sum(c.isdigit() for c in target)}
+    scripts = _verify_scripts(quote, start, glyphs, boxes) if glyphs is not None else {}
+    return {"alphanumeric": len(target), "digits": sum(c.isdigit() for c in target), **scripts}
 
 
 def glyph_verdict(pdf: Path, number: int, quote: str, kind: str, boxes: list[list[float]]) -> dict:

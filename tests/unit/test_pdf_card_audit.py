@@ -65,3 +65,24 @@ def test_card_audit_uses_saved_reader_quote_and_candidate(saved, field):
     with pytest.raises(ValueError):
         saved.run()
     saved.centers.assert_not_called()
+
+
+def test_independent_script_check_includes_signs_commas_and_case():
+    # The letter/digit stream alone is the same in every negative example.
+    source = "Bmin,i=10−3"
+    glyphs = [(c, ((i+.5)/12, .5), 32 if 1 <= i <= 5 else 26 if i >= 9 else 30,
+               7 if 1 <= i <= 5 or i >= 9 else 10) for i, c in enumerate(source)]
+    boxes = [[0, 0, 1, 1]]
+    text = "$B_{min,i}$ = $10^{-3}$"
+    report = audit._verify_scripts(text, 0, glyphs, boxes)
+    assert report == {"superscripts": 1, "subscripts": 1, "script_glyphs": 7, "min_shift_mpt": 2000, "max_shift_mpt": 4000}
+    for bad in [text.replace("-", "+"), text.replace("B", "b"), text.replace(",", "")]:
+        with pytest.raises(audit.IncompleteSelection):
+            audit._verify_scripts(bad, 0, glyphs, boxes)
+    for i in (4, 9):
+        with pytest.raises(audit.IncompleteSelection, match="outside"):
+            audit._verify_scripts(text, 0, glyphs, [[0, 0, i/12, 1], [(i+1)/12, 0, (11-i)/12, 1]])
+        broken = glyphs.copy()
+        broken[i] = (*glyphs[i][:2], 30, 10)
+        with pytest.raises(audit.IncompleteSelection, match="direction"):
+            audit._verify_scripts(text, 0, broken, boxes)
