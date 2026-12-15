@@ -103,3 +103,55 @@ def test_no_hits_shows_only_gaps_for_the_correct_owner():
     user["id"] = 3
     rec = enrich_messages_with_reference_render([user, record], {}, conv_id="demo")[-1]
     assert "local_evidence_review" not in rec["meta"]
+
+
+_NAMED = "For DynaCam, what is the detector latency? What is the sample frequency?"
+
+
+def _conflicting_sources():
+    return [dict(text=text, meta=dict(
+        source_path=f"{name}.md", heading_path=heading, chunk_id=name, page_start=2, page_end=2,
+        local_evidence_excerpt=text, local_excerpt_joined=True,
+    )) for name, heading, text in [
+        ("first", "Other system / Sensors", "The detector latency was 2 ms. The sample frequency was 300 Hz."),
+        ("second", "D YNA C AM : Optical setup / Calibration",
+         "The detector latency was 4 ms. The sample frequency was 170 Hz."),
+    ]]
+
+
+def test_named_title_changes_only_display_order_and_never_upgrades_subject_support():
+    hits = _conflicting_sources()
+    previous = deepcopy(hits)
+    notes = {"research_run": {"query_scope": "library"}}
+    answer = _fallback_grounded_answer(_NAMED, hits, agent_notes=notes)
+    assert answer.index("170 Hz [2]") < answer.index("300 Hz [1]")
+    assert hits == previous
+    regular = _fallback_grounded_answer(_NAMED, hits, agent_notes={"research_run": {"query_scope": "basket"}})
+    assert regular.index("300 Hz [1]") < regular.index("170 Hz [2]")
+    visible = [VisibleExcerpt(str(i), h["text"], i) for i, h in enumerate(hits, 1)]
+    review = review_visible_excerpts(_NAMED, visible, hits=hits)
+    assert len(review) == 2
+    assert all(r["status"] == "partial" and r["reason"] == "subject" for r in review)
+    assert all(r["anchors"] == ["2", "1"] for r in review)
+
+
+@pytest.mark.parametrize("case", ["tie", "other", "hidden", "compare", "no_value", "glossary", "qualified"])
+def test_title_cannot_promote_an_ambiguous_or_incomplete_measurement(case):
+    hits = _conflicting_sources()
+    question = _NAMED
+    if case == "tie":
+        hits[0]["meta"]["heading_path"] = "DynaCam / Method"
+    elif case == "other":
+        hits[1]["meta"]["heading_path"] = "DynaCam-Pro / DynaCam"
+    elif case == "hidden":
+        hits[1]["meta"]["local_evidence_excerpt"] = "The detector latency was 4 ms."
+    elif case == "compare":
+        question = "Compare DynaCam detector latency. What is the sample frequency?"
+    elif case == "no_value":
+        hits[1]["text"] = hits[1]["meta"]["local_evidence_excerpt"] = "The detector latency was 4 ms. The sample frequency varied."
+    elif case == "glossary":
+        hits[0]["meta"]["local_phrase_match"] = True
+    else:
+        hits[1]["text"] = hits[1]["meta"]["local_evidence_excerpt"] = "The detector latency was not 4 ms. The sample frequency was 170 Hz."
+    answer = _fallback_grounded_answer(question, hits, agent_notes={"research_run": {"query_scope": "library"}})
+    assert answer.index("[1]") < answer.index("[2]")

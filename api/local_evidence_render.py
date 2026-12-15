@@ -204,7 +204,7 @@ def render_local_excerpts(
                 number = numbers.setdefault(source_path_key(paths[n - 1]), len(numbers) + 1)
                 anchor = f"kb-cite-local-{message_id}-{position}-{n}"
                 cards.append(_direct_card(expected[n - 1], hits[n - 1], n, number, anchor, locale))
-                visible.append(VisibleExcerpt(anchor, _extract_readable_evidence_sentence(hits[n - 1])))
+                visible.append(VisibleExcerpt(anchor, _extract_readable_evidence_sentence(hits[n - 1]), n))
                 bound[anchor] = hits[n - 1]
                 line = f"{line[:marker.start()]} [{number}](#{anchor})."
             else:
@@ -222,7 +222,7 @@ def render_local_excerpts(
     verified = [v for v in visible if v.anchor in anchors and f"](#{v.anchor})" in packet["rendered_body"]]
     if ready and verified:
         prompt = _review_prompt(refs, owner, previous)
-        if review := review_visible_excerpts(prompt, verified):
+        if review := review_visible_excerpts(prompt, verified, hits=hits):
             meta["local_evidence_review"] = review
         if prompt and (tables := _table_links(prompt, verified, bound)):
             meta["local_evidence_tables"] = tables

@@ -27,6 +27,7 @@ from kb.retriever import BM25Retriever
 from kb.source_filters import is_temporary_source_path
 from kb.retriever_cache import get_cached_corpus_chunks, get_cached_retriever
 from kb.store import load_all_chunks as _store_load_all_chunks
+from kb.visible_evidence_review import named_measurements
 
 load_all_chunks = _store_load_all_chunks
 from kb.web_sources import verify_web_citations
@@ -898,6 +899,10 @@ def _fallback_grounded_answer(
         selected_hits = complementary_excerpts(query, hits, selected_hits, full_library=full_library)
         selected_hits = visible_companions(query, hits, selected_hits)
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)
+        if full_library and len({_source_path(h) for _, h in selected_hits}) > 1:
+            previews = {i: _extract_readable_evidence_sentence(h) for i, h in selected_hits}
+            if preferred := named_measurements(query, hits, previews):
+                selected_hits.sort(key=lambda pair: pair[0] not in preferred)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
     for index, hit in selected_hits:
         bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)
