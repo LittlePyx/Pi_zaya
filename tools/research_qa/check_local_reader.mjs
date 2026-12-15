@@ -119,6 +119,14 @@ try {
             || getComputedStyle(image).visibility !== 'visible') return false
           node.replaceWith('$' + tex + '$')
         }
+        if (!source.length && !row && text.startsWith('**')) {
+          const label = copy.firstChild
+          if (label?.nodeName === 'STRONG' && /^(Table|Figure) S?\d{1,3}[a-z]?[.:]$/.test(label.textContent)) {
+            // Restore the two original emphasis delimiters, keeping the printed
+            // kind, number, punctuation and every word of the caption.
+            label.replaceWith('**' + label.textContent + '**')
+          }
+        }
         source.push(copy.textContent)
       }
       if (!items.length) return false

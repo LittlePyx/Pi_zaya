@@ -238,9 +238,13 @@ export function findPagePassage(root: HTMLElement, page: number | undefined, quo
   if (!marker || markers.some((m, i) => i !== index && Number(m.dataset.kbPageMarker) === page)) return null
   const next = markers[index + 1]
   const fallback = { target: marker, matched: false, ranges: [] }
-  const needle = normalize(quote)
-  if (needle.length < 8 || needle.length > 900) return fallback
+  const raw = normalize(quote)
+  if (raw.length < 8 || raw.length > 900) return fallback
   if (isTableRowQuote(quote)) return findTablePassage(root, quote, marker, next) || fallback
+  // Only the label's emphasis is formatting. Verify it against the actual
+  // strong element below before treating the rest as an exact source quote.
+  const caption = raw.match(/^\*\*((?:Table|Figure) S?\d{1,3}[a-z]?[.:])\*\*(?= \S)/)
+  const needle = caption ? caption[1] + raw.slice(caption[0].length) : raw
 
   const runs: Line[][] = []
   for (const block of root.querySelectorAll<HTMLElement>('p,li,td,th,figcaption,' + headings)) {
@@ -270,7 +274,14 @@ export function findPagePassage(root: HTMLElement, page: number | undefined, quo
     const prefixes = new Map<Range, string>()
     const ranges = rangesFor(run, start, end, needle, prefixes)
     if (!ranges.length) return fallback
-    const target = run.find(line => line.start + line.text.length > start)!.block
+    const first = run.find(line => line.start + line.text.length > start)!
+    const target = first.block
+    if (caption) {
+      const label = target.firstElementChild
+      if (start !== first.start || !target.matches('p,figcaption') || !(label instanceof HTMLElement) || label.tagName !== 'STRONG'
+        || label.textContent !== caption[1] || label.childElementCount || !ranges[0].intersectsNode(label)
+        || label.matches('[role],[tabindex],[contenteditable]') || !readable(label)) return fallback
+    }
     found = { target, ranges, matched: true, prefixes }
   }
   return found || fallback

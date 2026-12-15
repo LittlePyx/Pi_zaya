@@ -332,3 +332,55 @@ test('a contiguous header and first row reopen together without borrowing column
   expect(result.exact).toBe(true)
   expect(result.invalid).toEqual(Array(10).fill(false))
 })
+
+
+test('a bold printed caption requires the whole label and literal caption on its physical page', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const result = await page.evaluate(async () => {
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const root = document.createElement('article')
+    document.body.append(root)
+    const text = 'Network architecture under the revised conditions.'
+    const marker = '<span data-kb-page-marker="1"></span>'
+    const next = '<span data-kb-page-marker="2"></span>'
+    const paragraph = '<p><strong>Figure 4.</strong> ' + text + ' Additional observations.</p>'
+    const original = marker + paragraph + next + paragraph
+    const quote = '**Figure 4.** ' + text
+    const match = (value = quote) => findPagePassage(root, 1, value)!
+    root.innerHTML = original
+    const hit = match()
+    if (hit.matched) markPagePassage(hit)
+    const mark = root.querySelector('mark')
+    const label = mark?.querySelector('strong')?.textContent
+    const visible = mark?.textContent
+    clearReaderInlineHits(root)
+    const restored = root.innerHTML === original
+    const failures = [
+      match(quote.replace('4.', '14.')).matched,
+      match(quote.replace('Figure', 'Table')).matched,
+      match(quote.replace('revised', 'original')).matched,
+      ...[
+        paragraph + paragraph,
+        paragraph.replace(/<\/?strong>/g, ''),
+        paragraph.replace('<strong>', '<strong hidden>'),
+        paragraph.replace('<strong>', '<strong role="button">'),
+        paragraph.replace('<p>', '<p>A prose mention of '),
+        paragraph.replace('4.</strong>', '4</strong>.'),
+        paragraph.replace('Figure 4.', 'Figure 5.'),
+      ].map(markup => {
+        root.innerHTML = marker + markup + next + paragraph
+        return match().matched
+      }),
+    ]
+    root.innerHTML = marker + '<figcaption><strong>Table S3.</strong> ' + text + '</figcaption>'
+    const supplement = match('**Table S3.** ' + text).matched
+    root.remove()
+    return { visible, label, restored, failures, supplement }
+  })
+  expect(result.visible).toBe('Figure 4. Network architecture under the revised conditions.')
+  expect(result.label).toBe('Figure 4.')
+  expect(result.restored).toBe(true)
+  expect(result.supplement).toBe(true)
+  expect(result.failures).toEqual(Array(10).fill(false))
+})
