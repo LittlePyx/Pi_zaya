@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import Counter
 import re
 
 from .post_heading_rules import _parse_appendix_heading_level
@@ -13,6 +14,22 @@ from .reference_markdown import (
     _reference_lines_look_author_year,
     _strip_reference_backref_suffix,
 )
+
+
+def _lost_dated_page_text(source: str, formatted: str, marker: str) -> bool:
+    """A continuation line can carry a whole column after paragraph reflow."""
+    original = re.split(marker, source, flags=re.I)
+    proposed = re.split(marker, formatted, flags=re.I)
+    if len(original) != len(proposed):
+        return True
+    date = re.compile(r"(?<!\d)(?:18|19|20)\d{2}(?!\d)")
+    for old, new in zip(original, proposed):
+        # Count repeated years separately and on the same physical page.
+        if Counter(date.findall(old)) - Counter(date.findall(new)):
+            return True
+        if not new.strip() and re.search(r"\w{3,}\s+\w{3,}", old):
+            return True
+    return False
 
 
 def _after_author_year(text: str) -> int:
@@ -426,6 +443,8 @@ def _format_references(md: str) -> str:
     author_year_ref_lines = list(enumerate(tail))
     if _reference_lines_look_author_year(author_year_ref_lines):
         author_year_refs = _format_author_year_references_block(author_year_ref_lines)
+        if _lost_dated_page_text(blob, "\n".join(author_year_refs), page_marker_pat):
+            return render(tail)
         return render(author_year_refs)
 
     # Normalize superscript-citation wrappers before reference parsing.

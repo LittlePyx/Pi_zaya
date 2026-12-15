@@ -9,6 +9,7 @@ import re
 import unicodedata
 
 from kb.reference_sections import HEADING, PAGE, publisher_byline
+from .formula_markdown import GREEK_TO_LATEX, MATH_SYMBOL_TO_LATEX
 from .text_utils import normalize_detached_accents
 from .reference_integrity import has_body_object, reference_recovery_regression_reasons
 from .reference_lines import END, HEADING as PDF_HEADING, NUMBER, Entry, Line, join_lines, locate_entries, page_lines, without_headers
@@ -202,6 +203,16 @@ def restore_reference_layout(markdown: str, doc, *, min_entries: int = 3) -> tup
         regions = _regions(pages, first)
         if not regions or any(s.page in changes for s in regions):
             continue
+        # Old paragraph cleanup sometimes retained the marker while losing
+        # the entire intervening column. Never join across a missing page.
+        present = {r.page: r for r in regions}
+        span = range(regions[0].page, regions[-1].page + 1)
+        gaps = [p for p in span if p not in present]
+        if any(pages[p].strip() or p in changes for p in gaps):
+            continue
+        for p in gaps:
+            present[p] = Region(p, 0, len(pages[p]), pages[p])
+        regions = [present[p] for p in span]
         absolute = markers[regions[0].page - 1].end() + regions[0].start
         if bisect_left(fences, absolute) % 2:
             continue
@@ -212,6 +223,10 @@ def restore_reference_layout(markdown: str, doc, *, min_entries: int = 3) -> tup
         numbered = bool(NUMBER.match(rows[0].text))
         entries = locate_entries(rows, numbered=numbered)
         if len(entries) < min_entries:
+            continue
+        # A blank segment has no retained words to cross-check. Accept only
+        # a bounded interior page with multiple independently dated entries.
+        if any(sum(e.lines[0].page == p and bool(_YEAR.search(e.text)) for e in entries) < 2 for p in gaps):
             continue
         updated = _render(regions, entries, pages, raw)
         if not updated:
@@ -273,6 +288,34 @@ _EVENT_DATE = re.compile(
 )
 
 
+_PRINTED_TEX = str.maketrans({symbol: command for symbol, command in
+                              (GREEK_TO_LATEX | MATH_SYMBOL_TO_LATEX).items() if command.startswith("\\")})
+_PRINTED_JOIN = str.maketrans({"ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl", "ﬃ": "ffi", "ﬄ": "ffl", "¯": "\u0304"})
+
+
+def _printed_title_fragment(value: str, after: str) -> bool:
+    """Recognize prose with inline notation only when a dated record retains the whole string."""
+    if len(re.findall(r"[A-Za-z]{3,}", value)) < 4 and "doi.org" not in value:
+        return False
+
+    def compact(s: str) -> str:
+        return re.sub(r"\s+", "", s.translate(_PRINTED_TEX).translate(_PRINTED_JOIN))
+
+    # A line ending in "cos-" at the start of a word can have been
+    # classified as a trigonometric operator by the page renderer.
+    needle = compact(re.sub(r"\\(cos|sin|tan)(?=\s*-$)", r"\1", value))
+    cut = re.search(r"[a-zA-Z]{3,}-$", needle)
+    for line in after.splitlines():
+        if not _YEAR.search(line):
+            continue
+        kept = compact(line)
+        if needle in kept and (not needle[-1:].isdigit() or re.search(re.escape(needle) + r"(?!\d)", kept)):
+            return True
+        if cut and re.search(re.escape(needle[:-1]) + "[a-z]", kept):
+            return True
+    return False
+
+
 def _bibliographic_prose(value: str, after: str) -> bool:
     """Only prose fragments actually retained on that page can lose a stray display wrapper."""
     def tight(text: str) -> str:
@@ -283,7 +326,7 @@ def _bibliographic_prose(value: str, after: str) -> bool:
         return tight(value) in tight(after)
     citations = _EVENT_DATE.findall(value)
     if not citations or _EVENT_DATE.sub("", value).strip(" .,"):
-        return False
+        return _printed_title_fragment(value, after)
     retained = tight(after)
     return all(tight(phrase) in retained for phrase in citations)
 

@@ -167,3 +167,66 @@ def test_audit_records_first_pass_misses_even_when_physical_continuation_is_conf
     assert _inspect_edges(folded, pages, [pages[0], "  xy12345678"], 1, 2) == "short_continuation"
     assert _inspect_edges(folded, pages, [pages[0], "xy12345678"], 1, 2) == "unresolved"
     assert _inspect_edges(folded, pages, [pages[0], "  xy12345678"], 1, 1) == "unresolved"
+
+
+def test_unrecognized_continuation_cannot_erase_a_page_of_dated_entries():
+    from kb.converter.post_references import _format_references
+
+    middle = ("and the new spectrometer model. 2015, Review, 811, 140. "
+              "R. Peters and A. Jones, Sky data. 2015, Survey Notes, 1.")
+    tail = "<!-- kb_page: 3 -->"
+    source = "\n".join([
+        "## References",
+        "Adam Burke, Jane Cooper, and Alice Tan. 2019. Thermal cameras. Journal of Testing, 3, 5-8.",
+        "Ann King, Daniel Smith, and Mary Wong. 2020. Observations at redshift z.",
+        MARKER, middle, tail,
+        "Ariel Johnson, Jim Brown, and Fox Chen. 2021. Sky data collected using two probes.",
+    ])
+    restored = _format_references(source)
+    assert restored.split(MARKER)[1].split(tail)[0].strip() == middle
+    assert restored.count("2015") == 2
+    assert _format_references(restored) == restored
+
+
+@pytest.mark.parametrize("reliable", [True, False])
+def test_intervening_blank_is_recovered_only_from_dated_entries_inside_the_same_pdf_list(reliable):
+    with fitz.open() as doc:
+        lines = [BODY, "## References\n\n"]
+        for page_no in range(1, 4):
+            page = doc.new_page()
+            if page_no == 1:
+                page.insert_text((70, 50), "References")
+            else:
+                lines.append(f"<!-- kb_page: {page_no} -->\n\n")
+            for i in range(2):
+                n = (page_no - 1) * 2 + i + 1
+                entry = f"[{n}] A. Author. Study {n} of the thermal boundary. Journal, {2010+n}."
+                if not reliable and page_no == 2 and i == 1:
+                    entry = f"[{n}] An unrelated observation on the next page of the document."
+                page.insert_text((70, 90 + 24 * i), entry, fontsize=10)
+                if page_no != 2:
+                    lines.append(entry + "\n\n")
+        source = "".join(lines)
+        updated, report = restore_reference_layout(source, doc)
+        if not reliable:
+            assert (updated, report) == (source, [])
+            return
+        assert report[0]["entry_count"] == 6
+        middle = updated.split(MARKER)[1].split("<!-- kb_page: 3 -->")[0]
+        assert "[3] A. Author." in middle and "[4] A. Author." in middle and "[5]" not in middle
+        assert restore_reference_layout(updated, doc) == (updated, [])
+
+
+def test_matching_a_printed_title_cannot_change_its_inline_quantities_or_hide_equations():
+    from kb.converter.reference_layout import reference_display_reflow
+
+    heading = BODY + "## References\n\n"
+    citation = "A. James. Detection of a signal at z = 2.34 from a survey."
+    printed = heading + citation + " Journal of Physics, 2020.\n\n" + MARKER
+    md = heading + "$$\n" + citation + "\n$$\n\n" + MARKER
+    assert reference_display_reflow(md, printed)
+    assert not reference_display_reflow(md, printed.replace("2.34", "2.35"))
+    assert not reference_display_reflow(md, printed.replace("2.34", "-2.34"))
+    assert not reference_display_reflow(md, printed.replace("2020", "undated"))
+    assert not reference_display_reflow(md, heading + MARKER + printed[len(heading):-len(MARKER)])
+    assert not reference_display_reflow(md + "\n$$\na = b\n$$", printed + "\na = b")
