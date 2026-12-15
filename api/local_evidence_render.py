@@ -72,9 +72,7 @@ def build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list
     return numbered_hits, plan, canonical_paths
 
 
-def _bound_bullet(line: str, n: int, hit: dict, slot: dict, path: str) -> bool:
-    from kb.agent.tools import _format_grounded_evidence_bullet
-
+def _bound_passage(n: int, hit: dict, slot: dict, path: str) -> bool:
     meta = hit["meta"]
     quote = slot["evidence_quote"].strip()
     located = any(slot[key] for key in ("page_start", "block_id", "anchor_id", "heading_path"))
@@ -83,8 +81,16 @@ def _bound_bullet(line: str, n: int, hit: dict, slot: dict, path: str) -> bool:
         return False
     if meta.get("local_table_row") and not slot.get("table_context"):
         return False
-    if " ".join(quote.split()) not in " ".join(str(hit.get("text") or "").split()):
+    return " ".join(quote.split()) in " ".join(str(hit.get("text") or "").split())
+
+
+def _bound_bullet(line: str, n: int, hit: dict, slot: dict, path: str) -> bool:
+    from kb.agent.tools import _format_grounded_evidence_bullet
+
+    if not _bound_passage(n, hit, slot, path):
         return False
+    meta = hit["meta"]
+    quote = slot["evidence_quote"].strip()
     # Reproduce the entire displayed line from the very same bounded quote,
     # including page range, abbreviations and clipping. An edited number,
     # neighbouring passage, or label alone cannot authorize a citation.
@@ -93,6 +99,57 @@ def _bound_bullet(line: str, n: int, hit: dict, slot: dict, path: str) -> bool:
         if meta.get(key):
             bounded["meta"][key] = quote
     return any(line == _format_grounded_evidence_bullet(n, bounded, prefer_zh=zh) for zh in (False, True))
+
+
+def _other_pages(
+    shown: list[VisibleExcerpt], hits: list[dict], slots: list[dict], expected: list[dict], paths: list[str],
+) -> list[dict]:
+    """Offer page navigation for already cited papers without authorizing extra citations."""
+    from kb.evidence_coverage import bibliography_fragment, ranking_body
+
+    visible = {v.rank for v in shown}
+    if (len(shown) != 4 or len(visible) != 4 or not 4 < len(hits) <= 6 or slots != expected or not all(paths)
+            or paths != [s["source_path"] for s in expected]):
+        return []
+
+    def physical_page(index: int) -> int:
+        # A stale JSON boolean or float can compare equal to an integer in Python.
+        for row in (slots[index - 1], expected[index - 1]):
+            a, b = row["page_start"], row["page_end"]
+            if type(a) is not int or a < 1 or type(b) is not int or b != a:
+                return 0
+        return slots[index - 1]["page_start"]
+
+    owners = {}
+    seen = set()
+    quotes = set()
+    for item in shown:
+        slot = slots[item.rank - 1]
+        path = slot["source_path"]
+        start = physical_page(item.rank)
+        if not start:
+            return []
+        owners.setdefault(path, item.anchor)
+        seen.add((path, start))
+        quotes.add((path, " ".join(slot["evidence_quote"].split())))
+    pages = []
+    for n, (slot, hit, path) in enumerate(zip(slots, hits, paths), 1):
+        if n in visible or path not in owners:
+            continue
+        meta, page = hit["meta"], physical_page(n)
+        quote = " ".join(slot["evidence_quote"].split())
+        if (not page or (path, page) in seen or (path, quote) in quotes or not 8 <= len(quote) <= 900
+                or meta.get("structured_kind") or meta.get("local_table_row")
+                or not ranking_body(hit, "") or bibliography_fragment(quote)
+                or not _bound_passage(n, hit, slot, path)
+                or slot["evidence_quote"] != meta.get("local_evidence_excerpt")):
+            continue
+        seen.add((path, page))
+        quotes.add((path, quote))
+        # The frontend reuses the verified source occurrence and saved slot.
+        # No new path, copied passage, review anchor or citation enters the packet.
+        pages.append({"source_anchor": owners[path], "slot": n, "page": page})
+    return pages
 
 
 def _direct_card(slot: dict, hit: dict, n: int, number: int, anchor: str, locale: str) -> dict:
@@ -159,6 +216,7 @@ def review_empty_local_excerpts(rec: dict, owner: int, previous: dict | None) ->
         return
     meta.pop("local_evidence_review", None)
     meta.pop("local_evidence_tables", None)
+    meta.pop("local_evidence_other_pages", None)
     quality = meta.get("answer_quality")
     if (owner > 0 and meta.get("refs_user_msg_id") == owner and meta.get("local_evidence_only") is True
             and isinstance(quality, dict) and quality.get("has_hits") is False
@@ -176,6 +234,7 @@ def render_local_excerpts(
     meta = dict(rec["meta"])
     meta.pop("local_evidence_review", None)
     meta.pop("local_evidence_tables", None)
+    meta.pop("local_evidence_other_pages", None)
     quality = meta["answer_quality"] if isinstance(meta.get("answer_quality"), dict) else {}
     plan = quality["citation_plan"] if isinstance(quality.get("citation_plan"), dict) else {}
     slots = plan.get("slots") or []
@@ -224,13 +283,21 @@ def render_local_excerpts(
         prompt = _review_prompt(refs, owner, previous)
         if review := review_visible_excerpts(prompt, verified, hits=hits):
             meta["local_evidence_review"] = review
+            if (refs and refs.get("prompt_sig") and prompt == str(refs.get("prompt") or "").strip()
+                    and meta.get("refs_user_msg_id") == owner
+                    and (not previous or previous.get("role") != "user" or previous.get("id") == owner)
+                    and sum(line.startswith("- ") for line in lines) == 4
+                    and (pages := _other_pages(verified, hits, slots, expected, paths))):
+                meta["local_evidence_other_pages"] = pages
         if prompt and (tables := _table_links(prompt, verified, bound)):
             meta["local_evidence_tables"] = tables
             link_table_questions(review, tables)
     meta.pop("render_cache", None)
     contracts = meta.get("paper_guide_contracts")
     meta["paper_guide_contracts"] = {**(contracts if isinstance(contracts, dict) else {}), "render_packet": packet}
-    cache_key = (packet, meta.get("local_evidence_review"), meta.get("local_evidence_tables"))
+    navigation = [(item, slots[item["slot"] - 1]["evidence_quote"])
+                  for item in meta.get("local_evidence_other_pages", [])]
+    cache_key = (packet, meta.get("local_evidence_review"), meta.get("local_evidence_tables"), navigation)
     signature = hashlib.sha256(str(cache_key).encode()).hexdigest()[:12]
     rec.update(meta=meta, refs_user_msg_id=owner, render_cache_key=signature)
     project_render_packet_to_record(rec, packet)

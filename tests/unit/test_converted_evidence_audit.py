@@ -53,7 +53,7 @@ def test_reader_accepts_only_the_two_verified_document_layouts(tmp_path, monkeyp
 
     from tools.research_qa import audit_pdf_glyphs, local_reader_audit
 
-    payload = {"pages": [{"rank": n, "page": 2, "boxes": []} for n in (1, 2)]}
+    payload = {"pages": [{"rank": n, "page": 2, "match": "passage", "boxes": [[0, 0, 1, 1]]} for n in (1, 2)]}
     monkeypatch.setattr(local_reader_audit.subprocess, "run",
                         lambda *a, **kw: SimpleNamespace(stdout=json.dumps(payload)))
     monkeypatch.setattr(audit_pdf_glyphs, "check_centers", lambda pdf, *a: {"checked": pdf.name})
@@ -202,3 +202,30 @@ def test_verified_replay_cli_requires_the_pdf_audit_before_reading_files(monkeyp
         main()
     assert error.value.code == 2
     assert "--replay-verified requires --pdf-cards" in capsys.readouterr().err
+
+
+def test_manual_navigation_can_report_a_partial_match_but_cannot_verify_it(tmp_path, monkeypatch):
+    import json
+    from types import SimpleNamespace
+
+    from tools.research_qa import audit_pdf_glyphs, local_reader_audit
+
+    payload = {"cards": 0, "pages": [
+        {"rank": n, "page": n, "match": "partial", "boxes": [[0, 0, 1, 1]]} for n in (1, 2)
+    ]}
+    monkeypatch.setattr(local_reader_audit.subprocess, "run",
+                        lambda *a, **kw: SimpleNamespace(stdout=json.dumps(payload)))
+    monkeypatch.setattr(audit_pdf_glyphs, "check_centers", lambda *a: {"alphanumeric": 5, "digits": 2})
+    source = tmp_path / "markdown" / "sample.md"
+    hits = [{"text": "The change was 14%.", "meta": {"page_start": n, "source_path": str(source)}} for n in (1, 2)]
+
+    def read(other):
+        return local_reader_audit.check_reader("conv", hits, work=tmp_path, script=tmp_path, port=1,
+                                               table=not other, other=other)
+
+    assert all(not e["verified"] and e["match"] == "partial" for e in read(True)["pages"])
+    with pytest.raises(ValueError, match="complete passage"):
+        read(False)
+    payload["pages"][0]["boxes"] = []
+    with pytest.raises(ValueError):
+        read(True)

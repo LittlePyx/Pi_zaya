@@ -5,7 +5,7 @@ import { win32 as paths } from 'node:path'
 
 const require = createRequire(new URL('../../web/package.json', import.meta.url))
 const { chromium, expect } = require('@playwright/test')
-const { port, conv, table } = JSON.parse(readFileSync(0, 'utf8'))
+const { port, conv, table, other } = JSON.parse(readFileSync(0, 'utf8'))
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid test port')
 const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
@@ -33,7 +33,16 @@ try {
   const cards = reply.meta.paper_guide_contracts.render_packet.cite_details
   expect(cards.length).toBe(4)
   const pair = reply.meta.local_evidence_tables?.[0]
-  const targets = table ? [pair.anchor, pair.prose_anchor].map(anchor => cards.find(c => c.anchor === anchor)) : cards
+  const extra = reply.meta.local_evidence_other_pages || []
+  const targets = other ? extra.map(({ slot, page, source_anchor }) => {
+    const original = reply.meta.answer_quality.citation_plan.slots[slot - 1]
+    const owner = cards.find(c => c.anchor === source_anchor)
+    expect(original.source_path === owner.source_path).toBe(true)
+    expect(original.page_start === page && original.page_end === page).toBe(true)
+    expect(cards.some(c => c.answer_hit_num === slot)).toBe(false)
+    expect(cards.some(c => c.source_path === owner.source_path && c.page_start === page)).toBe(false)
+    return { ...original, answer_hit_num: slot, reader_evidence_quote: original.evidence_quote.trim() }
+  }) : table ? [pair.anchor, pair.prose_anchor].map(anchor => cards.find(c => c.anchor === anchor)) : cards
   const check = expect.configure({ timeout: 15000 })
   const chips = page.locator('a.kb-cite-chip[href^="#kb-cite-local-"]')
   step = 'open conversation link'
@@ -77,6 +86,12 @@ try {
     await check(review).toHaveCount(0)
   }
   step = 'reload conversation'
+  if (other) {
+    await check(review.locator('button[data-review-slot]')).toHaveCount(extra.length)
+    for (const item of extra) {
+      await check(review.locator(`button[data-review-slot="${item.slot}"]`)).toHaveAttribute('data-review-page', String(item.page))
+    }
+  }
   await page.reload()
   const pages = []
   for (const [i, card] of targets.entries()) {
@@ -85,21 +100,35 @@ try {
     if (i) await page.goto(url)
     await check(chips).toHaveCount(cards.length)
     step = `card ${i + 1} - literal`
-    const chip = table
-      ? page.getByTestId('local-evidence-tables').locator(`button[data-review-anchor="${card.anchor}"]`)
-      : page.locator(`a[href="#${card.anchor}"]`).first()
-    await chip.scrollIntoViewIfNeeded()
-    if (i % 2) await chip.press('Enter')
-    else await chip.click()
-    const popover = page.getByTestId('citation-popover')
-    await check(popover).toBeVisible()
-    const quote = await popover.locator('.kb-cite-pop-quote blockquote').textContent()
-    expect(quote === card.evidence_quote).toBe(true)
-    await popover.locator('.kb-cite-pop-action-primary').click()
+    const started = performance.now()
+    if (other) {
+      if (!await review.evaluate(el => el.open)) await review.locator('summary').press('Enter')
+      const row = review.locator(`button[data-review-slot="${card.answer_hit_num}"]`)
+      await check(row).toBeVisible()
+      await row.press('Enter')
+      await check(page.getByTestId('citation-popover')).toBeHidden()
+    } else {
+      const chip = table
+        ? page.getByTestId('local-evidence-tables').locator(`button[data-review-anchor="${card.anchor}"]`)
+        : page.locator(`a[href="#${card.anchor}"]`).first()
+      await chip.scrollIntoViewIfNeeded()
+      if (i % 2) await chip.press('Enter')
+      else await chip.click()
+      const popover = page.getByTestId('citation-popover')
+      await check(popover).toBeVisible()
+      const quote = await popover.locator('.kb-cite-pop-quote blockquote').textContent()
+      expect(quote === card.evidence_quote).toBe(true)
+      await popover.locator('.kb-cite-pop-action-primary').click()
+    }
 
-    step = `card ${i + 1} - full passage and page markers`
+    step = `card ${i + 1} - load document`
     const reader = page.getByTestId('reader-content')
+    // Rendering a long paper can take longer than focusing an already loaded page.
+    // Record that cost separately from the checks on the selected text.
+    await check(reader.locator('[data-kb-page-marker]').first()).toBeAttached({ timeout: 45000 })
+    step = `card ${i + 1} - full passage and page markers`
     await check(reader.locator('.kb-reader-focus')).toHaveCount(1)
+    const focusMs = Math.round(performance.now() - started)
     const marks = reader.locator('mark.kb-reader-inline-hit')
     const binding = reply.meta.local_evidence_tables?.find(t => t.anchor === card.anchor)
     if (table && !i) expect(binding).toBe(pair)
@@ -188,7 +217,11 @@ try {
     pdfStage('physical page and highlight match')
     if (single) expect(info.page_count).toBe(1)
     expect(info.page === card.page_start && info.highlight_matched).toBe(true)
-    expect(info.highlight_match_kind).toBe('passage')
+    const kind = info.highlight_match_kind
+    // A manual reading target can reproduce a visibly partial match on an
+    // older conversion. Every citation still requires the complete passage.
+    if (other) expect(['partial', 'passage']).toContain(kind)
+    else expect(kind).toBe('passage')
     pdfStage('literal highlight query')
     expect(params.get('highlight_text') === card.reader_evidence_quote).toBe(true)
     pdfStage('displayed page')
@@ -199,7 +232,7 @@ try {
     pdfStage('image decode')
     await check.poll(() => image.evaluate(img => img.naturalWidth)).toBeGreaterThan(100)
     pdfStage('visible highlight')
-    await check(page.getByTestId('reader-inline-pdf-highlight-badge')).toHaveAttribute('data-match', 'passage')
+    await check(page.getByTestId('reader-inline-pdf-highlight-badge')).toHaveAttribute('data-match', kind)
     const regions = page.getByTestId('reader-inline-pdf-highlight-box')
     await check(regions.first()).toBeVisible()
     pdfStage('highlight count')
@@ -221,9 +254,9 @@ try {
     }, info.highlight_boxes)
     expect(error).toBeLessThan(0.1)
     pages.push({ page: card.page_start, marks: await marks.count(), regions: boxes.length,
-      rank: card.answer_hit_num, boxes, error_px: Number(error.toFixed(5)) })
+      rank: card.answer_hit_num, match: kind, boxes, error_px: Number(error.toFixed(5)), focus_ms: focusMs })
   }
-  process.stdout.write(JSON.stringify({ cards: pages.length, pages, subquestions: rows.length, reviewed }))
+  process.stdout.write(JSON.stringify({ cards: other ? 0 : pages.length, pages, subquestions: rows.length, reviewed }))
 } catch (error) {
   // The original assertion or URL can include private text and absolute paths.
   console.error(`Reader check failed at ${step} (${error?.name || 'Error'})`, JSON.stringify(pdfCheck || navigation))

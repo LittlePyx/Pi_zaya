@@ -52,6 +52,7 @@ interface PaperGuideReaderPanelProps {
   locateBadges: ReaderMetaBadge[]
   statusTextCompact: string
   statusTextFull: string
+  pageNotice?: string
   decisionText: string
   decisionTitle?: string
   selectionText: string
@@ -139,6 +140,7 @@ export function PaperGuideReaderPanel({
   locateBadges,
   statusTextCompact,
   statusTextFull,
+  pageNotice,
   decisionText,
   decisionTitle,
   selectionText,
@@ -252,6 +254,7 @@ export function PaperGuideReaderPanel({
             <strong>{evidenceFocusText}</strong>
           </div>
         ) : null}
+        {pageNotice && <div className="kb-reader-page-notice" role="status">{pageNotice}</div>}
         {hasOutline
           || hasHighlights
           || hasEvidenceNav

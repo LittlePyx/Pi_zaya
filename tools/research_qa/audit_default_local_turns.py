@@ -132,14 +132,28 @@ def _check_pages(client, conv: str, payload: dict, slots: list[dict], prompt: st
         message = page.json()["messages"][-1]
         packet = message["meta"]["paper_guide_contracts"]["render_packet"]
         review = message["meta"].get("local_evidence_review", [])
+        other = message["meta"].get("local_evidence_other_pages", [])
         if (message["id"] != payload["assistant_message_id"] or message["refs_user_msg_id"] != payload["user_message_id"]
-                or packet["answer_markdown"] != payload["answer"] or (previous and (packet, review) != previous)):
+                or packet["answer_markdown"] != payload["answer"] or (previous and (packet, review, other) != previous)):
             raise ValueError("Reference packet or message owner changed across pages")
-        previous = packet, review
+        previous = packet, review, other
     links = re.findall(r"\[(\d+)\]\(#(kb-cite-[^\s)]+)\)", packet["rendered_body"])
     cards = {d["anchor"]: d for d in packet["cite_details"]}
     if not expected or len(links) != len(expected) or len(cards) != len(expected):
         raise ValueError(f"Expected {len(expected)} visible citations, received {len(links)} links and {len(cards)} cards")
+    if len(other) > 2 or len({e["slot"] for e in other}) != len(other):
+        raise ValueError("Ambiguous manual page list")
+    for item in other:
+        rank = item["slot"]
+        owner = cards.get(item["source_anchor"])
+        if not 1 <= rank <= len(slots) or str(rank) in expected or not owner:
+            raise ValueError("Extra page is also a citation or has no paper")
+        slot = slots[rank - 1]
+        if (slot["source_path"] != owner["source_path"] or slot["page_start"] != item["page"]
+                or slot["page_end"] != item["page"] or any(
+                    row["source_path"] == owner["source_path"] and row["page_start"] == item["page"]
+                    for row in cards.values())):
+            raise ValueError("Extra page is ambiguous or does not match the saved record")
     if len(review) != len(parts):
         raise ValueError("Subquestion count changed after reopening the message")
     for part, row in zip(parts, review):
@@ -255,6 +269,7 @@ def _compare_parts(client, router, case, body, allowed, limit, answer, hits, cou
 def _turns(
     client, router, cases: list[dict], paths: dict[str, str], scope: str, limit: int,
     *, reader: Callable | None = None, compare_parts: bool = False, pdf_cards: Path | None = None,
+    other_pages: bool = False,
 ) -> dict:
     from tools.research_qa.offline_turn_audit import visible_groups
 
@@ -310,6 +325,21 @@ def _turns(
                     totals.update(reader_cases=1, reader_cards=len(cards))
         elif reader is not None:
             details[case["id"]]["reader"] = reader(conv, hits)
+        if other_pages and reader is not None:
+            url = f"/api/conversations/{conv}/messages_page"
+            message = client.get(url, params={"limit": 1}).json()["messages"][-1]
+            ranks = [e["slot"] for e in message["meta"].get("local_evidence_other_pages", [])]
+            if ranks:
+                try:
+                    extra = reader(conv, hits, other=True)
+                except Exception as exc:
+                    raise RuntimeError(f"Additional page check failed for {scope}/{case['id']}") from exc
+                if [entry["rank"] for entry in extra["pages"]] != ranks:
+                    raise ValueError("Other reader targets differ from the saved slots")
+                details[case["id"]]["other_pages"] = extra["pages"]
+                totals.update(other_page_cases=1, other_pages=len(ranks),
+                              other_verified=sum(p["verified"] for p in extra["pages"]),
+                              other_partial=sum(p["match"] == "partial" for p in extra["pages"]))
         totals.update(cases=1, groups=len(groups), slots=len(hits), visible=visible,
                       found=found, complete=int(found == len(groups)),
                       shown=matched, shown_full=int(matched == len(groups)))
@@ -322,7 +352,7 @@ def _turns(
 def _audit(
     root: Path, pdf_dir: Path, collection: str, reader_scope: str | None = None, compare_parts: bool = False,
     reader_cases: list[str] | None = None, *, full_conversion: bool = False, pdf_cards: bool = False,
-    replay_verified: bool = False,
+    replay_verified: bool = False, other_pages: bool = False,
 ) -> dict:
     from fastapi.testclient import TestClient
 
@@ -334,6 +364,8 @@ def _audit(
 
     if replay_verified and (not pdf_cards or reader_scope or compare_parts):
         raise ValueError("Verified replay requires the PDF card audit in both scopes")
+    if other_pages and not (replay_verified or reader_scope):
+        raise ValueError("Other page checks require a reader run")
     settings = router.get_settings()
     db, md = root / "db", root / "markdown"
     if settings.db_dir != db or settings.chat_db_path != root / "chat.sqlite3":
@@ -380,7 +412,8 @@ def _audit(
             # A second conversion would create another index and different conversations.
             with (reader_session(root) if reader_scope or replay_verified else nullcontext()) as reader:
                 results = {s: _turns(client, router, tasks, paths, s, limit, reader=reader,
-                                     compare_parts=compare_parts, pdf_cards=root / "pdfs" if pdf_cards else None)
+                                     compare_parts=compare_parts, pdf_cards=root / "pdfs" if pdf_cards else None,
+                                     other_pages=other_pages)
                            for s in scopes}
             init.assert_not_called()
         if full_conversion:
@@ -409,6 +442,8 @@ def main() -> None:
     mode.add_argument("--reader-only", choices=("library", "selected"),
                       help="Verify reader navigation in Chromium with a local web build (default: first question)")
     parser.add_argument("--reader-case", action="append", help="Question ID to verify with --reader-only (repeatable)")
+    parser.add_argument("--other-pages", action="store_true",
+                        help="Check manual navigation separately, reporting partial PDF matches as unverified")
     args = parser.parse_args()
     if args.reader_case and not args.reader_only:
         parser.error("--reader-case requires --reader-only")
@@ -425,7 +460,7 @@ def main() -> None:
             with patch("dotenv.load_dotenv", return_value=False):
                 result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case,
                                 full_conversion=args.full_conversion, pdf_cards=args.pdf_cards,
-                                replay_verified=args.replay_verified)
+                                replay_verified=args.replay_verified, other_pages=args.other_pages)
             if "openai" in sys.modules:
                 raise RuntimeError("The key-free audit loaded the model SDK")
     print(json.dumps(result, indent=2))

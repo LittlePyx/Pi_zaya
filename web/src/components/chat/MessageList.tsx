@@ -2531,56 +2531,55 @@ export function MessageList({
                   />
                 ) : (
                   <div className="kb-msg-bubble kb-msg-bubble-assistant">
-                    <>
-                      <AssistantCompletedMessageContent
-                        bodyContent={bodyContent}
-                        citeDetails={effectiveCiteDetails}
-                        linkifyPlainCitations={!renderPacket}
-                        lowConfidenceMeta={lowConfidenceMeta}
-                        markdownLocateProps={markdownLocateProps}
-                        message={message}
-                        onOpenEvidence={(sourceNotice) => openEvidenceDrawer(sourceNotice, effectiveCiteDetails)}
-                        onCitationClick={openCitation}
-                        onCitationHover={previewCitation}
-                        onCitationLeave={scheduleCitationPreviewClose}
-                        provenanceModeLabel={provenanceModeLabel}
-                        S={S}
-                      />
-                      <AssistantEvidenceNavigationPanels
-                        contextPack={selectedResearchContextPack}
-                        interactions={{
-                          onAddReferenceToShelf: addToShelf,
-                          onFollowUp: onResearchContextFollowUp ? useReceiptItemAsFollowUp : undefined,
-                          onOpenProvenanceEntry: openReaderByStructuredEntry,
-                          onOpenReader,
-                          onOpenReference: openReaderFromDetail,
-                        }}
-                        messageId={message.id}
-                        provenanceEntries={showProvenanceLocateChips ? provenanceLocateEntries : []}
-                        referenceViews={unlinkedReferenceViews}
-                        S={S}
-                      />
-                      <AssistantAuditTracePanels
-                        interactions={{
-                          onAddReferenceToShelf: addToShelf,
-                          onLoadAgentTrace: (messageId) => chatApi.getMessageAgentTrace(messageId, activeConvId),
-                          onOpenReference: openReaderFromDetail,
-                        }}
-                        message={message}
-                      />
-                      <AssistantMessageActions
-                        canSaveAsEvidenceNote={canSaveAsEvidenceNote}
-                        copyMarkdown={getMessageCopyMarkdownValue(message)}
-                        copyText={getMessageCopyTextValue(message)}
-                        messageId={message.id}
-                        onOpenEvidenceNote={openResearchNoteEditor}
-                        onRetry={onRetryMessage && (text => onRetryMessage(text, message.id, trace?.userMsgId))}
-                        retryDisabled={answerRunning}
-                        retryLabel={S.chat_retry_answer}
-                        retryPrompt={retryPrompt}
-                        saveEvidenceNoteLabel={S.research_note_action}
-                      />
-                    </>
+                    <AssistantCompletedMessageContent
+                      bodyContent={bodyContent}
+                      citeDetails={effectiveCiteDetails}
+                      linkifyPlainCitations={!renderPacket}
+                      lowConfidenceMeta={lowConfidenceMeta}
+                      markdownLocateProps={markdownLocateProps}
+                      message={message}
+                      onOpenEvidence={(sourceNotice) => openEvidenceDrawer(sourceNotice, effectiveCiteDetails)}
+                      onOpenReader={onOpenReader}
+                      onCitationClick={openCitation}
+                      onCitationHover={previewCitation}
+                      onCitationLeave={scheduleCitationPreviewClose}
+                      provenanceModeLabel={provenanceModeLabel}
+                      S={S}
+                    />
+                    <AssistantEvidenceNavigationPanels
+                      contextPack={selectedResearchContextPack}
+                      interactions={{
+                        onAddReferenceToShelf: addToShelf,
+                        onFollowUp: onResearchContextFollowUp ? useReceiptItemAsFollowUp : undefined,
+                        onOpenProvenanceEntry: openReaderByStructuredEntry,
+                        onOpenReader,
+                        onOpenReference: openReaderFromDetail,
+                      }}
+                      messageId={message.id}
+                      provenanceEntries={showProvenanceLocateChips ? provenanceLocateEntries : []}
+                      referenceViews={unlinkedReferenceViews}
+                      S={S}
+                    />
+                    <AssistantAuditTracePanels
+                      interactions={{
+                        onAddReferenceToShelf: addToShelf,
+                        onLoadAgentTrace: (messageId) => chatApi.getMessageAgentTrace(messageId, activeConvId),
+                        onOpenReference: openReaderFromDetail,
+                      }}
+                      message={message}
+                    />
+                    <AssistantMessageActions
+                      canSaveAsEvidenceNote={canSaveAsEvidenceNote}
+                      copyMarkdown={getMessageCopyMarkdownValue(message)}
+                      copyText={getMessageCopyTextValue(message)}
+                      messageId={message.id}
+                      onOpenEvidenceNote={openResearchNoteEditor}
+                      onRetry={onRetryMessage && (text => onRetryMessage(text, message.id, trace?.userMsgId))}
+                      retryDisabled={answerRunning}
+                      retryLabel={S.chat_retry_answer}
+                      retryPrompt={retryPrompt}
+                      saveEvidenceNoteLabel={S.research_note_action}
+                    />
                   </div>
                 )}
                 {isUser ? (

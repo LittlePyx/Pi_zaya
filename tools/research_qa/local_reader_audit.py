@@ -57,18 +57,20 @@ def reader_session(work: Path):
                 raise RuntimeError("Local reader server did not stop")
 
 
-def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int, table: bool = False) -> dict:
+def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int, table: bool = False,
+                 other: bool = False) -> dict:
     from kb.evidence_precision import cited_passage
-    from tools.research_qa.audit_pdf_glyphs import check_centers
+    from tools.research_qa.audit_pdf_glyphs import check_centers, glyph_verdict
 
     run = subprocess.run(
         ["node", str(script)], cwd=work, check=True, timeout=210,
-        input=json.dumps({"port": port, "conv": conv, "table": table}),
+        input=json.dumps({"port": port, "conv": conv, "table": table, "other": other}),
         text=True, encoding="utf-8", stdout=subprocess.PIPE,
     )
     result = json.loads(run.stdout)
     pages = result["pages"]
-    if len({p["rank"] for p in pages}) != len(pages) or len(pages) != (2 if table else 4):
+    valid_count = 1 <= len(pages) <= 2 and not result["cards"] if other else len(pages) == (2 if table else 4)
+    if len({p["rank"] for p in pages}) != len(pages) or not valid_count:
         raise ValueError("Reader must show all requested distinct candidates")
     for entry in pages:
         rank = entry["rank"]
@@ -82,5 +84,12 @@ def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port:
         if source.suffix != ".md" or source.parent not in allowed or hit["meta"]["page_start"] != entry["page"]:
             raise ValueError("Unexpected reader source or page")
         pdf = work / "pdfs" / source.with_suffix(".pdf").name
-        entry.update(check_centers(pdf, entry["page"], cited_passage(hit)[:900], entry.pop("boxes")))
+        boxes = entry.pop("boxes")
+        quote = cited_passage(hit)[:900]
+        if entry.get("match") == "passage" and boxes:
+            entry.update(check_centers(pdf, entry["page"], quote, boxes), verified=True)
+        elif other and entry.get("match") == "partial" and boxes:
+            entry.update(glyph_verdict(pdf, entry["page"], quote, "partial", boxes))
+        else:
+            raise ValueError("A citation must show a complete passage")
     return result

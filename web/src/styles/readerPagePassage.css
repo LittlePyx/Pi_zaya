@@ -3,3 +3,12 @@ ol > li:has(> mark.kb-reader-inline-hit > [data-kb-reader-ordinal]),
 ol > li:has(> p > mark.kb-reader-inline-hit > [data-kb-reader-ordinal]) {
   list-style-type: none;
 }
+
+.kb-reader-page-notice {
+  color: var(--text-main);
+  border-inline-start: 3px solid var(--warning, #b78628);
+  padding-inline-start: 8px;
+  line-height: 1.5;
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}

@@ -1,7 +1,9 @@
 import { expect, test, type Page } from '@playwright/test'
 import { installAppShellMocks, installEmptyCitationShelfMock, installIdleReferenceMocks } from './mockAppShell'
 
-async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty') {
+type ExtraPage = 'other' | 'wrong-paper' | 'wrong-owner' | 'cited' | 'stale-link' | 'same-page' | 'same-text' | 'duplicate-slot' | 'duplicate-marker' | 'missing-marker' | 'wrong-text'
+
+async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty', extra?: ExtraPage) {
   const id = 'local-subquestions'
   const prompt = 'What is the latency? How often was the detector sampled? What was the wavelength?'
   await installAppShellMocks(page, {
@@ -12,6 +14,7 @@ async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty') 
   const cards = mode === 'empty' ? [] : [
     'Detector latency was 10 ms during the experiment.',
     'Calibration used a nominal sample frequency of 250 Hz.',
+    ...(extra ? ['Light levels varied during calibration.', 'The test involved three research groups.'] : []),
   ].map((quote, i) => ({
     num: 1, anchor: `kb-cite-local-2-${i}-${i + 1}`, citation_route: 'system_a',
     page_start: i + 3, page_end: i + 3, binding_status: 'grounded', title: 'Detector specifications',
@@ -26,12 +29,38 @@ async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty') 
       anchors: [mode === 'stale' ? 'kb-cite-local-100-1-2' : cards[1].anchor] },
     missing('What was the wavelength'),
   ]
+  const quote = 'The second filter uses a wavelength of 490 nm during calibration.'
+  const pageNo = extra === 'same-page' ? 3 : 7
+  const slots = [...cards.map((card, i) => ({ ...card, candidate_hits: [i + 1] })), {
+    source_path: extra === 'wrong-paper' ? 'Another.md' : 'Detector.md',
+    evidence_quote: extra === 'same-text' ? cards[0].evidence_quote : quote,
+    candidate_hits: [5], page_start: pageNo, page_end: pageNo,
+  }]
+  const supplemental = extra ? {
+    refs_user_msg_id: extra === 'wrong-owner' ? 3 : 1,
+    answer_quality: { has_hits: true, minimum_ok: true, citation_plan: {
+      source: 'local_evidence_turn', system_a_enabled: true, system_b_enabled: false, slots,
+    } },
+    local_evidence_other_pages: [{
+      source_anchor: extra === 'stale-link' ? 'kb-cite-local-3-0-1' : cards[0].anchor,
+      slot: extra === 'cited' ? 1 : 5, page: extra === 'cited' ? 3 : pageNo,
+    }, ...(extra === 'duplicate-slot' ? [{ source_anchor: cards[0].anchor, slot: 5, page: pageNo }] : [])],
+  } : {}
+  if (extra) {
+    const pages = Array.from({ length: extra === 'missing-marker' ? 6 : 7 }, (_, i) =>
+      `<!-- kb_page: ${i + 1} -->\n\n${(i === 6 && extra !== 'wrong-text') || i === 0 ? quote : 'Page ' + (i + 1) + ' of the detector study.'}`)
+    if (extra === 'duplicate-marker') pages.push('<!-- kb_page: 7 -->\n\nDifferent text on another page.')
+    await page.route('**/api/references/reader/doc', route => route.fulfill({
+      json: { ok: true, source_path: 'Detector.md', source_name: 'Detector',
+        markdown: pages.join('\n\n'), anchors: [], blocks: [] },
+    }))
+  }
   const packet = { version: 1, answer_markdown: body, rendered_body: body, rendered_content: body, cite_details: cards }
   await page.route('**/api/conversations/local-subquestions/messages**', route => route.fulfill({
     json: { messages: [
       { id: 1, role: 'user', content: prompt, created_at: 1 },
-      { id: 2, role: 'assistant', content: body, created_at: 2, meta: {
-        local_evidence_only: true, local_evidence_review: review, paper_guide_contracts: { render_packet: packet },
+      { id: 2, role: 'assistant', content: body, created_at: 2, refs_user_msg_id: 1, meta: {
+        ...supplemental, local_evidence_only: true, local_evidence_review: review, paper_guide_contracts: { render_packet: packet },
       } },
     ], has_more_before: false },
   }))
@@ -68,6 +97,61 @@ test('an empty review contains no source actions even on a narrow screen', async
   await expect(review.getByRole('button')).toHaveCount(0)
   expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
 })
+
+test('a saved extra page is a manual reader action without a fifth citation or a fabricated match', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 812 })
+  const review = await openExcerptReview(page, 'valid', 'other')
+  await expect(review.getByTestId('local-review-pages')).toBeHidden()
+  await review.locator('summary').press('Enter')
+  await expect(review.locator('li').last()).toHaveAttribute('data-review-status', 'missing')
+  await expect(review.locator('li').last().getByRole('button')).toHaveCount(0)
+  await expect(page.locator('.kb-markdown-chat a.kb-cite-chip')).toHaveCount(4)
+  await expect(page.locator('.kb-markdown-chat').last()).not.toContainText('490 nm')
+  const extra = review.getByTestId('local-review-pages')
+  await expect(extra).toBeVisible()
+  expect(await review.evaluate(el => el.scrollWidth <= el.clientWidth)).toBeTruthy()
+  await extra.getByRole('button', { name: /打开第 7 页|Open page 7/ }).press('Enter')
+  const reader = page.getByTestId('reader-content')
+  const match = reader.locator('mark.kb-reader-inline-hit')
+  await expect(match).toHaveCount(1)
+  await expect(match).toContainText('490 nm')
+  expect(await match.evaluate(node => [...document.querySelectorAll('[data-kb-page-marker]')]
+    .filter(marker => marker.compareDocumentPosition(node) & Node.DOCUMENT_POSITION_FOLLOWING)
+    .at(-1)?.getAttribute('data-kb-page-marker'))).toBe('7')
+  await expect(page.getByTestId('citation-popover')).toBeHidden()
+})
+
+for (const mode of ['missing-marker', 'duplicate-marker'] as const) {
+  test(`a ${mode} cannot locate the text on a different page`, async ({ page }) => {
+    const review = await openExcerptReview(page, 'valid', mode)
+    await review.locator('summary').click()
+    await review.getByTestId('local-review-pages').getByRole('button').click()
+    const reader = page.getByTestId('reader-content')
+    await expect(reader).toContainText('490 nm')
+    await expect(page.getByText(/找不到唯一的原页标记|source page is missing/i).first()).toBeVisible({ timeout: 15000 })
+    await expect(reader.locator('.kb-reader-inline-hit, .kb-reader-focus')).toHaveCount(0)
+  })
+}
+
+test('an original page may be available when its saved text has changed', async ({ page }) => {
+  const review = await openExcerptReview(page, 'valid', 'wrong-text')
+  await review.locator('summary').click()
+  await review.getByTestId('local-review-pages').getByRole('button').click()
+  const reader = page.getByTestId('reader-content')
+  await expect(reader).toContainText('Page 7 of the detector study')
+  await expect(page.getByText(/未能唯一匹配完整摘录|full excerpt has no unique match/i)).toBeVisible()
+  await expect(reader.locator('.kb-reader-inline-hit')).toHaveCount(0)
+  await expect(reader.locator('.kb-reader-focus')).toHaveAttribute('data-kb-page-marker', '7')
+})
+
+for (const mode of ['wrong-owner', 'wrong-paper', 'cited', 'stale-link', 'same-page', 'same-text', 'duplicate-slot'] as const) {
+  test(`extra page rejects ${mode} while preserving the visible review`, async ({ page }) => {
+    const review = await openExcerptReview(page, 'valid', mode)
+    await review.locator('summary').click()
+    await expect(review.getByRole('listitem')).toHaveCount(3)
+    await expect(review.getByTestId('local-review-pages')).toHaveCount(0)
+  })
+}
 
 test('a numbered introduction uses the actual source marker with reversible text', async ({ page }) => {
   await page.goto('/__message_list_test__')

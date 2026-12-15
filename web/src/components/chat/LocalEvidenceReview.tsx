@@ -3,6 +3,8 @@ import type { Message } from '../../api/chat'
 import type { LocalEvidenceReviewItem } from '../../api/localEvidenceTurn'
 import type { CiteDetail } from './citationState'
 import { LocalEvidenceTables } from './LocalEvidenceTables'
+import { LocalEvidenceOtherPages } from './LocalEvidenceOtherPages'
+import type { ReaderOpenPayload } from './reader/readerTypes'
 import { validTable } from './localTableBinding'
 import '../../styles/localEvidenceReview.css'
 
@@ -11,6 +13,7 @@ interface ReviewProps {
   bodyContent: string
   citeDetails: CiteDetail[]
   onCitationClick: (detail: CiteDetail, event: MouseEvent<HTMLElement>) => void
+  onOpenReader?: (target: ReaderOpenPayload) => void
   S: Record<string, string>
 }
 
@@ -94,6 +97,9 @@ export function LocalEvidenceReview(props: ReviewProps) {
             </li>
           ))}
         </ol>
+        {props.onOpenReader && (
+          <LocalEvidenceOtherPages message={message} entries={entries} open={props.onOpenReader} S={S} />
+        )}
       </details>
     </>
   )

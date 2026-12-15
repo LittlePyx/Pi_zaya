@@ -5,6 +5,7 @@ import { AssistantMessageNotices } from './AssistantMessageNotices'
 import type { CiteDetail } from './citationState'
 import { LocalEvidenceReview } from './LocalEvidenceReview'
 import { MarkdownRenderer } from './MarkdownRenderer'
+import type { ReaderOpenPayload } from './reader/readerTypes'
 import type { MessageMarkdownLocateProps } from './messageMarkdownLocateProps'
 import type { LowConfidenceMetaLite } from './messageLowConfidence'
 
@@ -18,6 +19,7 @@ interface AssistantCompletedMessageContentProps {
   onCitationClick: (detail: CiteDetail, event: MouseEvent<HTMLElement>) => void
   onCitationHover: (detail: CiteDetail, event: MouseEvent<HTMLElement>) => void
   onCitationLeave: () => void
+  onOpenReader?: (target: ReaderOpenPayload) => void
   onOpenEvidence: (sourceNotice: AnswerSourceNoticeViewModel) => void
   provenanceModeLabel: string
   S: Record<string, string>
@@ -33,6 +35,7 @@ export function AssistantCompletedMessageContent({
   onCitationClick,
   onCitationHover,
   onCitationLeave,
+  onOpenReader,
   onOpenEvidence,
   provenanceModeLabel,
   S,
@@ -62,6 +65,7 @@ export function AssistantCompletedMessageContent({
           bodyContent={bodyContent}
           citeDetails={citeDetails}
           onCitationClick={onCitationClick}
+          onOpenReader={onOpenReader}
           S={S}
         />
       )}

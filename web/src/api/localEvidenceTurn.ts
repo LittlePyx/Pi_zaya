@@ -18,10 +18,17 @@ export interface LocalEvidenceTable {
   check_columns: boolean
 }
 
+export interface LocalEvidenceOtherPage {
+  source_anchor: string
+  slot: number
+  page: number
+}
+
 export interface LocalEvidenceMeta {
   local_evidence_only?: boolean
   local_evidence_review?: LocalEvidenceReviewItem[]
   local_evidence_tables?: LocalEvidenceTable[]
+  local_evidence_other_pages?: LocalEvidenceOtherPage[]
 }
 
 export interface LocalEvidenceTurnRequest {

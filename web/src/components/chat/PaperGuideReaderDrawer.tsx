@@ -513,6 +513,12 @@ export function PaperGuideReaderDrawer({
     uiLocale,
   })
 
+  const excerptPage = activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined
+  const currentExcerpt = excerptPage && locateResult?.locateRequestId === locateRequestId
+    && locateResult.sourcePath === sourcePath && locateResult.activeAltIndex === activeAltIndex ? locateResult : null
+  const pageNotice = currentExcerpt?.status === 'failed' ? S.reader_excerpt_missing_page
+    : currentExcerpt?.status === 'source_only' ? S.reader_excerpt_missing_text : ''
+
   const activeLocatedPage = useMemo(() => {
     if (locateResult?.ok && locateResult.physicalPage
       && locateResult.locateRequestId === locateRequestId && locateResult.sourcePath === sourcePath
@@ -544,10 +550,14 @@ export function PaperGuideReaderDrawer({
     contentRef,
   })
 
+  // A phrase repeated elsewhere in the paper does not authorize a second highlight.
+  const pdfSnippet = excerptPage && (currentPdfPage !== excerptPage || currentExcerpt?.status === 'failed')
+    ? '' : String(activeHighlightSnippet || activeFocusSnippet || '').trim()
+
   const openCurrentPdfPagePreview = useCallback(() => {
     if (!sourcePath) return
     const isZh = String(uiLocale || 'zh').toLowerCase().startsWith('zh')
-    const snippet = String(activeHighlightSnippet || activeFocusSnippet || '').trim()
+    const snippet = pdfSnippet
     const targetPage = currentPdfPage > 0 ? currentPdfPage : activeLocatedPage
     setInspectorTarget({
       mode: 'pdf',
@@ -571,9 +581,8 @@ export function PaperGuideReaderDrawer({
   }, [
     activeAnchorId,
     activeBlockId,
-    activeFocusSnippet,
     activeHeadingPath,
-    activeHighlightSnippet,
+    pdfSnippet,
     activeLocatedPage,
     currentPdfPage,
     sourcePath,
@@ -1006,6 +1015,7 @@ export function PaperGuideReaderDrawer({
       locateBadges={locateBadges}
       statusTextCompact={statusTextCompact}
       statusTextFull={statusTextFull}
+      pageNotice={pageNotice}
       decisionText={decisionText}
       decisionTitle={decisionTitle}
       selectionText={selection}
@@ -1063,7 +1073,7 @@ export function PaperGuideReaderDrawer({
           sourcePath={sourcePath}
           page={currentPdfPage > 0 ? currentPdfPage : activeLocatedPage}
           anchorPage={activeLocatedPage}
-          highlightText={String(activeHighlightSnippet || activeFocusSnippet || '').trim()}
+          highlightText={pdfSnippet}
           onPageChange={(nextPage) => { jumpToPdfPage(nextPage) }}
           compact={viewMode === 'split'}
         />

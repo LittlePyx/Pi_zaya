@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
+import { useT } from '../../../i18n'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
 import { findPagePassage, findTablePassage, markPagePassage } from './readerPagePassage'
 import { readerScrollPage, readerTargetPage } from './readerPageMarkers'
@@ -122,6 +123,7 @@ export function useReaderLocateEngine({
   activeHitLevel,
   expectsEquationBinding,
 }: UseReaderLocateEngineArgs) {
+  const missingPageHint = useT().reader_excerpt_missing_page
   const stickyLocateHighlightRef = useRef<StickyLocateHighlight | null>(null)
   const lastAutoScrollKeyRef = useRef('')
   const [locateHint, setLocateHint] = useState('')
@@ -150,6 +152,7 @@ export function useReaderLocateEngine({
       const sticky = stickyLocateHighlightRef.current
       if (!sticky || !root.isConnected) return
       const pageHit = findPagePassage(root, sticky.excerptPage, sticky.highlightSeed, readerBlocks)
+      if (sticky.excerptPage && !pageHit) return
       const target = pageHit?.target || resolveStickyHighlightTarget(root, readerBlocks, sticky)
       if (!target) return
       const focusedBlock = pageHit?.target || closestReadableBlock(target) || target
@@ -462,6 +465,15 @@ export function useReaderLocateEngine({
       const pageHit = !strictLocate
         ? findPagePassage(root, excerptPage, activeHighlightSnippet || activeFocusSnippet, readerBlocks)
         : null
+      // A page-bound passage must not silently jump to a different page
+      // with similar text when the saved edition or its markers changed.
+      if (!strictLocate && excerptPage && !pageHit) {
+        if (retryLocate()) return
+        setLocateHint(missingPageHint)
+        publishLocateResult('failed', 'failed', missingPageHint, { repairable: true })
+        finishLocate()
+        return
+      }
       let target: HTMLElement | null = pageHit?.target || directResolved.target
       let headingTarget: HTMLElement | null = null
       const readerBlockHint = directResolved.hintBlock
@@ -938,6 +950,7 @@ export function useReaderLocateEngine({
   }, [
     historyScrollTop,
     excerptPage,
+    missingPageHint,
     open,
     drawerReady,
     markdown,

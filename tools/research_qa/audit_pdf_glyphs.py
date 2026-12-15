@@ -55,6 +55,27 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
     return {"alphanumeric": len(target), "digits": sum(c.isdigit() for c in target)}
 
 
+def glyph_verdict(pdf: Path, number: int, quote: str, kind: str, boxes: list[list[float]]) -> dict:
+    """Report the same independent glyph checks for citations and manual navigation."""
+    if (kind not in {"none", "ambiguous", "partial", "passage"}
+            or bool(boxes) != (kind in {"partial", "passage"})):
+        raise ValueError("Highlight status disagrees with its boxes")
+    row = {"verified": False}
+    try:
+        row.update(check_centers(pdf, number, quote, boxes))
+    except NoUniquePassage:
+        row["reason"] = "no_unique_sequence"
+    except IncompleteSelection:
+        if kind == "passage":
+            raise
+        row["reason"] = "incomplete"
+    else:
+        # A partial locator may reach every alphanumeric centre while
+        # still missing signs or punctuation. Keep the API's status.
+        row["verified"] = kind == "passage"
+    return row
+
+
 def check_cards(client, conv: str, hits: list[dict], pdf_dir: Path) -> list[dict]:
     """Use the saved reader quotes and real page-info API, without launching a browser."""
     from kb.evidence_precision import cited_passage
@@ -83,21 +104,7 @@ def check_cards(client, conv: str, hits: list[dict], pdf_dir: Path) -> list[dict
             raise ValueError("Page locator changed the edition or page")
         kind = body["highlight_match_kind"]
         boxes = [[box[k] for k in ("x", "y", "w", "h")] for box in body["highlight_boxes"]]
-        if (kind not in {"none", "ambiguous", "partial", "passage"}
-                or bool(boxes) != (kind in {"partial", "passage"})):
-            raise ValueError("Highlight status disagrees with its boxes")
-        row = {"rank": rank, "page": number, "match": kind, "boxes": len(boxes), "verified": False}
-        try:
-            row.update(check_centers(pdf, number, quote, boxes))
-        except NoUniquePassage:
-            row["reason"] = "no_unique_sequence"
-        except IncompleteSelection:
-            if kind == "passage":
-                raise
-            row["reason"] = "incomplete"
-        else:
-            # A partial locator may reach every alphanumeric centre while
-            # still missing signs or punctuation. Keep the API's status.
-            row["verified"] = kind == "passage"
+        row = {"rank": rank, "page": number, "match": kind, "boxes": len(boxes)}
+        row.update(glyph_verdict(pdf, number, quote, kind, boxes))
         rows.append(row)
     return rows
