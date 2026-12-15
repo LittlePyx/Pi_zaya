@@ -33,6 +33,22 @@ from .table_source_lines import keep_table_captions
 from .text_utils import _normalize_text
 
 
+def _split_running_title(lines: list[dict], repeated: set[str]) -> bool:
+    """Recognize repeated side-by-side title and publisher fragments before span spacing."""
+    if not repeated or not 2 <= len(lines) <= 4 or any(not line.get("bbox") for line in lines):
+        return False
+    boxes = sorted((fitz.Rect(line["bbox"]) for line in lines), key=lambda r: r.x0)
+    if (max(r.y0 for r in boxes) - min(r.y0 for r in boxes) > 3
+            or any(b.x0 - a.x1 < 8 for a, b in zip(boxes, boxes[1:]))):
+        return False
+    segments = [
+        _normalize_text("".join(str(s.get("text") or "") for s in line.get("spans") or ())).strip()
+        for line in lines
+    ]
+    return (all(s in repeated and not _is_caption_like_text(s) for s in segments)
+            and any(len(re.findall(r"[^\W\d_]", s)) >= 16 for s in segments))
+
+
 def _join_attested_wraps(lines: list[tuple], spellings: frozenset[str]) -> str:
     """Use only unambiguous spellings printed elsewhere in this PDF."""
     joins: set[int] = set()
@@ -107,6 +123,8 @@ def extract_text_blocks(
         is_bold = False
 
         if "lines" not in b:
+            continue
+        if page_index > 0 and bbox.y1 <= .08 * H and _split_running_title(b["lines"], converter.noise_texts):
             continue
 
         line_items: list[tuple["fitz.Rect", str]] = []

@@ -230,3 +230,48 @@ def test_matching_a_printed_title_cannot_change_its_inline_quantities_or_hide_eq
     assert not reference_display_reflow(md, printed.replace("2020", "undated"))
     assert not reference_display_reflow(md, heading + MARKER + printed[len(heading):-len(MARKER)])
     assert not reference_display_reflow(md + "\n$$\na = b\n$$", printed + "\na = b")
+
+
+_RUNNING = "Analysis of signals from a satellite PREPRINT"
+
+
+def _with_running_title(doc, *, repeated=True):
+    first = doc.new_page()
+    if repeated:
+        first.insert_text((70, 44), _RUNNING, fontsize=9)
+    first.insert_text((70, 86), "References", fontsize=10)
+    for i, (author, venue) in enumerate(ENTRIES):
+        first.insert_text((70, 102 + i * 28), author, fontsize=10)
+        first.insert_text((84, 114 + i * 28), venue, fontsize=10)
+    second = doc.new_page()
+    second.insert_text((70, 44), _RUNNING, fontsize=9)
+    second.insert_text((70, 90), "Appendix A", fontsize=11)
+    second.insert_text((70, 107), "Table 4. Operating conditions.", fontsize=10)
+    merged = " ".join(f"{author} {venue}" for author, venue in ENTRIES)
+    return (BODY + "## References\n\n" + merged + "\n\n" + MARKER + "\n\n"
+            + _RUNNING.replace("PREPRINT", "P REPRINT") + "\n\n" + TAIL)
+
+
+def test_verified_running_title_before_appendix_is_not_another_bibliography_page():
+    with fitz.open() as doc:
+        before = _with_running_title(doc)
+        after, sections = restore_reference_layout(before, doc)
+        assert sections == [{"start_page": 1, "end_page": 1, "entry_count": 5, "style": "author_year"}]
+        assert after.endswith(MARKER + "\n\n" + TAIL) and after.count("kb_page:") == 2
+        assert build_reference_catalog_from_md(after)["ref_count"] == 5
+        assert restore_reference_layout(after, doc) == (after, [])
+
+
+@pytest.mark.parametrize("case", ["single", "annotation", "body", "extra", "number"])
+def test_never_remove_unverified_material_at_the_next_page_boundary(case):
+    with fitz.open() as doc:
+        before = _with_running_title(doc, repeated=case != "single")
+        if case == "annotation":
+            before = before.replace("P REPRINT", "P REPRINT\n\nPersonal note.")
+        elif case == "body":
+            before = before.replace("## Appendix A", "## Additional results")
+        elif case == "extra":
+            before = before.replace("P REPRINT", "P REPRINT <!-- keep -->")
+        elif case == "number":
+            before = before.replace("P REPRINT", "P REPRINT 2023")
+        assert restore_reference_layout(before, doc) == (before, [])

@@ -668,3 +668,20 @@ def test_extract_text_blocks_keeps_citation_rich_prose_out_of_math(tmp_path, mon
     assert len(blocks) == 1
     assert blocks[0].is_math is False
     assert "PyTorch [48]. We exploit the vanilla NeRF from [26]" in blocks[0].text
+
+
+def test_side_by_side_running_title_must_be_repeated_in_full_before_small_cap_spacing():
+    from kb.converter.page_text_blocks import _split_running_title
+
+    title = "Long term observations in extreme weather"
+    lines = [
+        {"bbox": [70, 33, 310, 41], "spans": [{"text": title}]},
+        {"bbox": [420, 33.5, 488, 42], "spans": [{"text": "A P"}, {"text": "REPRINT"}]},
+    ]
+    repeated = {title, "A PREPRINT"}
+    assert _split_running_title(lines, repeated)
+    assert not _split_running_title(lines, {title})
+    assert not _split_running_title(lines, {"A PREPRINT"})
+    assert not _split_running_title([lines[0]], repeated)
+    assert not _split_running_title([lines[0], dict(lines[1], bbox=[70, 46, 155, 55])], repeated)
+    assert not _split_running_title([lines[0], dict(lines[1], bbox=[311, 33, 355, 42])], repeated)

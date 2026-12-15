@@ -75,6 +75,22 @@ def _regions(pages: dict[int, str], first: int) -> list[Region]:
     return []
 
 
+def _header_before_appendix(section: Region, raw: dict[int, list[Line]], text: str) -> bool:
+    """An older conversion can leave only a running title before an appendix."""
+    heading = re.match(r"#{1,6}[ \t]+([^\n]+)", text[section.end:])
+    if section.start or not heading or not END.match(heading[1]):
+        return False
+    body = without_headers(raw)[section.page]
+    printed = raw[section.page]
+    if not body or not END.match(body[0].text) or printed[0] == body[0]:
+        return False
+    prefix = printed[:printed.index(body[0])]
+    # Every character must come from a repeated line at the top of this
+    # physical page. The only tolerated difference is small-cap spacing.
+    header = "".join("".join(r.text.split()) for r in prefix)
+    return bool(header and "".join(section.text.split()) == header)
+
+
 def _source_window(regions: list[Region], raw: dict[int, list[Line]]) -> list[Line]:
     pages = without_headers(raw)
     rows: list[Line] = []
@@ -217,6 +233,9 @@ def restore_reference_layout(markdown: str, doc, *, min_entries: int = 3) -> tup
         if bisect_left(fences, absolute) % 2:
             continue
         raw = {s.page: page_lines(doc[s.page - 1], s.page) for s in regions}
+        trailing = None
+        if len(regions) > 1 and _header_before_appendix(regions[-1], raw, pages[regions[-1].page]):
+            trailing = regions.pop()
         rows = _source_window(regions, raw)
         if not rows:
             continue
@@ -231,6 +250,8 @@ def restore_reference_layout(markdown: str, doc, *, min_entries: int = 3) -> tup
         updated = _render(regions, entries, pages, raw)
         if not updated:
             continue
+        if trailing:
+            updated[trailing.page] = "\n\n" + pages[trailing.page][trailing.end:]
         changes.update(updated)
         records.append({"start_page": regions[0].page, "end_page": regions[-1].page,
                         "entry_count": len(entries), "style": "numbered" if numbered else "author_year"})
