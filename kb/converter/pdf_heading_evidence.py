@@ -10,6 +10,7 @@ from pathlib import Path
 from kb.pdf_page_access import get_pdf_text
 
 from .page_footnotes import _raised_number
+from .pdf_body_fragments import body_fragments, body_hint
 from .pdf_section_titles import section_levels, section_titles
 
 PAGE = re.compile(r"<!--\s*kb_page:\s*([1-9]\d{0,5})\s*-->")
@@ -161,9 +162,12 @@ def _page_reasons(page, lines: list[str], titles: dict[int, str], outline: dict[
 
     reasons = dict.fromkeys(_contents(page, lines, titles, outline), "contents")
     candidates = {i: s for i, s in titles.items() if i not in reasons and _CANDIDATE.match(s)}
-    if not candidates:
+    if not candidates and not any(map(body_hint, titles.values())):
         return reasons
     raw = get_pdf_text(page, "dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
+    verified = body_fragments(raw["blocks"], lines, titles, page.rect.height)
+    for i, reason in verified.items():
+        reasons.setdefault(i, reason)
     printed = []
     notes = []
     lower = page.rect.height * 0.74
@@ -266,7 +270,7 @@ def heading_repairs(text: str, document) -> HeadingRepairs:
         part = context[start:end]
         titles = {i: m[1] for i, s in enumerate(visible[start:end])
                   if (m := _HEADING.fullmatch(s)) and not _labels(m[1]) & outline[number]}
-        if titles and any(_CANDIDATE.match(s) or _NUMBER.match(s) for s in titles.values()):
+        if titles and any(_CANDIDATE.match(s) or _NUMBER.match(s) or body_hint(s) for s in titles.values()):
             try:
                 reasons = _page_reasons(document[number - 1], part, titles, outline)
             except Exception:
@@ -287,7 +291,7 @@ def repair_pdf_headings(text: str, document) -> str:
 
 def heading_diagnostics(text: str, source_pdf: Path | None) -> dict[str, int]:
     """Expose counts only when the same repair can verify the source."""
-    if not source_pdf or not re.search(r"(?m)^(?:#{2,6} +(?:\d|[A-Z] )|(?:[A-Z]|\d+)\.\d)", text):
+    if not source_pdf or not re.search(r"(?m)^(?:#{2,6} +(?:\d|[A-Za-z] |.{0,270}©)|(?:[A-Z]|\d+)\.\d)", text):
         return {}
     try:
         import fitz
