@@ -22,13 +22,46 @@ class Heading:
     center: float
 
 
+_LABEL = re.compile(r"^\s*(?:Table\s+|表\s*)([A-Z]?\d+|[IVXLC]+)\s*[.:：]", re.I)
+
+
+def _line_text(line: dict) -> str:
+    return "".join(s.get("text") or "" for s in line.get("spans", ()))
+
+
+def _split_caption(lines: list[dict]) -> tuple | None:
+    """The bold label and its paragraph can be separate lines on the same baseline."""
+    if not 2 <= len(lines) <= 24:
+        return None
+    left, top, end, bottom = lines[0]["bbox"]
+    size = bottom - top
+    x, y, right, base = lines[1]["bbox"]
+    if (size <= 0 or not 0 <= x - end <= 2 * size or abs(y - top) > .4 * size
+            or abs(base - bottom) > .4 * size or right - x < 4 * size):
+        return None
+    for i, line in enumerate(lines[1:], 1):
+        text = _line_text(line).strip()
+        if not text or _LABEL.match(text) or re.match(r"(?i)^fig(?:ure)?\.?\s*\d+", text):
+            return None
+        if i == 1:
+            continue
+        x, y, r, b = line["bbox"]
+        if (abs(x - left) > size or r > right + size or not .55 * size <= b - base <= 1.65 * size
+                or y - base > .65 * size or (i < len(lines) - 1 and r < right - 3 * size)):
+            return None
+        base = b
+    return left, top, right, base
+
+
 def _captions(data: dict) -> list[tuple]:
     captions = []
     for block in data.get("blocks") or ():
-        for line in block.get("lines") or ():
-            text = "".join(s.get("text") or "" for s in line.get("spans", ()))
-            if match := re.match(r"^\s*(?:Table\s+|表\s*)([A-Z]?\d+|[IVXLC]+)\s*[.:：]", text, re.I):
-                captions.append((*line["bbox"], match[1].upper()))
+        lines = block.get("lines") or []
+        for i, line in enumerate(lines):
+            text = _line_text(line)
+            if match := _LABEL.match(text):
+                split = _split_caption(lines) if not i and not text[match.end():].strip() else None
+                captions.append((*line["bbox"], match[1].upper(), split))
     return captions
 
 
@@ -64,12 +97,16 @@ def regions(page, data: dict) -> list[Region]:
             continue
         if any(b - a < 5 for a, b in zip(ys[1:], ys[2:])):
             continue
-        candidates = [(y, num) for x, y, r, b, num in captions if 0 < top - b <= 140
+        candidates = [(y, num) for x, y, r, b, num, _ in captions if 0 < top - b <= 140
                       and min(right, r) - max(left, x) >= .5 * min(right - left, r - x)]
+        if not candidates:
+            for _, y, _, _, num, split in captions:
+                if split and 0 < top - split[3] <= 24 and split[0] <= left and right <= split[2]:
+                    candidates.append((y, num))
         if not candidates:
             continue
         caption, number = max(candidates)
-        if any(caption < y < bottom and x < right and r > left for x, y, r, _, _ in captions):
+        if any(caption < y < bottom and x < right and r > left for x, y, r, _, _, _ in captions):
             continue
         groups = sorted((x0, x1, y) for (x0, x1), values in borders.items()
                         if x0 > left + 2 and x1 <= right + 1 for y in values if top < y < divider)

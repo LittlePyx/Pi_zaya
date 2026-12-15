@@ -115,3 +115,38 @@ def test_never_swap_upper_and_lower_limits_due_to_source_draw_order():
     tokens = [Glyph("3", 1, 4, 12, 10, False), Glyph("-", 5, 7, 15, 7, False), Glyph("1", 7, 9, 15, 7, False),
               Glyph("+", 5, 7, 8, 7, False), Glyph("2", 7, 9, 8, 7, False)]
     assert _measurement(tokens, 12, 10) == "$3^{+2}_{-1}$"
+
+
+def _wrapped_caption(fault: str) -> dict:
+    def line(x, y, r, text):
+        return {"bbox": (x, y, r, y+10), "spans": [{"text": text}]}
+
+    label = "Table 7." if fault != "statement" else "Table 7. Results are presented below."
+    lines = [line(6, 32, 36, label), line(44, 32, 570, "Measured intervals across the samples")]
+    lines += [line(6, 32 + i*12, 570, "for each experimental condition") for i in range(1, 13)]
+    if fault == "column":
+        lines[1] = line(278, 32, 570, "Unrelated text in the second column.")
+    if fault == "interruption":
+        lines.pop(3)
+    if fault == "short":
+        lines[4] = line(6, 68, 105, "Last line.")
+    if fault == "unrelated":
+        lines[-1] = line(6, 176, 455, "Fig. 8. Observed effects.")
+    if fault == "narrow":
+        lines = [line(l["bbox"][0], l["bbox"][1], min(455, l["bbox"][2]), l["spans"][0]["text"]) for l in lines]
+    return {"type": 0, "lines": lines}
+
+
+@pytest.mark.parametrize("fault", ["", "statement", "column", "interruption", "short", "unrelated", "narrow", "distant"])
+def test_detached_label_needs_a_contiguous_paragraph_over_the_actual_frame(fault):
+    with fitz.open() as doc:
+        page = doc.new_page()
+        _draw_grid(page, 260 if fault == "distant" else 200, 7, "no_caption")
+        data = page.get_text("dict")
+        data["blocks"].insert(0, _wrapped_caption(fault))
+        areas = interval_tables(page, data)
+        if fault:
+            assert not areas
+        else:
+            (area, grid), = areas
+            assert area.number == "7" and len(grid) == 5 and grid[1][2] == "$3.45^{+0.20}_{-0.18}$"
