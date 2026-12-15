@@ -86,6 +86,7 @@ export interface ReaderDocOutlineQuality {
 export interface ReaderCitationRecord extends Record<string, unknown> {
   reference_scope?: string
   reference_scope_line?: number
+  reference_next_scope_line?: number
   synthetic_reference_number?: boolean
 }
 

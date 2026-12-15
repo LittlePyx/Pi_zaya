@@ -1135,3 +1135,26 @@ test('reader keeps repeated ordinals in separate main and supplementary bibliogr
     }
   }
 })
+
+test('reader stops linking at a supplement even when its citation records are unavailable', async ({ page }) => {
+  const doc = buildReaderRegressionDocResponse('citation-links')
+  const [first] = doc.cite_details!
+  const intro = [
+    '# Citation Fixture', '', '<!-- kb_page: 1 -->', '## Results', 'The main camera uses [1].',
+    '', '## References', '', first.raw, '', '<!-- kb_page: 2 -->', '',
+  ]
+  const main = {
+    ...first, reference_scope: 'main', reference_scope_line: 1, reference_next_scope_line: intro.length + 1,
+  }
+  const markdown = [...intro, '## Supplementary materials', '', 'The other camera uses [1].', '', '## References'].join('\n')
+  await page.route('**/api/references/reader/doc', (route) => route.fulfill({
+    json: { ...doc, markdown, cite_details: [main], reference_cite_details: [main] },
+  }))
+  await page.goto('/__reader_test__?scenario=citation-links&useApiDoc=1', { waitUntil: 'domcontentloaded' })
+  const root = page.getByTestId('reader-content')
+  await expect(root).toContainText('The other camera uses [1].')
+  const chips = root.locator('.kb-cite-chip-sysb')
+  await expect(chips).toHaveCount(1)
+  await expect(chips.first()).toHaveAttribute('href', '#' + main.anchor)
+  await expect(root.locator('p').filter({ hasText: 'The other camera' }).locator('a')).toHaveCount(0)
+})

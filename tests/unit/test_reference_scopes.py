@@ -72,6 +72,8 @@ def test_index_and_structured_mentions_are_bound_to_each_start_line(source, monk
     row = ri.resolve_reference_entry(index, str(source), 1, source_page=2)["ref"]
     assert row["match_method"] == "supplementary_catalog" and row["source_page"] == 3
     assert not ri.resolve_reference_entry(index, str(source), 2, source_page=3)
+    assert not ri.resolve_reference_entry(index, str(source), 1, source_page=4)
+    assert not ri.extract_references_map_from_md(PAPER, source_page=4)
     assert not ri.resolve_reference_entry(index, str(source), 1, reference_scope="supplement_88")
     blocks = si.build_source_blocks(PAPER, doc_id="trial")
     payload = si._build_reference_index_payload(source, PAPER, blocks=blocks)
@@ -102,6 +104,8 @@ def test_reader_details_keep_disjoint_anchors_and_ignore_old_ordinals(source, mo
     first, other = [item for item in details if item["num"] == 1]
     assert first["reference_scope"] == "main" and first["page_start"] == 1
     assert other["reference_scope"] == "supplement_1" and other["page_start"] == 3
+    assert first["reference_next_scope_line"] == other["reference_scope_line"]
+    assert "reference_next_scope_line" not in other
     assert PAPER.splitlines()[other["reference_scope_line"] - 1].startswith("## Supplementary")
     assert "Adams" in first["raw"] and "Brown" in other["raw"]
     assert all(item.get("doi") != "10.1000/wrong" for item in details)
@@ -127,6 +131,9 @@ def test_chat_only_resolves_an_unambiguous_citing_section(source, monkeypatch, i
     assert not resolve(hit(0))
     assert not resolve(hit(1, end=2))
     assert not resolve(hit("unknown"))
+    assert not resolve(hit(float("inf")))
+    assert not resolve(hit(4))
+    assert not resolve(hit(2, end=5))
     assert not resolve(hit(3, 2), num=2)
     assert not resolve()
     assert rows_for_evidence(index, path, [hit(1), hit(2)]) == {}
@@ -152,3 +159,35 @@ def test_fenced_headings_repeated_headers_and_continuing_numbers():
     assert len(reference_scopes(PAPER.replace("[1] Brown", "[3] Brown"))) == 1
     direct = main + "\n## Supplementary references\n[1] Brown B. Extra work published in 2021.\n"
     assert ri.build_reference_catalog_from_md(direct)["total_ref_count"] == 3
+
+
+def test_unindexed_synthetic_or_unverifiable_list_cannot_fall_back_to_a_stale_numeric_row(source):
+    from kb.reference_index_fs import _norm_source_key
+
+    path = str(source)
+    hit = {"meta": {"source_path": path, "page": 1}, "text": "Observation [1]."}
+    index = {"docs": {_norm_source_key(path): {"refs": {"1": {"raw": "unrelated"}}}}}
+    for text in (
+        "## References\n\nAlice Harris and Daniel Norton. 2013. The first observation of the sky.\n\n"
+        "John Smith and Anita Peters. 2016. A survey of deep space. Nature 20, 1-6.\n",
+        "x" * 1_500_001 + "\n" + PAPER,
+    ):
+        source.write_text(text, encoding="utf-8")
+        assert lookup_cited_reference(ri.resolve_reference_entry, index, path, 1, [hit]) == (None, True)
+
+
+def test_reader_boundaries_survive_an_empty_or_truncated_supplement(monkeypatch):
+    from api import reader_reference_scopes as reader
+
+    expected = reference_scopes(PAPER)[1].line
+    empty = PAPER[:PAPER.index("[1] Brown")]
+    main = reader.reader_references(empty)
+    assert len(main) == 2
+    assert all(r.fields()["reference_next_scope_line"] == expected for r in main)
+    monkeypatch.setattr(reader, "build_reference_catalog_from_md", lambda _: {
+        "refs": [{"reference_number": n} for n in range(1, 601)],
+        "supplementary_sections": [{"refs": [{"reference_number": 1}]}],
+    })
+    rows = reader.reader_references(PAPER)
+    assert len(rows) == 600
+    assert all(r.fields()["reference_next_scope_line"] == expected for r in rows)

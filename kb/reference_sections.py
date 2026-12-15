@@ -123,7 +123,7 @@ def scope_for_page(scopes: list[ReferenceScope], page: int | None) -> ReferenceS
         return None
     for group in reversed(scopes[1:]):
         if group.page and page >= group.page:
-            if group.shared_start and page == group.page:
+            if (group.shared_start and page == group.page) or (group.last_page and page > group.last_page):
                 return None
             return group
     return scopes[0]
@@ -138,7 +138,8 @@ def reference_rows(document: dict, *, page: int | None = None, scope: str = "") 
         for s in reversed(groups):
             start = int(s.get("start_page") or 0)
             if start and page >= start:
-                if s.get("shared_start") and page == start:
+                end = int(s.get("end_page") or 0)
+                if (s.get("shared_start") and page == start) or (end and page > end):
                     return {}
                 scope = str(s.get("scope") or "")
                 break

@@ -5,7 +5,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from kb.inpaper_citation_grounding import iter_inpaper_numeric_citations, parse_ref_num_set
-from kb.reference_index_fs import _norm_source_key
+from kb.reference_index_fs import _extract_author_year_reference_records_from_md, _norm_source_key
 
 
 @lru_cache(maxsize=16)
@@ -16,9 +16,14 @@ def _unindexed_document(path: Path, modified_ns: int, size: int) -> dict | None:
     from kb.reference_sections import reference_scopes
 
     if size > 1_500_000:
-        return None
+        # The legacy index cannot prove where a reused ordinal belongs.
+        # Leave it unlinked until indexing completes instead of guessing.
+        return {"scope_unverified": True}
     text = path.read_text(encoding="utf-8-sig", errors="replace")
-    if len(reference_scopes(text)) == 1:
+    scopes = reference_scopes(text)
+    if len(scopes) == 1:
+        if _extract_author_year_reference_records_from_md(scopes[0].text):
+            return {"scope_unverified": True}
         return None
     catalog = build_reference_catalog_from_md(text)
     return {
@@ -52,6 +57,8 @@ def rows_for_evidence(
     """None keeps normal lookup. An empty mapping means a multi-list match was ambiguous."""
     key = _norm_source_key(source_path)
     doc = _document(index, source_path, key, sha1)
+    if doc.get("scope_unverified"):
+        return {}
     sections = doc.get("supplementary_sections")
     if not sections:
         refs = doc.get("refs")
@@ -63,6 +70,7 @@ def rows_for_evidence(
         return {}
     try:
         starts = [int(s.get("start_page") or 0) for s in sections]
+        ends = [int(s.get("end_page") or 0) for s in sections]
     except (TypeError, ValueError, OverflowError):
         return {}
     if starts[0] <= 0 or sorted(starts) != starts:
@@ -77,7 +85,7 @@ def rows_for_evidence(
             if page == start and section.get("shared_start"):
                 return -1
             if page >= start:
-                return i
+                return -1 if ends[i-1] and page > ends[i-1] else i
         return 0
 
     mentioned, all_scopes = set(), set()
@@ -88,7 +96,7 @@ def rows_for_evidence(
         try:
             first = int(meta.get("page_start") or meta.get("page") or 0)
             last = int(meta.get("page_end") or first)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             first = last = 0
         group = section_at(first)
         if first > last or group != section_at(last):

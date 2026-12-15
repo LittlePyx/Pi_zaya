@@ -86,6 +86,7 @@ class ReaderReference:
     entry: dict
     cited: bool
     scoped: bool
+    next_scope_line: int = 0
 
     @property
     def heading(self) -> str:
@@ -98,6 +99,8 @@ class ReaderReference:
         }
         if self.scoped:
             details.update(reference_scope=self.scope.key, reference_scope_line=self.scope.line)
+            if self.next_scope_line:
+                details["reference_next_scope_line"] = self.next_scope_line
         return details
 
 
@@ -105,7 +108,11 @@ def reader_references(markdown: str) -> list[ReaderReference]:
     scopes = reference_scopes(markdown)
     main = build_reference_catalog_from_md(markdown)
     references = []
-    for group, catalog in zip(scopes, [main, *main.get("supplementary_sections", [])]):
+    catalogs = [main, *main.get("supplementary_sections", [])]
+    for pos, (group, catalog) in enumerate(zip(scopes, catalogs)):
+        # Preserve the next boundary even when its list is empty or falls
+        # outside the record limit. Ordinals must not leak across that line.
+        stop = scopes[pos + 1].line if pos + 1 < len(scopes) else 0
         by_number = {int(item["reference_number"]): item for item in catalog["refs"]}
         if not by_number:
             continue
@@ -113,7 +120,7 @@ def reader_references(markdown: str) -> list[ReaderReference]:
         synthetic = any(z.get("synthetic_reference_number") for z in by_number.values())
         cited = set() if synthetic else set(_reader_body_cited_reference_numbers(group.text, known_ref_nums=known))
         for n in sorted(known | cited):
-            references.append(ReaderReference(group, n, by_number.get(n, {}), n in cited, len(scopes) > 1))
+            references.append(ReaderReference(group, n, by_number.get(n, {}), n in cited, len(scopes) > 1, stop))
             if len(references) == 600:
                 return references
     return references

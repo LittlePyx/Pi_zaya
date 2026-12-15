@@ -3,14 +3,15 @@ import type { CiteDetail } from '../citationState'
 
 export interface ReaderCitation extends CiteDetail {
   scopeLine?: number
+  nextScopeLine?: number
   syntheticNumber?: boolean
 }
 
 export function readerCitation(detail: CiteDetail, raw: ReaderCitationRecord): ReaderCitation {
-  const start = Number(raw.reference_scope_line)
   return {
     ...detail,
-    scopeLine: Number.isSafeInteger(start) && start > 0 ? start : undefined,
+    scopeLine: raw.reference_scope_line,
+    nextScopeLine: raw.reference_next_scope_line,
     syntheticNumber: raw.synthetic_reference_number === true,
   }
 }
@@ -64,23 +65,32 @@ export function renderReaderCitations(
   normalize: (value: string) => string,
   linkify: (part: string, details: ReaderCitation[]) => string,
 ): string {
-  if (!details.some((item) => item.scopeLine)) return linkify(normalize(text), details)
+  if (!details.some((item) => item.scopeLine != null || item.nextScopeLine != null)) {
+    return linkify(normalize(text), details)
+  }
   const lines = text.split(/\r\n?|\n/)
-  const groups = new Map<number, ReaderCitation[]>()
+  const groups = new Map<number, ReaderCitation[]>([[1, []]])
   for (const item of details) {
     const start = item.scopeLine
-    if (!start || start > lines.length) continue
+    const next = item.nextScopeLine
+    if (start == null || !Number.isSafeInteger(start) || start < 1 || start > lines.length) return normalize(text)
+    if (next != null) {
+      if (!Number.isSafeInteger(next) || next <= start || next > lines.length) return normalize(text)
+      // Empty lists and rows beyond the API limit still end the prior scope.
+      if (!groups.has(next)) groups.set(next, [])
+    }
     const group = groups.get(start) || []
     group.push(item)
     groups.set(start, group)
   }
   const starts = Array.from(groups.keys()).sort((a, b) => a - b)
-  if (starts[0] !== 1 || starts.some((n) => n > 1 && !/^#{1,6}\s+/.test(lines[n - 1]))) {
+  if (starts.some((n) => n > 1 && !/^#{1,6}\s+/.test(lines[n - 1]))) {
     return normalize(text)
   }
   return starts.map((n, i) => {
     const next = starts[i + 1] || lines.length + 1
     const part = normalize(lines.slice(n - 1, next - 1).join('\n'))
-    return linkify(part, groups.get(n) || [])
+    const rows = groups.get(n)
+    return rows?.length ? linkify(part, rows) : part
   }).join('\n')
 }
