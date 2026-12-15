@@ -154,3 +154,21 @@ def test_replay_refuses_to_mix_live_and_reused_conversions(monkeypatch, capsys):
     with pytest.raises(SystemExit) as error:
         main()
     assert error.value.code == 2 and "--converted-dir" in capsys.readouterr().err
+
+
+def test_heading_changes_are_counted_without_disclosing_content_or_moving_sections():
+    from tools.research_qa.heading_audit import _verify_changes
+
+    output = "<!-- kb_page: 1 -->\n## 1. Method\n4 hours\n<!-- kb_page: 2 -->\n## 2 Checks\n"
+    source = output.replace("4 hours", "### 4 hours")
+    outline = [(1, "Method", 1), (1, "2 Checks", 2), (2, "Unavailable", 2)]
+    summary = _verify_changes(source, output, {2: "chart"}, outline, 2)
+    assert summary["before"] == 3 and summary["after"] == 2
+    assert summary["matched"] == 2 and summary["bookmarks"] == 3
+    assert all(s not in json.dumps(summary) for s in ("hours", "Method", "Unavailable"))
+    with pytest.raises(ValueError, match="lost its heading"):
+        _verify_changes(source, output, {2: "chart"}, [(1, "4 hours", 1)], 2)
+    with pytest.raises(ValueError, match="changed source text"):
+        _verify_changes(source, output.replace("4 hours", "5 hours"), {2: "chart"}, outline, 2)
+    with pytest.raises(ValueError, match="repair locations"):
+        _verify_changes(source, output.replace("## 2 Checks", "2 Checks"), {2: "chart"}, outline, 2)

@@ -1,4 +1,4 @@
-"""Convert, compare or measure PDF page alignment on the fixed offline collection."""
+"""Convert, compare, audit headings or measure page alignment on the fixed offline collection."""
 from __future__ import annotations
 
 import argparse
@@ -138,6 +138,10 @@ def main() -> int:
     align = modes.add_parser("align", help="Report character offsets and CPU time in a fresh process")
     align.add_argument("--pdf-dir", type=Path, required=True)
     align.add_argument("--converted-dir", type=Path, required=True)
+    headings = modes.add_parser("headings", help="Audit PDF-backed heading demotions on existing conversions")
+    headings.add_argument("--pdf-dir", type=Path, required=True)
+    headings.add_argument("--converted-dir", type=Path, required=True)
+    headings.add_argument("--repair", action="store_true", help="Also exercise the in-memory quality repair path")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pi-zaya-whole-") as tmp:
         env = offline._environment(Path(tmp).resolve())
@@ -155,6 +159,22 @@ def main() -> int:
                     _pages(pdf, spec)
                     convert_pdf(pdf, out / key, spec["pages"])
                     print(key, snapshot(out / key, spec)["sha256"], flush=True)
+                return 0
+            if args.mode == "headings":
+                from tools.research_qa.heading_audit import audit
+
+                papers = {}
+                for key, spec in sources.items():
+                    pdf = args.pdf_dir.resolve() / f"{key}.pdf"
+                    _pages(pdf, spec)
+                    folder = args.converted_dir.resolve() / key
+                    md = folder / "output.md"
+                    digest = snapshot(folder, spec)["sha256"]
+                    item = audit(md.read_text(encoding="utf8"), pdf, md=md, repair=args.repair)
+                    if item["before_sha256"] != digest:
+                        raise ValueError(f"Conversion changed during heading check for {key}")
+                    papers[key] = item
+                print(json.dumps(papers, indent=2))
                 return 0
             if args.mode == "align":
                 report = alignment(args.pdf_dir.resolve(), args.converted_dir.resolve(), sources)
