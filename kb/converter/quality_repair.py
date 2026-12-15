@@ -60,6 +60,7 @@ from .reference_citation_diagnostics import (
 )
 from .pdf_heading_fragments import demote_fraction_heading_fragments
 from .pdf_image_prose import recover_pdf_prose_structure
+from .pdf_column_order import column_pages, column_swap, restore_column
 from kb.source_locator_receipts import write_pdf_prose_repair
 from .pdf_inline_prose import recover_inline_prose_fragments
 from .pdf_paragraph_join import join_verified_pdf_paragraphs
@@ -1999,13 +2000,11 @@ def _source_page_coverage_quality(text: str, pdf_path: Path | None) -> dict[str,
     md_tokens = _rare_source_tokens(text)
     if len(md_tokens) < SOURCE_PAGE_MIN_RARE_TOKENS:
         return dict(empty)
-    marker_pages = {
-        int(match.group(1))
-        for match in PAGE_MARKER_RE.finditer(str(text or ""))
-        if str(match.group(1) or "").isdigit()
-    }
+    occurrences = _page_marker_occurrences(text)
+    marker_pages = {item["page"] for item in occurrences}
     marker_segments: dict[int, tuple[int, int]] = {}
-    for item in _page_marker_occurrences(text):
+    order_pages = column_pages(text, occurrences)
+    for item in occurrences:
         page_no = int(item.get("page") or 0)
         if page_no > 0 and page_no not in marker_segments:
             marker_segments[page_no] = (
@@ -2054,14 +2053,11 @@ def _source_page_coverage_quality(text: str, pdf_path: Path | None) -> dict[str,
             try:
                 page = doc.load_page(page_index)
                 page_text = str(get_pdf_text(page, "text") or "")
-                page_block_texts = [
-                    str(block[4] or "")
-                    for block in list(get_pdf_text(page, "blocks", sort=True) or [])
-                    if len(block) >= 5
-                ]
+                page_blocks = list(get_pdf_text(page, "blocks", sort=True) or [])
+                page_width = getattr(getattr(page, "rect", None), "width", 0)
             except Exception:
-                page_text = ""
-                page_block_texts = []
+                page_text, page_blocks, page_width = "", [], 0
+            page_block_texts = [str(b[4] or "") for b in page_blocks if len(b) >= 5]
             if marker_pages and page_no < min(marker_pages) and _pdf_page_looks_like_download_landing_page(page_text):
                 continue
             page_tokens = _rare_source_tokens(page_text)
@@ -2127,7 +2123,12 @@ def _source_page_coverage_quality(text: str, pdf_path: Path | None) -> dict[str,
                 if within_references
                 else _source_page_prose_omission_damage(page_block_texts, local_segment)
             )
-            if bool(wrap_damage.get("text_corruption")):
+            swap = None if within_references or page_no not in order_pages else column_swap(
+                local_segment, page_blocks, page_width,
+            )
+            if swap:
+                corrupted_pages.append({"page": page_no, "reason": "reversed_prose_columns", "span": swap})
+            elif bool(wrap_damage.get("text_corruption")):
                 corrupted_pages.append(
                     {
                         "page": int(page_no),
@@ -2193,6 +2194,8 @@ def _source_page_coverage_quality(text: str, pdf_path: Path | None) -> dict[str,
                             "reason": reason,
                         }
                     )
+            if swap:
+                reason_codes.append("reversed_prose_columns")
             if bool(wrap_damage.get("text_corruption")):
                 reason_codes.append("missing_wrapped_word_prefixes")
             if bool(prose_omission.get("text_omission")):
@@ -4167,25 +4170,19 @@ def _recover_corrupted_source_pages_from_pdf_text(
         return text, False
     text, image_prose_changed = recover_pdf_prose_structure(text, md_path, pdf_path)
     coverage = _source_page_coverage_quality(text, pdf_path)
-    pages = [
-        int(item.get("page") or 0)
-        for item in list(coverage.get("source_page_text_corruption_pages") or [])
-        if int(item.get("page") or 0) > 0
-    ]
+    pages = {int(item["page"]): item for item in coverage.get("source_page_text_corruption_pages") or []
+             if int(item.get("page") or 0) > 0}
     if not pages:
         return text, image_prose_changed
 
     fixed = text
-    for page_no in sorted(set(pages), reverse=True):
-        occurrence = next(
-            (
-                item
-                for item in _page_marker_occurrences(fixed)
-                if int(item.get("page") or 0) == int(page_no)
-            ),
-            None,
-        )
+    for page_no in sorted(pages, reverse=True):
+        occurrence = next((m for m in _page_marker_occurrences(fixed) if m["page"] == page_no), None)
         if occurrence is None:
+            continue
+        if pages[page_no].get("reason") == "reversed_prose_columns":
+            a, b = occurrence["segment_start"], occurrence["segment_end"]
+            fixed = fixed[:a] + restore_column(fixed[a:b], pages[page_no]["span"]) + fixed[b:]
             continue
         fallback = _pdf_page_fallback_markdown(pdf_path, page_no)
         if not fallback:

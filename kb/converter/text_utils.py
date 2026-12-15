@@ -279,6 +279,16 @@ def _common_prefix_length(s1: str, s2: str) -> int:
     return i
 
 
+def unmark_figure_reference(text: str) -> str:
+    """Remove emphasis on the panel label or line, preserving operators in the prose."""
+    if not text.startswith("*"):
+        return text
+    prefix = re.match(r"(?i)^(\*{1,2})\s*(fig(?:ure)?\.?\s*\d+[a-z]\.?)\s*\1", text)
+    if prefix:
+        return prefix[2] + text[prefix.end():]
+    return re.sub(r"^(\*{1,2})\s*(.+?)\s*\1$", r"\2", text)
+
+
 def _looks_like_body_figure_reference_sentence(text: str) -> bool:
     """
     Distinguish narrative body sentences like:
@@ -291,8 +301,7 @@ def _looks_like_body_figure_reference_sentence(text: str) -> bool:
     t = _normalize_text(text or "").strip()
     if not t:
         return False
-    probe = re.sub(r"^\*{1,2}\s*", "", t)
-    probe = re.sub(r"\s*\*{1,2}\s*", "", probe)
+    probe = unmark_figure_reference(t)
     probe = re.sub(r"^\s*#{1,6}\s*", "", probe)
     probe = re.sub(r"(?i)^(figure|fig\.?)\s*(\d+[A-Za-z])\.\s*,\s*", r"\1 \2, ", probe)
     verb_alt = (
@@ -302,6 +311,7 @@ def _looks_like_body_figure_reference_sentence(text: str) -> bool:
     )
     patterns = [
         rf"^\s*(?:fig(?:ure)?\.?)\s*\d+[A-Za-z](?:\s*,\s*[A-Za-z])+\s+{verb_alt}\b",
+        rf"^\s*(?:fig(?:ure)?\.?)\s*\d+[A-Za-z]\.?\s*[-–—]\s*[A-Za-z]\s+{verb_alt}\b",
         rf"^\s*(?:fig(?:ure)?\.?)\s*\d+[A-Za-z]\s+{verb_alt}\b",
         rf"^\s*(?:fig(?:ure)?\.?)\s*\d+\([A-Za-z]\)\s+{verb_alt}\b",
     ]

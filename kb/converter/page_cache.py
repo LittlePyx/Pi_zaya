@@ -40,6 +40,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "llm_worker.py",
     "models.py",
     "page_figure_metadata.py",
+    "page_footnotes.py",
     "page_image_markdown.py",
     "page_layout_crops.py",
     "page_line_classification.py",

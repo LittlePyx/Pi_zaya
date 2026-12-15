@@ -9,6 +9,7 @@ from .pdf_math_geometry import styled_span_text
 
 
 _NUMBER = re.compile(
+    r"(?i:\bfig(?:ure)?\.?) \d{1,3}[A-Za-z]\b|"
     r"(?<![\w.])\d+(?:\.\d+)?[eE][+−-]\d{1,3}(?!\w|\.\d)"
     r"(?: \((?:Figure|Table) \d{1,3}[a-z]?\))?|"
     r"(?<!\d)\d+(?:[.×–]\d+)+(?:[fpnµμmkMG]?(?:s|Hz|V|W|A|J|m|g)(?!\w))?|(?<!\w)\d+[kK](?!\w)"
@@ -32,6 +33,14 @@ def _level(left: dict, right: dict) -> bool:
     return bool(gap and abs(gap[0]) <= 0.05 and min(gap[1:]) >= max(gap[1:]) * 0.9)
 
 
+def raised_note_number(base: dict, marker: dict, value: str) -> bool:
+    """Confirm a compact superscript marker immediately after a printed stop."""
+    if not re.fullmatch(r"[1-9]\d?", value) or not (marker.get("flags", 0) & 1):
+        return False
+    gap = _gap(base, marker)
+    return bool(gap and -0.70 <= gap[0] <= -0.16 and 0.48 <= gap[2] / gap[1] <= 0.86)
+
+
 def _numeric_joins(spans: list[dict], parts: list[str]) -> set[int]:
     # A separator on a different baseline or across a real gap must not
     # connect either side of the token. Explicit source spaces stay intact.
@@ -45,6 +54,12 @@ def _numeric_joins(spans: list[dict], parts: list[str]) -> set[int]:
         boundaries = range(start, end)
         if all(_level(spans[i - 1], spans[i]) for i in boundaries):
             joins.update(boundaries)
+    # A sentence-ending dot in a separate font run belongs to the
+    # preceding number. Keep a raised note marker out of the decimal.
+    for i in range(1, len(parts) - 1):
+        if (parts[i] == "." and parts[i - 1][-1:].isdigit() and _level(spans[i - 1], spans[i])
+                and raised_note_number(spans[i], spans[i + 1], parts[i + 1])):
+            joins.add(i)
     return joins
 
 

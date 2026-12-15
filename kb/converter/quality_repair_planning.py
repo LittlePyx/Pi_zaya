@@ -405,7 +405,7 @@ CONVERSION_REPAIR_STRATEGIES: dict[str, dict[str, Any]] = {
         "scope": "pages",
         "speed_mode": "normal",
         "reason": (
-            "One or more converted pages lost the leading half of source words at PDF line wraps, "
+            "One or more converted pages reversed prose columns or lost parts of words at line wraps, "
             "so those pages are not reliable enough for retrieval or answer evidence."
         ),
         "strategies": ["recover_corrupted_source_pages", "postprocess_markdown"],

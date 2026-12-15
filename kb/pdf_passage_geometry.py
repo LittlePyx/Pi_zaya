@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from itertools import chain
 from typing import Any
@@ -70,7 +71,7 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
     return "".join(text), glyphs
 
 
-def _fragment(text: str, start: int, end: int) -> bool:
+def _fragment(text: str, start: int, end: int, *, note: bool = False) -> bool:
     """Reject cut words, exponents, signs and decimal parts. Keep CJK substrings."""
     left, right = text[max(0, start - 16):start], text[end:end + 16]
     first, last = text[start], text[end - 1]
@@ -86,12 +87,15 @@ def _fragment(text: str, start: int, end: int) -> bool:
     if first in ".,+−-" and text[start + 1:start + 2].isdigit():
         if left[-1:].isdigit() or re.search(r"\d[eE]$", left):
             return True
+    if note and last == ".":
+        return False
     return last in ".," and text[max(0, end - 2):end - 1].isdigit() and right[:1].isdigit()
 
 
 def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
     """Yield original offsets, including overlapping and line-wrapped matches."""
     pattern = re.compile(r"(?=(" + r"\s+".join(re.escape(w) for w in phrase.split()) + r"))")
+    callouts = [p for p in layout.markers if text[p - 2:p - 1].isdigit()] if layout else []
     wraps = {m.start() for m in _WRAP.finditer(text)}
     for skip in (set(), wraps | {i + 1 for i in wraps}):
         if skip:
@@ -102,12 +106,16 @@ def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
             candidate = text
         for match in pattern.finditer(candidate):
             start, end = match.span(1)
-            if _fragment(candidate, start, end):
+            a, b = offsets[start], offsets[end - 1] + 1
+            if _fragment(candidate, start, end, note=bool(layout and layout.has_note(b))):
                 continue
-            yield offsets[start], offsets[end - 1] + 1
+            if callouts and bisect_right(callouts, a) < bisect_left(callouts, b):
+                # A superscript after the stop must not be read as a decimal digit.
+                continue
+            yield a, b
         if layout is not None:
             for start, end in layout.ranges(text, phrase, skip):
-                if not _fragment(text, start, end):
+                if not _fragment(text, start, end, note=layout.has_note(end)):
                     yield start, end
         if not wraps:
             break

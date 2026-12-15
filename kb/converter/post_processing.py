@@ -41,7 +41,7 @@ from .post_layout_repairs import (
 from .prose_fidelity import repair_prose_fidelity
 from .tables import normalize_markdown_tables_document
 from .heuristics import _looks_like_author_name_line
-from .text_utils import _looks_like_body_figure_reference_sentence, _normalize_text
+from .text_utils import _looks_like_body_figure_reference_sentence, _normalize_text, unmark_figure_reference
 
 
 
@@ -1750,14 +1750,13 @@ def _repair_body_figure_reference_captions(md: str) -> str:
         if not _looks_like_body_figure_reference_sentence(st):
             out.append(ln)
             continue
-        repaired = _normalize_text(st)
-        repaired = re.sub(r"^\*{1,2}\s*", "", repaired)
-        repaired = re.sub(r"\s*\*{1,2}\s*", "", repaired)
+        repaired = unmark_figure_reference(_normalize_text(st))
         repaired = re.sub(
             r"(?i)^(figure|fig\.?)\s*(\d+[A-Za-z])\.\s*,\s*",
             lambda m: f"Figure {m.group(2)}, ",
             repaired,
         )
+        repaired = re.sub(r"(?i)^((?:figure|fig\.?)\s*\d+[a-z])\.\s*(?=[-–—]\s*[a-z]\b)", r"\1", repaired)
         repaired = re.sub(r"(?i)^fig\.\s*", "Figure ", repaired)
         out.append(repaired)
     return "\n".join(out)

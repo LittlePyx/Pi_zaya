@@ -14,12 +14,23 @@ _CAPTION = re.compile(r"^\*\*((?:Figure|Table) S?\d{1,3}[a-z]?)\.\*\*\s+(?=\S)")
 _LINKED_EXPONENT = re.compile(
     r"(?<![\w.])(\d+(?:\.\d+)?[eE]) ([-−+]) (\d{1,3})\((Figure|Table)(\d{1,3}[a-z]?)\)"
 )
+_SPLIT_PANEL = re.compile(
+    r"(?m)^\*\*Figure (\d{1,3})\.\*\* ([a-z](?:[-–—][a-z])?)"
+    r"(?= (?:show|depict|illustrate|compare|present|summarize)s?\b)"
+)
 _MAX_COMPARISONS = 500_000
 
 
 def printed_phrases(quote: str) -> Iterator[str]:
     """Reverse only documented converter spellings. Verify every variant on the physical page."""
     yield quote
+    # Legacy caption cleanup split the panel suffix from a linked number
+    # inside prose. Check both readings against the full page for ambiguity.
+    panel = _SPLIT_PANEL.search(quote)
+    if panel and not _SPLIT_PANEL.search(quote, panel.end()):
+        for separator in ("", ". ", ": "):
+            label = f"Figure {panel[1]}{separator}{panel[2]}"
+            yield quote[:panel.start()] + label + quote[panel.end():]
     if label := _CAPTION.match(quote):
         for punctuation in (":", ".", " |"):
             yield label[1] + punctuation + " " + quote[label.end():]
@@ -100,10 +111,37 @@ class PassageLayout:
     def __init__(self) -> None:
         self.boundaries: set[int] = set()
         self.powers: dict[int, str] = {}
+        self.markers: dict[int, tuple[str, float]] = {}
+        self.notes: dict[str, float] = {}
+
+    def has_note(self, pos: int) -> bool:
+        marker = self.markers.get(pos)
+        return bool(marker and self.notes.get(marker[0], -1) > marker[1])
+
+    def _record_notes(self, spans: list[dict], values: list[str], start: int) -> None:
+        """Require both a raised callout and a matching note below it on this page."""
+        if re.fullmatch(r"[1-9]\d?", values[0]) and values[1].lstrip()[:1].isalpha():
+            mark, body = spans[:2]
+            size = body.get("size") or 0
+            if (size > 0 and 0.48 <= (mark.get("size") or 0) / size <= 0.86
+                    and mark.get("origin") and body.get("origin") and mark.get("bbox") and body.get("bbox")
+                    and -0.05 <= (body["bbox"][0] - mark["bbox"][2]) / size <= 0.35
+                    and 0.16 <= (body["origin"][1] - mark["origin"][1]) / size <= 0.70):
+                self.notes[values[0]] = max(self.notes.get(values[0], -1), mark["origin"][1] - size)
+        pos = start
+        for i, value in enumerate(values[:-1]):
+            pos += len(value)
+            if not value.endswith(".") or not values[i + 1][:1].isdigit():
+                continue
+            from .converter.pdf_numeric_spans import raised_note_number
+
+            if raised_note_number(spans[i], spans[i + 1], values[i + 1]):
+                self.markers[pos] = values[i + 1], spans[i + 1]["origin"][1]
 
     def record(self, spans: list[dict], values: list[str], start: int) -> None:
         if len(values) < 2:
             return
+        self._record_notes(spans, values, start)
         pos = start
         for i, value in enumerate(values):
             if i and value and values[i - 1]:
@@ -169,7 +207,11 @@ class PassageLayout:
                 elif v == u + 1:
                     if b != a + 1 and not wrapped:
                         break
-                elif wrapped or (b == a + 1 and (b not in self.boundaries or _decimal_boundary(text, b))):
+                    if b in self.markers and text[a - 1:a].isdigit():
+                        break
+                elif wrapped or (b == a + 1 and (
+                    b not in self.boundaries or (_decimal_boundary(text, b) and not self.has_note(b))
+                )):
                     break
             else:
                 yield offsets[pos], offsets[stop - 1] + 1

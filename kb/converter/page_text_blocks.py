@@ -22,6 +22,7 @@ from .heuristics import (
     _looks_like_equation_text,
     detect_header_tag,
 )
+from .page_footnotes import order_page_notes
 from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line, sort_blocks_reading_order
 from .models import TextBlock
 from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
@@ -636,6 +637,8 @@ def extract_text_blocks(
     # Sort reading order
     sort_start = time.time()
     sorted_blocks = keep_table_captions(sort_blocks_reading_order(text_blocks, page_width=W))
+    if not is_references_page:
+        sorted_blocks = order_page_notes(page, sorted_blocks, raw_blocks, page_index + 1)
     print(f"    [Page {page_index+1}] Sort: {time.time()-sort_start:.2f}s", flush=True)
     print(f"    [Page {page_index+1}] _extract_text_blocks TOTAL: {time.time()-extract_start:.2f}s", flush=True)
     return sorted_blocks

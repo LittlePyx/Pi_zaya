@@ -458,10 +458,8 @@ def _detect_column_split_x(blocks: list, page_width: float) -> Optional[float]:
     # Body paragraphs provide a steadier gutter than centered formulas,
     # equation numbers and figure labels. Use them only when both columns
     # have substantial evidence; retain the sparse-layout fallback below.
-    body_centers = sorted(
-        (float(b.bbox[0]) + float(b.bbox[2])) / 2.0
-        for b in blocks if _is_substantial_column_block(b)
-    )
+    bodies = [b for b in blocks if _is_substantial_column_block(b)]
+    body_centers = sorted((float(b.bbox[0]) + float(b.bbox[2])) / 2.0 for b in bodies)
     if len(body_centers) >= 4:
         gaps = [(body_centers[i + 1] - body_centers[i], i)
                 for i in range(1, len(body_centers) - 2)]
@@ -470,6 +468,20 @@ def _detect_column_split_x(blocks: list, page_width: float) -> Optional[float]:
             mid = (body_centers[index] + body_centers[index + 1]) / 2.0
             if page_width * 0.22 <= mid <= page_width * 0.78:
                 return float(mid)
+    # A short centred footer can be the only object between two large
+    # paragraphs. Using its centre as a candidate puts the split *inside*
+    # a column. Use the actual clear gap when tall body blocks overlap.
+    wide = [b.bbox for b in bodies if _bbox_width(b.bbox) >= page_width * 0.27
+            and not getattr(b, "is_caption", False)]
+    left = [r for r in wide if r[2] <= page_width * 0.53]
+    right = [r for r in wide if r[0] >= page_width * 0.47]
+    # One column may be a single paragraph, while the other is split
+    # into many font runs. The centre-gap vote above needs two per side.
+    if min(len(left), len(right)) == 1 and len(left) + len(right) == len(wide):
+        west, east = max(r[2] for r in left), min(r[0] for r in right)
+        if (page_width * 0.005 <= east - west <= page_width * 0.12
+                and any(min(a[3], r[3]) - max(a[1], r[1]) >= 48 for a in left for r in right)):
+            return float(west + east) / 2
     centers = sorted(candidates)
 
     best_gap = 0.0
@@ -496,9 +508,7 @@ def _detect_column_split_x(blocks: list, page_width: float) -> Optional[float]:
 
     substantial_left = 0
     substantial_right = 0
-    for block in blocks:
-        if not _is_substantial_column_block(block):
-            continue
+    for block in bodies:
         cx = (float(block.bbox[0]) + float(block.bbox[2])) / 2.0
         if cx < best_mid:
             substantial_left += 1
