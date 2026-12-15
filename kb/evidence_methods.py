@@ -5,7 +5,7 @@ import re
 from dataclasses import dataclass
 
 from kb.evidence_fields import dataset_names, requested_fields
-from kb.evidence_questions import DIMENSIONS, question_parts
+from kb.evidence_questions import DIMENSIONS, QuestionPart, question_parts
 
 _REPORT = re.compile(
     r"\b(?:we|our)\b[^.!?;\n]{0,72}\b(?:use[ds]?|adopt\w*|collect\w*|build|built|report\w*|assess\w*|"
@@ -62,6 +62,17 @@ class MethodHints:
 
     def weight(self, request: tuple[bool, ...]) -> float:
         return 1 + 0.25 * (self.owned + min(self.strength(request), 4))
+
+
+_METHOD_TERMS = {
+    "模型": "model", "指标": "metric", "架构": "architecture", "算法": "algorithm", "样本": "sample",
+    "语料": "corpus", "数据集": "dataset", "基线": "baseline", "特征": "feature",
+}
+
+
+def method_keywords(part: QuestionPart) -> set[str]:
+    """Small bilingual hints for local matches only. Keep them out of search prompts."""
+    return {word for phrase, word in _METHOD_TERMS.items() if phrase in part.text}
 
 
 def method_requests(query: str) -> list[tuple[bool, ...]]:

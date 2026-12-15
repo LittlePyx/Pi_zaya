@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_questions import _words, concepts, local_concepts, question_parts
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.excerpt_boundaries import (
@@ -81,6 +82,24 @@ def bilingual_overlap(query: str, hit: dict) -> int:
         for group in groups:
             best = max(best, sum(bool(words & terms) for terms in group))
     return best
+
+
+def local_method_statement(query: str, hit: dict) -> str:
+    """Only an original, visible statement can support a generic current-paper question."""
+    meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    raw = str(meta.get("local_evidence_excerpt") or "")
+    if (not raw or not single_page(meta) or meta.get("evidence_ready") is False or meta.get("structured_kind")
+            or meta.get("local_phrase_match") or meta.get("citation_plan_evidence_quote") or meta.get("local_companion_of")
+            or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped") or meta.get("local_excerpt_joined")
+            or len(raw) > MAX_PREVIEW or raw not in str(hit.get("text") or "")):
+        return ""
+    roles = [requested_role(part) for part in question_parts(query)]
+    if not any(roles):
+        return ""
+    statements = declared_roles(raw)
+    if not statements or not any(raw == s.strip() for s in SENTENCE_SPLIT.split(hit["text"][:32_000])):
+        return ""
+    return next((role for role in roles if role in statements), "")
 
 
 def passage_body(text: str) -> str:

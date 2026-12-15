@@ -9,6 +9,7 @@ from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
 from kb.excerpt_stages import MAX_STAGE_PREVIEW, stage_numbers, stage_series
+from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phases, without_references
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, concepts, question_parts
 
@@ -131,6 +132,7 @@ class ExcerptFocus:
 
     def __init__(self, query: str):
         self.questions = question_parts(query)
+        self.roles = [requested_role(part) for part in self.questions]
         self.requested_settings = frozenset().union(*(p.conditions for p in self.questions))
         self.stages = tuple(n for p in self.questions for n in stage_numbers(p.text))
         self.dimensions = [dimensions(p.text) for p in self.questions]
@@ -168,7 +170,8 @@ class ExcerptFocus:
         additional = self.keywords.intersection(normalized) - set(concepts(list(matched)))
         dims = (dimensions(plain) & self.requested_dimensions
                 if self.requested_dimensions and "=" in plain else frozenset())
-        if not matched and not additional and not dims:
+        statements = declared_roles(sentence) if any(self.roles) and not any(clipped) else set()
+        if not matched and not additional and not dims and not statements:
             return None
         pairs = set(zip(words, words[1:]))
         numbers = _NUMBER.findall(plain)
@@ -182,8 +185,8 @@ class ExcerptFocus:
         if not numbers and re.search(r"\b(?:fig(?:ure)?\.?|table)\s+\d", sentence, re.I):
             quality *= 0.6
         scores = []
-        for part, (terms, phrases, quantity, measures), normalized_pairs, expected_dims in zip(
-            self.questions, self.facets, self.phrases, self.dimensions,
+        for part, (terms, phrases, quantity, measures), normalized_pairs, expected_dims, role in zip(
+            self.questions, self.facets, self.phrases, self.dimensions, self.roles,
         ):
             overlap = terms & matched
             related = part.keywords & additional
@@ -194,7 +197,7 @@ class ExcerptFocus:
                 overlap = set()
             dim = bool(dims and dims & expected_dims)
             if not overlap and not related and not dim:
-                scores.append(0.0)
+                scores.append(4.0 if role in statements else 0.0)
                 continue
             value = len(overlap) + 1.6 * len(phrases & pairs) + (2 if dim else 0)
             direct = self.direct & overlap
@@ -228,7 +231,7 @@ class ExcerptFocus:
                 value += 1.5
             score = quality * value / math.sqrt(max(2, len(terms)))
             extra = detail_bonus(part, part.keywords.intersection(normalized), plain)
-            scores.append(score + 0.42 * extra)
+            scores.append(score + 0.42 * extra + 4 * (role in statements))
         if not any(scores):
             return None
         return _Sentence(start, end, tuple(scores), bool(numbers), " ".join(sentence.split()) in seen, clipped,
