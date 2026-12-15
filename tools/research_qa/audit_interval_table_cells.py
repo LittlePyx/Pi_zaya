@@ -24,6 +24,8 @@ from tools.research_qa.converted_evidence_audit import split_pages
 # in PDF points from the rendered pages and the printed glyph origins.
 PAPER = "1807.06209"
 CELLS = {
+    1: (15, (74, 548.6, 532, 711.5), [166, 217, 308, 408, 453],
+        [558.9, 568.9, 578.9, 588.8, 600, 610, 626, 636, 645.9, 655.9, 665.9, 675.8, 685.8, 695.7, 705.7]),
     2: (16, (48, 187, 558, 605), [118, 182, 245, 308, 379, 463],
         [198.3, 211.3, 223, 236, 250.3, 263.5, 279.1, 292.4, 306.9, 321.2, 335.7, 348.9, 361.9, 376.4, 390,
          404.4, 418.8, 431.8, 446.2, 459.4, 471.7, 483.5, 496.3, 510.5, 523.9, 538.5, 551.7, 568.1, 582.4, 596.7]),
@@ -41,6 +43,7 @@ _COMBINATIONS = ["TT,TE,EE+lowE" + s for s in ("", "+lensing", "+lensing+BAO")]
 _SURVEYS = ["Planck", "Planck+SNe+BAO", "Planck+BAO/RSD+WL"]
 _LENSING = ["With CMB lensing / ", "Without CMB lensing / "]
 HEADERS = {
+    1: ["Parameter", "Plik best fit", "Plik [1]", "CamSpec [2]", "([2] − [1])/σ_{1}", "Combined"],
     2: ["Parameter", *(s + " / 68% limits" for s in ["TT+lowE", "TE+lowE", "EE+lowE", *_COMBINATIONS])],
     3: ["SPTpol spectrum", "N_{b}", *(prefix + term for prefix in ("Planck cosmology / ", "SPT cosmology / ")
                                       for term in ("χ^{2}_{min}", "N_{σ}")), "χ^{2}_{p}", "PTE"],
