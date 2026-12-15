@@ -5,6 +5,7 @@ import time
 from pathlib import Path
 from typing import List, Tuple
 
+from kb.caption_mentions import narrative_mention
 from kb.pdf_page_access import get_pdf_text
 
 try:
@@ -26,6 +27,7 @@ from .page_footnotes import order_page_notes
 from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line, sort_blocks_reading_order
 from .models import TextBlock
 from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
+from .page_corner_numbers import drop_corner_number
 from .page_line_classification import looks_like_mixed_math_prose_line
 from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
@@ -448,7 +450,7 @@ def extract_text_blocks(
             if not is_math and not is_code and not is_caption:
                 # Additional check: very short text with numbers is likely formula, not heading
                 text_stripped = full_text_space.strip()
-                if len(text_stripped) <= 25:
+                if len(text_stripped) <= 25 and not narrative_mention(text_stripped):
                     looks_like_numbered_heading = bool(
                         re.match(r"^\d+(?:\.\d+)*\.?\s+[A-Z][A-Za-z]", text_stripped)
                     )
@@ -687,6 +689,11 @@ def extract_text_blocks(
     if not is_references_page:
         sorted_blocks = order_measurement_labels(sorted_blocks, measurement_pairs)
         sorted_blocks = order_page_notes(page, sorted_blocks, raw_blocks, page_index + 1)
+    # Corner numbers contribute to the same layout analysis as other
+    # original lines. Suppress only the exact block after ordering figures.
+    styles = getattr(converter, "_corner_numbers", None)
+    if styles and not getattr(page, "rotation", 0):
+        sorted_blocks = drop_corner_number(sorted_blocks, styles, raw_blocks, W, H, page_index + 1)
     print(f"    [Page {page_index+1}] Sort: {time.time()-sort_start:.2f}s", flush=True)
     print(f"    [Page {page_index+1}] _extract_text_blocks TOTAL: {time.time()-extract_start:.2f}s", flush=True)
     return sorted_blocks

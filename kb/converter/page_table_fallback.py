@@ -4,6 +4,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from kb.caption_mentions import narrative_mention
 from kb.pdf_page_access import get_pdf_text, table_finder
 
 try:
@@ -66,7 +67,8 @@ def detect_table_rects_for_fallback(
                         txt_parts.append(line)
                 txt = _normalize_text(" ".join(txt_parts)).strip()
                 if re.match(r"^Table\s+(?:\d+|[A-Za-z]|[IVXLC]+)\b", txt, flags=re.IGNORECASE):
-                    caption_rects.append(fitz.Rect(tuple(float(x) for x in bbox)))
+                    if not narrative_mention(txt):
+                        caption_rects.append(fitz.Rect(tuple(float(x) for x in bbox)))
         except Exception:
             caption_rects = []
 
@@ -181,7 +183,7 @@ def inject_table_image_fallbacks(
     caption_rows: list[dict] = []
     for idx, ln in enumerate(lines):
         m = cap_re.match(ln.strip())
-        if not m:
+        if not m or narrative_mention(ln):
             continue
         ident = (m.group(1) or "").strip()
         label = f"Table {ident}" if ident else "Table"

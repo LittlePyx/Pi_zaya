@@ -9,6 +9,7 @@ from typing import TypedDict
 import threading
 
 from kb import runtime_state as RUNTIME
+from kb.caption_mentions import narrative_mention
 from kb.render_computation_cache import memoize_render_computation
 
 
@@ -57,7 +58,7 @@ _EQ_NUMBER_RE = re.compile(
 )
 _EQ_TAG_RE = re.compile(r"\\tag\{\s*(\d{1,4})\s*\}", re.IGNORECASE)
 _FIG_NUMBER_RE = re.compile(r"(?:\bfig(?:ure)?\.?\s*#?\s*S?\s*|图\s*|第\s*)(\d{1,4})(?:\s*张图)?", re.IGNORECASE)
-_TABLE_NUMBER_RE = re.compile(r"(?:\btable\.?\s*#?\s*|表\s*|第\s*)(\d{1,4})(?:\s*张表)?", re.IGNORECASE)
+_TABLE_NUMBER_RE = re.compile(r"(?:table\.?\s*#?\s*|表\s*|第\s*(?=\d+\s*张表))(\d{1,4})(?!\d)", re.IGNORECASE)
 _ANCHOR_HEADING_TAIL_RE = re.compile(r"\s*/\s*(?:Figure|Table|Equation|图|表|公式)\s*\d+\s*$", re.IGNORECASE)
 _INLINE_EQ_RE = re.compile(r"\$[^$]{1,280}\$")
 _DISPLAY_EQ_RE = re.compile(r"\$\$[\s\S]{1,6000}\$\$")
@@ -438,7 +439,7 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
         for offset, raw_line in enumerate(raw_lines):
             line_text = normalize_inline_markdown(raw_line)
             match = _TABLE_CAPTION_START_RE.match(line_text)
-            if match:
+            if match and not narrative_mention(line_text):
                 matched_lines.append((offset, match, line_text))
         if not matched_lines:
             continue
@@ -461,7 +462,7 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
     events.sort(key=lambda item: (item[0], item[1]))
 
     pending: list[dict[str, object]] = []
-    bound_table_ids: set[str] = set()
+    bound_pages: dict[str, int] = {}
     last_table: SourceBlock | None = None
 
     def bind(table: SourceBlock, caption: dict[str, object]) -> None:
@@ -471,7 +472,7 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
         table["number"] = number
         table["table_number"] = number
         table["caption_text"] = str(caption.get("text") or "").strip()[:1200]
-        bound_table_ids.add(str(table.get("block_id") or id(table)))
+        bound_pages[str(table.get("block_id") or id(table))] = int(caption.get("page") or 0)
 
     for line_no, _order, event_kind, payload in events:
         if event_kind == "caption":
@@ -481,9 +482,17 @@ def _bind_table_captions_monotonically(blocks: list[SourceBlock]) -> None:
             last_page = int((last_table or {}).get("page_start") or 0)
             cap_page = int(caption.get("page") or 0)
             same_page = last_page <= 0 or cap_page <= 0 or last_page == cap_page
-            if last_table is not None and last_id not in bound_table_ids and 0 <= gap <= 4 and same_page:
-                bind(last_table, caption)
-                continue
+            if last_table is not None and 0 <= gap <= 4 and same_page:
+                # Earlier conversions may have formatted a distant prose
+                # reference like a caption. Require an explicit, same-number
+                # caption on the table page. Keep adjacent-page continuations.
+                old_page = bound_pages.get(last_id, 0)
+                local = (last_page == cap_page and 0 < old_page < cap_page - 1
+                         and caption.get("number") == last_table.get("number")
+                         and re.match(r"(?i)^table\.?\s*#?\d+\s*[.:：]", str(caption.get("text") or "")))
+                if last_id not in bound_pages or local:
+                    bind(last_table, caption)
+                    continue
             pending.append(caption)
             continue
 
@@ -706,11 +715,12 @@ def build_source_blocks(
         if raw:
             table_number = 0
             caption = ""
-            # Scan nearby non-empty lines as well as the table itself. Converted
+            # Only an adjacent label can name the table. A cell may refer
+            # to an entirely different table in the same paper. Converted
             # Markdown commonly leaves one blank line between a caption and the
             # table, so inspecting only the immediately preceding line loses the
             # authoritative table number.
-            candidates = [raw]
+            candidates: list[str] = []
             try:
                 previous: list[str] = []
                 for before in range(table_start - 2, max(-1, table_start - 6), -1):
@@ -739,8 +749,9 @@ def build_source_blocks(
             except Exception:
                 pass
             for candidate in candidates:
-                m = _TABLE_NUMBER_RE.search(candidate)
-                if m:
+                label = normalize_inline_markdown(candidate)
+                m = _TABLE_NUMBER_RE.match(label)
+                if m and not narrative_mention(label):
                     try:
                         table_number = int(m.group(1))
                     except Exception:

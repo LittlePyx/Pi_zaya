@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import re
 
+from kb.caption_mentions import narrative_mention
+
 
 def looks_like_mixed_math_prose_line(text: str) -> bool:
     """Identify prose sentences that contain a short inline equation.
@@ -11,6 +13,8 @@ def looks_like_mixed_math_prose_line(text: str) -> bool:
     """
 
     value = re.sub(r"\s+", " ", str(text or "")).strip()
+    if narrative_mention(value):
+        return True
     words = re.findall(r"\b[A-Za-z]{2,}\b", value)
     if len(words) >= 5 and re.search(r"\$10\^\{[+-]?\d{1,3}\}\$", value) and "=" not in value:
         return True

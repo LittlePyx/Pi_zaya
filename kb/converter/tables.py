@@ -6,6 +6,7 @@ from collections import Counter
 from typing import Optional, List
 from pathlib import Path
 
+from kb.caption_mentions import narrative_mention
 from kb.pdf_page_access import PAGE_GEOMETRY_LOCK, get_pdf_text, table_finder
 
 try:
@@ -1464,7 +1465,8 @@ def _extract_tables_by_layout(
                     lines.append(line)
             txt = _normalize_text(" ".join(lines))
             if re.match(r"^\s*Table\s+(?:\d+|[IVXLC]+)\b", txt, flags=re.IGNORECASE):
-                caption_rects.append(fitz.Rect(tuple(float(x) for x in bbox)))
+                if not narrative_mention(txt):
+                    caption_rects.append(fitz.Rect(tuple(float(x) for x in bbox)))
     except Exception:
         caption_rects = []
 
@@ -1503,7 +1505,7 @@ def _extract_tables_by_layout(
                 ruled.append((bounded[-1], md, _markdown_table_quality_score(md)))
         if bounded and len(bounded) == len(caption_rects):
             return [(rect, table) for rect, table, _ in ruled]
-        for box, cells in simple_ruled_tables(page, d or {}):
+        for box, cells in simple_ruled_tables(page, d or {}, include_groups=True):
             if any(fitz.Rect(box).intersects(r) for r in bounded):
                 continue
             md = _table_rows_to_markdown(cells)

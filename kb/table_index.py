@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from typing import Any, Iterable
 
+from .caption_mentions import narrative_mention
 from .source_blocks import build_source_blocks, doc_id_for_path, normalize_inline_markdown
 
 
@@ -576,7 +577,7 @@ def _infer_adjacent_table_caption(blocks: list[dict[str, Any]], idx: int) -> tup
         txt = normalize_inline_markdown(str(nb.get("raw_text") or nb.get("text") or "")).strip()
         if not txt or len(txt) > 420:
             continue
-        if _ADJACENT_TABLE_CAPTION_RE.match(txt):
+        if _ADJACENT_TABLE_CAPTION_RE.match(txt) and not narrative_mention(txt):
             m_num = re.search(r"(?i)\b(?:table|tab\.?|表)\s*s?(\d+)\b", txt)
             t_num = int(m_num.group(1)) if m_num else 0
             return txt, t_num

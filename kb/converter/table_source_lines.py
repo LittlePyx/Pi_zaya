@@ -199,7 +199,7 @@ def _blank_corner_grid(
     return [["", *(c.text for c in header)], *[[c.text for c in row] for row in body]]
 
 
-def simple_ruled_tables(page: Any, page_dict: dict) -> list[_Grid]:
+def simple_ruled_tables(page: Any, page_dict: dict, *, include_groups: bool = False) -> list[_Grid]:
     """Only trust explicit horizontal rules, a local caption and complete aligned columns."""
     if getattr(page, "rotation", 0):
         return []
@@ -207,7 +207,10 @@ def simple_ruled_tables(page: Any, page_dict: dict) -> list[_Grid]:
         lines = _source_lines(page_dict)
         caption = re.compile(r"^(?:Table\s+(?:[A-Z]?\d+|[IVXLC]+)|表\s*\d+)\s*[:.：]", re.I)
         captions = [c for c in lines if caption.match(c.text)]
-        if not captions:
+        grouped_captions = captions
+        if include_groups:
+            grouped_captions = captions + [c for c in lines if re.match(r"^Table\s+(?:[A-Z]?\d+|[IVXLC]+)\s*\|", c.text, re.I)]
+        if not grouped_captions:
             return []
         rules = defaultdict(list)
         verticals = []
@@ -225,6 +228,16 @@ def simple_ruled_tables(page: Any, page_dict: dict) -> list[_Grid]:
             for y in sorted(ys):
                 if not lines_y or y - lines_y[-1] > 2:
                     lines_y.append(y)
+            if include_groups and len(lines_y) == 4 and 4 <= len(verticals) <= 4096:
+                from .table_grouped_rules import grouped_grid
+
+                top, bottom = lines_y[0], lines_y[-1]
+                if any(c.left < right and c.right > left and
+                       (0 < top - c.y <= 36 or 0 < c.y - bottom <= 24) for c in grouped_captions):
+                    rows = grouped_grid(lines, verticals, left, right, lines_y)
+                    if rows:
+                        found.append(((left, top, right, bottom), rows))
+                        continue
             divisions = None
             if len(lines_y) == 2 and 0 < len(verticals) <= 4096:
                 divider, bottom = lines_y

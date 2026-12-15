@@ -55,6 +55,7 @@ from .pipeline_vision_direct import process_batch_vision_direct
 from .pipeline_render_markdown import render_blocks_to_markdown
 from .page_asset_cleanup import cleanup_stale_page_assets, cleanup_unreferenced_assets
 from .page_cache import PageConversionCache
+from .page_corner_numbers import document_corner_numbers
 from .page_image_markdown import (
     cleanup_page_local_image_markdown,
     extract_figure_number_from_text,
@@ -511,6 +512,7 @@ class PDFConverter:
         
         # Pre-scan for noise
         self.noise_texts, self._source_spellings = scan_document_lines(doc)
+        self._corner_numbers = document_corner_numbers(doc)
         print(f"Detected {len(self.noise_texts)} repeated lines as noise.", flush=True)
         
         # Process pages

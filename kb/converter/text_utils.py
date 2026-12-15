@@ -4,6 +4,8 @@ import hashlib
 import re
 import unicodedata
 
+from kb.caption_mentions import narrative_mention
+
 LIGATURES = {
     "\ufb01": "fi",   # \ufb01
     "\ufb02": "fl",   # \ufb02
@@ -304,6 +306,8 @@ def _looks_like_body_figure_reference_sentence(text: str) -> bool:
     probe = unmark_figure_reference(t)
     probe = re.sub(r"^\s*#{1,6}\s*", "", probe)
     probe = re.sub(r"(?i)^(figure|fig\.?)\s*(\d+[A-Za-z])\.\s*,\s*", r"\1 \2, ", probe)
+    if narrative_mention(probe):
+        return True
     verb_alt = (
         r"(?:compare|compares|show|shows|illustrate|illustrates|"
         r"demonstrate|demonstrates|depict|depicts|present|presents|"

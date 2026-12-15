@@ -14,7 +14,7 @@ from .config import canonical_speed_mode
 
 
 PAGE_CACHE_SCHEMA_VERSION = 2
-PAGE_OUTPUT_ALGORITHM_VERSION = 3
+PAGE_OUTPUT_ALGORITHM_VERSION = 4
 PAGE_CACHE_DIR_NAME = ".conversion_cache"
 
 # Hash files whose whole purpose contributes to the cached, per-page Markdown
@@ -36,6 +36,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "interval_table_cells.py",
     "interval_table_geometry.py",
     "../pdf_page_access.py",
+    "../caption_mentions.py",
     "layout_analysis.py",
     "llm_worker.py",
     "models.py",
@@ -47,6 +48,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "page_local_pipeline.py",
     "page_table_fallback.py",
     "page_text_blocks.py",
+    "page_corner_numbers.py",
     "page_vision_direct_page.py",
     "page_vision_guardrails.py",
     "pdf_math_geometry.py",
@@ -64,6 +66,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "table_header_grid.py",
     "table_horizontal_headers.py",
     "table_source_lines.py",
+    "table_grouped_rules.py",
     "page_table_calibration.py",
     "tables.py",
     "text_utils.py",
