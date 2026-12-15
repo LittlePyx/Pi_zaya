@@ -8,8 +8,11 @@ from dataclasses import dataclass
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
+from kb.excerpt_stages import MAX_STAGE_PREVIEW, stage_numbers, stage_series
 from kb.evidence_fields import dataset_names, detail_bonus
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, concepts, question_parts
+
+from .excerpt_context import adjacent_support, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks
 
 _NUMBER = re.compile(r"(?<![\w.])(?<![A-Za-z]-)\d+(?:[.,]\d+)*(?![\w.]\d)")
 _CITATION = re.compile(
@@ -43,6 +46,11 @@ class _Sentence:
     def best(self) -> float:
         primary = max(self.scores)
         return primary + (sum(self.scores) - primary) * 0.3
+
+
+def _adjacent(text: str, first: _Sentence, last: _Sentence) -> bool:
+    gap = text[first.end:last.start]
+    return first.end <= last.start and not gap.strip() and gap.count("\n") < 2
 
 
 def _span(text: str, items: list[_Sentence], *, paired: bool) -> dict | None:
@@ -99,6 +107,13 @@ class ExcerptFocus:
 
     def __init__(self, query: str):
         self.questions = question_parts(query)
+        self.requested_settings = frozenset().union(*(p.conditions for p in self.questions))
+        self.stages = tuple(n for p in self.questions for n in stage_numbers(p.text))
+        self.dimensions = [dimensions(p.text) for p in self.questions]
+        self.requested_dimensions = frozenset().union(*self.dimensions)
+        self.include_labels = bool(re.search(
+            r"\b(?:authors?|affiliations?|title|byline|labels?|axes|ticks?|conference|venue|workshop)\b|作者|题目|标题|坐标轴", query, re.I,
+        ))
         self.compare_datasets = any(re.search(r"\b(?:data ?sets|cohorts)\b|哪些数据集|数据集.{0,5}(?:对比|比较)", part.text, re.I)
                                     for part in self.questions)
         self.facets = [
@@ -120,30 +135,39 @@ class ExcerptFocus:
         sentence = text[start:end]
         if not 10 <= len(sentence) <= MAX_PREVIEW or BLOCK_BOUNDARY.search(sentence):
             return None
+        if detached_cells(sentence):
+            return None
         plain = _CITATION.sub("", sentence)
         words = _words(plain)
         matched = self.wanted.intersection(words)
         normalized = concepts(words)
         additional = self.keywords.intersection(normalized) - set(concepts(list(matched)))
-        if not matched and not additional:
+        dims = (dimensions(plain) & self.requested_dimensions
+                if self.requested_dimensions and "=" in plain else frozenset())
+        if not matched and not additional and not dims:
             return None
         pairs = set(zip(words, words[1:]))
         numbers = _NUMBER.findall(plain)
         measured = bool(_MEASUREMENT.search(plain) or _RANGE.search(plain))
         declarative = bool(_ANSWER.search(plain))
         quality = 0.72 if len(numbers) >= 9 and not declarative else 1.0
+        if not self.include_labels and not declarative and title_or_ticks(sentence):
+            return None
         if any(clipped):
             quality *= 0.9
         if not numbers and re.search(r"\b(?:fig(?:ure)?\.?|table)\s+\d", sentence, re.I):
             quality *= 0.6
         scores = []
-        for part, (terms, phrases, quantity, measures), normalized_pairs in zip(self.questions, self.facets, self.phrases):
+        for part, (terms, phrases, quantity, measures), normalized_pairs, expected_dims in zip(
+            self.questions, self.facets, self.phrases, self.dimensions,
+        ):
             overlap = terms & matched
             related = part.keywords & additional
-            if not overlap and not related:
+            dim = bool(dims and dims & expected_dims)
+            if not overlap and not related and not dim:
                 scores.append(0.0)
                 continue
-            value = len(overlap) + 1.6 * len(phrases & pairs)
+            value = len(overlap) + 1.6 * len(phrases & pairs) + (2 if dim else 0)
             direct = self.direct & overlap
             if related:
                 value += 1.25 * len(related)
@@ -192,10 +216,8 @@ class ExcerptFocus:
 
     def select(self, text: str, seen: set[str], *, same_page: bool) -> dict | None:
         text = text[:32_000]
-        start = 0
         candidates = []
-        for boundary in [*SENTENCE_SPLIT.finditer(text), None]:
-            end = boundary.start() if boundary else len(text)
+        for start, end in prose_ranges(text):
             value = text[start:end].strip()
             if value:
                 offset = text.index(value, start, end)
@@ -210,8 +232,7 @@ class ExcerptFocus:
                     clipped = (a > 0, b < len(value))
                     if item := self._sentence(text, offset + a, offset + b, seen, clipped):
                         candidates.append(item)
-            if boundary:
-                start = boundary.end()
+
         if not candidates:
             return None
         if same_page and self.compare_datasets:
@@ -226,6 +247,10 @@ class ExcerptFocus:
                   "excerpt_left_clipped": lead.clipped[0], "excerpt_right_clipped": lead.clipped[1]}
         if not same_page or any(lead.clipped):
             return result
+        if 2 <= len(self.stages) <= 3 and (
+            stages := self._ordered_stages(text, lead, candidates)
+        ):
+            return stages
         # Add only information that improves the strongest support for a
         # subquestion. Keep all offsets in one continuous, page-local interval.
         chosen = [lead]
@@ -273,7 +298,48 @@ class ExcerptFocus:
                 if 0 <= min(s.start for s in chosen) - item.end <= 60:
                     if expanded := _span(text, [item, *chosen], paired=False):
                         return expanded
+        if len(chosen) <= 2 and not result.get("local_excerpt_gaps"):
+            return self._complete_neighbor(text, chosen, candidates) or result
         return result
+
+    def _ordered_stages(self, text: str, lead: _Sentence, candidates: list[_Sentence]) -> dict | None:
+        ordered = sorted((s for s in candidates if abs(s.start - lead.start) <= MAX_STAGE_PREVIEW
+                          and not s.repeated and not any(s.clipped)), key=lambda s: s.start)
+        count = len(self.stages)
+        for start in range(len(ordered) - count + 1):
+            seq = ordered[start:start + count]
+            if lead not in seq or seq[-1].end - seq[0].start > MAX_STAGE_PREVIEW:
+                continue
+            if any(not _adjacent(text, a, b) for a, b in zip(seq, seq[1:])):
+                continue
+            sentences = [text[s.start:s.end] for s in seq]
+            if stage_series(sentences) != self.stages:
+                continue
+            if len(set().union(*(dataset_names(value) for value in sentences))) > 1:
+                continue
+            terms = set(concepts(_words(" ".join(sentences))))
+            if not self.keywords.intersection(terms) - {"first", "second", "third", "phase", "stage", "阶段"}:
+                continue
+            quote = text[seq[0].start:seq[-1].end]
+            return {"local_evidence_excerpt": quote, "local_excerpt_joined": True}
+        return None
+
+    def _complete_neighbor(
+        self, text: str, chosen: list[_Sentence], candidates: list[_Sentence],
+    ) -> dict | None:
+        first, last = min(chosen, key=lambda s: s.start), max(chosen, key=lambda s: s.end)
+        for item in candidates:
+            if item in chosen or item.repeated or any(item.clipped):
+                continue
+            adding_left = item.end <= first.start
+            a, b = (item, first) if adding_left else (last, item)
+            if not _adjacent(text, a, b) or b.end - a.start > MAX_PAIRED_PREVIEW:
+                continue
+            if adjacent_support(text[a.start:a.end], text[b.start:b.end], a.direct & b.direct,
+                                self.requested_settings, adding_left=adding_left):
+                if span := _span(text, [*chosen, item], paired=False):
+                    return span
+        return None
 
     def _context_lead(self, text: str, candidates: list[_Sentence]) -> _Sentence:
         """Prefer a method or setting explained locally to an incidental mention."""
@@ -294,6 +360,11 @@ class ExcerptFocus:
                 if item.scores[i] < 0.3 * lead.best:
                     continue
                 match = item.direct.intersection(part.direct)
+                # A named measured range is stronger evidence for that subquestion
+                # than a repeated general description of the experiment.
+                if (item.numbers and part.conditions.isdisjoint({"rated", "actual"})
+                        and named_range(sentence, part.names, self.facets[i][3])):
+                    return item
                 if len(match) >= 3 and any(
                     measure.search(sentence, named.end(), named.end() + 40)
                     for name in part.names if (named := re.search(

@@ -41,7 +41,7 @@ _MEASUREMENT = re.compile(
     r"(?:^|[^\w])\d+(?:\.\d+)?\s*(?:[%°±]|(?:[kKMGmunpμ]?(?:Hz|m|s|g|eV|W|V|Pa|J|pc|h)|dB|[hH]ours?|steps?|epochs?|years?)\b)"
     r"|[A-Za-zα-ω]\s*=\s*\d"
 )
-_RANGE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:to\b|[-–—]|至|到)\s*\d", re.I)
+_RANGE = re.compile(r"\b\d+(?:\.\d+)?\s*(?:to\b|[-–—]|至|到)\s*\d+(?:\.\d+)?", re.I)
 DIMENSIONS = frozenset({"frequency", "duration", "latency", "distance", "wavelength", "temperature", "delay",
                         "percentage", "fraction", "percent", "频率", "温度", "距离", "时延", "波长"})
 _MEASURE_TYPES = (

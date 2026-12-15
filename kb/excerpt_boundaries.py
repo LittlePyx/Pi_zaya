@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 
+from kb.excerpt_stages import MAX_STAGE_PREVIEW, stage_series
 from kb.retrieval_source_scope import source_path_key
 
 MAX_PREVIEW = 340
@@ -17,7 +18,7 @@ SENTENCE_SPLIT = re.compile(
     r"(?<!\bet al\.)(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bvs\.)(?<!\bcf\.)(?<!\bNo\.)"
     r"\s+|(?<=[。！？])\s*|\n\s*\n", re.I,
 )
-BLOCK_BOUNDARY = re.compile(r"<!--\s*kb_page|(?m:^[ \t]*(?:#{1,6} |!\[|\||~~~|[$][$]|\x60{3}|<table\b))", re.I)
+BLOCK_BOUNDARY = re.compile(r"<!--|(?m:^[ \t]*(?:#{1,6}[ \t]|arXiv:\d{4}\.\d{4,5}(?:v\d+)?\b|!\[|\||~~~|[$][$]|\x60{3}|<table\b))", re.I)
 _FORMAL_NAMES = {"命题": "proposition", "引理": "lemma", "定理": "theorem", "推论": "corollary", "定义": "definition"}
 _NUMBERED = re.compile(
     "(" + "|".join(_FORMAL_NAMES) + r"|(?<![A-Za-z])(?:" + "|".join(_FORMAL_NAMES.values()) + ")"
@@ -25,7 +26,8 @@ _NUMBERED = re.compile(
 )
 _QUALIFIER = re.compile(
     r"\b(?:however|but|although|despite|whereas|instead|except|unless|contrary|incorrect|"
-    r"errat\w+|correction|if|only|without|not|never|no|fail\w*|yet|limited|invalid\w*|cannot)\b"
+    r"errat\w+|correct(?:ed|ion|ions)|superseded|withdrawn|retracted|amended|revised|"
+    r"if|only|without|not|never|no|fail\w*|yet|limited|invalid\w*|cannot)\b"
     r"|n['’]t\b|但|然而|更正|除非|仅|不|未|无|否|限制|条件|相反|错误|如果|尽管", re.I,
 )
 _SETTING_BREAK = re.compile(
@@ -193,13 +195,17 @@ def displayed_excerpt(raw: str, meta: dict) -> str:
         parts.append(raw[start:a])
         start = b
     visible = ELLIPSIS.join([*parts, raw[start:]])
-    if len(visible) > MAX_PAIRED_PREVIEW:
+    if len(visible) > MAX_STAGE_PREVIEW:
         return ""
     sentences = [s.strip() for s in SENTENCE_SPLIT.split(visible.replace(ELLIPSIS, " ")) if s.strip()]
     if len(visible) > MAX_PREVIEW:
         # Adjacent sentences can include the intervening condition verbatim.
         # With elisions the larger allowance is only for two numerical statements.
         if any(len(s) > MAX_PREVIEW for s in sentences):
+            return ""
+        if len(visible) > MAX_PAIRED_PREVIEW and (
+            gaps or re.search(r"\n\s*\n", raw) or not stage_series(sentences)
+        ):
             return ""
         if gaps and (len(sentences) != 2 or any(not re.search(r"\d", s) for s in sentences)):
             return ""

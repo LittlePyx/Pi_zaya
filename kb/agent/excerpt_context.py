@@ -1,0 +1,144 @@
+"""Recognize narrowly linked, adjacent evidence without changing the stored text."""
+from __future__ import annotations
+
+import re
+from collections.abc import Iterator
+
+from kb.evidence_fields import dataset_names
+from kb.evidence_questions import _RANGE, settings
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, SENTENCE_SPLIT
+
+_AXIS_TICKS = re.compile(r"(?:^|\n)(?:[ \t]*[-+−]?\d{1,4}(?:\.\d+)?[ \t]*\n){4}")
+_DIMENSION = re.compile(r"(?<![A-Za-z0-9.])(?:([123])\s*[-‐]?\s*d(?:imensional)?\b|([一二三123])维)", re.I)
+_SIZE = str.maketrans("一二三", "123")
+
+_MATH_LINE = re.compile(r"(?m)^[ \t]*\$\$[ \t]*\r?$")
+_AXIS_VALUE = re.compile(r"^\$?\d+(?:\.\d+)?[eE]\s*[-−+]\s*\d+\$?\s*\n[^\n.]{1,32}$")
+_VENUE = re.compile(
+    r"^(?:\d{1,3}(?:st|nd|rd|th)|proceedings of)\b.{0,65}\b(?:conference|symposium|workshop|congress)\b"
+    r".{0,120}\b(?:19|20)\d\d\b", re.I,
+)
+_TABLE_TAIL = re.compile(r"\d+(?:\.\d+)?%\s+\d+(?:\.\d+)?\s+\w{1,3}\s+(?:[-–—]+\s*){2,}[\w-]+$")
+_BYLINE = re.compile(
+    r"(?:^|\n)[A-Z][^\n]{1,155}\n(?:[A-Z][\w'’-]+[ \t]+){1,3}[A-Z]\.$"
+)
+_FOLLOW = re.compile(
+    r"^(?:this|that|the same|our) (?:approach|procedure|algorithm|operation|method|"
+    r"process|calculation|technique|computation|strategy|step|scheme)\b"
+    r"|^(?:该|这种|这项|这一步|上述)(?:方法|步骤|算法|操作|过程|策略|计算)", re.I,
+)
+_REFERENCE = re.compile(r"\b(?:these|those|such|the resulting)\s+([\w-]+)|(?:这些|上述|所得)", re.I)
+_QUALIFICATION = re.compile(
+    r"^(?:however|except|unless|instead|but|in contrast|only (?:in|for|when)|"
+    r"this (?:holds|applies) only)\b|^(?:但|然而|除非|但仅|仅在|相反|例外)", re.I,
+)
+_SHAPE = re.compile(r"\d+\s*[×x]\s*\d+", re.I)
+_GENERIC = frozenset("model method result approach experiment data test train training value".split())
+
+
+def prose_ranges(text: str) -> Iterator[tuple[int, int]]:
+    """Split around block markup before punctuation. Keep offsets in the source."""
+    start = 0
+    if BLOCK_BOUNDARY.search(text):
+        fence = ""
+        # An overlapping chunk can start with the tail of displayed math.
+        # Only infer an initial close when the fragment is recognizably TeX.
+        if "$$" in text and (first := _MATH_LINE.search(text)) and (
+            re.search(r"\\[a-zA-Z]{2,}|[_^]\{", text[:first.start()].rstrip().rsplit("\n", 1)[-1])
+            and not text[:first.start()].rstrip().endswith((".", "!", "?", "。", "！", "？"))
+            and len(_MATH_LINE.findall(text)) % 2
+        ):
+            for m in SENTENCE_SPLIT.finditer(text, 0, first.start()):
+                start = m.end()
+            yield from _sentences(text, 0, start)
+            fence = "$$"
+        pos = start
+        for line in text[start:].splitlines(keepends=True):
+            value = line.strip()
+            end = pos + len(line)
+            if fence:
+                if value.startswith(fence) or (fence in {"-->", "</table>"} and fence in value):
+                    fence = ""
+                start = end
+            elif BLOCK_BOUNDARY.match(value):
+                if start < pos:
+                    yield from _sentences(text, start, pos)
+                start = end
+                if value.startswith(("~~~", "\x60\x60\x60")):
+                    fence = value[:3]
+                elif value.startswith("$$") and "$$" not in value[2:]:
+                    fence = "$$"
+                elif value.startswith("<!--") and "-->" not in value:
+                    fence = "-->"
+                elif value.startswith("<table") and "</table>" not in value:
+                    fence = "</table>"
+            pos = end
+    yield from _sentences(text, start, len(text))
+
+
+def _sentences(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
+    for boundary in SENTENCE_SPLIT.finditer(text, start, end):
+        yield start, boundary.start()
+        start = boundary.end()
+    if end > start:
+        yield start, end
+
+
+def dimensions(text: str) -> frozenset[str]:
+    """Match an explicit problem dimensionality such as 二维 and 2-D."""
+    return frozenset((m[1] or m[2]).translate(_SIZE) for m in _DIMENSION.finditer(text))
+
+
+def title_or_ticks(sentence: str) -> bool:
+    """A period on an author's initial can make the title look like a complete answer."""
+    return bool(_VENUE.search(sentence) or "\n" in sentence and (
+        _BYLINE.fullmatch(sentence) or _AXIS_TICKS.search(sentence) or _AXIS_VALUE.fullmatch(sentence)
+    ))
+
+
+def detached_cells(sentence: str) -> bool:
+    """A flattened table interrupted by display math can end in the next row label."""
+    if "%" not in sentence:
+        return False
+    if _TABLE_TAIL.search(sentence):
+        return True
+    return bool("\n" in sentence and sentence.count("%") > 1 and re.search(
+        r"(?m)^\s*\$\\(?:math|text|operatorname)", sentence,
+    ))
+
+
+def named_range(sentence: str, names: tuple[str, ...], measures: list[re.Pattern]) -> bool:
+    """Require a name and a measured range in the same local clause."""
+    if not names or not measures:
+        return False
+    for clause in re.split(r"[;；:：]|\b(?:but|whereas|while|and)\b", sentence, flags=re.I):
+        for match in _RANGE.finditer(clause):
+            if not any(m.match(clause, match.end() - 1) for m in measures):
+                continue
+            before = clause[max(0, match.start() - 76):match.start()]
+            if any(re.search(r"(?<![a-z0-9-])" + re.escape(n) + r"(?![a-z0-9-])", before, re.I) for n in names):
+                return True
+    return False
+
+
+def adjacent_support(
+    left: str, right: str, shared: frozenset[str], requested: frozenset[str], *, adding_left: bool,
+) -> bool:
+    """Restore the operation, antecedent, or contrasting condition a lead depends on."""
+    if dataset_names(left) != dataset_names(right):
+        return False
+    meaningful = shared - _GENERIC
+    if not adding_left and meaningful and _FOLLOW.search(right):
+        return True
+    if not adding_left and meaningful and _QUALIFICATION.search(right) and not right.lower().startswith("instead of"):
+        return True
+    if adding_left and meaningful and _SHAPE.search(left) and _REFERENCE.search(right):
+        return True
+    if len(requested) < 2 or not re.search(r"\d", left) or not re.search(r"\d", right):
+        return False
+    # The previous sentence can give the duration of the stage that the
+    # following sentence only mentions in passing ("following pre-training").
+    before, after = settings(left) & requested, settings(right) & requested
+    if not (before and after and (after - before if adding_left else before - after)):
+        return False
+    return bool(meaningful or before & after)

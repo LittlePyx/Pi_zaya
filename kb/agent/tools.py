@@ -777,7 +777,7 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
         return raw_text
     pair = displayed_excerpt(raw_text, meta)
     if max_chars is None:
-        max_chars = MAX_PAIRED_PREVIEW if pair else MAX_PREVIEW
+        max_chars = max(MAX_PAIRED_PREVIEW, len(pair)) if pair else MAX_PREVIEW
     if pair:
         raw_text = pair
     # Remove reference markers without treating a mathematical superscript
