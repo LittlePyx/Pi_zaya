@@ -16,6 +16,9 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 
 import fitz  # PyMuPDF
+
+from kb.pdf_page_access import get_pdf_text
+
 from .citation_meta import extract_first_doi, fetch_best_crossref_meta, title_similarity
 
 
@@ -636,7 +639,7 @@ def _extract_top_text(page: fitz.Page, y_frac: float = 0.40) -> str:
     try:
         h = float(page.rect.height)
         y_max = h * float(y_frac)
-        blocks = page.get_text("blocks")
+        blocks = get_pdf_text(page, "blocks")
     except Exception:
         return ""
 
@@ -665,7 +668,7 @@ def _title_from_font_spans(page: fitz.Page) -> str:
     This reads the PDF *content*, not the filename.
     """
     try:
-        d = page.get_text("dict")
+        d = get_pdf_text(page, "dict")
     except Exception:
         return ""
 
@@ -763,7 +766,7 @@ def _guess_title_from_first_page(doc: fitz.Document) -> str:
     if title2:
         return title2
 
-    blocks = page.get_text("blocks")  # (x0, y0, x1, y1, "text", block_no, block_type)
+    blocks = get_pdf_text(page, "blocks")  # (x0, y0, x1, y1, "text", block_no, block_type)
     text_blocks = []
     for b in blocks:
         if len(b) < 5:
@@ -879,7 +882,7 @@ def extract_pdf_meta_suggestion(pdf_path: Path, *, settings: Any | None = None) 
     top_text = ""
     try:
         page0 = doc.load_page(0)
-        first_text = page0.get_text("text") or ""
+        first_text = get_pdf_text(page0, "text") or ""
         top_text = _extract_top_text(page0, y_frac=0.42)
         # Some PDFs place venue/year on page 2 header; include a small slice.
         if doc.page_count >= 2:
@@ -889,7 +892,7 @@ def extract_pdf_meta_suggestion(pdf_path: Path, *, settings: Any | None = None) 
                 if top_text2:
                     top_text = (top_text + "\n" + top_text2).strip()
                 # Also include a limited amount of page-2 full text for venue hints.
-                p1_text = page1.get_text("text") or ""
+                p1_text = get_pdf_text(page1, "text") or ""
                 if p1_text:
                     first_text = (first_text + "\n" + p1_text[:4000]).strip()
             except Exception:
@@ -1262,7 +1265,7 @@ def run_pdf_to_md(
                         pass
                 try:
                     page = doc.load_page(i)
-                    txt = (page.get_text("text") or "").strip()
+                    txt = (get_pdf_text(page, "text") or "").strip()
                 except Exception:
                     txt = ""
                 txt = _fallback_structure(txt, page_index=i)

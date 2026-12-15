@@ -5,6 +5,7 @@ from pathlib import Path
 import re
 from statistics import median
 
+from kb.pdf_page_access import get_pdf_text
 
 _LIGATURES = str.maketrans({'ﬀ':'ff','ﬁ':'fi','ﬂ':'fl','ﬃ':'ffi','ﬄ':'ffl'})
 
@@ -30,7 +31,7 @@ def _mathcal_fonts_agree(raw: str, glyphs: list[tuple[str, str]]) -> bool:
 def _paragraphs(page) -> tuple[Counter, dict]:
     keys = []
     styles = {}
-    payload = page.get_text('dict')
+    payload = get_pdf_text(page, 'dict')
     if not isinstance(payload, dict):
         return Counter(), styles
     for block in payload.get('blocks') or []:

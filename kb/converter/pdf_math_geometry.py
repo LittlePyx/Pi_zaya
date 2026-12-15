@@ -4,6 +4,7 @@ import re
 
 import fitz
 
+from kb.pdf_page_access import get_pdf_text
 
 def styled_span_text(span: dict, *, inline: bool = False) -> str:
     """Preserve known TeX symbol alphabets; ordinary italic letters stay ordinary."""
@@ -110,10 +111,10 @@ def extract_math_raw(page, bbox: tuple[float, float, float, float]) -> str:
         return ""
 
     try:
-        d = page.get_text("rawdict")
+        d = get_pdf_text(page, "rawdict")
     except Exception:
         try:
-            d = page.get_text("dict")
+            d = get_pdf_text(page, "dict")
         except Exception:
             return ""
 

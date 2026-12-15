@@ -7,6 +7,8 @@ import time
 import traceback
 from pathlib import Path
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -166,11 +168,11 @@ def prepare_page_render_input(
     # MuPDF parsing is one of the largest page-local costs. Take one immutable
     # snapshot and share it with layout, references, tables, figures, and blocks.
     try:
-        page_dict = page.get_text("dict") or {}
+        page_dict = get_pdf_text(page, "dict") or {}
     except Exception:
         page_dict = {}
     try:
-        page_text = page.get_text("text") or ""
+        page_text = get_pdf_text(page, "text") or ""
     except Exception:
         page_text = ""
 

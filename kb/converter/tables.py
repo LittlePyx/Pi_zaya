@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import re
-import threading
 import time
 from collections import Counter
 from typing import Optional, List
 from pathlib import Path
+
+from kb.pdf_page_access import PAGE_GEOMETRY_LOCK, get_pdf_text, table_finder
 
 try:
     import fitz
@@ -25,9 +26,8 @@ from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _o
 from .interval_table_cells import interval_tables
 
 
-# PyMuPDF's find_tables resets module-level CHARS. A later Table.extract()
-# reads that same buffer, even on a page from a different document.
-_PYMUPDF_TABLE_FINDER_LOCK = threading.Lock()
+# Exposed for the existing converter ownership checks.
+_PYMUPDF_TABLE_FINDER_LOCK = PAGE_GEOMETRY_LOCK
 
 
 def _snapshot_page_tables(
@@ -36,8 +36,7 @@ def _snapshot_page_tables(
     """Detach cells and spans before another page can change the finder's character buffer."""
     page_area = max(1.0, page_w * page_h)
     snapshots = []
-    with _PYMUPDF_TABLE_FINDER_LOCK:
-        finder = page.find_tables(**kwargs)
+    with table_finder(page, **kwargs) as finder:
         for table in getattr(finder, "tables", finder) or ():
             try:
                 rect = fitz.Rect(table.bbox)
@@ -1449,7 +1448,7 @@ def _extract_tables_by_layout(
     caption_rects: list[fitz.Rect] = []
     d = {}
     try:
-        d = page_dict if page_dict is not None else page.get_text("dict")
+        d = page_dict if page_dict is not None else get_pdf_text(page, "dict")
         for b in d.get("blocks", []):
             if "lines" not in b:
                 continue
@@ -1561,7 +1560,7 @@ def _extract_tables_by_layout(
                 md = None
             if not md:
                 try:
-                    raw_clip = page.get_text("text", clip=rect)
+                    raw_clip = get_pdf_text(page, "text", clip=rect)
                 except Exception:
                     raw_clip = ""
                 md = table_text_to_markdown(raw_clip) if raw_clip else None

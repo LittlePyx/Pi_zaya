@@ -8,6 +8,8 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Optional
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -707,7 +709,7 @@ def convert_page_with_layout_crops(
         return None
 
     try:
-        page_dict = page.get_text("dict") or {}
+        page_dict = get_pdf_text(page, "dict") or {}
     except Exception:
         page_dict = {}
     has_table_hint = bool(_page_maybe_has_table_from_dict(page_dict))

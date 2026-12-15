@@ -7,6 +7,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
+from kb.pdf_page_access import get_pdf_text
+
 from kb.paper_guide_structured_index_runtime import extract_figure_scope_from_text
 from kb.retrieval_source_scope import source_path_key
 from kb.tokenize import tokenize
@@ -46,7 +48,7 @@ def extract_pdf_page_subpanels(pdf_page: Any, caption_or_markdown: str = "") -> 
     detected_coords: dict[str, tuple[float, float, float, float]] = {}
     if pdf_page is not None and pw > 1.0 and ph > 1.0:
         try:
-            words = list(pdf_page.get_text("words") or [])
+            words = list(get_pdf_text(pdf_page, "words") or [])
         except Exception:
             words = []
         for item in words:

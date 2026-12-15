@@ -7,6 +7,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import nullcontext
 from typing import Optional
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -162,7 +164,7 @@ def build_reference_column_crop_rects(*, page, page_w: float, page_h: float) -> 
     ]
 
     try:
-        d = page.get_text("dict") or {}
+        d = get_pdf_text(page, "dict") or {}
         line_boxes: list[tuple[float, float, float, float]] = []
         for b in d.get("blocks", []) or []:
             if "lines" not in b:

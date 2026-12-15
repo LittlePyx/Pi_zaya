@@ -8,6 +8,8 @@ from collections import Counter
 from pathlib import Path
 from typing import Any, Iterable, Mapping, Sequence
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:  # pragma: no cover - PyMuPDF is required in normal conversion.
@@ -640,7 +642,7 @@ def scan_figure_asset_quality(
                 page_obj = pdf_doc[page_no - 1]
                 pr = page_obj.rect
                 rect_tuple = (float(pr.x0), float(pr.y0), float(pr.x1), float(pr.y1))
-                blocks = list(page_obj.get_text("blocks") or [])
+                blocks = list(get_pdf_text(page_obj, "blocks") or [])
             except Exception:
                 rect_tuple, blocks = None, []
             page_layout_cache[page_no] = (rect_tuple, blocks)
@@ -974,7 +976,7 @@ def refresh_figure_assets_from_pdf(
                 continue
 
             if "top_edge_clipped" in codes and len(bbox) >= 4:
-                blocks = list(page_obj.get_text("blocks") or [])
+                blocks = list(get_pdf_text(page_obj, "blocks") or [])
                 above_y1 = _above_text_obstacle_y1(blocks, crop=[x0, y0, x1, y1], bbox=bbox)
                 crop_h = max(1.0, y1 - y0)
                 req_pad = max(7.5, min(18.0, crop_h * 0.03))

@@ -7,6 +7,8 @@ from dataclasses import dataclass
 from itertools import chain
 from typing import Any
 
+from kb.pdf_page_access import get_pdf_text
+
 from .pdf_passage_layout import PassageLayout, TableLayout, TooManyLayoutMatches, printed_phrases
 
 # A soft wrap inside a word may disappear during conversion. Never join
@@ -29,7 +31,7 @@ def _fold(char: str) -> str:
 def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> tuple[str, list]:
     import fitz
 
-    data = page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
+    data = get_pdf_text(page, "rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
     text, glyphs = [], []
     line_no = 0
     for block in data["blocks"]:

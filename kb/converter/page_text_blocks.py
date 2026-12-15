@@ -5,6 +5,8 @@ import time
 from pathlib import Path
 from typing import List, Tuple
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -70,7 +72,7 @@ def extract_text_blocks(
     text_blocks = []
     # Get raw blocks
     step_start = time.time()
-    page_dict = page_dict if page_dict is not None else page.get_text("dict")
+    page_dict = page_dict if page_dict is not None else get_pdf_text(page, "dict")
     raw_blocks = page_dict.get("blocks", []) if isinstance(page_dict, dict) else []
     print(f"    [Page {page_index+1}] get_text('dict'): {time.time()-step_start:.2f}s, {len(raw_blocks)} raw blocks", flush=True)
 

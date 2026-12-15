@@ -3,6 +3,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -68,7 +70,7 @@ def recover_equation_image_prose(text: str, md_path: Path, pdf_path: Path | str)
             if not asset.is_relative_to(md_path.parent.resolve()) or not asset.is_file():
                 continue
             prefix = re.compile(r'(?<!\S)' + re.escape(stripped).replace(r'\ ', r'\s+') + r'[ \t]*\n')
-            matches = [(str(block[4]), match) for block in doc[page_number - 1].get_text('blocks') if len(block) >= 5 for match in prefix.finditer(str(block[4]))]
+            matches = [(str(block[4]), match) for block in get_pdf_text(doc[page_number - 1], 'blocks') if len(block) >= 5 for match in prefix.finditer(str(block[4]))]
             if len(matches) != 1:
                 continue
             block_text, match = matches[0]

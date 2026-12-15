@@ -4,6 +4,8 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from kb.pdf_page_access import get_pdf_text, table_finder
+
 try:
     import fitz
 except ImportError:
@@ -11,7 +13,7 @@ except ImportError:
 
 from .geometry_utils import _rect_area, _rect_intersection_area, _overlap_1d
 from .interval_table_geometry import regions
-from .tables import _PYMUPDF_TABLE_FINDER_LOCK, _page_maybe_has_table_from_dict
+from .tables import _page_maybe_has_table_from_dict
 from .text_utils import _normalize_text
 
 
@@ -37,7 +39,7 @@ def detect_table_rects_for_fallback(
     d0 = None
     has_table_hint = False
     try:
-        d0 = page.get_text("dict")
+        d0 = get_pdf_text(page, "dict")
         if isinstance(d0, dict):
             has_table_hint = bool(_page_maybe_has_table_from_dict(d0))
     except Exception:
@@ -90,9 +92,8 @@ def detect_table_rects_for_fallback(
     for kwargs in kwargs_seq:
         try:
             # Even a bbox-only call resets the native table extraction state.
-            with _PYMUPDF_TABLE_FINDER_LOCK:
-                table_finder = page.find_tables(**kwargs)
-                tables = getattr(table_finder, "tables", table_finder)
+            with table_finder(page, **kwargs) as finder:
+                tables = getattr(finder, "tables", finder)
                 boxes = [getattr(t, "bbox", None) for t in tables or ()]
         except Exception:
             continue
@@ -207,7 +208,7 @@ def inject_table_image_fallbacks(
     boxes = {}
     if missing_caps or len(caption_rows) > 1:
         try:
-            data = page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)
+            data = get_pdf_text(page, "dict", flags=fitz.TEXTFLAGS_TEXT)
             boxes = {r.number: fitz.Rect(r.box) for r in regions(page, data)}
         except (AttributeError, TypeError, ValueError, KeyError, IndexError, RuntimeError):
             pass

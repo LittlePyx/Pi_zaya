@@ -5,6 +5,8 @@ from __future__ import annotations
 import re
 from collections import Counter, defaultdict
 
+from kb.pdf_page_access import get_pdf_text
+
 from .text_utils import LIGATURES
 
 _PAGE = re.compile(r"<!--\s*kb_page:\s*([1-9]\d{0,5})\s*-->")
@@ -88,7 +90,7 @@ def _page_copies(lines: list[str], page: int, document) -> set[int]:
             continue
         if source is None:
             try:
-                source = document[page - 1].get_text("text")
+                source = get_pdf_text(document[page - 1], "text")
             except Exception:
                 return set()
         if not _same_caption(number, copies[keep], list(copies.values()), source):

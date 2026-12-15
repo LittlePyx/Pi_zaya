@@ -6,6 +6,8 @@ import shutil
 from pathlib import Path
 from typing import Optional
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -20,7 +22,7 @@ def extract_page_figure_caption_candidates(page, *, page_dict: dict | None = Non
         return []
     out: list[dict] = []
     try:
-        d = page_dict if page_dict is not None else (page.get_text("dict") or {})
+        d = page_dict if page_dict is not None else (get_pdf_text(page, "dict") or {})
     except Exception:
         return out
 
@@ -220,7 +222,7 @@ def infer_visual_rects_from_caption_candidates(page, caption_candidates: list[di
             return rect
 
     try:
-        d = page.get_text("dict") or {}
+        d = get_pdf_text(page, "dict") or {}
     except Exception:
         d = {}
 

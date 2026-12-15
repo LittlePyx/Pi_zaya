@@ -7,6 +7,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from typing import Optional
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -289,7 +291,7 @@ def _build_page_hint(
 def _detect_text_column_split_x(page) -> Optional[float]:
     try:
         page_w = float(page.rect.width)
-        page_dict = page.get_text("dict")
+        page_dict = get_pdf_text(page, "dict")
     except Exception:
         return None
 
@@ -397,7 +399,7 @@ def _should_prefer_local_figure_order_pipeline(
             pass
 
     try:
-        page_dict = page.get_text("dict") or {}
+        page_dict = get_pdf_text(page, "dict") or {}
     except Exception:
         page_dict = {}
 
@@ -480,7 +482,7 @@ def _choose_page_max_tokens_override(
 
 def _classify_plain_body_text_density(page) -> tuple[str, int]:
     try:
-        raw = str(page.get_text("text") or "")
+        raw = str(get_pdf_text(page, "text") or "")
     except Exception:
         raw = ""
     text = re.sub(r"\s+", " ", raw).strip()

@@ -3,6 +3,9 @@ from __future__ import annotations
 import re
 from typing import Optional
 from collections import Counter
+
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -667,7 +670,7 @@ def build_repeated_noise_texts(doc) -> set[str]:
         bottom_band = 95.0
         side_band = 28.0
         W = float(page.rect.width)
-        d = page.get_text("dict")
+        d = get_pdf_text(page, "dict")
         for b in d.get("blocks", []):
             if "lines" not in b:
                 continue
@@ -722,7 +725,7 @@ def _page_has_references_heading(
     )
     # 1) Fast path: plain text contains an isolated line.
     try:
-        t = page_text if page_text is not None else (page.get_text("text") or "")
+        t = page_text if page_text is not None else (get_pdf_text(page, "text") or "")
         if any(heading_pat.match((ln or "").strip()) for ln in t.splitlines()):
             return True
     except Exception:
@@ -730,7 +733,7 @@ def _page_has_references_heading(
 
     # 2) Structured path: find a span/line equal to REFERENCES near the top.
     try:
-        d = page_dict if page_dict is not None else (page.get_text("dict") or {})
+        d = page_dict if page_dict is not None else (get_pdf_text(page, "dict") or {})
         H = float(page.rect.height)
         for b in d.get("blocks", []) or []:
             if "lines" not in b:
@@ -761,7 +764,7 @@ def _page_has_references_heading(
 def _page_looks_like_references_content(page, *, page_text: str | None = None) -> bool:
     """Heuristic for pages where the REFERENCES heading is missing (continued pages, odd layouts)."""
     try:
-        t = page_text if page_text is not None else (page.get_text("text") or "")
+        t = page_text if page_text is not None else (get_pdf_text(page, "text") or "")
     except Exception:
         t = ""
     t = _normalize_text(t)
@@ -869,7 +872,7 @@ def _page_is_predominantly_references(
     heading is not discarded by the references-only prompt.
     """
     try:
-        text = page_text if page_text is not None else (page.get_text("text") or "")
+        text = page_text if page_text is not None else (get_pdf_text(page, "text") or "")
     except Exception:
         text = ""
     text = _normalize_text(text)
@@ -903,7 +906,7 @@ def _page_is_predominantly_references(
     # A heading well below the top is strong layout evidence that this is a
     # mixed page even when PDF text extraction happens to reorder columns.
     try:
-        data = page_dict if page_dict is not None else (page.get_text("dict") or {})
+        data = page_dict if page_dict is not None else (get_pdf_text(page, "dict") or {})
         page_h = float(page.rect.height)
         heading_y0: float | None = None
         for block in data.get("blocks", []) or []:
@@ -985,7 +988,7 @@ def _is_frontmatter_noise_line(text: str) -> bool:
 def detect_body_font_size(doc) -> float:
     sizes: list[float] = []
     for page in doc:
-        d = page.get_text("dict")
+        d = get_pdf_text(page, "dict")
         for b in d.get("blocks", []):
             for l in b.get("lines", []) or []:
                 for s in l.get("spans", []) or []:

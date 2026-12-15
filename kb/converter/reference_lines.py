@@ -5,6 +5,8 @@ from collections import Counter, defaultdict
 from dataclasses import dataclass
 import re
 
+from kb.pdf_page_access import get_pdf_text
+
 from kb.reference_sections import publisher_byline
 from .pdf_reference_text import _line_text_from_dict_line, _looks_two_column, is_reference_running_line
 
@@ -54,7 +56,7 @@ def page_lines(page, number: int) -> list[Line]:
     import fitz
 
     width, height = page.rect.width, page.rect.height
-    data = page.get_text("dict", flags=fitz.TEXTFLAGS_TEXT)
+    data = get_pdf_text(page, "dict", flags=fitz.TEXTFLAGS_TEXT)
     rows = []
     for block in data.get("blocks", []):
         for row in block.get("lines", []):

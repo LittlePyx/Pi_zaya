@@ -4,6 +4,8 @@ import re
 from typing import Optional, List, Tuple, Set
 from collections import Counter
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -15,7 +17,7 @@ from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _o
 
 def detect_body_font_size(doc, *, page_dicts=None) -> float:
     sizes: list[float] = []
-    dict_iter = page_dicts if page_dicts is not None else (page.get_text("dict") for page in doc)
+    dict_iter = page_dicts if page_dicts is not None else (get_pdf_text(page, "dict") for page in doc)
     for d in dict_iter:
         if not isinstance(d, dict):
             continue
@@ -48,7 +50,7 @@ def scan_document_lines(doc) -> tuple[set[str], frozenset[str]]:
 
     for i in sample_pages:
         page = doc[i]
-        text = page.get_text("text")
+        text = get_pdf_text(page, "text")
         # Normalize lines
         seen_on_page = set()
         for line in text.splitlines():
@@ -89,7 +91,7 @@ def _is_frontmatter_noise_line(text: str) -> bool:
 
 def _page_text_char_count(page) -> int:
     try:
-        return len(str(page.get_text("text") or "").strip())
+        return len(str(get_pdf_text(page, "text") or "").strip())
     except Exception:
         return 0
 

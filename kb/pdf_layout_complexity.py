@@ -5,6 +5,7 @@ from typing import Any
 
 import fitz
 
+from kb.pdf_page_access import get_pdf_text
 
 _DEDICATED_MATH_FONT_RE = re.compile(
     r"(?:cmmi|cmsy|cmex|msam|msbm|eufm|eurm|cambriamath|stixmath|latinmodernmath|mathtime|mtmi|mtsy)",
@@ -131,7 +132,7 @@ def inspect_pdf_layout_complexity(
         for page_idx in sample_indices:
             page = doc.load_page(page_idx)
             rect = page.rect
-            blocks = page.get_text("blocks") or []
+            blocks = get_pdf_text(page, "blocks") or []
             text_parts = [
                 str(blk[4] or "")
                 for blk in blocks

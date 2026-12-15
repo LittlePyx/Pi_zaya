@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
+from kb.pdf_page_access import get_pdf_text
 
 def _key(text: str) -> str:
     # Preserve variables, operators, case and font commands. Only Markdown
@@ -126,7 +127,7 @@ def recover_inline_prose_fragments(text: str, pdf_path: Path | str) -> tuple[str
                 continue
             if page not in page_blocks:
                 try:
-                    page_blocks[page] = [b for b in doc[page - 1].get_text('dict').get('blocks', []) if b.get('type') == 0]
+                    page_blocks[page] = [b for b in get_pdf_text(doc[page - 1], 'dict').get('blocks', []) if b.get('type') == 0]
                 except (RuntimeError, ValueError):
                     continue
             matches = [(b, i) for b in page_blocks[page]

@@ -16,6 +16,8 @@ from typing import NamedTuple
 
 import fitz
 
+from kb.pdf_page_access import get_pdf_text
+
 _CACHE_FILE = ".kb_pdf_intake_signals.json"
 _CACHE_VERSION = 2
 _CACHE_LOCK = threading.RLock()
@@ -122,7 +124,7 @@ def _clean_candidate_block(block: str) -> str:
 def _signals(path: Path, mtime_ns: int, size: int, sha1: str = "", file_id: str = "") -> _Signals:
     with fitz.open(path) as pdf:
         first = pdf[0]
-        text_blocks = [b for b in first.get_text("blocks") if b[6] == 0]
+        text_blocks = [b for b in get_pdf_text(first, "blocks") if b[6] == 0]
         arxiv = _arxiv_margin(text_blocks, first.rect.width)
         blocks = [str(b[4]).strip() for b in text_blocks]
         front = "\n".join(blocks)

@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from kb.pdf_page_access import get_pdf_text
+
 from .table_header_grid import HeaderGrid, _UNSAFE, _VALUE
 
 _Word = tuple[float, float, str]
@@ -103,7 +105,7 @@ def horizontal_header_grids(page: Any) -> list[HeaderGrid]:
         boxes = list(_three_rules(page))
         if not boxes or len(boxes) > 10:
             return []
-        words = [((w[0] + w[2]) / 2, (w[1] + w[3]) / 2, str(w[4])) for w in page.get_text("words")]
+        words = [((w[0] + w[2]) / 2, (w[1] + w[3]) / 2, str(w[4])) for w in get_pdf_text(page, "words")]
         return [grid for box in boxes if (grid := _match(words, box)) is not None]
     except (RuntimeError, TypeError, ValueError, AttributeError, IndexError, KeyError):
         return []

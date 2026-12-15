@@ -5,10 +5,11 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from kb.pdf_page_access import table_finder
+
 from .table_header_grid import HeaderGrid, _VALUE, header_grid
 from .table_horizontal_headers import horizontal_header_grids
 from .tables import (
-    _PYMUPDF_TABLE_FINDER_LOCK,
     _escape_md_table_cell,
     _looks_separator_cell,
     _markdown_table_spans,
@@ -112,8 +113,8 @@ def _verified_crop(worker: Any, page: Any, grid: HeaderGrid, index: int, total: 
 def _grids(page: Any) -> list[HeaderGrid]:
     grids = horizontal_header_grids(page)
     try:
-        with _PYMUPDF_TABLE_FINDER_LOCK:
-            for table in page.find_tables().tables[:12]:
+        with table_finder(page) as finder:
+            for table in finder.tables[:12]:
                 grid = header_grid(table)
                 if grid and not any(g.columns == grid.columns and g.data == grid.data
                                     and abs(g.bbox[1] - grid.bbox[1]) < 2 for g in grids):

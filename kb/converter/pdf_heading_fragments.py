@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import unicodedata
 
+from kb.pdf_page_access import get_pdf_text
 
 def _key(text: str) -> str:
     return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text)).strip()
@@ -67,7 +68,7 @@ def demote_fraction_heading_fragments(text: str, pdf_path: Path) -> tuple[str, b
                 if not 1 <= page_number <= doc.page_count:
                     continue
                 matches = []
-                for block in doc[page_number - 1].get_text("dict").get("blocks", []):
+                for block in get_pdf_text(doc[page_number - 1], "dict").get("blocks", []):
                     for line in block.get("lines", []):
                         spans = line.get("spans", [])
                         if _key("".join(str(span.get("text") or "") for span in spans)) == _key(body):

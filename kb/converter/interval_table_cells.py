@@ -5,6 +5,8 @@ from collections import Counter
 from dataclasses import dataclass
 import re
 
+from kb.pdf_page_access import get_pdf_text
+
 from .interval_table_geometry import Heading, Region, headings, regions
 
 
@@ -208,7 +210,7 @@ def interval_tables(page, data: dict) -> list[tuple[Region, list[list[str]]]]:
         if sum(len(span["text"]) for b in data.get("blocks", ()) for line in b.get("lines", ())
                for span in line["spans"]) > 32000:
             return []
-        raw = page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
+        raw = get_pdf_text(page, "rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
     except (AttributeError, KeyError, IndexError, RuntimeError, TypeError, ValueError):
         return []
     result = []

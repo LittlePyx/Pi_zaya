@@ -10,6 +10,8 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Optional, List, Dict, Set, Tuple
 
+from kb.pdf_page_access import get_pdf_text
+
 try:
     import fitz
 except ImportError:
@@ -922,7 +924,7 @@ class PDFConverter:
         if fitz is None:
             return []
         try:
-            d = page.get_text("dict") or {}
+            d = get_pdf_text(page, "dict") or {}
         except Exception:
             return []
         blocks = d.get("blocks", []) or []
@@ -1108,7 +1110,7 @@ class PDFConverter:
             return []
         out: list[tuple[fitz.Rect, str, float, bool]] = []
         try:
-            d = page.get_text("dict") or {}
+            d = get_pdf_text(page, "dict") or {}
         except Exception:
             return out
         for b in (d.get("blocks", []) or []):
@@ -1450,7 +1452,7 @@ class PDFConverter:
                 except Exception:
                     continue
             try:
-                plain_text = str(page.get_text("text") or "")
+                plain_text = str(get_pdf_text(page, "text") or "")
                 page_text = reference_ordered_page_text(page, fallback_text=plain_text).strip()
             except Exception:
                 page_text = ""
@@ -1765,7 +1767,7 @@ class PDFConverter:
         if fitz is None:
             return []
         try:
-            d = page.get_text("dict") or {}
+            d = get_pdf_text(page, "dict") or {}
         except Exception:
             return []
         blocks = d.get("blocks", []) or []

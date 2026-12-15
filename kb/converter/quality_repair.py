@@ -16,6 +16,8 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import unquote
 
+from kb.pdf_page_access import get_pdf_text
+
 from .abstract_headings import insert_abstract_heading_only as _insert_abstract_heading_only
 from .prose_fidelity import notation_review, repair_prose_fidelity
 from .post_processing import postprocess_markdown
@@ -738,7 +740,7 @@ def _restore_numbered_headings_from_pdf_text(
         try:
             for page_index in range(int(doc.page_count)):
                 candidates: dict[str, list[str]] = {}
-                for raw_line in str(doc.load_page(page_index).get_text("text") or "").splitlines():
+                for raw_line in str(get_pdf_text(doc.load_page(page_index), "text") or "").splitlines():
                     match = source_heading_re.match(raw_line)
                     if not match:
                         continue
@@ -861,7 +863,7 @@ def _demote_source_proven_nonheading_numbered_headings(
     def _matching_line_size(page: Any, title_key: str) -> float:
         best = 0.0
         try:
-            blocks = list((page.get_text("dict") or {}).get("blocks") or [])
+            blocks = list((get_pdf_text(page, "dict") or {}).get("blocks") or [])
         except Exception:
             return 0.0
         for block in blocks:
@@ -1219,7 +1221,7 @@ def _pdf_page_caption_candidates(page: Any) -> list[dict[str, Any]]:
         out.append({"fig_no": _caption_fig_no_from_text(text), "caption": text})
 
     try:
-        data = page.get_text("dict") or {}
+        data = get_pdf_text(page, "dict") or {}
         for block in data.get("blocks", []) or []:
             parts: list[str] = []
             for line in block.get("lines", []) or []:
@@ -1233,7 +1235,7 @@ def _pdf_page_caption_candidates(page: Any) -> list[dict[str, Any]]:
         pass
 
     try:
-        for raw in str(page.get_text("text") or "").splitlines():
+        for raw in str(get_pdf_text(page, "text") or "").splitlines():
             add(raw)
     except Exception:
         pass
@@ -1510,7 +1512,7 @@ def _pdf_source_stats(source_pdf_path: Path | str | None) -> dict[str, Any]:
         page_count = len(doc)
         for page_index in range(page_count):
             try:
-                text_chars += len(str(doc.load_page(page_index).get_text("text") or "").strip())
+                text_chars += len(str(get_pdf_text(doc.load_page(page_index), "text") or "").strip())
             except Exception:
                 continue
     finally:
@@ -2051,10 +2053,10 @@ def _source_page_coverage_quality(text: str, pdf_path: Path | None) -> dict[str,
             page_no = page_index + 1
             try:
                 page = doc.load_page(page_index)
-                page_text = str(page.get_text("text") or "")
+                page_text = str(get_pdf_text(page, "text") or "")
                 page_block_texts = [
                     str(block[4] or "")
-                    for block in list(page.get_text("blocks", sort=True) or [])
+                    for block in list(get_pdf_text(page, "blocks", sort=True) or [])
                     if len(block) >= 5
                 ]
             except Exception:
@@ -2304,7 +2306,7 @@ def _source_table_page_anchor_alignment_quality(text: str, pdf_path: Path | None
         return empty
     try:
         page_tokens = [
-            _table_page_alignment_tokens(str(doc.load_page(page_index).get_text("text") or ""))
+            _table_page_alignment_tokens(str(get_pdf_text(doc.load_page(page_index), "text") or ""))
             for page_index in range(len(doc))
         ]
     finally:
@@ -2420,7 +2422,7 @@ def _source_page_anchor_alignment_quality(text: str, pdf_path: Path | None) -> d
                 if page_no <= 0 or page_no > len(doc):
                     continue
                 try:
-                    page_text = str(doc.load_page(page_no - 1).get_text("text") or "")
+                    page_text = str(get_pdf_text(doc.load_page(page_no - 1), "text") or "")
                 except Exception:
                     page_text = ""
                 page_tokens = _rare_source_tokens(page_text)
@@ -3247,11 +3249,11 @@ def _adjust_offsets_for_skipped_leading_pdf_pages(
     try:
         if first_page > len(doc):
             return offsets
-        first_text = str(doc.load_page(first_page - 1).get_text("text") or "")
+        first_text = str(get_pdf_text(doc.load_page(first_page - 1), "text") or "")
         first_coverage = _source_page_token_coverage(first_text, head)
         previous_coverages: list[float] = []
         for page_index in range(0, max(0, first_page - 1)):
-            previous_text = str(doc.load_page(page_index).get_text("text") or "")
+            previous_text = str(get_pdf_text(doc.load_page(page_index), "text") or "")
             previous_coverages.append(_source_page_token_coverage(previous_text, head))
     except Exception:
         return offsets
@@ -3269,7 +3271,7 @@ def _adjust_offsets_for_skipped_leading_pdf_pages(
             try:
                 skipped_pages_are_landing_pages = all(
                     _pdf_page_looks_like_download_landing_page(
-                        str(doc.load_page(page_index).get_text("text") or "")
+                        str(get_pdf_text(doc.load_page(page_index), "text") or "")
                     )
                     for page_index in range(0, max(0, first_page - 1))
                 )
@@ -3329,7 +3331,7 @@ def _page_marker_offsets_from_pdf_text(
         page_tokens_by_index: list[list[tuple[str, int]]] = []
         for page_index in range(pdf_page_count):
             try:
-                page_text = doc.load_page(page_index).get_text("text")
+                page_text = get_pdf_text(doc.load_page(page_index), "text")
             except Exception:
                 page_text = ""
             page_tokens_by_index.append(_word_tokens_with_offsets(page_text))
@@ -3768,7 +3770,7 @@ def _pdf_page_fallback_markdown(pdf_path: Path, page_no: int) -> str:
         H = float(page.rect.height)
         main_blocks: list[tuple[int, float, str]] = []
         footnote_blocks: list[tuple[int, float, str]] = []
-        for block in list(page.get_text("blocks") or []):
+        for block in list(get_pdf_text(page, "blocks") or []):
             if len(block) < 5:
                 continue
             try:
@@ -3894,7 +3896,7 @@ def _recover_missing_source_pages_from_pdf_text(md_text: str, md_path: Path, sou
                         page_no < first_marker
                         and 1 <= page_no <= len(doc)
                         and _pdf_page_looks_like_download_landing_page(
-                            str(doc.load_page(page_no - 1).get_text("text") or "")
+                            str(get_pdf_text(doc.load_page(page_no - 1), "text") or "")
                         )
                     )
                 ]
@@ -4080,7 +4082,7 @@ def _recover_source_prose_omissions_from_pdf_text(
                 page = doc.load_page(page_no - 1)
                 block_texts = [
                     str(block[4] or "")
-                    for block in list(page.get_text("blocks", sort=True) or [])
+                    for block in list(get_pdf_text(page, "blocks", sort=True) or [])
                     if len(block) >= 5
                 ]
             except Exception:
@@ -4508,7 +4510,7 @@ def _extract_pdf_reference_markdown(pdf_path: Path) -> tuple[str, int]:
         for page_index in range(len(doc)):
             try:
                 page = doc.load_page(page_index)
-                plain_text = str(page.get_text("text") or "")
+                plain_text = str(get_pdf_text(page, "text") or "")
                 ordered_text = reference_ordered_page_text(page, fallback_text=plain_text).strip()
                 plain_numbers = _pdf_page_reference_start_numbers(plain_text)
                 ordered_numbers = _pdf_page_reference_start_numbers(ordered_text)

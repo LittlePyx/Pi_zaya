@@ -11,6 +11,8 @@ from typing import Any
 import unicodedata
 from urllib.parse import quote
 
+from kb.pdf_page_access import get_pdf_text, search_pdf_text
+
 from kb.config import Settings
 from kb.turn_performance import measure_phase
 from kb.figure_vector_labels import vector_label_payload, with_label_context
@@ -734,7 +736,7 @@ def _partial_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[dict[st
 
     for phrase in phrases:
         try:
-            hits = pdf_page.search_for(phrase)
+            hits = search_pdf_text(pdf_page, phrase)
         except Exception:
             hits = []
         for h in hits[:6]:
@@ -750,7 +752,7 @@ def _partial_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[dict[st
         if q_tokens:
             q_set = set(q_tokens[:24])
             try:
-                words = list(pdf_page.get_text("words") or [])
+                words = list(get_pdf_text(pdf_page, "words") or [])
             except Exception:
                 words = []
             by_block: dict[int, list[tuple[float, float, float, float, str]]] = {}
@@ -782,7 +784,7 @@ def _partial_highlight_boxes(pdf_page: Any, highlight_text: str) -> list[dict[st
     if not raw_rects and struct_labels:
         for lbl in struct_labels:
             try:
-                hits = pdf_page.search_for(lbl)
+                hits = search_pdf_text(pdf_page, lbl)
             except Exception:
                 hits = []
             for h in hits[:4]:

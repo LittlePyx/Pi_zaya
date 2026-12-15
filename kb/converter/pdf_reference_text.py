@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
+from kb.pdf_page_access import get_pdf_text
 
 def _line_text_from_dict_line(line: dict[str, Any]) -> str:
     parts: list[str] = []
@@ -199,7 +200,7 @@ def reference_ordered_page_text(page, *, fallback_text: str | None = None) -> st
     """
     fallback = str(fallback_text or "")
     try:
-        data = page.get_text("dict") or {}
+        data = get_pdf_text(page, "dict") or {}
     except Exception:
         return fallback
 
