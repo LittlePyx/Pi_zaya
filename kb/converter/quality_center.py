@@ -27,6 +27,7 @@ _ISSUE_LABELS = {
     "missing_images": "图片资产缺失",
     "mojibake": "编码异常",
     "detached_accents": "姓名重音符待规范",
+    "unresolved_pdf_glyphs": "有字形无法辨认，请核对原 PDF",
     "weak_structure": "结构过弱",
     "missing_references": "参考文献缺失",
     "source_text_loss": "正文疑似缺失",
@@ -215,12 +216,24 @@ def quality_center_summary(report: Mapping[str, Any] | None) -> dict[str, Any]:
         badges.append("已修复 " + ", ".join(applied[:3]))
 
     issue_labels = [_issue_label(code) for code in issue_codes]
+    glyph_pages = ""
+    if "unresolved_pdf_glyphs" in issue_codes:
+        pages = source.get("unresolved_pdf_glyph_pages")
+        affected = [str(p) for p in pages if type(p) is int and p > 0] if isinstance(pages, list) else []
+        if affected:
+            glyph_pages = f"第 {'、'.join(affected[:5])} 页"
+            if len(affected) > 5:
+                glyph_pages += f"等 {len(affected)} 页"
+            badges.append(f"待核对字形 · {glyph_pages}")
     if bool((source or {}).get("source_text_loss")):
         message = "正文疑似没有完整进入 Markdown，建议用普通模式重新转换源 PDF。"
     elif status == "reconvert":
         message = "剩余问题来自源转换阶段，建议重新转换以恢复正文、图片或参考文献。"
     elif status == "autofix":
         message = "剩余问题可由质量中心安全修复，并同步重建结构索引。"
+    elif status == "review" and "unresolved_pdf_glyphs" in issue_codes:
+        where = f" {glyph_pages}" if glyph_pages else ""
+        message = f"有字形无法可靠识别。请打开原 PDF{where} 核对符号与公式，勿将占位符当作原文。"
     elif status == "review":
         message = "质量中心暂时没有安全自动修复策略，建议回到源转换链路处理。"
     elif bool((source or {}).get("abstract_not_applicable")):

@@ -10,6 +10,7 @@ from typing import List, Dict, Tuple
 from dataclasses import dataclass
 from pathlib import Path
 
+from .pdf_delimiters import UNREADABLE
 from .tables import split_markdown_table_cells
 from .text_utils import _looks_like_body_figure_reference_sentence
 
@@ -398,7 +399,17 @@ class MarkdownAnalyzer:
             (r'^Latest updates:', 'Update notice'),
         ]
         
+        reported = False
         for i, line in enumerate(lines, 1):
+            if re.fullmatch(r"<!--\s*kb_page:\s*[1-9]\d*\s*-->", line.strip()):
+                reported = False
+            elif not reported and UNREADABLE.search(line):
+                self.issues.append(QualityIssue(
+                    category="glyph", severity="info", line_number=i,
+                    message="This page contains an unidentified PDF symbol.",
+                    suggestion="Verify symbols and formulas on the original page before citing them.",
+                ))
+                reported = True
             for pattern, desc in noise_patterns:
                 if re.match(pattern, line, re.IGNORECASE):
                     self.issues.append(QualityIssue(

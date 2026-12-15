@@ -7,6 +7,7 @@ from collections import Counter, defaultdict
 
 from kb.pdf_page_access import get_pdf_text
 
+from .pdf_delimiters import restore_pdf_delimiters
 from .pdf_heading_evidence import FENCE as _FENCE, PAGE as _PAGE, repair_pdf_headings
 from .text_utils import LIGATURES
 
@@ -208,4 +209,5 @@ def finalize_pdf_prose(text: str, document) -> str:
                         lambda m: prefixes.get((m[1], m[2]), m[1]) + m[0][len(m[1]):], parts[j],
                     )
                 lines[i] = "".join(parts)
-    return repair_pdf_headings(collapse_pdf_caption_copies("".join(lines), document), document)
+    result = repair_pdf_headings(collapse_pdf_caption_copies("".join(lines), document), document)
+    return restore_pdf_delimiters(result, document)

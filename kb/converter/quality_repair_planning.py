@@ -8,7 +8,7 @@ from typing import Any
 
 
 CONVERSION_QUALITY_RESULT_FILENAME = "conversion_quality_result.json"
-CONVERSION_QUALITY_RULES_VERSION = 24
+CONVERSION_QUALITY_RULES_VERSION = 25
 MAX_CONVERSION_REPAIR_ATTEMPTS = 30
 
 
@@ -475,6 +475,14 @@ CONVERSION_REPAIR_STRATEGIES: dict[str, dict[str, Any]] = {
         "scope": "markdown",
         "reason": "Raw HTML or LaTeX superscript citation wrappers render as source markup unless they are normalized to canonical citation brackets.",
         "strategies": ["postprocess_markdown"],
+    },
+    "unresolved_pdf_glyphs": {
+        "label": "Check undecodable symbols against the original PDF",
+        "safe": False,
+        "action": "review",
+        "scope": "manual",
+        "reason": "The font or the printed glyphs do not identify a unique symbol. Verify the affected pages.",
+        "strategies": [],
     },
     "out_of_order_sections": {
         "label": "Review numbered sections that appear out of source order",

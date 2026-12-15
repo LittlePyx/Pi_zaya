@@ -19,6 +19,7 @@ from kb.pdf_page_access import get_pdf_text
 
 from .abstract_headings import insert_abstract_heading_only as _insert_abstract_heading_only
 from .prose_fidelity import notation_review, repair_prose_fidelity
+from .pdf_delimiters import glyph_diagnostics
 from .pdf_heading_evidence import heading_diagnostics
 from .quality_page_text import quality_page_text, reuse_quality_text
 from .post_processing import postprocess_markdown
@@ -972,8 +973,10 @@ def _issue_codes_from_context(
 ) -> list[str]:
     quality = source_quality if isinstance(source_quality, dict) else _source_quality_view(md_path, text, metrics)
     codes = _issue_codes_from_metrics(metrics)
-    if quality.get("source_heading_repairs") or repair_prose_fidelity(text)[1]:
+    if quality.get("source_heading_repairs") or quality.get("source_verified_delimiters") or repair_prose_fidelity(text)[1]:
         codes.append("prose_fidelity")
+    if quality.get("unresolved_pdf_glyphs"):
+        codes.append("unresolved_pdf_glyphs")
     if quality.get("source_pdf_paragraph_repair_available"):
         codes.append("fragmented_pdf_prose")
     if quality.get("source_inline_prose_math_repair_available") and "prose_dominant_display_math" not in codes:
@@ -2548,6 +2551,7 @@ def _source_quality_view(
         "source_pdf_path": str((pdf_stats or {}).get("path") or (pdf_path or "")),
         "source_pdf_available": bool(pdf_stats.get("available")),
         "source_heading_repairs": heading_diagnostics(text, pdf_path) if pdf_stats.get("available") else {},
+        **glyph_diagnostics(text, pdf_path if pdf_stats.get("available") else None),
         "source_inline_prose_math_repair_available": recover_inline_prose_fragments(text, pdf_path)[1] if pdf_path and pdf_stats.get("available") else False,
         "source_pdf_paragraph_repair_available": join_verified_pdf_paragraphs(text, pdf_path)[1] if pdf_path and pdf_stats.get("available") else False,
         "pdf_page_count": int(pdf_stats.get("page_count") or 0),
