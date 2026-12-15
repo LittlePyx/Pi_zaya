@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .tables import split_markdown_table_cells
+from .text_utils import _looks_like_body_figure_reference_sentence
 
 
 _IMAGE_MD_RE = re.compile(r'!\[([^\]]*)\]\(([^)]*)\)')
@@ -37,9 +38,14 @@ def _strip_caption_markup(text: str) -> str:
     return out.strip()
 
 
+def caption_prefix_matches(text: str, prefix: re.Pattern[str]) -> bool:
+    """A numbered narrative subject is neither a caption nor a nearby image label."""
+    return bool(prefix.match(text)) and not _looks_like_body_figure_reference_sentence(text)
+
+
 def _looks_like_caption_line(text: str) -> bool:
     clean = _strip_caption_markup(text)
-    return bool(_CAPTION_PREFIX_RE.match(clean) or _SOURCE_TABLE_EVIDENCE_RE.match(clean))
+    return caption_prefix_matches(clean, _CAPTION_PREFIX_RE) or bool(_SOURCE_TABLE_EVIDENCE_RE.match(clean))
 
 
 def _is_equation_image(match: re.Match[str]) -> bool:
@@ -420,10 +426,11 @@ class MarkdownAnalyzer:
                     images_with_caption_alt.add(i)
             
             # Check for captions (bold/italic/plain, including Extended Data figures).
-            if _looks_like_caption_line(line) and re.match(r'^\s*\*', line):
+            is_caption = _looks_like_caption_line(line)
+            if is_caption and re.match(r'^\s*\*', line):
                 captions_found.append(i)
             # Also check non-italicized captions
-            elif _looks_like_caption_line(line):
+            elif is_caption:
                 # Check if it's not a heading
                 if not re.match(r'^#+\s+', line):
                     captions_found.append(i)

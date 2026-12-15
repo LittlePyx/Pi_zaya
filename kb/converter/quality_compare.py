@@ -8,7 +8,7 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
-from .md_analyzer import MarkdownAnalyzer
+from .md_analyzer import MarkdownAnalyzer, caption_prefix_matches
 from .reference_markdown import _looks_like_author_year_reference_text
 
 
@@ -205,7 +205,7 @@ def summarize_markdown_quality(md_text: str) -> MarkdownQualitySummary:
         h3_plus_count=h3_plus_count,
         has_abstract_heading=bool(re.search(r"^#{1,6}\s+Abstract\s*$", text, flags=re.IGNORECASE | re.MULTILINE)),
         image_count=sum(1 for match in _IMAGE_RE.finditer(text) if not _is_equation_image(match)),
-        caption_count=sum(1 for raw in lines if _CAPTION_RE.match((raw or "").strip())),
+        caption_count=sum(1 for raw in lines if caption_prefix_matches((raw or "").strip(), _CAPTION_RE)),
         table_block_count=_count_table_blocks(text),
         display_math_block_count=display_math_blocks,
         inline_math_count=len(inline_math),

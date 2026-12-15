@@ -267,3 +267,32 @@ def test_md_analyzer_recognizes_common_reference_heading_variants():
             issue.category == "structure" and "Very long paragraph" in issue.message
             for issue in issues
         )
+
+
+def test_narrative_subject_never_covers_a_missing_caption_or_supplies_repair_text():
+    from kb.converter.quality_compare import summarize_markdown_quality
+    from kb.converter.quality_repair import _format_caption_line, _has_caption_nearby
+
+    for text in ("Figure 4 shows the data from both experiments.",
+                 "Table 3 lists the model parameters.", "Figure 2a–c show the selected windows."):
+        lines = ["# Results", "![Figure 4](./assets/a.png)", text]
+        md = "\n\n".join(lines)
+        captions = [i for i in MarkdownAnalyzer().analyze(md) if i.category == "caption"]
+        assert any("has no nearby caption" in i.message for i in captions)
+        assert not any("not italicized" in i.message for i in captions)
+        assert summarize_markdown_quality(md).caption_count == 0
+        assert not _has_caption_nearby(lines, 1)
+        assert not _format_caption_line(text)
+
+
+def test_numbered_caption_after_explicit_punctuation_is_still_checked():
+    from kb.converter.quality_compare import summarize_markdown_quality
+    from kb.converter.quality_repair import _format_caption_line, _has_caption_nearby
+
+    lines = ["# Results", "![Figure 1](./assets/a.png)", "Figure 1. Sample counts for all trials."]
+    md = "\n\n".join(lines)
+    captions = [i for i in MarkdownAnalyzer().analyze(md) if i.category == "caption"]
+    assert len(captions) == 1 and "not italicized" in captions[0].message
+    assert summarize_markdown_quality(md).caption_count == 1
+    assert _has_caption_nearby(lines, 1)
+    assert "Sample counts" in _format_caption_line(lines[-1])

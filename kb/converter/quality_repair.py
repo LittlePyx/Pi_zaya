@@ -29,6 +29,7 @@ from .quality_acceptance import (
     is_prose_dominant_display_math_block,
     summarize_conversion_quality,
 )
+from .md_analyzer import caption_prefix_matches
 from .quality_compare import compare_markdown_quality
 from .reference_markdown import (
     fix_references_format,
@@ -1092,10 +1093,8 @@ def _asset_name_from_image_target(target: str) -> str:
 
 def _normalize_caption_text(value: Any) -> str:
     text = re.sub(r"\s+", " ", str(value or "")).strip()
-    if not text:
-        return ""
     text = re.sub(r"^\*+|\*+$", "", text).strip()
-    if not CAPTION_LINE_RE.match(text):
+    if not caption_prefix_matches(text, CAPTION_LINE_RE):
         return ""
     if re.fullmatch(r"(?i)(?:fig(?:ure)?\.?|table|algorithm)\s*\d*[A-Za-z]?", text):
         return ""
@@ -1161,7 +1160,7 @@ def _has_caption_nearby(lines: list[str], image_idx: int) -> bool:
         st = (lines[idx] or "").strip()
         if not st:
             continue
-        return bool(CAPTION_LINE_RE.match(st))
+        return caption_prefix_matches(st, CAPTION_LINE_RE)
     return False
 
 
@@ -1393,7 +1392,7 @@ def _next_caption_fig_no(lines: list[str], image_idx: int) -> int:
         st = (lines[idx] or "").strip()
         if not st:
             continue
-        if CAPTION_LINE_RE.match(st):
+        if caption_prefix_matches(st, CAPTION_LINE_RE):
             return _caption_fig_no_from_text(st)
         return 0
     return 0
@@ -2345,7 +2344,7 @@ def _source_table_page_anchor_alignment_quality(text: str, pdf_path: Path | None
         caption_anchor_lines = [
             line_index
             for line_index in context_range
-            if CAPTION_LINE_RE.match(lines[line_index].strip())
+            if caption_prefix_matches(lines[line_index].strip(), CAPTION_LINE_RE)
         ]
         anchor_line = (
             min(asset_anchor_lines)
