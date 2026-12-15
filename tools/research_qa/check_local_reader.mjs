@@ -101,6 +101,8 @@ try {
     const reader = page.getByTestId('reader-content')
     await check(reader.locator('.kb-reader-focus')).toHaveCount(1)
     const marks = reader.locator('mark.kb-reader-inline-hit')
+    const binding = reply.meta.local_evidence_tables?.find(t => t.anchor === card.anchor)
+    if (table && !i) expect(binding).toBe(pair)
     await check.poll(() => marks.evaluateAll((items, { text, pageNo, row }) => {
       const normalize = s => s.replace(/\s+/g, ' ').trim()
       const source = []
@@ -121,15 +123,35 @@ try {
       }
       if (!items.length) return false
       if (row) {
-        if (items.length !== row.length || !items[0].closest('tbody tr')
-          || items.some((m, n) => m.closest('tr') !== items[0].closest('tr') || normalize(source[n]) !== row[n])) return false
+        const lines = text.trim().split(/\r?\n/).map(line => line.trim().slice(1, -1).split('|').map(normalize))
+        const header = lines.length === 3
+        if ((!header && lines.length !== 1) || row.headers.length !== row.values.length) return false
+        const literal = lines.at(-1)
+        if (literal.length !== row.values.length || literal.some((s, i) => s !== normalize(row.values[i]))) return false
+        const tr = items.at(-1).closest('tbody > tr')
+        const table = tr?.closest('table')
+        if (!table || tr.cells.length !== row.values.length) return false
+        const cells = [...tr.cells]
+        const expected = [...row.values]
+        if (header) {
+          const head = table.tHead?.rows
+          if (head?.length !== 1 || table.tBodies[0]?.rows[0] !== tr || head[0].cells.length !== cells.length
+            || lines[0].length !== cells.length || lines[1].length !== cells.length
+            || lines[1].some(s => !/^:?-{3,}:?$/.test(s))
+            || lines[0].some((s, i) => s !== normalize(row.headers[i]))) return false
+          const skip = !row.headers[0] && !head[0].cells[0].textContent.trim() ? 1 : 0
+          cells.unshift(...[...head[0].cells].slice(skip))
+          expected.unshift(...row.headers.slice(skip))
+        }
+        if (items.length !== cells.length || items.some((m, n) => m.closest('th, td') !== cells[n]
+          || cells[n].colSpan !== 1 || cells[n].rowSpan !== 1 || normalize(source[n]) !== normalize(expected[n]))) return false
       } else if (normalize(source.join(' ')) !== normalize(text)) return false
       const markers = [...items[0].closest('[data-testid="reader-content"]').querySelectorAll('[data-kb-page-marker]')]
       return items.every(mark => {
         const before = markers.filter(m => m.compareDocumentPosition(mark) & Node.DOCUMENT_POSITION_FOLLOWING)
         return Number(before.at(-1)?.dataset.kbPageMarker) === pageNo
       })
-    }, { text: card.reader_evidence_quote, pageNo: card.page_start, row: table && !i ? pair.values : null })).toBe(true)
+    }, { text: card.reader_evidence_quote, pageNo: card.page_start, row: binding || null })).toBe(true)
     step = `card ${i + 1} - Markdown page controls`
     const expectedPage = new RegExp(`^P${card.page_start} /`)
     // The page picker exists only on multi-page documents. Confirm a single

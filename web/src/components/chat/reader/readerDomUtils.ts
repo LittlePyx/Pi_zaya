@@ -1,5 +1,6 @@
 import type { ReaderDocBlock } from '../../../api/references'
 import { resolveMixedEquationProseTarget } from './mixedEquationTarget'
+import { isTableRowQuote } from './readerPagePassage'
 import type { ReaderLocateCandidate } from './readerTypes'
 
 export interface ReaderSelectionState {
@@ -845,6 +846,9 @@ export function createSessionHighlightId(): string {
 }
 
 export function buildHighlightQueries(text: string, opts?: { anchorKind?: string; anchorNumber?: number }): string[] {
+  // Preserve the row boundaries. Collapsing a header, divider and first row
+  // into one search string would turn them into an unrelated longer row.
+  if (isTableRowQuote(text || '')) return [text.trim()]
   const raw = String(text || '').replace(/\s+/g, ' ').trim()
   if (!raw) return []
   const out: string[] = []

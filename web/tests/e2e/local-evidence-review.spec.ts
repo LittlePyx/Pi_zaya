@@ -280,3 +280,55 @@ test('only a literal row and a distinct same-source, same-page prose anchor can 
   })
   expect(result).toEqual({ correct: true, changed: false, merged: false, missing: false, same: false, otherPage: false, otherSource: false })
 })
+
+test('a contiguous header and first row reopen together without borrowing columns or jumping pages', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const result = await page.evaluate(async () => {
+    const { findPagePassage, markPagePassage } = await import('/src/components/chat/reader/readerPagePassage.ts')
+    const { clearReaderInlineHits } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const root = document.createElement('div')
+    const literal = '|  | Latency (ms) | Error |\r\n| :--- | ---: | --- |\r\n| Trial | 7.2 | -3.1% |'
+    const head = '<thead><tr><th></th><th>Latency (ms)</th><th>Error</th></tr></thead>'
+    const values = '<tr><td>Trial</td><td>7.2</td><td>-3.1%</td></tr>'
+    const table = '<table>' + head + '<tbody>' + values + '</tbody></table>'
+    const marker = '<i data-kb-page-marker="2"></i>'
+    root.innerHTML = '<i data-kb-page-marker="1"></i>' + table + marker + table
+    document.body.append(root)
+    const before = root.innerHTML
+    const match = (q = literal) => findPagePassage(root, 1, q)?.matched
+    const { buildHighlightQueries } = await import('/src/components/chat/reader/readerDomUtils.ts')
+    const queries = buildHighlightQueries(literal)
+    const found = findPagePassage(root, 1, queries[0])!
+    if (found.matched) markPagePassage(found)
+    const highlights = [...root.querySelectorAll('mark')].map(m => [m.parentElement?.tagName, m.textContent])
+    clearReaderInlineHits(root)
+    const restored = before === root.innerHTML
+    const changed = match(literal.replace('(ms)', '(s)'))
+    const shuffled = match(literal.replace('Latency (ms) | Error', 'Error | Latency (ms)'))
+    const collapsed = match(literal.replace(' | ---: ', ' '))
+    const changedSign = match(literal.replace('-3.1%', '3.1%'))
+    const divider = match(literal.replace('---:', '12'))
+    const first = root.querySelector('table')!
+    const body = first.tBodies[0]
+    body.insertAdjacentHTML('afterbegin', values.replace('Trial', 'Other'))
+    const second = match()
+    body.rows[0].remove()
+    first.tHead!.rows[0].cells[1].colSpan = 2
+    const merged = match()
+    first.tHead!.rows[0].cells[1].colSpan = 1
+    first.tHead!.hidden = true
+    const hidden = match()
+    first.tHead!.hidden = false
+    first.insertAdjacentHTML('afterend', table)
+    const duplicate = match()
+    root.innerHTML = '<i data-kb-page-marker="1"></i><table>' + head + '<tbody></tbody></table>' + marker
+      + '<table><tbody>' + values + '</tbody></table>'
+    const across = match()
+    root.remove()
+    return { highlights, restored, exact: queries.length === 1 && queries[0] === literal, invalid: [changed, shuffled, collapsed, changedSign, divider, second, merged, hidden, duplicate, across] }
+  })
+  expect(result.highlights).toEqual([['TH', 'Latency (ms)'], ['TH', 'Error'], ['TD', 'Trial'], ['TD', '7.2'], ['TD', '-3.1%']])
+  expect(result.restored).toBe(true)
+  expect(result.exact).toBe(true)
+  expect(result.invalid).toEqual(Array(10).fill(false))
+})

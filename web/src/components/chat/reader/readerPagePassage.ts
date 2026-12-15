@@ -177,29 +177,59 @@ function rangesFor(lines: Line[], start: number, end: number, needle: string, pr
 }
 
 export function isTableRowQuote(quote: string) {
-  return /^\|[^\n]*\|[^\n]*\|$/.test(quote.trim())
+  const lines = quote.trim().split(/\r?\n/)
+  return (lines.length === 1 || lines.length === 3) && lines.every(line => /^\|[^|]*\|.*\|$/.test(line.trim()))
+}
+
+function betweenMarkers(row: HTMLTableRowElement, marker?: HTMLElement, next?: HTMLElement) {
+  return (!marker || (marker.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING) !== 0)
+    && (!next || (next.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING) !== 0)
+}
+
+function tableRanges(row: HTMLTableRowElement, expected: string[], header = false): Range[] | null {
+  const cells = Array.from(row.cells)
+  if (cells.length !== expected.length) return null
+  const ranges: Range[] = []
+  for (const [i, block] of cells.entries()) {
+    const text = expected[i]
+    if (block.colSpan !== 1 || block.rowSpan !== 1 || !readable(block)
+      || (header && block.tagName !== 'TH') || normalize(passageText(block)) !== text) return null
+    // An empty stub heading is part of the alignment but has no text to mark.
+    if (header && i === 0 && !text && !block.childElementCount) continue
+    if (!text) return null
+    const range = rangesFor([{ block, text, start: 0, source: passageText(block) }], 0, text.length, text)
+    if (range.length !== 1) return null
+    ranges.push(range[0])
+  }
+  return ranges
 }
 
 export function findTablePassage(root: HTMLElement, quote: string, marker?: HTMLElement, next?: HTMLElement): PagePassage | null {
-  if (!isTableRowQuote(quote) || quote.length > 900 || quote.includes('\\|')) return null
-  const expected = quote.trim().slice(1, -1).split('|').map(normalize)
-  if (expected.length > 32 || !expected.every(Boolean)) return null
+  if (quote.length > 900 || quote.includes('\\|') || !isTableRowQuote(quote)) return null
+  const lines = quote.trim().split(/\r?\n/).map(line => line.trim().slice(1, -1).split('|').map(normalize))
+  const values = lines[lines.length - 1]
+  if (values.length > 32 || !values.every(Boolean)) return null
+  const header = lines.length === 3 ? lines[0] : null
+  if (header && (header.length !== values.length || lines[1].length !== values.length
+    || !lines[1].every(cell => /^:?-{3,}:?$/.test(cell)))) return null
   let result: PagePassage | null = null
   for (const row of root.querySelectorAll<HTMLTableRowElement>('tbody > tr')) {
-    if (marker && !(marker.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING)) continue
-    if (next && !(next.compareDocumentPosition(row) & Node.DOCUMENT_POSITION_PRECEDING)) break
-    const cells = Array.from(row.cells)
-    if (cells.length !== expected.length || !cells.every((cell, i) => cell.colSpan === 1 && cell.rowSpan === 1
-        && readable(cell) && normalize(passageText(cell)) === expected[i])) continue
-    if (result) return null
-    const ranges: Range[] = []
-    for (const [i, block] of cells.entries()) {
-      const text = expected[i]
-      const range = rangesFor([{ block, text, start: 0, source: passageText(block) }], 0, text.length, text)
-      if (range.length !== 1) return null
-      ranges.push(range[0])
+    if (!betweenMarkers(row, marker, next)) continue
+    let headings: Range[] = []
+    if (header) {
+      // The quoted header, divider and data must be contiguous in the source.
+      const table = row.closest('table')
+      const head = table?.tHead
+      if (!table || !head || head.rows.length !== 1 || table.tBodies[0]?.rows[0] !== row
+        || !betweenMarkers(head.rows[0], marker, next)) continue
+      const matches = tableRanges(head.rows[0], header, true)
+      if (!matches) continue
+      headings = matches
     }
-    result = { target: row, matched: true, ranges }
+    const cells = tableRanges(row, values)
+    if (!cells) continue
+    if (result) return null
+    result = { target: row, matched: true, ranges: [...headings, ...cells] }
   }
   return result
 }
@@ -264,7 +294,7 @@ export function markPagePassage(hit: PagePassage): HTMLElement | null {
       number.textContent = prefix
       mark.prepend(number)
     }
-    if (first && hit.target.tagName === 'TR' && /\d/.test(mark.textContent || '')) measured ??= mark
+    if (first && mark.closest('tbody > tr') === hit.target && /\d/.test(mark.textContent || '')) measured ??= mark
     first ??= mark
   }
   // Keep the first numeric field in view inside wide, horizontally scrollable tables.
