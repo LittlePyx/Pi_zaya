@@ -9,6 +9,7 @@ from kb.evidence_fields import detail_bonus, parameter_support, requested_fields
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
 from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
+from kb.evidence_source_focus import linked_measurements
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT
 from kb.product_query_policy import candidate_identity, merge_expanded_results
 from kb.retriever import BM25Retriever
@@ -203,6 +204,9 @@ def reorder(
         if value >= 7:
             winners.append((j, index, value))
     protected = {i for _, i, _ in winners}
+    reserved: dict[int, set[int]] = {}
+    linked = (linked_measurements(parts, rows, order[:limit * 2])
+              if not slots and len(winners) > 1 and len(set(keys)) > 1 else {})
     identifiers = {s.casefold() for p in parts for s in EXPLICIT_IDENTIFIER.findall(p.text)}
     observed = {i: {s.casefold() for s in EXPLICIT_IDENTIFIER.findall(rows[i]["text"][:6000])} & identifiers
                 for i in ranked} if identifiers else {}
@@ -231,9 +235,13 @@ def reorder(
             if column != j:
                 prior = max(peers, key=lambda i: scores[i][column])
                 if scores[prior][column] >= 3:
-                    protected.add(prior)
-        options = [i for i in peers if i not in protected and i != order[0] and (
-            not observed.get(i) or not observed[i].difference(observed[winner], *(observed[p] for p in peers if i != p)))]
+                    reserved.setdefault(prior, set()).add(column)
+        # A provisional answer from a different paper must not block the
+        # actual result of a linked follow-up. Keep all other reservations.
+        options = [i for i in peers if i not in protected and i != order[0]
+                   and (i not in reserved or (reserved[i] == {j} and linked.get(j) == keys[winner] != keys[i]))
+                   and (not observed.get(i) or not observed[i].difference(
+                       observed[winner], *(observed[p] for p in peers if i != p)))]
         if not options:
             continue
         target = min(options, key=lambda i: max(scores[i]) + 6 / (1 + ranked.index(i)))

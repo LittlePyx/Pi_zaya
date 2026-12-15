@@ -22,14 +22,15 @@ _STOP = DIRECT_PROMPT_STOP_TOKENS | {
 # Small local vocabulary for measurements and experimental settings.
 # These aliases never enter a translation or generation prompt.
 _ROLES = tuple((re.compile(pattern, re.I), tokens) for pattern, tokens in (
-    (r"多少|数值|取值|大小|多大|多久|多远|频率|温度|不确定度|尺寸|评估结果|得分|\b(?:how (?:many|much|far|fast|long)|rate|interval|fraction|accuracy|size|inferred|estimated|measured|value|magnitude|error|delay|width|duration|distance)\b", "quantity"),
+    (r"多少|数值|取值|大小|多大|多久|多远|频率|温度|不确定度|尺寸|评估结果|得分|\b(?:how (?:many|much|far|fast|long)|(?:bit|frame)?rates?|interval|fraction|accuracy|size|inferred|estimated|measured|value|magnitude|error|delay|width|duration|distance)\b", "quantity"),
     (r"步数|步长|迭代步", "step"), (r"预热", "warmup"), (r"预训练", "pretraining"), (r"训练", "training"),
     (r"时间|时刻|日期", "time date"), (r"时长|多久|(?<!应)用时", "duration time"), (r"延迟|时延", "delay latency"),
     (r"不确定|误差|精度", "uncertainty error accuracy"), (r"振幅|幅度", "amplitude"),
     (r"\bhow far\b|距离|多远", "distance"), (r"偏差|偏置", "bias"), (r"频率|频段", "frequency"),
     (r"测量|测得", "measurement"), (r"波长", "wavelength"), (r"光源", "light source"),
     (r"图案", "pattern"), (r"互补", "complementary"), (r"调制", "modulation"), (r"采样", "sampling"),
-    (r"投影", "projection"), (r"重建", "reconstruction"), (r"帧率", "frame rate"),
+    (r"投影", "projection"), (r"重建", "reconstruction"), (r"帧率|\bframerates?\b", "frame rate"),
+    (r"采样率", "sampling rate"), (r"比特率|(?<![误错编解])码率|\bbitrates?\b", "bit rate"),
     (r"分辨率", "resolution"), (r"微镜阵列|微镜器件", "digital micromirror device dmd"),
     (r"位置", "position"), (r"向量", "vector"), (r"卷积", "convolution"), (r"噪声", "noise"),
     (r"批量|批次", "batch size"), (r"权重", "weight"), (r"衰减", "decay"), (r"动量", "momentum"),

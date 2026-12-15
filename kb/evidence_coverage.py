@@ -195,6 +195,14 @@ def _paired_limits(part: QuestionPart, text: str) -> bool:
     return False
 
 
+def _new_detail(part: QuestionPart, cue: Cue, shown: list[Cue]) -> bool:
+    """Allow a distinct measured answer or a previously missing procedure."""
+    if part.asks_for_value:
+        return cue.value and cue.score >= 4.5 and not any(other.value for other in shown)
+    return (cue.technical_phrase and len(cue.terms) >= 3 and cue.score >= 6
+            and all(other.score < 4.5 for other in shown))
+
+
 def _fill_missing_values(
     parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
     cues: dict[int, list[Cue]], concepts_by_hit: dict[int, set[str]], *, full_library: bool,
@@ -399,7 +407,17 @@ def prioritize_coverage(
                 continue
             extra = concepts_by_hit[i].difference(*(concepts_by_hit[j] for j in shown if j in candidates))
             if item.source != current.source:
-                if not full_library or item.source not in sources or counts[item.source] < counts[current.source]:
+                if not full_library or item.source not in sources:
+                    continue
+                # A third hit from one paper can be background for an
+                # already answered part. Its candidate count alone should
+                # not exclude a missing procedure or value in a visible paper.
+                if counts[item.source] < counts[current.source] and not (
+                    peers and background and any(
+                        k not in background and _new_detail(parts[k], cue, [cues[other][k] for other in others])
+                        for k, cue in enumerate(cues[i])
+                    )
+                ):
                     continue
                 if background and not any(k not in background and (
                     c.value or (c.technical_phrase and c.score >= 6)

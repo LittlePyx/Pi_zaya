@@ -7,6 +7,8 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
+from kb.evidence_coverage import bibliography_fragment, excerpt_cues, ranking_body
+from kb.evidence_fields import requested_fields
 from kb.evidence_questions import QuestionPart, _FORMS, _words, concepts
 from kb.product_query_policy import candidate_identity
 from kb.retrieval_source_scope import source_path_key
@@ -102,6 +104,42 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
     return out
 
 
+_REFERENT = re.compile(
+    r"\b(?:this|that|same)\s+[a-z-]+(?:\s+[a-z-]+)?\b|(?:该|上述|这项|同一)[\u4e00-\u9fff]{2,10}", re.I,
+)
+_GENERIC_REFERENCE = frozenset("paper method study experiment data system model rate value 论文 方法 研究 实验 数据 系统 模型".split())
+
+
+def linked_measurements(parts: list[QuestionPart], hits: list[dict], order: list[int]) -> dict[int, str]:
+    """Identify explicit follow-ups only within the active retrieval scope."""
+    linked = {}
+    for j, part in enumerate(parts[1:], 1):
+        previous = parts[j - 1]
+        if (part.names or len(previous.names) > 1 or not part.asks_for_value or not requested_fields(part)
+                or re.search(r"\b(?:another|other|different|contrast|compare|versus|vs)\b|另一|对比|比较",
+                             previous.text + " " + part.text, re.I)):
+            continue
+        shared = set(previous.direct).intersection(part.direct) - _GENERIC_REFERENCE
+        if not shared or not any(shared.intersection(concepts(_words(ref))) for ref in _REFERENT.findall(part.text)):
+            continue
+        # A topic word alone cannot identify an experiment. Require several
+        # cues together, including a phrase, in exactly one of the papers.
+        sources = set()
+        for index in order:
+            hit = hits[index]
+            if (hit.get("meta") or {}).get("evidence_ready") is False:
+                continue
+            body = ranking_body(hit, previous.text)
+            if not body or bibliography_fragment(body):
+                continue
+            cue = excerpt_cues([previous], body)[0]
+            if cue.technical_phrase and len(cue.terms) >= 3 and cue.score >= 6:
+                sources.add(candidate_identity(hit)[0])
+        if len(sources) == 1:
+            linked[j] = next(iter(sources))
+    return linked
+
+
 def _local_terms(part: QuestionPart) -> set[str]:
     terms = set(part.keywords) | set(part.terms)
     for group in _FORMS:
@@ -160,15 +198,27 @@ class PaperPostings:
                     if len(sources) <= 6:
                         heads.update((k, self.openings[k]) for k in sources if len(heads) < 36)
         weights = _source_scores(parts, heads)
+        if len(heads) > 1:
+            for j, source in linked_measurements(parts, hits, order[:top_k * 2]).items():
+                hints = weights[j]
+                if source in hints and (peak := max(hints.values())) < 6:
+                    hints[source] = min(6, peak + 2)
         if not heads or len(hits) >= 160:
             return [], weights
         previews = [set(concepts(_words(str(hits[i].get("text") or "")[:1400]))) for i in order[:top_k]]
         seen = {candidate_identity(h) for h in hits}
-        counts = Counter(candidate_identity(hits[i])[0] for i in order[:top_k])
+        sources = [candidate_identity(hits[i])[0] for i in order[:top_k]]
+        counts = Counter(sources)
         batches = []
         budget = min(160 - len(hits), 3 * top_k, 36)
         for part, hints in zip(parts, weights):
-            if not _missing(part, previews):
+            # A background paper can repeat nearly all the topic words.
+            # For a single strong title/definition match, check coverage
+            # inside that source before skipping the bounded follow-up.
+            check = previews
+            if len(heads) > 1 and (peak := max(hints.values())) >= 6 and list(hints.values()).count(peak) == 1:
+                check = [words for source, words in zip(sources, previews) if hints.get(source) == peak]
+            if not _missing(part, check):
                 continue
             terms = sorted(w for w in _local_terms(part) if w in idf and w not in part.names)
             if not terms:

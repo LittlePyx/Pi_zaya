@@ -5,7 +5,13 @@ import re
 
 from kb.evidence_questions import QuestionPart, settings
 
+_RATE_FIELDS = {
+    "sampling_rate": r"\bsampling[ -]rates?\b|采样率",
+    "frame_rate": r"\bframe[ -]?rates?\b|帧率",
+    "bit_rate": r"\bbit[ -]?rates?\b|比特率|(?<![误错编解])码率",
+}
 _EXPERIMENT_PAIRS = {
+    **_RATE_FIELDS,
     "learning": r"\b(?:learning[ -]rate|lr)\b|学习率",
     "batch": r"\b(?:mini[ -]?)?batch(?:[ -]size)?\b|批量|批次",
     "momentum": r"\bmomentum\b|动量",
@@ -79,7 +85,8 @@ def dataset_names(text: str) -> set[str]:
 
 
 def requested_fields(part: QuestionPart) -> frozenset[str]:
-    return frozenset(k for k in _FIELDS if k in part.keywords or (k == "iteration" and "step" in part.keywords))
+    return frozenset(k for k in _FIELDS if k in part.keywords or (k == "iteration" and "step" in part.keywords)
+                     or (k in _RATE_FIELDS and _FIELDS[k].search(part.text)))
 
 
 def parameter_support(fields: frozenset[str], region: str) -> int:
@@ -87,6 +94,12 @@ def parameter_support(fields: frozenset[str], region: str) -> int:
     count = 0
     for key in fields:
         for match in _FIELDS[key].finditer(region):
+            if key in _RATE_FIELDS:
+                # Do not borrow the number of a neighboring, different rate.
+                if _FIELD_VALUE.match(region, match.end()):
+                    count += 1
+                    break
+                continue
             before = region[max(0, match.start()-14):match.start()]
             after = region[match.end():match.end()+32]
             if _NEAR_VALUE.search(after) or (key in {"warmup", "epoch", "iteration"} and _NEAR_VALUE.search(before)):
