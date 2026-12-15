@@ -113,3 +113,44 @@ def test_alignment_reports_missing_positions_without_changing_markers(tmp_path, 
     monkeypatch.setattr(quality_repair, "_page_marker_offsets_from_pdf_text", lambda *a, **k: {1: 0, 3: 8})
     with pytest.raises(ValueError, match="Invalid page"):
         audit.alignment(tmp_path, converted, _SOURCE)
+
+
+def test_reuse_consumes_the_pinned_conversion_and_only_writes_to_the_new_library(tmp_path, monkeypatch):
+    from tools.research_qa import converted_evidence_audit as reader
+
+    pdf = tmp_path / "paper.pdf"
+    pdf.write_bytes(b"pinned edition")
+    spec = {"sha256": sha256(pdf.read_bytes()).hexdigest(), "pages": 2}
+    output = _make(tmp_path / "input") / "paper"
+    manifest = output / ".conversion_cache" / "manifest.json"
+    meta = json.loads(manifest.read_text())
+    meta["source_fingerprint"] = spec["sha256"]
+    manifest.write_text(json.dumps(meta))
+    path = tmp_path / "isolated" / "paper" / "paper.md"
+    monkeypatch.setattr(reader, "convert_pdf", lambda *a: pytest.fail("A replay should not reconvert the PDF"))
+    before = {f: f.read_bytes() for f in output.rglob("*") if f.is_file()}
+    chunks, report = reader.prepare_converted_document(pdf, path, output, 2, [], reuse=spec)
+    assert before == {f: f.read_bytes() for f in output.rglob("*") if f.is_file()}
+    assert chunks and report["pages"] == 2 and report["converter"] == "version" and report["config"] == "config"
+    assert report["sha256"] == sha256(_PAGE.encode()).hexdigest() and path.read_text(encoding="utf8") == _PAGE
+    assert (path.parent / "assets/page_1_fig_1.png").read_bytes() == before[output / "assets/page_1_fig_1.png"]
+    second = tmp_path / "other" / "paper.md"
+    for mismatch in [{"sha256": "other"}, {"pages": 5}]:
+        with pytest.raises(ValueError, match="PDF edition"):
+            reader.prepare_converted_document(pdf, second, output, 2, [], reuse={**spec, **mismatch})
+    meta["hits"] = [2]
+    manifest.write_text(json.dumps(meta))
+    with pytest.raises(ValueError, match="fresh conversion"):
+        reader.prepare_converted_document(pdf, second, output, 2, [], reuse=spec)
+    assert not second.parent.exists()
+
+
+def test_replay_refuses_to_mix_live_and_reused_conversions(monkeypatch, capsys):
+    import sys
+    from tools.research_qa.audit_default_local_turns import main
+
+    monkeypatch.setattr(sys, "argv", ["audit", "--collection", "heldout", "--pdf-dir", "absent",
+                                      "--full-conversion", "--converted-dir", "absent"])
+    with pytest.raises(SystemExit) as error:
+        main()
+    assert error.value.code == 2 and "--converted-dir" in capsys.readouterr().err

@@ -352,7 +352,7 @@ def _turns(
 def _audit(
     root: Path, pdf_dir: Path, collection: str, reader_scope: str | None = None, compare_parts: bool = False,
     reader_cases: list[str] | None = None, *, full_conversion: bool = False, pdf_cards: bool = False,
-    replay_verified: bool = False, other_pages: bool = False,
+    replay_verified: bool = False, other_pages: bool = False, converted_dir: Path | None = None,
 ) -> dict:
     from fastapi.testclient import TestClient
 
@@ -362,6 +362,7 @@ def _audit(
     from tools.research_qa import audit_multi_evidence as qa
     from tools.research_qa.local_reader_audit import reader_session
 
+    full_conversion = full_conversion or converted_dir is not None
     if replay_verified and (not pdf_cards or reader_scope or compare_parts):
         raise ValueError("Verified replay requires the PDF card audit in both scopes")
     if other_pages and not (replay_verified or reader_scope):
@@ -392,7 +393,8 @@ def _audit(
 
             path = md / key / f"{key}.md"
             chunks, sources[key] = prepare_converted_document(
-                source, path, root / "converted" / key, len(pages), tasks,
+                source, path, (converted_dir or root / "converted") / key, len(pages), tasks,
+                reuse=spec if converted_dir is not None else None,
             )
         else:
             path = md / f"{key}.md"
@@ -403,6 +405,8 @@ def _audit(
             hit["meta"]["source_path"] = str(path)
         qa.write_doc_chunks(db, key, chunks)
         manifest[key] = {"path": str(path), "num_chunks": len(chunks), "index_status": "ready"}
+    if converted_dir is not None and len({(s["config"], s["converter"]) for s in sources.values()}) != 1:
+        raise ValueError("Cannot mix different converter versions or configurations in a replay")
     qa.save_docs_index(db, manifest)
     limit = router.LocalEvidenceTurnBody(prompt="probe").top_k
     client = TestClient(app)
@@ -430,8 +434,11 @@ def main() -> None:
     parser.add_argument("--collection", choices=("reading", "optics", "vision", "mixed", "heldout"), required=True,
                         help="mixed reads reading, optics, vision and independent subdirectories under --pdf-dir")
     parser.add_argument("--pdf-dir", required=True, type=Path)
-    parser.add_argument("--full-conversion", action="store_true",
+    inputs = parser.add_mutually_exclusive_group()
+    inputs.add_argument("--full-conversion", action="store_true",
                         help="Convert every complete PDF locally without a model and index the original Markdown")
+    inputs.add_argument("--converted-dir", type=Path,
+                        help="Rebuild the isolated library from a fresh audit_converted_outputs.py conversion")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--compare-parts", action="store_true",
                       help="Also query explicit subquestions separately in the same source scope")
@@ -460,7 +467,8 @@ def main() -> None:
             with patch("dotenv.load_dotenv", return_value=False):
                 result = _audit(root, pdf_dir, args.collection, args.reader_only, args.compare_parts, args.reader_case,
                                 full_conversion=args.full_conversion, pdf_cards=args.pdf_cards,
-                                replay_verified=args.replay_verified, other_pages=args.other_pages)
+                                replay_verified=args.replay_verified, other_pages=args.other_pages,
+                                converted_dir=args.converted_dir)
             if "openai" in sys.modules:
                 raise RuntimeError("The key-free audit loaded the model SDK")
     print(json.dumps(result, indent=2))
