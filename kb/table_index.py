@@ -285,6 +285,12 @@ def _label_column_count(headers: list[str], rows: list[list[str]] | None = None)
     discriminator = _metric_discriminator_column(headers, rows or [])
     if discriminator is not None:
         return discriminator + 1
+    # With an empty corner, a later recognized metric must not turn an
+    # earlier, already numeric measurement into part of the row identity.
+    if (len(headers) >= 3 and not headers[0] and all(headers[1:]) and rows and len(rows) >= 2
+            and all(len(row) == len(headers) and row[0] and re.search(r"[^\W\d_]", row[0])
+                    and re.fullmatch(r"[+−-]?\d+(?:[.,]\d+)?%?", row[1]) for row in rows)):
+        return 1
     for index, header in enumerate(headers):
         if index <= 0:
             continue
@@ -661,7 +667,7 @@ def table_index_to_chunks(payload: dict[str, Any], *, source_path: str, schema_v
     for table in list(payload.get("tables") or []):
         if not isinstance(table, dict):
             continue
-        clean_headers = [str(h).strip() for h in list(table.get("headers") or []) if str(h).strip()]
+        clean_headers = [str(h or "").strip() for h in list(table.get("headers") or [])]
         base_meta: dict[str, Any] = {
             "source_path": source_path,
             "heading_path": str(table.get("heading_path") or "").strip(),

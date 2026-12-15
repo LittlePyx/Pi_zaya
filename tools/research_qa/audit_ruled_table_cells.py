@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 import re
+from statistics import median
 import sys
 import unicodedata
 from contextlib import redirect_stdout
@@ -30,7 +31,7 @@ _FROZEN_GRIDS = {
         "1706.06978": (6,), "1309.4385": (7,), "1512.03385": (8,), "2010.11929": (5, 13, 14, 17),
         "self2self": (7, 8), "noisier2noise": (6, 6, 7),
     },
-    "heldout": {"2001.01568": (5, 6), "2202.11214": (7, 24, 24)},
+    "heldout": {"1806.07366": (3,), "2001.01568": (5, 6), "2202.11214": (7, 24, 24)},
 }
 
 
@@ -48,16 +49,18 @@ def _printed_rows(page, box: tuple) -> list[list[str]]:
     lines = []
     for block in blocks:
         for line in block.get("lines", ()):
-            chars = []
+            chars, baselines = [], []
             for span in line["spans"]:
                 for glyph in span["chars"]:
                     x0, y0, x1, y1 = glyph["bbox"]
                     if left < (x0 + x1) / 2 < right and top < (y0 + y1) / 2 < bottom:
                         chars.append(glyph["c"])
+                        if glyph["c"].strip():
+                            baselines.append(float(glyph["origin"][1]))
             value = _signature("".join(chars))
             if value:
-                x0, y0, _, y1 = line["bbox"]
-                lines.append((x0, (y0 + y1) / 2, value))
+                x0 = line["bbox"][0]
+                lines.append((x0, median(baselines), value))
     rows: list[list[tuple]] = []
     for item in sorted(lines, key=lambda t: t[1]):
         if not rows or item[1] - rows[-1][0][1] > 2:
@@ -66,6 +69,14 @@ def _printed_rows(page, box: tuple) -> list[list[str]]:
     if not rows:
         return []
     starts = [x for x, _, _ in sorted(rows[0])]
+    # If every data row has one more cell, verify that the first body
+    # column lies wholly left of the header starts. Keep the corner empty.
+    if len(rows) >= 4 and len(starts) >= 2 and all(len(r) == len(starts) + 1 for r in rows[1:]):
+        data = [sorted(r) for r in rows[1:]]
+        if not all(r[0][0] < starts[0] - 3 and r[1][0] > r[0][0] + 3 for r in data):
+            raise ValueError("Ambiguous leading cell")
+        rows[0].append((min(r[0][0] for r in data), 0, ""))
+        starts = [x for x, _, _ in sorted(rows[0])]
     result = []
     for row in rows:
         values = [s for _, _, s in sorted(row)]

@@ -26,6 +26,7 @@ from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
 from .page_line_classification import looks_like_mixed_math_prose_line
 from .pdf_math_geometry import coalesce_baseline_lines
 from .pdf_numeric_spans import line_text as _source_line_text
+from .table_source_lines import keep_table_captions
 from .text_utils import _normalize_text
 
 
@@ -632,7 +633,7 @@ def extract_text_blocks(
 
     # Sort reading order
     sort_start = time.time()
-    sorted_blocks = sort_blocks_reading_order(text_blocks, page_width=W)
+    sorted_blocks = keep_table_captions(sort_blocks_reading_order(text_blocks, page_width=W))
     print(f"    [Page {page_index+1}] Sort: {time.time()-sort_start:.2f}s", flush=True)
     print(f"    [Page {page_index+1}] _extract_text_blocks TOTAL: {time.time()-extract_start:.2f}s", flush=True)
     return sorted_blocks

@@ -17,9 +17,27 @@ class _Cell:
     right: float
     y: float
     text: str
+    baseline: float | None = None
 
 
 _Grid = tuple[tuple[float, float, float, float], list[list[str]]]
+
+
+def _overmarks(text: str, spans: list[dict]) -> str:
+    """Reattach a TeX tilde only where its box actually overlaps the letter below it."""
+    if "˜" not in text:
+        return text
+    for mark, base in zip(spans, spans[1:]):
+        letter = base["text"].strip()
+        if mark["text"].strip() != "˜" or not re.fullmatch(r"[a-zA-Z]", letter):
+            continue
+        if not mark.get("bbox") or not base.get("bbox"):
+            continue
+        center = (mark["bbox"][0] + mark["bbox"][2]) / 2
+        if (base["bbox"][0] <= center <= base["bbox"][2]
+                and 0 < base["origin"][1] - mark["origin"][1] < base.get("size", 0)):
+            text = text.replace("˜" + letter, letter + "\u0303", 1)
+    return text
 
 
 def _source_lines(page_dict: dict) -> list[_Cell]:
@@ -31,7 +49,10 @@ def _source_lines(page_dict: dict) -> list[_Cell]:
             left, top, right, bottom = line["bbox"]
             value = line_text(line.get("spans") or [], table=True)
             if value:
-                cells.append(_Cell(left, right, (top + bottom) / 2, value))
+                spans = [s for s in line.get("spans") or () if s.get("origin") and s.get("text", "").strip()]
+                base = max(spans, key=lambda s: (s.get("size", 0), len(s["text"])), default=None)
+                baseline = float(base["origin"][1]) if base else None
+                cells.append(_Cell(left, right, (top + bottom) / 2, _overmarks(value, spans), baseline))
     return cells
 
 
@@ -144,6 +165,40 @@ def _grid(
     return result
 
 
+def _blank_corner_grid(
+    lines: list[_Cell], left: float, right: float, top: float, divider: float, bottom: float,
+) -> list[list[str]] | None:
+    """A blank stub above a complete column of row labels. Never infer interior cells."""
+    inside = [c for c in lines if top < c.y < bottom and left < (c.left + c.right) / 2 < right]
+    if not inside or any(c.baseline is None or c.left < left - 1 or c.right > right + 1
+                         or _UNSAFE.search(c.text) for c in inside):
+        return None
+    # Formula fonts can have very different bounding-box heights on one baseline.
+    rows: list[list[_Cell]] = []
+    for cell in sorted(inside, key=lambda c: c.baseline):
+        if not rows or cell.baseline - rows[-1][0].baseline > 1.5:
+            rows.append([])
+        rows[-1].append(cell)
+    if not 4 <= len(rows) <= 250 or not rows[0][0].baseline < divider < rows[1][0].baseline:
+        return None
+    for row in rows:
+        row.sort(key=lambda c: c.left)
+    header, *body = rows
+    width = len(header) + 1
+    if (not 3 <= width <= 16 or len({c.text for c in header}) != len(header)
+            or any(len(row) != width for row in body) or len({row[0].text for row in body}) != len(body)):
+        return None
+    if any(not re.search(r"[^\W\d_]", row[0].text) or not any(re.search(r"\d", c.text) for c in row[1:])
+           for row in body):
+        return None
+    columns = [[row[0] for row in body], *map(list, zip(header, *(row[1:] for row in body)))]
+    if not all(_aligned(col) for col in columns):
+        return None
+    if any(max(c.right for c in a) + 1 >= min(c.left for c in b) for a, b in zip(columns, columns[1:])):
+        return None
+    return [["", *(c.text for c in header)], *[[c.text for c in row] for row in body]]
+
+
 def simple_ruled_tables(page: Any, page_dict: dict) -> list[_Grid]:
     """Only trust explicit horizontal rules, a local caption and complete aligned columns."""
     if getattr(page, "rotation", 0):
@@ -193,8 +248,37 @@ def simple_ruled_tables(page: Any, page_dict: dict) -> list[_Grid]:
                        (0 < top - c.y <= 36 or 0 < c.y - bottom <= 24) for c in captions):
                 continue
             rows = _grid(lines, left, right, top, divider, bottom, divisions)
+            if rows is None and len(lines_y) == 3 and not any(left < x < right and a < bottom and b > top for x, a, b in verticals):
+                rows = _blank_corner_grid(lines, left, right, top, divider, bottom)
             if rows and (len(lines_y) <= 3 or len(rows) == len(lines_y) + 1):
                 found.append(((left, top, right, bottom), rows))
         return found
     except (AttributeError, KeyError, TypeError, ValueError, IndexError, RuntimeError):
         return []
+
+
+
+def keep_table_captions(blocks: list) -> list:
+    """A paragraph wrapping around a floating table can sort between its caption and its data."""
+    output = list(blocks)
+    for i, block in enumerate(output):
+        if not getattr(block, "is_table", False) or i < 2:
+            continue
+        x0, y0, x1, y1 = block.bbox
+        for j in range(i - 1, max(-1, i - 6), -1):
+            other = output[j]
+            left, top, right, bottom = other.bbox
+            if getattr(other, "is_caption", False):
+                overlap = min(x1, right) - max(x0, left)
+                if (j < i - 1 and 0 <= y0 - bottom <= 36 and overlap >= .75 * (x1 - x0)
+                        and re.match(r"^(?:Table\s+(?:[A-Z]?\d+|[IVXLC]+)|表\s*\d+)\s*[:.：]", other.text.strip(), re.I)):
+                    output.insert(j + 1, output.pop(i))
+                break
+            if (getattr(other, "is_table", False) or getattr(other, "is_code", False)
+                    or getattr(other, "heading_level", None) or getattr(other, "insert_image", None)):
+                break
+            # A paragraph genuinely between the caption and rule must stay put.
+            wraps = top < y0 and bottom >= y1 and (left < x0 - 12 or right > x1 + 12)
+            if not wraps and not (left >= x1 or right <= x0):
+                break
+    return output

@@ -339,7 +339,7 @@ def _split_inline_heading_markers(md: str) -> str:
             in_math = not in_math
             out.append(line)
             continue
-        if in_fence or in_math:
+        if in_fence or in_math or (s.startswith("|") and s.endswith("|")):
             out.append(line)
             continue
 

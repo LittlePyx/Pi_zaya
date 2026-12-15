@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 import threading
+import time
 from collections import Counter
 from typing import Optional, List
 from pathlib import Path
@@ -1508,28 +1509,26 @@ def _extract_tables_by_layout(
         return any(_rect_intersection_area(rect, r) >= 0.5 * min(_rect_area(rect), _rect_area(r))
                    for r, _, _ in ruled)
 
-    kwargs_seq = primary_kwargs
-    
-    import time
-    table_extract_start = time.time()
-    max_table_extract_time = 8.0  # Max 8 seconds for table extraction per page
-    
-    for strategy_idx, kwargs in enumerate(kwargs_seq):
-        if time.time() - table_extract_start > max_table_extract_time:
-            print(f"      [Table extraction] Timeout after {strategy_idx}/{len(kwargs_seq)} strategies, skipping remaining", flush=True)
+    # The finder is serialized across pages. Time queued behind another
+    # document must not decide whether this page gets its text strategy.
+    # Keep the per-page work cap and measure wall latency independently.
+    started = time.thread_time()
+    for strategy_idx, kwargs in enumerate(primary_kwargs):
+        if time.thread_time() - started >= 8.0:
+            print(f"      [Table extraction] CPU budget exhausted after {strategy_idx}/{len(primary_kwargs)} strategies", flush=True)
             break
-        
+
         uses_text_strategy = ("text" in str(kwargs.get("vertical_strategy", "")).lower()) or (
             "text" in str(kwargs.get("horizontal_strategy", "")).lower()
         )
-        strategy_start = time.time()
+        strategy_start = time.perf_counter()
         try:
             snapshots = _snapshot_page_tables(page, kwargs, page_w=page_w, page_h=page_h)
-            strategy_time = time.time() - strategy_start
+            strategy_time = time.perf_counter() - strategy_start
             if strategy_time > 1.0:
                 print(f"      [Table extraction] Strategy {strategy_idx+1} ({kwargs.get('vertical_strategy', '?')}/{kwargs.get('horizontal_strategy', '?')}): {strategy_time:.2f}s (SLOW!)", flush=True)
         except Exception as e:
-            strategy_time = time.time() - strategy_start
+            strategy_time = time.perf_counter() - strategy_start
             if strategy_time > 0.5:
                 print(f"      [Table extraction] Strategy {strategy_idx+1} FAILED after {strategy_time:.2f}s: {e}", flush=True)
             continue
@@ -1556,6 +1555,8 @@ def _extract_tables_by_layout(
             if not md:
                 continue
             near_caption = _has_nearby_table_caption(rect)
+            if uses_text_strategy and swallows_prose(d or {}, rect, md):
+                continue
             if not _is_markdown_table_sane(md, confirmed_header=bool(grid and near_caption)):
                 continue
             if vis_rects and (not near_caption):
