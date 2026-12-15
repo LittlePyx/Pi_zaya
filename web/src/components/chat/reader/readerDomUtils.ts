@@ -1,6 +1,5 @@
 import type { ReaderDocBlock } from '../../../api/references'
 import { resolveMixedEquationProseTarget } from './mixedEquationTarget'
-import { isTableRowQuote } from './readerPagePassage'
 import type { ReaderLocateCandidate } from './readerTypes'
 
 export interface ReaderSelectionState {
@@ -843,6 +842,11 @@ export function createSessionHighlightId(): string {
     return crypto.randomUUID()
   }
   return `hl-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+}
+
+export function isTableRowQuote(quote: string) {
+  const lines = quote.trim().split(/\r?\n/)
+  return (lines.length === 1 || lines.length === 3) && lines.every(line => /^\|[^|]*\|.*\|$/.test(line.trim()))
 }
 
 export function buildHighlightQueries(text: string, opts?: { anchorKind?: string; anchorNumber?: number }): string[] {

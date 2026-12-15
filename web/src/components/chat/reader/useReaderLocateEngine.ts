@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
-import { findPagePassage, findTablePassage, isTableRowQuote, markPagePassage } from './readerPagePassage'
+import { findPagePassage, findTablePassage, markPagePassage } from './readerPagePassage'
 import { readerScrollPage, readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
@@ -15,6 +15,7 @@ import type {
 import {
   bindVisibleEquationAnchors,
   buildHighlightQueries,
+  isTableRowQuote,
   clearReaderFocusClasses,
   clearReaderInlineHits,
   closestReadableBlock,

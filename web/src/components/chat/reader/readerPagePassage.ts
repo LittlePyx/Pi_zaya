@@ -1,4 +1,5 @@
 import type { ReaderDocBlock } from '../../../api/references'
+import { isTableRowQuote } from './readerDomUtils'
 import '../../../styles/readerPagePassage.css'
 
 // A verified local excerpt has an exact text and a physical page. Never
@@ -174,11 +175,6 @@ function rangesFor(lines: Line[], start: number, end: number, needle: string, pr
     ranges.push(range)
   }
   return normalize(selected.join(' ')) === needle ? ranges : []
-}
-
-export function isTableRowQuote(quote: string) {
-  const lines = quote.trim().split(/\r?\n/)
-  return (lines.length === 1 || lines.length === 3) && lines.every(line => /^\|[^|]*\|.*\|$/.test(line.trim()))
 }
 
 function betweenMarkers(row: HTMLTableRowElement, marker?: HTMLElement, next?: HTMLElement) {
