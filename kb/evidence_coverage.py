@@ -63,10 +63,21 @@ _TABLE_REQUEST = re.compile(
 )
 
 
+def bibliography_heading(hit: dict) -> bool:
+    """Only inspect the leaf section. A later appendix can have a References parent."""
+    meta = hit.get("meta") or {}
+    heading = str(meta.get("heading_path") or "").strip()
+    if not heading:
+        return False
+    leaf = heading.rsplit("/", 1)[-1].strip()
+    leaf = re.sub(r"^(?:\d+(?:\.\d+)*|[IVXLCDM]+)[.):]? +", "", leaf, flags=re.I)
+    return bool(_LIST_HEADING.fullmatch(leaf))
+
+
 def ranking_body(hit: dict, prompt: str) -> str:
     """Use content for subquestion competition, keeping original BM25 hits intact."""
     meta = hit.get("meta") or {}
-    if _LIST_HEADING.search(str(meta.get("heading_path") or "")) and not _REFERENCE_REQUEST.search(prompt):
+    if bibliography_heading(hit) and not _REFERENCE_REQUEST.search(prompt):
         return ""
     text = str(hit.get("text") or "")[:6000]
     if re.fullmatch(r"\s*#{1,6}[ \t]+[^\n]+\s*", text):

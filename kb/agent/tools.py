@@ -36,6 +36,7 @@ from kb.web_sources import verify_web_citations
 
 from .claim_review import verify_answer_citations as _verify_answer_citations
 from .companion_passages import visible_companions
+from .evidence_sections import bibliography_notice, body_positions
 from .local_passage import local_evidence_quote, local_scope_notice, passage_body
 from .table_passages import bind_table_passages, prioritize_table_pairs
 
@@ -437,7 +438,7 @@ def _format_agent_notes(agent_notes: dict[str, Any] | None) -> str:
 
 def _balanced_scoped_hits(
     groups: list[list[dict]], hits: list[dict], *, query: str, top_k: int, lookup_terms: list[str], db_dir: Path,
-    joint_table: bool = False,
+    joint_table: bool = False, local_passages: bool = False,
 ) -> list[dict]:
     """Allocate slots from the already expanded, scope-filtered ranking."""
     patterns = [literal_term_pattern(term, passage=True) for term in lookup_terms if term]
@@ -467,6 +468,9 @@ def _balanced_scoped_hits(
             if joint_table:
                 rows = bind_table_passages(query, rows)
             fallback |= bool(rows)
+        if local_passages:
+            # Filtering must not trigger an extra search for a basket member.
+            rows = [rows[i] for i in body_positions(query, rows)]
         if patterns:
             rows = sorted(rows, key=exact, reverse=True)
         if rows:
@@ -532,12 +536,20 @@ def _retrieve_evidence_impl(
     elif joint:
         hits = bind_table_passages(query, hits)
         scores = [_score(hit) for hit in hits]
+    local_passages = not getattr(settings, "text_api_key", None)
+    had_matches = bool(hits)
     if requested_paths and (len(groups) > 1 or exact_lookup):
         hits = _balanced_scoped_hits(
             groups, hits, query=query, db_dir=db_root,
             top_k=limit, lookup_terms=[query, *aliases] if exact_lookup else [], joint_table=joint,
+            local_passages=local_passages,
         )
         scores = [_score(hit) for hit in hits]
+    elif local_passages and hits:
+        positions = body_positions(query, hits)
+        if len(positions) != len(hits):
+            scores = [scores[i] if i < len(scores) else _score(hits[i]) for i in positions]
+            hits = [hits[i] for i in positions]
     hits = list(hits or [])[:limit]
     return {
         "hits": hits,
@@ -547,6 +559,7 @@ def _retrieve_evidence_impl(
         "query_variants": list(query_variants or []),
         "requested_source_count": len(requested_paths),
         **({"grouped_row_unavailable": True} if grouped == [] else {}),
+        **({"only_bibliography": True} if local_passages and had_matches and not hits else {}),
         "observation": f"Retrieved {len(hits)} evidence snippet(s).",
     }
 
@@ -875,6 +888,12 @@ def _format_grounded_evidence_bullet(
     return f"- {prefix}{sentence} [{index}]."
 
 
+def _fallback_passages(query: str, hits: list[dict], limit: int) -> tuple[list[int], list[dict]]:
+    """Model failures can reach the local fallback with an already numbered list."""
+    positions = body_positions(query, hits) if limit == 4 else list(range(len(hits)))
+    return positions, hits if len(positions) == len(hits) else [hits[i] for i in positions]
+
+
 @with_render_computation_cache
 def _fallback_grounded_answer(
     query: str,
@@ -891,6 +910,8 @@ def _fallback_grounded_answer(
                 return "无法核实唯一的原表行。请选定一篇文献，核对表号、行名和列组。若文献使用旧索引，请重新建立索引后再试。"
             return ("I could not verify a unique table row. Select one paper and check the table number, "
                     "row label and column group. Reindex the paper if the index is outdated.")
+        if isinstance(gate, dict) and "only_bibliography" in (gate.get("reasons") or []):
+            return bibliography_notice(prefer_zh)
         if isinstance(gate, dict) and "no_glossary_passage" in (gate.get("reasons") or []):
             if prefer_zh:
                 return "当前范围的检索结果中，未找到包含完整术语或已配置别名的可引原文。请核对术语表中的拼写和缩写，或扩大检索范围后重试。"
@@ -906,6 +927,9 @@ def _fallback_grounded_answer(
             f"a paper-grounded answer yet.{suffix}"
         )
     source_limit = 8 if _answer_contract(agent_notes) == "research_brief" else 4
+    positions, hits = _fallback_passages(query, hits, source_limit)
+    if not hits:
+        return bibliography_notice(prefer_zh)
     selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
     if source_limit == 4:
         run = (agent_notes or {}).get("research_run")
@@ -921,7 +945,7 @@ def _fallback_grounded_answer(
                 selected_hits.sort(key=lambda pair: pair[0] not in preferred)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
     for index, hit in selected_hits:
-        bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)
+        bullet = _format_grounded_evidence_bullet(positions[index - 1] + 1, hit, prefer_zh=prefer_zh)
         if bullet:
             lines.append(bullet)
     displayed = len(lines) - 2
@@ -1349,9 +1373,12 @@ def _fallback_quality_gate_answer(
     prefer_zh = _has_cjk(query)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence"]
     source_limit = 8 if _answer_contract(agent_notes) == "research_brief" else 4
+    positions, hits = _fallback_passages(query, hits, source_limit)
+    if not hits:
+        return bibliography_notice(prefer_zh)
     selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
     for index, hit in selected_hits:
-        bullet = _format_grounded_evidence_bullet(index, hit, prefer_zh=prefer_zh)
+        bullet = _format_grounded_evidence_bullet(positions[index - 1] + 1, hit, prefer_zh=prefer_zh)
         if bullet:
             lines.append(bullet)
     return "\n".join(lines).strip()
