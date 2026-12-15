@@ -67,7 +67,8 @@ class MethodHints:
 def method_requests(query: str) -> list[tuple[bool, ...]]:
     """A methods prior must not compete with exact experimental settings or named comparisons."""
     parts = question_parts(query)
-    if (not parts or any(_CONTEXT.search(p.text) or requested_fields(p) or DIMENSIONS & p.keywords for p in parts)
+    if (not parts or any(_CONTEXT.search(p.text) or requested_fields(p) or (DIMENSIONS | {"resolution"}) & p.keywords
+                         for p in parts)
             or len({p.names for p in parts if p.names}) > 1):
         return []
     return [tuple(bool(rx.search(p.text)) for rx in (_CORPUS, _MEASURE, _RESULT, _CONTROL)) for p in parts]

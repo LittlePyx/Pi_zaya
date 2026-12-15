@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from kb.evidence_questions import question_parts
 from kb.excerpt_boundaries import MAX_PREVIEW, SENTENCE_SPLIT, single_page
 from kb.retrieval_source_scope import source_path_key
 from kb.source_filters import is_temporary_source_path
@@ -31,6 +32,15 @@ def joint_table_request(query: str) -> str:
     return next(iter(labels)) if len(labels) == 1 and _JOINT.search(prompt) else ""
 
 
+def table_request(query: str) -> str:
+    """One named table, requested jointly with prose or in independent parts."""
+    prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0]
+    if len(prompt) > 1600:
+        return ""
+    labels = _labels(prompt)
+    return next(iter(labels)) if len(labels) == 1 and (_JOINT.search(prompt) or question_parts(prompt)) else ""
+
+
 def page_key(hit: dict) -> tuple[str, str] | None:
     meta = hit.get("meta") or {}
     source = source_path_key(meta.get("source_path"))
@@ -48,6 +58,21 @@ class TableRow:
     row: str
     index: int
     note: str
+
+    def literal(self, text: str, *, include_header: bool) -> str:
+        """Only the first row can be quoted contiguously with the original header."""
+        if not include_header:
+            return self.row
+        if self.index != 1:
+            return ""
+        lines = text.splitlines(keepends=True)
+        for i, line in enumerate(lines[:-2]):
+            if (line.strip() == self.header and lines[i + 2].strip() == self.row
+                    and _is_separator_row(_split_markdown_row(lines[i + 1].strip()))):
+                literal = "".join(lines[i:i + 3]).strip()
+                if len(literal) <= MAX_PREVIEW:
+                    return literal
+        return ""
 
     def display(self) -> dict:
         headers = _split_markdown_row(self.header)
@@ -117,8 +142,11 @@ def verified_table_row(hit: dict, quote: str) -> TableRow | None:
     labels = _labels(str(meta.get("table_caption") or ""))
     if len(labels) != 1:
         return None
-    rows = table_rows(str(hit.get("text") or ""), next(iter(labels)))
-    return next((row for row in rows if row.row == quote and row.matches(meta)), None)
+    text = str(hit.get("text") or "")
+    rows = table_rows(text, next(iter(labels)))
+    header = meta.get("local_table_header") is True
+    return next((row for row in rows if quote and row.matches(meta)
+                 and row.literal(text, include_header=header) == quote), None)
 
 
 def prose_mentions(text: str, label: str) -> list[str]:

@@ -4,8 +4,8 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from kb.evidence_questions import _words
-from kb.evidence_tables import TableRow, joint_table_request, page_key, prose_mentions, table_rows
+from kb.evidence_questions import _words, question_parts
+from kb.evidence_tables import TableRow, joint_table_request, page_key, prose_mentions, table_request, table_rows
 from kb.table_index import _split_markdown_row
 
 
@@ -57,9 +57,46 @@ def _rank_row(row: TableRow, meta: dict, prompt: str, keywords: set[str]) -> tup
     return named, len(overlap)
 
 
+def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dict]) -> list[dict]:
+    """Compare explicitly named rows, keeping printed units and column order."""
+    questions = [set(_words(p.text)) for p in question_parts(prompt)]
+    comparing = re.search(r"\b(?:compare|versus|vs|both|respective)\b|比较|分别|各是|两者", prompt, re.I)
+    by_page = defaultdict(list)
+    for key, hit in structured:
+        meta = hit["meta"]
+        # "Time(s)/epoch" matches "times per epoch"; punctuation and units
+        # are left untouched in the actual quote.
+        subject = str(meta.get("table_row_label") or "")
+        terms = set(_words(re.sub(r"\([^()]*\)", " ", subject)))
+        parts = [i for i, words in enumerate(questions) if terms and terms <= words]
+        if len(parts) != 1:
+            continue
+        matches = [row for row in blocks[key] if row.matches(meta)]
+        part = (parts[0], subject if comparing and _named(prompt, subject) else "")
+        by_page[key].append((part, hit, matches))
+    paired = [k for k, group in by_page.items() if len({n for n, _, _ in group}) >= 2]
+    if len(paired) != 1:
+        return ordinary
+    key = paired[0]
+    group = by_page[key]
+    if (len(group) != 2 or any(len(matches) != 1 for _, _, matches in group)
+            or len({h["meta"]["table_block_id"] for _, h, _ in group}) != 1):
+        return ordinary
+    bound = []
+    for _, hit, matches in sorted(group, key=lambda r: r[2][0].index):
+        row = matches[0]
+        text = blocks[key][row]
+        quote = row.literal(text, include_header=True)
+        bound.append({**hit, "text": text, "meta": {
+            **hit["meta"], "citation_plan_evidence_quote": quote or row.row,
+            "local_table_row": True, "local_table_header": bool(quote),
+        }})
+    return [*bound, *ordinary]
+
+
 def bind_table_passages(query: str, hits: list[dict]) -> list[dict]:
     """Use only the current scoped BM25 pool. Synthetic search strings are never quoted here."""
-    label = joint_table_request(query)
+    label = table_request(query)
     if not label:
         return hits
     prompt = re.split(r"(?im)^QUERY SCOPE:", query[:1600], maxsplit=1)[0]
@@ -84,6 +121,8 @@ def bind_table_passages(query: str, hits: list[dict]) -> list[dict]:
         for sentence in prose_mentions(text, label):
             passages[key].append((len(keywords.intersection(_words(sentence))), hit, sentence))
 
+    if not joint_table_request(prompt):
+        return _metric_rows(prompt, blocks, structured, ordinary)
     rows = defaultdict(list)
     for key, hit in structured:
         meta = hit["meta"]
@@ -122,7 +161,7 @@ def bind_table_passages(query: str, hits: list[dict]) -> list[dict]:
 
 def prioritize_table_pairs(query: str, hits: list[dict], selected: list[tuple[int, dict]]) -> list[tuple[int, dict]]:
     """Keep linked evidence visible without expanding the four-excerpt budget."""
-    label = joint_table_request(query)
+    label = table_request(query)
     if not label or len(selected) < 2:
         return selected
     bound = [(i, h) for i, h in enumerate(hits, 1) if (h.get("meta") or {}).get("local_table_row")

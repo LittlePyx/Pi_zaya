@@ -24,7 +24,7 @@ _STOP = DIRECT_PROMPT_STOP_TOKENS | {
 _ROLES = tuple((re.compile(pattern, re.I), tokens) for pattern, tokens in (
     (r"多少|数值|取值|大小|多大|多久|多远|频率|温度|不确定度|尺寸|评估结果|得分|\b(?:how (?:many|much|far|fast|long)|rate|interval|fraction|accuracy|size|inferred|estimated|measured|value|magnitude|error|delay|width|duration|distance)\b", "quantity"),
     (r"步数|步长|迭代步", "step"), (r"预热", "warmup"), (r"预训练", "pretraining"), (r"训练", "training"),
-    (r"时间|时刻|日期", "time date"), (r"时长|多久|用时", "duration time"), (r"延迟|时延", "delay latency"),
+    (r"时间|时刻|日期", "time date"), (r"时长|多久|(?<!应)用时", "duration time"), (r"延迟|时延", "delay latency"),
     (r"不确定|误差|精度", "uncertainty error accuracy"), (r"振幅|幅度", "amplitude"),
     (r"\bhow far\b|距离|多远", "distance"), (r"偏差|偏置", "bias"), (r"频率|频段", "frequency"),
     (r"测量|测得", "measurement"), (r"波长", "wavelength"), (r"光源", "light source"),
@@ -77,6 +77,8 @@ def _words(text: str) -> list[str]:
         if not token.isascii():
             for unit in _CJK_STOP.split(token):
                 out.extend(unit[start:start + 2] for start in range(len(unit) - 1))
+        elif token in {"minibatches", "matrices", "approaches"}:
+            out.append(token)
         elif token not in _STOP and (len(token) >= 2 or token.isdigit()):
             out.append(token[:-1] if len(token) >= 5 and token[-1] == "s" and token[-2] not in "sui" else token)
     return out
@@ -123,11 +125,16 @@ _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
     (r"投影|投射", "projection"), (r"顺序|交替", "alternate order"),
     (r"正负|正和负", "positive negative"), (r"哪种|类型", "type"),
     (r"通道", "channel"), (r"掩码", "mask"), (r"稳定", "stable"),
-    (r"尺寸", "size"), (r"补丁|图块", "patch"), (r"训练集", "training data"),
+    (r"尺寸", "size"), (r"补丁|图块", "patch"), (r"训练集", "training data dataset"),
+    (r"验证集", "validation dataset"), (r"测试集", "test dataset"), (r"数据", "data"),
+    (r"年份|哪一年|多少年|哪些年|时间划分", "year"), (r"何时|结束", "end"),
+    (r"加权", "weighted"), (r"目标", "objective"), (r"划分", "split"), (r"样本外", "sample"),
+    (r"近似", "approximation"), (r"量化", "quantizer"), (r"应用时|应用阶段", "apply"), (r"图像", "image"),
+    (r"失真", "distortion"), (r"衡量", "measure quantify"),
     (r"总时长", "total time"), (r"衰减|降低", "decay reduce"), (r"默认", "default"),
     (r"阶段", "stage"), (r"两种|三种", "different"), (r"限制", "limit"),
     (r"总步数", "total step"), (r"对比|比较", "comparison"), (r"调整", "adjust"),
-    (r"初始化", "initial"), (r"用时|总时长", "duration"), (r"参数", "parameter"),
+    (r"初始化", "initial"), (r"(?<!应)用时|总时长", "duration"), (r"参数", "parameter"),
     (r"准确率", "accuracy"), (r"改进|提升", "improvement"),
     (r"第一|首次", "first"), (r"相邻", "adjacent neighboring"),
     (r"输入", "input"), (r"输出", "output"), (r"上下文", "context"),
@@ -159,6 +166,10 @@ _FORMS = (
     ("default", "defaults"), ("initial", "initialization", "initialize", "initialized"),
     ("position", "positional"), ("representation", "represent", "represented", "representational"),
     ("replace", "replacement", "replacing", "replaced"),
+    ("minibatch", "minibatches"), ("matrix", "matrices"), ("validation", "validate", "validated"),
+    ("test", "testing", "tested"), ("quantizer", "quantization", "quantize", "quantized"),
+    ("approximation", "approximate", "approximated", "approximating"), ("apply", "applied", "applying"),
+    ("quantify", "quantified", "quantifies", "quantifying"), ("weighted", "weighting"),
     ("corpus", "corpora"), ("ad", "ads"), ("score", "scoring"),
     ("class", "classes"), ("require", "requiring", "required"), ("pair", "paired"),
     ("recover", "recovering", "recovered", "recovery"), ("compare", "compared", "comparing", "comparison"),
@@ -238,7 +249,7 @@ def _analyze(query: str) -> tuple[QuestionPart, ...]:
         result.append(QuestionPart(
             part, terms, quantity, names, context, settings(part),
             frozenset(concepts([*terms, *cues])), tuple(concepts(words[:26])),
-            quantity or bool(_SETTING.search(part)),
+            quantity or bool(_SETTING.search(part)) or "year" in cues,
         ))
     return tuple(result) if len(result) > 1 else ()
 

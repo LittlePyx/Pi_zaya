@@ -8,7 +8,7 @@ from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.evidence_rank_slots import basket_slots
-from kb.evidence_tables import joint_table_request
+from kb.evidence_tables import table_request
 from kb.excerpt_boundaries import MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, clip_display, displayed_excerpt
 from kb.inpaper_citation_grounding import extract_candidate_ref_nums_from_hits, parse_ref_num_set
 from kb.llm import DeepSeekChat
@@ -31,6 +31,7 @@ load_all_chunks = _store_load_all_chunks
 from kb.web_sources import verify_web_citations
 
 from .claim_review import verify_answer_citations as _verify_answer_citations
+from .companion_passages import visible_companions
 from .local_passage import local_evidence_quote, local_scope_notice, passage_body
 from .table_passages import bind_table_passages, prioritize_table_pairs
 
@@ -517,7 +518,7 @@ def _retrieve_evidence_impl(
         allow_translate=True, allow_expand=False, local_terms=aliases, local_db_dir=db_root,
         source_slots=basket_slots(groups, limit),
     )
-    joint = bool(not getattr(settings, "text_api_key", None) and not aliases and joint_table_request(query))
+    joint = bool(not getattr(settings, "text_api_key", None) and not aliases and table_request(query))
     if joint:
         hits = bind_table_passages(query, hits)
         scores = [_score(hit) for hit in hits]
@@ -774,6 +775,11 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
     raw_text = local_evidence_quote(hit).strip()
     if meta.get("local_table_row") is True and len(raw_text) <= (max_chars or MAX_PREVIEW):
+        lines = raw_text.splitlines()
+        if meta.get("local_table_header") is True and len(lines) == 3:
+            # The reader retains the literal three-line quote. Omit only the
+            # Markdown divider from this single-line evidence bullet.
+            return lines[0].strip() + " · " + lines[2].strip()
         return raw_text
     pair = displayed_excerpt(raw_text, meta)
     if max_chars is None:
@@ -886,6 +892,7 @@ def _fallback_grounded_answer(
         run = (agent_notes or {}).get("research_run")
         full_library = isinstance(run, dict) and run.get("query_scope") == "library"
         selected_hits = complementary_excerpts(query, hits, selected_hits, full_library=full_library)
+        selected_hits = visible_companions(query, hits, selected_hits)
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
     for index, hit in selected_hits:

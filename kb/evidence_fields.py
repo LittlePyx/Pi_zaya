@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from kb.evidence_questions import QuestionPart
+from kb.evidence_questions import QuestionPart, settings
 
 _EXPERIMENT_PAIRS = {
     "learning": r"\b(?:learning[ -]rate|lr)\b|学习率",
@@ -24,6 +24,41 @@ _UNIT = re.compile(r"\d\s*(?:[kKmMuμnG]?(?:Hz|s|pc|m|W)|dB|fps|°[CF])\b")
 _CROSS = re.compile(r"\d+\s*[×x]\s*\d+")
 _COUNT_CONTRAST = re.compile(r"\b(?:twice|double[sd]?|half|additional|extra|fewer|more)\b|[增减]少|[倍半]", re.I)
 _ALTERNATIVE = re.compile(r"\b(?:but|while|versus|whereas|instead|contrast)\b|而|但是|反之", re.I)
+
+
+# Bare years occur in almost every bibliography. Only count calendar
+# language tied to a period, never a citation such as Smith (2018, 2021).
+_YEAR = r"(?:19|20)\d{2}"
+_PERIOD = re.compile(
+    rf"(?<!\w)(?:years?|from|between|through|until|since|ending in|during|in)\s+{_YEAR}\b"
+    rf"(?:\s+(?:to|and|until|through)\s+{_YEAR}\b)?"
+    rf"|(?<![\w[(]){_YEAR}\s*(?:–|—|-|to|through|至|到)\s*{_YEAR}(?!\d)"
+    rf"|{_YEAR}年|\b\d+\s+years?\s+(?:of|for)\b", re.I,
+)
+_COUNT_YEARS = re.compile(r"(?:多少|几)年|\bhow many years?\b|\bnumber of years?\b", re.I)
+_YEARS = re.compile(r"(?<![\d.])\d{1,3}(?:\.\d+)?\s*(?:years?\b|年)", re.I)
+_MEASURE_WITH = re.compile(
+    r"\b(?:quantif\w*|measur\w*|evaluat\w*)\s+[^.,;:!?]{1,48}?\s+(?:using|by|with|in terms of)\b"
+    r"|(?:用|通过|采用).{1,32}(?:衡量|计算|测量|评估)", re.I,
+)
+SPLITS = frozenset({"training", "validation", "test"})
+
+
+def period_phases(text: str) -> frozenset[str]:
+    """A citation in one sentence must not provide a year for the next one."""
+    if not _PERIOD.search(text):
+        return frozenset()
+    return frozenset(phase for clause in re.split(r"[.!?;。；]\s*", text) if _PERIOD.search(clause)
+                     for phase in settings(clause) & SPLITS)
+
+
+def without_references(pattern: re.Pattern, text: str, replacement: str) -> str:
+    """Keep years inside a reported data period, still drop figure numbers and references."""
+    if ("19" in text or "20" in text) and _PERIOD.search(text):
+        spans = [m.span() for m in _PERIOD.finditer(text)]
+        return pattern.sub(lambda m: m[0] if m[0].isdigit() and len(m[0]) == 4 and
+                           any(a <= m.start() < b for a, b in spans) else replacement, text)
+    return pattern.sub(replacement, text)
 
 
 def dataset_names(text: str) -> set[str]:
@@ -51,6 +86,27 @@ def parameter_support(fields: frozenset[str], region: str) -> int:
 def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int:
     """Give locality and distinguishing actions more weight than a repeated model name."""
     score = 0
+    if "year" in part.keywords and _COUNT_YEARS.search(part.text):
+        if _YEARS.search(region) and common - {"year"}:
+            score += 6
+    elif "year" in part.keywords and common and _PERIOD.search(region):
+        phases = period_phases(region)
+        if part.conditions & phases:
+            score += 4 + 2 * len(phases)
+        elif not part.conditions & SPLITS and common - {"year", "data"}:
+            score += 4
+    if "approximation" in common and (part.conditions & settings(region) or "quantizer" in common):
+        score += 3
+    if "minibatch" in common and _NEAR_VALUE.search(region):
+        score += 2
+        if "crop" in common and _CROSS.search(region):
+            score += 4
+    if len(common) >= 2 and common & {"measure", "quantify"} and (action := _MEASURE_WITH.search(region)):
+        # The measured object must occur between the verb and the instrument,
+        # not in a different clause about an unrelated quantity.
+        targets = common - {"measure", "quantify", "experiment", "image", "evaluation", "test"}
+        if any(term in action[0].casefold().split() for term in targets):
+            score += 5
     if "dataset" in common:
         score += 2 * min(2, len(dataset_names(region)))
     if "corpus" in common and "pretraining" in common:

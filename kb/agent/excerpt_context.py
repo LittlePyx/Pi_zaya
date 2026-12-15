@@ -25,6 +25,7 @@ _BYLINE = re.compile(
 _FOLLOW = re.compile(
     r"^(?:this|that|the same|our) (?:approach|procedure|algorithm|operation|method|"
     r"process|calculation|technique|computation|strategy|step|scheme)\b"
+    r"|^(?:here,\s*)?we (?:follow|adopt|use|choose) the (?:former|latter)\b|^(?:在此[，,]?)?我们(?:选择|采用)(?:前者|后者)"
     r"|^(?:该|这种|这项|这一步|上述)(?:方法|步骤|算法|操作|过程|策略|计算)", re.I,
 )
 _REFERENCE = re.compile(r"\b(?:these|those|such|the resulting)\s+([\w-]+)|(?:这些|上述|所得)", re.I)
@@ -76,10 +77,25 @@ def prose_ranges(text: str) -> Iterator[tuple[int, int]]:
     yield from _sentences(text, start, len(text))
 
 
+# A PDF can attach a superscript footnote to the final punctuation
+# after a scientific exponent. A plain decimal ("1.1 This...") is not
+# sufficient evidence for a boundary.
+_EXPONENT_NOTE = re.compile(
+    r"\d[eE][−+-]\d{1,3}\.(?=[1-9]\d?\s+(?:This|These|That|We|In|The)\b)",
+)
+
+
 def _sentences(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
     for boundary in SENTENCE_SPLIT.finditer(text, start, end):
-        yield start, boundary.start()
+        yield from _split_exponent_note(text, start, boundary.start())
         start = boundary.end()
+    yield from _split_exponent_note(text, start, end)
+
+
+def _split_exponent_note(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
+    for note in _EXPONENT_NOTE.finditer(text, start, end):
+        yield start, note.end()
+        start = note.end()
     if end > start:
         yield start, end
 

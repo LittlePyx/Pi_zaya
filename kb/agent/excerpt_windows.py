@@ -9,7 +9,7 @@ from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
 from kb.excerpt_stages import MAX_STAGE_PREVIEW, stage_numbers, stage_series
-from kb.evidence_fields import dataset_names, detail_bonus
+from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phases, without_references
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, concepts, question_parts
 
 from .excerpt_context import adjacent_support, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks
@@ -72,6 +72,27 @@ def _span(text: str, items: list[_Sentence], *, paired: bool) -> dict | None:
     if omissions:
         window["local_excerpt_gaps"] = [list(pair) for pair in omissions]
     return window if size <= (MAX_PAIRED_PREVIEW if paired or not omissions else MAX_PREVIEW) else None
+
+
+def _period_series(text: str, items: list[_Sentence], requested: frozenset[str]) -> dict | None:
+    """Keep adjacent, explicitly dated splits together in their original order."""
+    group = []
+    seen: set[str] = set()
+    for item in items:
+        sentence = text[item.start:item.end]
+        phases = period_phases(sentence) & requested if item.numbers and not any(item.clipped) else set()
+        if not phases or item.repeated or (group and not _adjacent(text, group[-1], item)):
+            group, seen = [], set()
+        if not phases or item.repeated:
+            continue
+        if phases & seen:
+            group, seen = [], set()
+        group.append(item)
+        seen.update(phases)
+        if seen == requested and len(group) > 1:
+            if len(set().union(*(dataset_names(text[s.start:s.end]) for s in group))) <= 1:
+                return _span(text, group, paired=True)
+    return None
 
 
 def _dataset_pair(text: str, items: list[_Sentence]) -> dict | None:
@@ -137,7 +158,7 @@ class ExcerptFocus:
             return None
         if detached_cells(sentence):
             return None
-        plain = _CITATION.sub("", sentence)
+        plain = without_references(_CITATION, sentence, "")
         words = _words(plain)
         matched = self.wanted.intersection(words)
         normalized = concepts(words)
@@ -235,6 +256,10 @@ class ExcerptFocus:
 
         if not candidates:
             return None
+        splits = self.requested_settings & SPLITS
+        if same_page and len(splits) > 1 and "year" in self.keywords:
+            if period := _period_series(text, candidates, splits):
+                return period
         if same_page and self.compare_datasets:
             if pair := _dataset_pair(text, candidates):
                 return pair

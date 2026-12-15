@@ -4,7 +4,9 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-from kb.evidence_fields import detail_bonus, parameter_support, requested_fields
+from kb.evidence_fields import detail_bonus, parameter_support, requested_fields, without_references
+from kb.evidence_method_balance import balance_methods
+from kb.evidence_methods import method_requests
 from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT
 from kb.product_query_policy import candidate_identity, merge_expanded_results
@@ -50,7 +52,7 @@ _REFERENCE_SUFFIX = re.compile(r"\b(?:figure|fig|table|eq|section|sec)\.$", re.I
 
 
 def _feature(body: str) -> tuple[str, tuple[str, ...]]:
-    plain = _FIGURE.sub(" ", body) if _DIGIT.search(body) else body
+    plain = without_references(_FIGURE, body, " ") if _DIGIT.search(body) else body
     return plain, tuple(concepts(_words(plain)))
 
 
@@ -234,6 +236,8 @@ def focused_candidates(
     rows = [*hits, *extra]
     values = regional_scores(parts, rows, hints, features=retriever.passage_features)
     ranked = reorder(parts, rows, values, [*order, *range(len(hits), len(rows))], top_k, slots)
+    if not slots and len(hints[0]) == 1 and all(candidate_identity(row)[0] in hints[0] for row in rows):
+        ranked = balance_methods(parts, method_requests(query), rows, ranked, top_k)
     if not extra or all(i < len(hits) for i in ranked[:top_k]):
         return hits, scores, [i for i in ranked if i < len(hits)]
     # Never compare the raw score for a short field lookup to a full prompt.

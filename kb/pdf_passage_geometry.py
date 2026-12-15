@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from dataclasses import dataclass
 from itertools import chain
 from typing import Any
 
@@ -157,16 +158,23 @@ def _line_boxes(page: Any, glyphs: list, text: str) -> list[dict[str, float]]:
 
 
 def is_table_row(quote: str) -> bool:
-    return quote.startswith("|") and quote.endswith("|") and quote.count("|") >= 3 and "\n" not in quote
+    return quote.startswith("|") and quote.endswith("|") and quote.count("|") >= 3
 
 
-def _table_geometry(
-    page: Any, text: str, glyphs: list, phrase: str, layout: TableLayout | None = None,
-) -> tuple[str, list[dict[str, float]]]:
+@dataclass(frozen=True)
+class _Row:
+    start: int
+    end: int
+    cells: tuple[tuple[float, float, float, float], ...]
+
+
+def _table_row(
+    text: str, glyphs: list, phrase: str, layout: TableLayout | None,
+) -> tuple[str, _Row | None]:
     """A Markdown pipe is a cell boundary. Require separate cells on one physical row."""
     cells = [s.strip() for s in phrase[1:-1].split("|")]
     if not all(cells) or len(cells) > 32 or r"\|" in phrase:
-        return "none", []
+        return "none", None
     pattern = re.compile(r"(?=(" + r"\s+".join(
         "(" + r"\s+".join(map(re.escape, cell.split())) + ")" for cell in cells
     ) + r"))")
@@ -186,18 +194,56 @@ def _table_geometry(
             left, top = min(r[0] for r in bounds), min(r[1] for r in bounds)
             right, bottom = max(r[2] for r in bounds), max(r[3] for r in bounds)
             height, center = bottom - top, (top + bottom) / 2
-            if rects and (left - rects[-1][0] < height * 0.45 or abs(center - rects[0][1]) > height * 0.35):
+            if rects and (left - rects[-1][2] < height * 0.45
+                          or abs(center - (rects[0][1] + rects[0][3]) / 2) > height * 0.35):
                 break
-            rects.append((right, center))
+            rects.append((left, top, right, bottom))
         if len(rects) != len(cells):
             continue
-        if found is not None and found != (start, end):
-            return "ambiguous", []
-        found = (start, end)
-    if found is None:
+        row = _Row(start, end, tuple(rects))
+        if found is not None and found != row:
+            return "ambiguous", None
+        found = row
+    return ("passage", found) if found else ("none", None)
+
+
+def _aligned_rows(top: _Row, bottom: _Row, text: str) -> bool:
+    # Require adjacent printed rows with the same left, right, or center
+    # alignment per column. Compare before page rotation, just like a single row.
+    if len(top.cells) != len(bottom.cells) or top.end > bottom.start or text[top.end:bottom.start].strip():
+        return False
+    for (x, y, r, b), (x2, y2, r2, b2) in zip(top.cells, bottom.cells):
+        height = max(b - y, b2 - y2)
+        if not 0.65 * height <= y2 - y <= 2.5 * height:
+            return False
+        if min(abs(x - x2), abs(r - r2), abs(x + r - x2 - r2) / 2) > 0.65 * height:
+            return False
+    return True
+
+
+def _table_geometry(
+    page: Any, text: str, glyphs: list, phrase: str, layout: TableLayout | None,
+) -> tuple[str, list[dict[str, float]]]:
+    lines = [s.strip() for s in phrase.splitlines()]
+    if len(lines) == 3 and all(is_table_row(line) for line in lines):
+        dividers = lines[1][1:-1].split("|")
+        if (len(dividers) != lines[0].count("|") - 1
+                or not all(re.fullmatch(r":?-{2,}:?", s.strip()) for s in dividers)):
+            return "none", []
+        state, header = _table_row(text, glyphs, lines[0], layout)
+        if not header:
+            return state, []
+    elif len(lines) == 1:
+        header = None
+    else:
         return "none", []
-    start, end = found
-    boxes = _line_boxes(page, glyphs[start:end], text[start:end])
+    state, row = _table_row(text, glyphs, lines[-1], layout)
+    if not row:
+        return state, []
+    if header and not _aligned_rows(header, row, text):
+        return "none", []
+    start = header.start if header else row.start
+    boxes = _line_boxes(page, glyphs[start:row.end], text[start:row.end])
     return ("passage" if boxes else "none"), boxes
 
 

@@ -34,6 +34,7 @@ from .tools import (
 )
 from .types import AgentExecutionStep, AgentTrace, AgentVerification, EvidenceStatus, QuestionType
 from .claim_review import verify_answer_citations as verify_completed_answer
+from .companion_passages import companion_passages
 from .local_passage import prepare_local_passages
 
 
@@ -401,6 +402,10 @@ def _prepare_scoped_evidence(
             signal["query_overlap_terms"] = [t for t in signal["query_overlap_terms"] if t in public_terms]
     if exact_lookup and not getattr(settings, "text_api_key", None) and not scoped_hits:
         retrieval_confidence["reasons"].append("no_glossary_passage")
+    if not (aliases or exact_lookup or getattr(settings, "text_api_key", None)):
+        # The gate has already counted the independent retrievals. One page
+        # can supply two distinct citation targets within the same budget.
+        retrieval_confidence["usable_hits"] = companion_passages(query, retrieval_confidence["usable_hits"])
     return scoped_hits, retrieval_confidence
 
 

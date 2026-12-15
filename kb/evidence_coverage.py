@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from kb.evidence_fields import detail_bonus
+from kb.evidence_fields import SPLITS, detail_bonus, without_references
 from kb.evidence_methods import MethodHints, method_requests
 from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings,
@@ -72,11 +72,26 @@ class Cue:
     technical_phrase: bool = False
 
 
+_COUNTED = re.compile(
+    r"(?<![\w.])\d+(?:,\d{3})*\s+([A-Za-z][\w-]*)\b"
+    r"|\b([A-Za-z][\w-]*)\s+(?:of|=)\s+\d+(?!\w)", re.I,
+)
+
+
+_GRID = re.compile(r"(?<!\d)\d+\s*[×x]\s*\d+(?:\s*[×x]\s*\d+)?(?!\d)")
+
+
+def _counted_terms(value: str, terms: frozenset[str]) -> bool:
+    """Require the noun next to a count, not a number elsewhere in the sentence."""
+    nouns = terms - {"size", "rate", "ratio", "number", "level", "value", "range", "order", "average"}
+    return any(nouns.intersection(concepts(_words(a or b))) for a, b in _COUNTED.findall(value))
+
+
 def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
     """Score each part independently, within a single displayed sentence."""
     best = [Cue(0.0, frozenset(), 0, False, False) for _ in parts]
     for sentence in SENTENCE_SPLIT.split(preview.replace(ELLIPSIS, "\n\n")):
-        value = _REFERENCE.sub(" ", sentence)
+        value = without_references(_REFERENCE, sentence, " ")
         tokens = concepts(_words(value))
         words = set(tokens)
         if not words:
@@ -103,6 +118,10 @@ def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
             if condition and specific:
                 score += 1
             score += detail_bonus(part, common, value)
+            counted = (part.quantity and number and len(specific) >= 2 and not _CAPTION.search(sentence)
+                       and part.conditions <= conditions and _counted_terms(value, specific))
+            if counted:
+                score += 2
             if score > best[i].score:
                 quantified = False
                 if (part.asks_for_value and number and len(specific) >= 2 and part.conditions <= conditions
@@ -111,6 +130,10 @@ def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
                     quantified = (any(rx.search(value) for rx in units) if units
                                   else part.quantity and bool(_MEASUREMENT.search(value) or _RATIO.search(value)
                                                               or _ASSIGNMENT.search(value)))
+                quantified = quantified or counted or (
+                    "resolution" in specific and len(specific) >= 2 and part.conditions <= conditions
+                    and bool(_GRID.search(value))
+                )
                 topic = specific.difference(part.names, part.context)
                 technical_phrase = any(a in topic and b in topic and (a, b) in pairs
                                        for a, b in zip(part.direct, part.direct[1:]))
@@ -123,8 +146,10 @@ def _fill_missing_values(
     cues: dict[int, list[Cue]], concepts_by_hit: dict[int, set[str]], *, full_library: bool,
 ) -> None:
     """Give an unanswered measurement a slot when another aspect has duplicate background."""
-    if not full_library or len(candidates) <= len(result) or not any(part.asks_for_value for part in parts):
+    if len(candidates) <= len(result) or not any(part.asks_for_value for part in parts):
         return
+    stages = SPLITS | {"inference", "pretraining", "finetuning"}
+    wanted = stages & set().union(*(p.conditions for p in parts))
     for j, part in enumerate(parts):
         if not part.asks_for_value:
             continue
@@ -141,11 +166,27 @@ def _fill_missing_values(
             if not pos or index not in candidates:
                 continue
             current = candidates[index]
-            if current.identifiers or current.whole or current.diagram or _CAPTION.search(current.quote):
+            if current.whole or current.diagram or _CAPTION.search(current.quote):
                 continue
             same = current.source == proposed.source
+            if not full_library and (not same or not _counted_terms(cues[best][j].sentence, cues[best][j].terms)):
+                continue
             retained = [i for i in visible if i != index] + [best]
             peers = [i for i in retained if candidates[i].source == current.source]
+            # "How many accelerators for inference?" can otherwise keep a
+            # second count for training solely because it repeats the model
+            # number. Retain that identifier, every term and the requested
+            # measurement in a single same-paper preview.
+            if current.identifiers:
+                observed = stages & settings(current.quote)
+                if (wanted and observed and not observed & wanted and not same and len(peers) >= 2
+                        and any(current.identifiers <= candidates[i].identifiers
+                                and concepts_by_hit[index] <= concepts_by_hit[i]
+                                and settings(candidates[i].quote) & wanted
+                                and all(not c.value or cues[i][k].value for k, c in enumerate(cues[index]))
+                                for i in peers)):
+                    moves.append((False, 0, True, False, 0, -pos))
+                continue
             strength = max(c.score for c in cues[index])
             generic = strength < 4 and not current.specific and not current.measured
             if not same and not peers and not generic:
@@ -259,7 +300,7 @@ def prioritize_coverage(
         duplicate = any(current.pairs <= c.pairs and c.specific for c in peers)
         definition = bool(re.search(r"\b(?:defined?|formula|definition)\b|定义|公式", current.quote, re.I))
         # Bracketed reference ranges are not observed quantities.
-        without_refs = _REFERENCE.sub(" ", current.quote)
+        without_refs = without_references(_REFERENCE, current.quote, " ")
         data = bool(_NUMERIC.search(without_refs) or _MEASUREMENT.search(without_refs))
         if current.specific and current.measured and not duplicate and not (compare and _label_block(current.quote)):
             continue

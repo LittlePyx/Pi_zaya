@@ -166,3 +166,32 @@ def test_reader_audit_rejects_boxes_that_miss_the_last_measurement_or_include_an
         check_centers(path, 1, quote, [[0, 0, 1, 1]])
     with pytest.raises(ValueError, match="unique"):
         check_centers(path, 1, "mV", coords)
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_table_header_and_first_row_are_one_contiguous_occurrence(rotation):
+    quote = "| Setting | Q | R |\n| --- | :---: | ---: |\n| Rate (ms) | 45 | 83 |"
+    with _sheet([], rotation=rotation) as page:
+        for y, cells in [(45, ("Setting", "Q", "R")), (60, ("Rate (ms)", "45", "83")),
+                         (75, ("Other", "11", "22"))]:
+            for x, s in zip((25, 130, 250), cells):
+                page.insert_text((x, y), s, fontsize=10)
+        kind, boxes = _page_highlight(page, quote)
+        assert kind == "passage" and len(boxes) == 6
+        assert _marked(page, boxes) == "Setting Q R Rate (ms) 45 83"
+        for old, new in [("Q", "X"), ("45", "11"), ("ms", "s"), (":---:", "1"),
+                         ("Rate (ms) | 45 | 83", "Other | 11 | 22")]:
+            assert _page_highlight(page, quote.replace(old, new)) == ("none", [])
+
+
+@pytest.mark.parametrize(("offset", "spacing", "extra"), [(60, 14, False), (0, 75, False), (0, 14, True)])
+def test_do_not_join_misaligned_or_nonadjacent_pdf_rows(offset, spacing, extra):
+    with _sheet([]) as page:
+        for x, value in ((35, "Device"), (155, "Duration")):
+            page.insert_text((x, 30), value, fontsize=10)
+        if extra:
+            page.insert_text((350, 32), "other column", fontsize=10)
+        for x, value in ((35, "Beta"), (155 + offset, "42")):
+            page.insert_text((x, 30 + spacing), value, fontsize=10)
+        quote = "| Device | Duration |\n| --- | --- |\n| Beta | 42 |"
+        assert _page_highlight(page, quote) == ("none", [])

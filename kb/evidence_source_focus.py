@@ -85,6 +85,17 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
             weight += 2 * min(2, len(phrase.intersection(zip(first, first[1:]))))
             weights[path] = weight
         out.append(weights)
+    # A leading clause such as "in the ... paper, ..." supplies a soft
+    # source prior for the following ellipsis. A comparison or a different
+    # subject ends it. Never infer this from an incidental term in the body.
+    if (parts and out[0] and re.search(r"\b(?:paper|article|study)\b|论文|文中", parts[0].text, re.I)
+            and (peak := max(out[0].values())) >= 2 and list(out[0].values()).count(peak) == 1):
+        source = max(out[0], key=out[0].get)
+        for part, hints in zip(parts[1:], out[1:]):
+            if (part.names or any(hints.values())
+                    or re.search(r"\b(?:other|different|contrast|compare)\b|另一|对比|比较", part.text, re.I)):
+                break
+            hints[source] = min(6, peak + 2)
     return out
 
 

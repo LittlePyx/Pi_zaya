@@ -206,3 +206,60 @@ def test_all_named_conditions_open_one_literal_row_in_original_order():
 def test_missing_or_ambiguous_qualifiers_cannot_assign_a_list_of_values(edited, q):
     chunks = chunk_markdown(edited, "trial.md")
     assert not any(h["meta"].get("local_table_row") for h in bind_table_passages(q, chunks))
+
+
+_TWO_ROWS = "In Table 2 what delay is reported for Gamma and Delta? What are the respective rates per trial?"
+_BY_TRIAL = PAPER.replace("| Sensor | Latency (ms) | Frequency (Hz) |", "| Metric | Gamma | Delta |").replace(
+    "| Delta | 3.1", "| Delay | 3.1").replace("| Gamma | 7.3", "| Rate(Hz)/trial | 7.3")
+
+
+def test_two_metric_questions_keep_literal_units_headers_and_separate_reader_targets():
+    rows = _rows(_BY_TRIAL, _TWO_ROWS)
+    meta, answer = _reopen(rows, _TWO_ROWS)
+    assert "| Metric | Gamma | Delta |" in answer
+    assert "| Delay | 3.1 | 120 |" in answer and "| Rate(Hz)/trial | 7.3 | 65 |" in answer
+    assert ":---" not in answer
+    a, b = meta["local_evidence_tables"]
+    assert a["headers"] == b["headers"] == ["Metric", "Gamma", "Delta"]
+    assert a["values"] == ["Delay", "3.1", "120"]
+    assert b["values"] == ["Rate(Hz)/trial", "7.3", "65"]
+    assert not a["prose_anchor"] and not b["prose_anchor"] and a["anchor"] != b["anchor"]
+    cards = meta["paper_guide_contracts"]["render_packet"]["cite_details"]
+    assert all(c["reader_evidence_quote"] in _BY_TRIAL for c in cards[:2])
+    assert cards[0]["reader_evidence_quote"].count("\n") == 2
+    assert cards[1]["reader_evidence_quote"] == "| Rate(Hz)/trial | 7.3 | 65 |"
+
+    def alter(record, hits):
+        hits[0]["text"] = hits[0]["text"].replace("| Gamma | Delta |", "| Delta | Gamma |")
+    changed, _ = _reopen(deepcopy(rows), _TWO_ROWS, corrupt=alter)
+    assert [t["values"][0] for t in changed["local_evidence_tables"]] == ["Rate(Hz)/trial"]
+
+
+def test_two_named_rows_can_share_a_question_with_a_follow_up():
+    query = "In Table 2, compare Gamma and Delta for latency. What about their frequencies?"
+    meta, answer = _reopen(_rows(PAPER, query), query)
+    assert [t["values"][0] for t in meta["local_evidence_tables"]] == ["Delta", "Gamma"]
+    assert "| Delta | 3.1 | 120 |" in answer and "| Gamma | 7.3 | 65 |" in answer
+
+
+@pytest.mark.parametrize("change", ["page", "hidden", "header", "units", "index", "ambiguous", "block"])
+def test_metric_pair_requires_one_block_on_the_same_page_with_matching_metadata(change):
+    hits = chunk_markdown(_BY_TRIAL, "Detector.md")
+    rows = [h for h in hits if h["meta"].get("structured_kind") == "table_row"]
+    ordinary = [h for h in hits if not h["meta"].get("structured_kind")]
+    meta = rows[1]["meta"]
+    if change == "page":
+        meta.update(page_start=35, page_end=35)
+    elif change == "hidden":
+        meta["evidence_ready"] = False
+    elif change == "header":
+        meta["table_headers"] = ["Metric", "Delta", "Gamma"]
+    elif change == "units":
+        meta["table_row_label"] = "Rate(seconds)/trial"
+    elif change == "index":
+        meta["table_row_index"] = 1
+    elif change == "ambiguous":
+        rows.append(deepcopy(rows[0]))
+    else:
+        meta["table_block_id"] = "other"
+    assert bind_table_passages(_TWO_ROWS, [*rows, *ordinary]) == ordinary
