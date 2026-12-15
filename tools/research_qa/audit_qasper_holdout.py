@@ -28,6 +28,7 @@ from tools.research_qa.audit_default_local_turns import _environment, _local_net
 DIGESTS = {
     "dev": "2ae7ee62a65b1c4225791c70de80c2aad4e8998cf1fd4f09a53103db4f21af93",
     "train": "9458bfe76074a8fa8d1685af02bcc73537aa6d338ad20591dfaff1946bc88bf4",
+    "test": "6e29ad410e6e39aa1936017fb965b30a20eb2e7751997f55b97c9d281aa884e5",
 }
 
 
@@ -141,11 +142,11 @@ def evaluate(records: dict, root: Path, *, register_only: bool) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("corpus", type=Path)
-    parser.add_argument("--split", choices=("dev", "train-study", "train-check"), default="dev")
+    parser.add_argument("--split", choices=("dev", "train-study", "train-check", "test"), default="dev")
     parser.add_argument("--register-only", action="store_true")
     args = parser.parse_args()
     records = load_records(args.corpus, args.split.split("-")[0])
-    if args.split != "dev":
+    if args.split.startswith("train-"):
         records = training_partition(records, check=args.split == "train-check")
     with TemporaryDirectory(prefix="pi-zaya-qasper-") as temp:
         root = Path(temp).resolve()

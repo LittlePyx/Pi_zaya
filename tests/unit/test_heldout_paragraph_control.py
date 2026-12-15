@@ -45,8 +45,9 @@ def test_control_excludes_ambiguous_missing_and_overlapping_labels(tmp_path):
     assert [q[0] for q in disjoint_pair(rows, record["qas"])] == ["2", "4"]
     bad = tmp_path / "substitute.json"
     bad.write_text(json.dumps(records), encoding="utf8")
-    with pytest.raises(ValueError, match="unmodified"):
-        load_records(bad, "dev")
+    for split in ("dev", "train", "test"):
+        with pytest.raises(ValueError, match=f"unmodified QASPER {split}"):
+            load_records(bad, split)
 
 
 def test_training_controls_are_disjoint_complete_and_order_independent():
