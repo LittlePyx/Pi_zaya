@@ -27,7 +27,7 @@ from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line,
 from .models import TextBlock
 from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
 from .page_line_classification import looks_like_mixed_math_prose_line
-from .pdf_math_geometry import coalesce_baseline_lines
+from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
 from .table_source_lines import keep_table_captions
 from .text_utils import _normalize_text
@@ -51,7 +51,11 @@ def _split_running_title(lines: list[dict], repeated: set[str]) -> bool:
 
 def _join_attested_wraps(lines: list[tuple], spellings: frozenset[str]) -> str:
     """Use only unambiguous spellings printed elsewhere in this PDF."""
-    joins: set[int] = set()
+    endings = [text + " " for _, text in lines]
+    pairs = set()
+    for _, line in lines:
+        tokens = line.split()
+        pairs.update(zip(tokens, tokens[1:]))
     for i, (box, text) in enumerate(lines[:-1]):
         if not text.endswith("-"):
             continue
@@ -68,8 +72,12 @@ def _join_attested_wraps(lines: list[tuple], spellings: frozenset[str]) -> str:
         if len(a + b) < 6 or a.lower() in {"re", "co", "non", "pre", "post", "self"}:
             continue
         if a + b in spellings and a + "-" + b not in spellings:
-            joins.add(i)
-    return "".join(text[:-1] if i in joins else text + " " for i, (_, text) in enumerate(lines)).strip()
+            endings[i] = text[:-1]
+        elif (a, b) in pairs and a + b not in spellings:
+            # A repeated two-word term in this very paragraph is evidence
+            # against fusing the words. Retain the printed hyphen.
+            endings[i] = text
+    return "".join(endings).strip()
 
 
 def extract_text_blocks(
@@ -87,6 +95,8 @@ def extract_text_blocks(
     extract_start = time.time()
 
     text_blocks = []
+    # Identity links are local to this extraction, never written to metadata.
+    measurement_pairs: set[tuple[int, int]] = set()
     # Get raw blocks
     step_start = time.time()
     page_dict = page_dict if page_dict is not None else get_pdf_text(page, "dict")
@@ -128,6 +138,7 @@ def extract_text_blocks(
             continue
 
         line_items: list[tuple["fitz.Rect", str]] = []
+        ligatures: dict[int, list[dict]] = {}
 
         def _line_overlaps_visual(line_rect: "fitz.Rect", line_text: str) -> bool:
             try:
@@ -217,6 +228,8 @@ def extract_text_blocks(
             if _line_overlaps_visual(lb, line_text):
                 continue
             line_items.append((lb, line_text))
+            if re.search(r"[\ufb00-\ufb06]", line_text):
+                ligatures[id(lb)] = spans
 
         if not line_items:
             continue
@@ -295,6 +308,7 @@ def extract_text_blocks(
         if cur:
             groups.append((cur_is_math, cur))
 
+        start = len(text_blocks)
         for group_is_math_hint, group_lines in groups:
             try:
                 rects = [rr for rr, _ in group_lines]
@@ -407,10 +421,6 @@ def extract_text_blocks(
                     is_code = _looks_like_code_block(group_line_texts)
             # Preserve line breaks for math blocks for better repair/rendering.
             full_text = ("\n".join(x for _, x in group_lines) if is_math else full_text_space).strip()
-            spellings = getattr(converter, "_source_spellings", None)
-            if (spellings and "- " in full_text and not is_references_page
-                    and not (is_math or is_code or is_caption)):
-                full_text = _join_attested_wraps(group_lines, spellings)
             if not full_text:
                 continue
 
@@ -467,6 +477,18 @@ def extract_text_blocks(
                     if heading_tag:
                         heading_level = heading_tag
 
+            # Joining a ligature can change a formula classifier's word count.
+            # Keep the original runs for every layout and classification decision.
+            if not (is_math or is_caption or is_code or is_references_page):
+                prose = group_lines
+                if ligatures and not heading_level:
+                    prose = [(r, _source_line_text(ligatures[id(r)], prose=True) if id(r) in ligatures else t)
+                             for r, t in group_lines]
+                    full_text = " ".join(t for _, t in prose).strip()
+                spellings = getattr(converter, "_source_spellings", None)
+                if spellings and "- " in full_text:
+                    full_text = _join_attested_wraps(prose, spellings)
+
             # Create Block with detected types
             tb = TextBlock(
                 bbox=tuple(group_bbox),
@@ -479,6 +501,13 @@ def extract_text_blocks(
                 is_caption=is_caption,
             )
             text_blocks.append(tb)
+
+        # A math block and a right-hand annotation can be split by
+        # classification even though both came from the same raw PDF block.
+        if not is_references_page and len(groups) == len(text_blocks) - start == 2:
+            first, last = text_blocks[start:]
+            if first.is_math and not last.is_math:
+                measurement_pairs.add((id(first), id(last)))
 
     # Insert Tables as Blocks
     for rect, md in tables:
@@ -656,6 +685,7 @@ def extract_text_blocks(
     sort_start = time.time()
     sorted_blocks = keep_table_captions(sort_blocks_reading_order(text_blocks, page_width=W))
     if not is_references_page:
+        sorted_blocks = order_measurement_labels(sorted_blocks, measurement_pairs)
         sorted_blocks = order_page_notes(page, sorted_blocks, raw_blocks, page_index + 1)
     print(f"    [Page {page_index+1}] Sort: {time.time()-sort_start:.2f}s", flush=True)
     print(f"    [Page {page_index+1}] _extract_text_blocks TOTAL: {time.time()-extract_start:.2f}s", flush=True)

@@ -10,11 +10,8 @@ from typing import Any
 
 from kb.pdf_page_access import get_pdf_text
 
-from .pdf_passage_layout import PassageLayout, TableLayout, TooManyLayoutMatches, printed_phrases
+from .pdf_passage_layout import WORD_WRAP, PassageLayout, TableLayout, TooManyLayoutMatches, printed_phrases
 
-# A soft wrap inside a word may disappear during conversion. Never join
-# numbers, separate blocks (two newlines), or a dash inside an equation.
-_WRAP = re.compile(r"(?<=[A-Za-z])-\n(?=[a-z])")
 _SCIENTIFIC_TOKEN = re.compile(r"[a-zA-Z0-9\u0370-\u03ff²³¹\u2070-\u209f]")
 _SIGN = re.compile(r"[+−±-]\s*$")
 _MAX_GLYPHS = 100_000
@@ -104,7 +101,7 @@ def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
     def leading_note(pos: int) -> bool:
         return bool(prefix and layout and layout.has_note(pos))
 
-    wraps = {m.start() for m in _WRAP.finditer(text)}
+    wraps = {m.start() for m in WORD_WRAP.finditer(text)}
     for skip in (set(), wraps | {i + 1 for i in wraps}):
         if skip:
             offsets = [i for i in range(len(text)) if i not in skip]

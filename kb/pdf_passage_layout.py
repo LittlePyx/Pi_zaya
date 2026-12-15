@@ -8,6 +8,8 @@ from collections.abc import Iterator
 
 _QUOTES = str.maketrans("‘’“”", "''\"\"")
 _POWER = re.compile(r"\$10\^\{([+-]?\d{1,3})\}\$")
+# Accept only a wrap within a Latin word, never numbers or separate blocks.
+WORD_WRAP = re.compile(r"(?<=[A-Za-z])-\n(?=[a-z])")
 _KEPT_WRAP = re.compile(r"(?<=[A-Za-z])-\s+(?=[a-z])")
 _MIN_LAYOUT_CHARACTERS = 12
 _CAPTION = re.compile(r"^\*\*((?:Figure|Table) S?\d{1,3}[a-z]?)\.\*\*\s+(?=\S)")
@@ -229,7 +231,8 @@ class PassageLayout:
                     if not wrapped:
                         break
                 elif v == u + 1:
-                    if b != a + 1 and not wrapped:
+                    printed_hyphen = b == a + 2 and WORD_WRAP.match(text, a)
+                    if b != a + 1 and not wrapped and not printed_hyphen:
                         break
                     if b in self.markers and text[a - 1:a].isdigit():
                         break

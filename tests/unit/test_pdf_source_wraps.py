@@ -44,3 +44,21 @@ def test_rejoin_only_the_attested_same_column_wrap(first, last, forms, expected)
     assert _join_attested_wraps([initial, (fitz.Rect(10, 22, 150, 32), last)], frozenset(forms)) == expected
     for box in [(210, 22, 370, 32), (10, 42, 150, 52), (10, 10, 30, 20)]:
         assert _join_attested_wraps([initial, (fitz.Rect(box), last)], frozenset(forms)) == first + " " + last
+
+
+def test_a_term_printed_as_two_words_in_the_same_paragraph_keeps_its_physical_hyphen():
+    import fitz
+
+    from kb.converter.page_text_blocks import _join_attested_wraps
+    from kb.pdf_passage_layout import PassageLayout
+
+    lines = [(fitz.Rect(4, 10, 170, 20), "Our signal density matches the signal-"),
+             (fitz.Rect(4, 22, 170, 32), "density observations.")]
+    quote = _join_attested_wraps(lines, frozenset({"signal", "density"}))
+    assert quote == "Our signal density matches the signal-density observations."
+    page = "\n".join(s for _, s in lines)
+    assert list(PassageLayout().ranges(page, quote, set())) == [(0, len(page))]
+    for gap in ("\n\n", " ", " \n", "\n "):
+        assert not list(PassageLayout().ranges(page.replace("\n", gap), quote, set()))
+    for word in ("signal-densities", "signal density", "signal+ density"):
+        assert not list(PassageLayout().ranges(page, quote.replace("signal-density", word), set()))

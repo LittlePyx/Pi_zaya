@@ -139,3 +139,17 @@ def test_real_math_rows_and_membership_are_retained():
                 _span("J", 10), _span("∈", 17, font="CMSY10"),
                 _span("J", 24, font="CMSY10")]}]}]}
     assert extract_math_raw(Page(), (9, 19, 35, 40)) == r"J\in\mathcal{J}"
+
+
+@pytest.mark.parametrize("glyph", ["ﬀ", "ﬁ", "ﬂ", "ﬃ", "ﬄ"])
+def test_ligatures_only_join_the_letters_touching_on_the_same_baseline(glyph):
+    from kb.converter.pdf_numeric_spans import line_text
+    a, b, c = _span("su", 10), _span(glyph, 16), _span("cient", 22)
+    assert line_text([a, b, c]) == "su " + glyph + " cient"
+    assert line_text([a, b, c], prose=True) == "su" + glyph + "cient"
+    assert line_text([_span("3", 10), b, c], prose=True) == "3 " + glyph + "cient"
+    assert line_text([a, b, _span("cient", 26)], prose=True) == "su" + glyph + " cient"
+    assert line_text([a, _span(glyph, 16, baseline=26, size=7), c], prose=True) == "su " + glyph + " cient"
+    assert line_text([_span("su ", 10), b, c], prose=True).split() == ["su", glyph + "cient"]
+    scripts = [_span("N", 10), _span("e", 16, baseline=33, size=7), _span(glyph, 22, baseline=33, size=7)]
+    assert line_text(scripts, prose=True) == "N e " + glyph

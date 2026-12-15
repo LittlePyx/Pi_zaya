@@ -63,6 +63,21 @@ def _numeric_joins(spans: list[dict], parts: list[str]) -> set[int]:
     return joins
 
 
+def _ligature_joins(spans: list[dict], parts: list[str]) -> set[int]:
+    # A ligature may have a font of its own. Only restore a touching
+    # letter boundary. Never remove a printed space or merge a script.
+    size = max(float(span.get("size") or 0) for span in spans)
+    joins = set()
+    for i, part in enumerate(parts):
+        if float(spans[i].get("size") or 0) < size * 0.9 or len(part) != 1 or not "\ufb00" <= part <= "\ufb06":
+            continue
+        if i and re.search(r"[A-Za-z]$", parts[i - 1]) and _level(spans[i - 1], spans[i]):
+            joins.add(i)
+        if i + 1 < len(parts) and re.match(r"[A-Za-z]", parts[i + 1]) and _level(spans[i], spans[i + 1]):
+            joins.add(i + 1)
+    return joins
+
+
 def _script(spans: list[dict], start: int) -> tuple[int, str, str] | None:
     gap = _gap(spans[start - 1], spans[start])
     if not gap or not 0.12 <= abs(gap[0]) <= 0.75 or gap[2] > gap[1] * 0.88:
@@ -103,13 +118,15 @@ def printed_power(spans: list[dict], start: int, base: str) -> tuple[int, str] |
     return None
 
 
-def line_text(spans: list[dict], *, table: bool = False) -> str:
+def line_text(spans: list[dict], *, table: bool = False, prose: bool = False) -> str:
     """Preserve source spaces in cells and repair only confirmed numeric boundaries in prose."""
     spans = [s for s in spans if s.get("text")]
     parts = [s["text"] if table else styled_span_text(s, inline=True) for s in spans]
     if len(parts) <= 1:
         return "".join(parts).strip()
     joins = set() if table else _numeric_joins(spans, parts)
+    if prose and not table:
+        joins.update(_ligature_joins(spans, parts))
     rendered: list[str] = []
     i = 0
     while i < len(parts):

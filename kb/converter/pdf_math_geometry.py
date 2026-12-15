@@ -242,3 +242,34 @@ def extract_math_raw(page, bbox: tuple[float, float, float, float]) -> str:
             out_lines.append(line_s)
 
     return "\n".join(out_lines).strip()
+
+
+_INTERVAL_LABEL = re.compile(
+    r"\(\s*\d{1,3}(?:\.\d+)?\s*%[^()\n]{0,140}\)[.,;]?\s*\(\s*\d{1,4}[a-z]?\s*\)"
+)
+
+
+def order_measurement_labels(blocks: list, pairs: set[tuple[int, int]]) -> list:
+    """Keep a printed interval and equation number to the right of their measurement.
+
+    A wrapped label may begin above its formula. Only undo that adjacent
+    inversion when both originated in the same PDF block, in formula-first order.
+    """
+    if not pairs:
+        return blocks
+    ordered = list(blocks)
+    for i in range(1, len(ordered)):
+        label, formula = ordered[i - 1:i + 1]
+        if (id(formula), id(label)) not in pairs:
+            continue
+        if (any(b.is_caption or b.is_table or b.is_code or b.heading_level for b in (formula, label))
+                or not _INTERVAL_LABEL.fullmatch(label.text.strip())
+                or not re.search(r"=\s*[+−-]?\s*\d", formula.text)):
+            continue
+        left, right = fitz.Rect(formula.bbox), fitz.Rect(label.bbox)
+        size = float(formula.max_font_size)
+        if (size > 0 and 0 < right.x0 - left.x1 <= 2 * size
+                and right.y0 <= left.y0 and abs((left.y0 + left.y1) - (right.y0 + right.y1)) <= size
+                and 0 < max(left.height, right.height) <= 3 * size):
+            ordered[i - 1], ordered[i] = formula, label
+    return ordered
