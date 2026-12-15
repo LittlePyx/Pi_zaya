@@ -153,3 +153,50 @@ def test_ligatures_only_join_the_letters_touching_on_the_same_baseline(glyph):
     assert line_text([_span("su ", 10), b, c], prose=True).split() == ["su", glyph + "cient"]
     scripts = [_span("N", 10), _span("e", 16, baseline=33, size=7), _span(glyph, 22, baseline=33, size=7)]
     assert line_text(scripts, prose=True) == "N e " + glyph
+
+
+def test_many_clips_share_only_detached_geometry_in_one_render():
+    from kb.converter.pdf_math_geometry import PageMathReader
+
+    class Page:
+        def __init__(self, symbol):
+            self.symbol = symbol
+            self.modes = []
+
+        def get_text(self, mode):
+            self.modes.append(mode)
+            span = {**_span("", 10), "chars": [{"c": self.symbol}]}
+            return {"blocks": [{"image": b"data"}, {"lines": [{"spans": [
+                span, _span("i", 16, baseline=33, size=7), _span("z", 10, baseline=70),
+            ]}]}]}
+
+    page, other = Page("x"), Page("y")
+    first, second = PageMathReader(page), PageMathReader(other)
+    assert first.read((10, 19, 10, 40)) == "" and not page.modes
+    assert first.read((9, 19, 25, 40)) == "x_{i}"
+    assert second.read((9, 19, 25, 40)) == "y_{i}"
+    assert first.read((9, 59, 25, 80)) == "z"
+    assert first.read((9, 19, 25, 40)) == "x_{i}"
+    assert page.modes == other.modes == ["rawdict"]
+    assert all("chars" not in span and "image" not in span for _, span in first._spans)
+    page.symbol = "w"
+    assert PageMathReader(page).read((9, 19, 25, 40)) == "w_{i}"
+
+
+@pytest.mark.parametrize("fallback", [True, False])
+def test_failed_page_read_is_not_memoized(fallback):
+    from kb.converter.pdf_math_geometry import PageMathReader
+
+    class Page:
+        def get_text(self, mode):
+            calls.append(mode)
+            if len(calls) == 1 or (mode == "dict" and not fallback):
+                raise RuntimeError("temporary text error")
+            return {"blocks": [{"lines": [{"spans": [_span("x" if mode == "dict" else "a", 10)]}]}]}
+
+    calls = []
+    reader = PageMathReader(Page())
+    assert reader.read((9, 19, 25, 40)) == ("x" if fallback else "")
+    for _ in range(2):
+        assert reader.read((9, 19, 25, 40)) == "a"
+    assert calls == ["rawdict", "dict", "rawdict"]

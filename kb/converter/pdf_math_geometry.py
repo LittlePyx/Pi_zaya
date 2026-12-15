@@ -95,64 +95,72 @@ def _linear_script_math(spans: list[dict]) -> str:
     return "".join(render(sp) for sp in bases)
 
 
-def extract_math_raw(page, bbox: tuple[float, float, float, float]) -> str:
-    """
-    Extract math-like text from `page` inside `bbox` using span-level geometry (rawdict),
-    attempting to preserve superscript/subscript structure.
+def _math_spans(payload: dict) -> list[tuple[fitz.Rect, dict]]:
+    result = []
+    for block in payload.get("blocks") or []:
+        for line in block.get("lines") or []:
+            for span in line.get("spans") or []:
+                text = str(span.get("text") or "")
+                if not text.strip():
+                    # Some PDFs store glyphs only in chars. Discard the character
+                    # records and image payloads once the span text is available.
+                    try:
+                        text = "".join(str(ch.get("c") or "") for ch in span.get("chars") or [])
+                    except (AttributeError, TypeError):
+                        continue
+                if not text.strip() or not span.get("bbox"):
+                    continue
+                try:
+                    rect = fitz.Rect(tuple(float(x) for x in span["bbox"]))
+                except (TypeError, ValueError, OverflowError, AssertionError):
+                    continue
+                result.append((rect, {"text": text, "size": span.get("size"), "font": span.get("font"),
+                                      "bbox": span["bbox"], "origin": span.get("origin")}))
+    return result
 
-    This is critical for full_llm quality: `get_text('dict')` often loses layout cues,
-    producing garbled math that even an LLM can't reliably reconstruct.
-    """
-    try:
-        clip = fitz.Rect(bbox)
-        if clip.width <= 2 or clip.height <= 2:
-            return ""
-    except Exception:
-        return ""
 
-    try:
-        d = get_pdf_text(page, "rawdict")
-    except Exception:
+class PageMathReader:
+    """Lazy, render-local span geometry. Never share page objects or data across renders."""
+
+    def __init__(self, page):
+        self._page = page
+        self._spans: list[tuple[fitz.Rect, dict]] | None = None
+
+    def read(self, bbox: tuple[float, float, float, float]) -> str:
         try:
-            d = get_pdf_text(page, "dict")
+            clip = fitz.Rect(bbox)
+            if clip.width <= 2 or clip.height <= 2:
+                return ""
+            if self._spans is None:
+                try:
+                    raw = get_pdf_text(self._page, "rawdict")
+                except Exception:
+                    # Do not cache a transient fallback or a failed read.
+                    return _math_in_clip(_math_spans(get_pdf_text(self._page, "dict")), clip)
+                self._spans = _math_spans(raw)
+            return _math_in_clip(self._spans, clip)
         except Exception:
             return ""
 
+
+def extract_math_raw(page, bbox: tuple[float, float, float, float]) -> str:
+    """Read a single clip, preserving the original one-shot entry point."""
+    return PageMathReader(page).read(bbox)
+
+
+def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> str:
     spans: list[tuple[float, float, float, float, float, str]] = []
     selected: list[dict] = []
-    try:
-        for b0 in (d.get("blocks") or []):
-            for ln in (b0.get("lines") or []):
-                for sp in (ln.get("spans") or []):
-                    txt = str(sp.get("text") or "")
-                    if not txt.strip():
-                        # Some PDFs store glyphs only in `chars` with empty `text`.
-                        chars = sp.get("chars") or []
-                        if chars:
-                            try:
-                                txt = "".join(str(ch.get("c") or "") for ch in chars)
-                            except Exception:
-                                txt = ""
-                    if not txt.strip():
-                        continue
-                    sb = sp.get("bbox")
-                    if not sb:
-                        continue
-                    try:
-                        r = fitz.Rect(tuple(float(x) for x in sb))
-                    except Exception:
-                        continue
-                    # Tall symbol boxes in the next prose row can intersect by
-                    # a sliver. Require the majority of each glyph/span inside.
-                    intersection = r & clip
-                    if not r.intersects(clip) or intersection.width * intersection.height < r.width * r.height * .6:
-                        continue
-                    size = float(sp.get("size") or 0.0)
-                    selected.append({**sp, "text": txt})
-                    txt = styled_span_text({**sp, "text": txt})
-                    spans.append((float(r.x0), float(r.y0), float(r.x1), float(r.y1), size, txt))
-    except Exception:
-        spans = []
+    for r, source in geometry:
+        if r.x1 <= clip.x0 or r.x0 >= clip.x1 or r.y1 <= clip.y0 or r.y0 >= clip.y1:
+            continue
+        # A tall glyph in a neighbouring line may overlap by a sliver.
+        intersection = r & clip
+        if not r.intersects(clip) or intersection.width * intersection.height < r.width * r.height * .6:
+            continue
+        selected.append(source)
+        size = float(source.get("size") or 0)
+        spans.append((float(r.x0), float(r.y0), float(r.x1), float(r.y1), size, styled_span_text(source)))
 
     if not spans:
         return ""

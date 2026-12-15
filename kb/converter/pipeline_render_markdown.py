@@ -11,7 +11,7 @@ except ImportError:
     fitz = None
 
 from .models import TextBlock
-from .pdf_math_geometry import extract_math_raw
+from .pdf_math_geometry import PageMathReader
 from .text_utils import _normalize_text
 
 _UNICODE_MATH_SYMBOLS_RE = r"[∑∏∫√∞≈≠≤≥±×·⋅∈∂∇]"
@@ -67,6 +67,7 @@ def render_blocks_to_markdown(
     llm_total_time = 0.0
 
     eq_img_idx = 0
+    math_reader = PageMathReader(page)
 
     def _ctx_from_neighbor_blocks(idx: int, *, direction: int) -> str:
         """
@@ -558,7 +559,7 @@ def render_blocks_to_markdown(
                 if page is not None:
                     bb = getattr(b, "bbox", None)
                     if bb and isinstance(bb, tuple) and len(bb) == 4:
-                        raw2 = extract_math_raw(page, bb)
+                        raw2 = math_reader.read(bb)
                         # Only replace if it looks non-trivial.
                         if raw2 and len(raw2) >= max(12, int(len(math_src) * 0.85)):
                             math_src = raw2
