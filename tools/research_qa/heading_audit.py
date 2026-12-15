@@ -47,28 +47,45 @@ def _verify_changes(text: str, output: str, changes: dict[int, str], outline: li
                 matched=len(locations & set(after)), reasons=dict(Counter(changes.values())), changes=records)
 
 
+def _content(md: str) -> str:
+    return "".join(re.sub(r"^#{1,6} +", "", md, flags=re.M).split())
+
+
 def audit(text: str, source: Path, *, md: Path, repair: bool) -> dict:
     import fitz
 
     from kb.chunking import chunk_markdown
-    from kb.converter.pdf_heading_evidence import demote_pdf_headings, heading_demotions
+    from kb.converter.pdf_heading_evidence import heading_repairs
 
     with fitz.open(str(source)) as doc:
-        changes = heading_demotions(text, doc)
-        result = demote_pdf_headings(text, doc)
-        if demote_pdf_headings(result, doc) != result:
+        edits = heading_repairs(text, doc)
+        result = edits.apply(text)
+        if heading_repairs(result, doc).diagnostics():
             raise ValueError("Repeated verification changed the result")
-        summary = _verify_changes(text, result, changes, doc.get_toc(), len(doc))
+        demoted = edits.apply(text, include_sections=False)
+        summary = _verify_changes(text, demoted, edits.demotions, doc.get_toc(), len(doc))
+        summary["after_demotions"] = summary["after"]
+        summary["after"] = len(_headings(result, len(doc)))
+        summary["matched_after"] = len({(n, _key(t)) for _, t, n in doc.get_toc()} & set(_headings(result, len(doc))))
+        if (summary["after"] != summary["after_demotions"] + len(edits.sections)
+                or _content(demoted) != _content(result)):
+            raise ValueError("Subsection boundaries changed original content")
+        summary["reasons"] = edits.diagnostics()
+        groups = text.splitlines(keepends=True)
+        for i, (_, _, body) in edits.sections.items():
+            page = len(re.findall(r"<!--\s*kb_page:\s*\d+\s*-->", "".join(groups[:i])))
+            summary["changes"].append(dict(page=page, line=i + 1, reason="split_title" if body else "bare_title",
+                                           sha256=sha256(groups[i].encode("utf8")).hexdigest()))
     summary["before_chunks"] = len(chunk_markdown(text, str(md)))
     summary["after_chunks"] = len(chunk_markdown(result, str(md)))
     summary["before_sha256"] = sha256(text.encode("utf8")).hexdigest()
     summary["after_sha256"] = sha256(result.encode("utf8")).hexdigest()
-    if repair and changes:
+    if repair and summary["changes"]:
         from kb.converter.quality_repair import repair_markdown_text
 
         fixed = repair_markdown_text(md, text, source_pdf_path=source, issue_codes=["prose_fidelity"])
-        diagnosis = fixed["source_quality_before"]["source_heading_demotions"]
-        if diagnosis != summary["reasons"] or fixed["source_quality_after"]["source_heading_demotions"]:
+        diagnosis = fixed["source_quality_before"]["source_heading_repairs"]
+        if diagnosis != summary["reasons"] or fixed["source_quality_after"]["source_heading_repairs"]:
             raise ValueError("Source diagnostics disagree with the repair")
         summary["repair_matches"] = fixed["repaired_text"] == result
         summary["repair_sha256"] = sha256(fixed["repaired_text"].encode("utf8")).hexdigest()

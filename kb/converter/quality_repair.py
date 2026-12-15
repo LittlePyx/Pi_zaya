@@ -970,7 +970,7 @@ def _issue_codes_from_context(
 ) -> list[str]:
     quality = source_quality if isinstance(source_quality, dict) else _source_quality_view(md_path, text, metrics)
     codes = _issue_codes_from_metrics(metrics)
-    if quality.get("source_heading_demotions") or repair_prose_fidelity(text)[1]:
+    if quality.get("source_heading_repairs") or repair_prose_fidelity(text)[1]:
         codes.append("prose_fidelity")
     if quality.get("source_pdf_paragraph_repair_available"):
         codes.append("fragmented_pdf_prose")
@@ -2545,7 +2545,7 @@ def _source_quality_view(
         **profile,
         "source_pdf_path": str((pdf_stats or {}).get("path") or (pdf_path or "")),
         "source_pdf_available": bool(pdf_stats.get("available")),
-        "source_heading_demotions": heading_diagnostics(text, pdf_path) if pdf_stats.get("available") else {},
+        "source_heading_repairs": heading_diagnostics(text, pdf_path) if pdf_stats.get("available") else {},
         "source_inline_prose_math_repair_available": recover_inline_prose_fragments(text, pdf_path)[1] if pdf_path and pdf_stats.get("available") else False,
         "source_pdf_paragraph_repair_available": join_verified_pdf_paragraphs(text, pdf_path)[1] if pdf_path and pdf_stats.get("available") else False,
         "pdf_page_count": int(pdf_stats.get("page_count") or 0),

@@ -4,11 +4,13 @@ from __future__ import annotations
 import re
 import unicodedata
 from collections import Counter, defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from kb.pdf_page_access import get_pdf_text
 
 from .page_footnotes import _raised_number
+from .pdf_section_titles import section_levels, section_titles
 
 PAGE = re.compile(r"<!--\s*kb_page:\s*([1-9]\d{0,5})\s*-->")
 FENCE = re.compile(r"^\s*(\x60{3,}|~{3,})")
@@ -188,23 +190,48 @@ def _page_reasons(page, lines: list[str], titles: dict[int, str], outline: dict[
     return reasons
 
 
-def heading_demotions(text: str, document) -> dict[int, str]:
-    """Return zero-based source lines and reasons. Uncertain pages stay intact."""
+@dataclass
+class HeadingRepairs:
+    demotions: dict[int, str] = field(default_factory=dict)
+    sections: dict[int, tuple[int, str, str]] = field(default_factory=dict)
+
+    def diagnostics(self) -> dict[str, int]:
+        counts = Counter(self.demotions.values())
+        counts.update("split_title" if body else "bare_title" for _, _, body in self.sections.values())
+        return dict(counts)
+
+    def apply(self, text: str, *, include_sections: bool = True) -> str:
+        lines = text.splitlines(keepends=True)
+        for i in self.demotions:
+            lines[i] = re.sub(r"^#{2,6} +", "", lines[i])
+        if include_sections:
+            for i, (level, title, body) in self.sections.items():
+                ending = lines[i][len(lines[i].rstrip("\r\n")):]
+                separator = ending or ("\r\n" if "\r\n" in text else "\n")
+                tail = separator * 2 + body if body else ""
+                lines[i] = "#" * level + " " + title + tail + ending
+        return "".join(lines)
+
+
+def heading_repairs(text: str, document) -> HeadingRepairs:
+    """Plan edits against the original line numbers. Uncertain pages stay intact."""
+    result = HeadingRepairs()
     lines = text.splitlines()
     starts = [(i, int(m[1])) for i, s in enumerate(lines) if (m := PAGE.fullmatch(s.strip()))]
     numbers = [n for _, n in starts]
     if (not numbers or numbers != sorted(set(numbers))
             or len(re.findall(r"<!--\s*kb_page\s*:", text, re.I)) != len(numbers)):
-        return {}
+        return result
     outline = defaultdict(set)
+    bookmarks = defaultdict(list)
     try:
         if numbers[-1] > len(document):
-            return {}
-        for _, label, page in document.get_toc():
+            return result
+        for depth, label, page in document.get_toc():
             outline[page].add(_section_key(label))
+            bookmarks[page].append((depth, label))
     except Exception:
-        return {}
-    result = {}
+        return result
     # A marker inside a fenced example cannot establish a physical page.
     # Reject cross-page blocks rather than guessing the next valid anchor.
     fence = ""
@@ -216,7 +243,7 @@ def heading_demotions(text: str, document) -> dict[int, str]:
             if fence[0] in "\x60~":
                 context[i] = ""
             if PAGE.fullmatch(token):
-                return {}
+                return result
             if token == fence or (fence[0] in "\x60~" and token.startswith(fence) and not token.strip(fence[0])):
                 fence = ""
             visible.append("")
@@ -232,7 +259,8 @@ def heading_demotions(text: str, document) -> dict[int, str]:
         else:
             visible.append(line)
     if fence:
-        return {}
+        return result
+    levels = section_levels(visible)
     for pos, (start, number) in enumerate(starts):
         end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
         part = context[start:end]
@@ -243,28 +271,28 @@ def heading_demotions(text: str, document) -> dict[int, str]:
                 reasons = _page_reasons(document[number - 1], part, titles, outline)
             except Exception:
                 continue
-            result.update({start + i: reason for i, reason in reasons.items()})
+            result.demotions.update({start + i: reason for i, reason in reasons.items()})
+        if bookmarks[number]:
+            try:
+                edits = section_titles(document[number - 1], visible[start:end], bookmarks[number], levels)
+            except Exception:
+                continue
+            result.sections.update({start + i: edit for i, edit in edits.items()})
     return result
 
 
-def demote_pdf_headings(text: str, document) -> str:
-    changes = heading_demotions(text, document)
-    if not changes:
-        return text
-    lines = text.splitlines(keepends=True)
-    for i in changes:
-        lines[i] = re.sub(r"^#{2,6} +", "", lines[i])
-    return "".join(lines)
+def repair_pdf_headings(text: str, document) -> str:
+    return heading_repairs(text, document).apply(text)
 
 
 def heading_diagnostics(text: str, source_pdf: Path | None) -> dict[str, int]:
     """Expose counts only when the same repair can verify the source."""
-    if not source_pdf or not re.search(r"(?m)^#{2,6} +(?:\d|[A-Z] )", text):
+    if not source_pdf or not re.search(r"(?m)^(?:#{2,6} +(?:\d|[A-Z] )|(?:[A-Z]|\d+)\.\d)", text):
         return {}
     try:
         import fitz
 
         with fitz.open(str(source_pdf)) as document:
-            return dict(Counter(heading_demotions(text, document).values()))
+            return heading_repairs(text, document).diagnostics()
     except Exception:
         return {}
