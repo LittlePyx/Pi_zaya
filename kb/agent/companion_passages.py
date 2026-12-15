@@ -1,4 +1,4 @@
-"""Keep two independently locatable quotes when one page answers distinct questions."""
+"""Keep related passages independently locatable inside the existing citation budget."""
 from __future__ import annotations
 
 import re
@@ -92,6 +92,79 @@ def _redundant(
     return True
 
 
+_OPEN_PURPOSE = re.compile(r"\b(?:aim|goal|purpose|objective) of$|\bin order to$", re.I)
+_RESTRICTION = re.compile(r"\b(?:only|not|never|except|limited to|unless|without|cannot)\b", re.I)
+_REFERENT = re.compile(r"\b(?:these|those|this|such|the resulting) ([a-z]{4,})\b", re.I)
+
+
+def _qualified_prefix(text: str, tail: str, parts: list[QuestionPart]) -> str:
+    """An opening fragment needs a full, relevant sentence explaining the restriction."""
+    if not re.match(r"^[a-z]{3,}\b", text):
+        return ""
+    # A geographical abbreviation can occur inside the fragment.
+    stops = list(re.finditer(r"[.!?](?=\s+[A-Z]|$)", text[:MAX_PREVIEW + 1]))
+    if len(stops) < 2:
+        return ""
+    prefix = text[:stops[1].end()]
+    fragment, clause = prefix[:stops[0].end()], prefix[stops[0].end():]
+    names = set(re.findall(r"\b[a-z]{4,}\b", fragment.casefold()))
+    if (len(prefix) > MAX_PREVIEW or "\n\n" in prefix or BLOCK_BOUNDARY.search(prefix)
+            or not _RESTRICTION.search(clause) or bibliography_fragment(prefix)
+            or not any(m[1].casefold() in names for m in _REFERENT.finditer(clause))):
+        return ""
+    shared = (set(concepts(_words(clause))) & set(concepts(_words(tail)))) - _TRIVIAL
+    return prefix if any(len(shared & p.keywords) >= 2 for p in parts) else ""
+
+
+def _next_page(first: dict, second: dict) -> bool:
+    return bool(first.get("source_path") and first["source_path"] == second.get("source_path")
+                and first.get("heading_path") == second.get("heading_path")
+                and first.get("chunk_id") and second.get("chunk_id") and first["chunk_id"] != second["chunk_id"]
+                and single_page(first) and single_page(second)
+                and max(len(str(second["page_start"])), len(str(first["page_start"]))) <= 8
+                and int(first["page_start"]) + 1 == int(second["page_start"]))
+
+
+def _adjacent_page_context(
+    hits: list[dict], parts: list[QuestionPart], passages: dict, strengths: dict,
+) -> list[dict]:
+    """Keep separate page citations. Proximity alone cannot establish a continuation."""
+    result = hits.copy()
+    for i, (text, raw, _) in passages.items():
+        if (i >= 4 or not text.endswith(raw) or text != hits[i].get("text")
+                or not _OPEN_PURPOSE.search(raw)):
+            continue
+        first = hits[i]["meta"]
+        if first.get("local_excerpt_gaps") or max(c.score for c in strengths[i]) < 6:
+            continue
+        result[i] = {**hits[i], "meta": {**first, "excerpt_right_clipped": True}}
+        tail = SENTENCE_SPLIT.split(raw)[-1]
+        choices = []
+        for k, (other, _, _) in passages.items():
+            second = hits[k]["meta"]
+            if k == i or k >= 4 or not _next_page(first, second):
+                continue
+            if prefix := _qualified_prefix(other, tail, parts):
+                choices.append((k, prefix))
+        if len(choices) != 1:
+            continue
+        k, prefix = choices[0]
+        if (result[k] is not hits[k] or not _redundant(strengths[k], [strengths[i]])
+                or any(c.number or c.condition for c in strengths[k])):
+            continue
+        retained = set(concepts(_words(prefix)))
+        if any(cue.technical_phrase or cue.terms - head.terms - retained
+               for cue, head in zip(strengths[k], strengths[i])):
+            continue
+        meta = dict(hits[k]["meta"])
+        meta.pop("local_excerpt_gaps", None)
+        meta.update(local_evidence_excerpt=prefix, local_excerpt_joined=True,
+                    excerpt_left_clipped=True, excerpt_right_clipped=False, local_page_context_of=i + 1)
+        if displayed_excerpt(prefix, meta) == prefix:
+            result[k] = {**hits[k], "meta": meta}
+    return result
+
+
 def companion_passages(query: str, hits: list[dict]) -> list[dict]:
     """Reassign an unused or repetitive same-source slot, never count it as another retrieval.
 
@@ -99,10 +172,14 @@ def companion_passages(query: str, hits: list[dict]) -> list[dict]:
     source and chunk ID; each citation will be checked against its own exact text.
     """
     parts = question_parts(query)
-    if not parts or not 4 <= len(hits) <= 6 or numbered_labels(query):
+    if not parts or not 2 <= len(hits) <= 6 or numbered_labels(query):
         return hits
-    if not any(p.keywords & {"error", "uncertainty", "fraction", "percentage", "percent"}
-               or p.conditions & {"actual", "rated"} for p in parts):
+    check_adjacent = any(_OPEN_PURPOSE.search(str(h.get("text") or "")[-24:]) for h in hits[:4])
+    split = len(hits) >= 4 and any(
+        p.keywords & {"error", "uncertainty", "fraction", "percentage", "percent"}
+        or p.conditions & {"actual", "rated"} for p in parts
+    )
+    if not (check_adjacent or split):
         return hits
     passages, sources, strengths, known = {}, {}, {}, set()
     for i, hit in enumerate(hits):
@@ -121,7 +198,9 @@ def companion_passages(query: str, hits: list[dict]) -> list[dict]:
         strengths[i] = excerpt_cues(parts, shown)
         for sentence in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
             known.update((source, key) for key in _supports(sentence, parts))
-    result = hits.copy()
+    result = _adjacent_page_context(hits, parts, passages, strengths) if check_adjacent else hits.copy()
+    if not split:
+        return result
     protected = set()
     for i, (text, raw, _) in passages.items():
         if i >= 4 or max(c.score for c in strengths[i]) < 6 or result[i] is not hits[i]:
@@ -157,10 +236,28 @@ def companion_passages(query: str, hits: list[dict]) -> list[dict]:
     return result
 
 
+def _order_page_context(selected: list[tuple[int, dict]]) -> list[tuple[int, dict]]:
+    """Keep two already-visible citations together without changing their indices."""
+    for n, hit in selected:
+        second = hit.get("meta") or {}
+        parent = second.get("local_page_context_of")
+        if type(parent) is not int or parent == n or not single_page(second):
+            continue
+        rest = [(i, h) for i, h in selected if i != n]
+        for pos, (i, h) in enumerate(rest):
+            first = h.get("meta") or {}
+            if (i == parent and first.get("excerpt_right_clipped") and second.get("excerpt_left_clipped")
+                    and _next_page(first, second)):
+                rest.insert(pos + 1, (n, hit))
+                return rest
+    return selected
+
+
 def visible_companions(
     query: str, hits: list[dict], selected: list[tuple[int, dict]],
 ) -> list[tuple[int, dict]]:
     """Replace only a weaker same-source repeat. Keep each real citation index."""
+    selected = _order_page_context(selected)
     pairs = []
     for n, hit in enumerate(hits, 1):
         meta = hit.get("meta") or {}
