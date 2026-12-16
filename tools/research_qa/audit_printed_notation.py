@@ -1,9 +1,8 @@
 """Check the fixed PDFs' inline limits, operators, citation boxes and display crops offline.
 
-The expected rows are physical point bounds on the pinned editions. No
-converter, layout helper, source-block parser or generated page metadata
-supplies the expected content or coordinates. Output contains counts and
-hashes only.
+The original rows and 28 crops use independent bounds from the pinned editions.
+The additional numbered crops use separately reviewed output rectangles.
+No current converter metadata supplies bounds to either pass.
 """
 from __future__ import annotations
 
@@ -18,6 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.research_qa.audit_multi_evidence import COLLECTIONS, load_plan
 from tools.research_qa.converted_evidence_audit import split_pages
+from tools.research_qa.numbered_display_bounds import NUMBERED_CROPS
 
 
 _PAPER = "2009.01075"
@@ -253,7 +253,8 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
 
     sources = load_plan(COLLECTIONS["heldout"])["sources"]
     rows, crops, across_columns, assignments = [], [], [], []
-    for key in sorted({_PAPER, *(item[0] for item in _CROPS)}):
+    numbered = []
+    for key in sorted({_PAPER, *(item[0] for item in _CROPS + NUMBERED_CROPS)}):
         spec = sources[key]
         path = pdf_dir / f"{key}.pdf"
         if sha256(path.read_bytes()).hexdigest() != spec["sha256"]:
@@ -272,15 +273,17 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
                     page = doc[n-1]
                     ink = _paint(page)
                     rows.extend(_row(page, ink, pages[n-1], region) for region in regions)
-            for paper, n, tag, *bounds in _CROPS:
-                if paper == key:
-                    crops.append(_crop(doc[n-1], pages[n-1], root, tag, *bounds))
+            for bounds_list, output in [(_CROPS, crops), (NUMBERED_CROPS, numbered)]:
+                for paper, n, tag, *bounds in bounds_list:
+                    if paper == key:
+                        output.append(_crop(doc[n-1], pages[n-1], root, tag, *bounds))
     for key in sources:
-        _image_indices(converted_dir / key, [r for r in crops if r["paper"] == key])
+        _image_indices(converted_dir / key, [r for r in crops + numbered if r["paper"] == key])
     totals = {k: sum(row[k] for row in rows) for k in ("limits", "plus_minus", "nonblank", "boxes", "rejected")}
     if totals["limits"] != 27 or totals["plus_minus"] != 2:
         raise ValueError("Missing printed limits or operators")
-    return dict(paper=_PAPER, rows=rows, crops=crops, totals=totals, columns=across_columns, assignments=assignments)
+    return dict(paper=_PAPER, rows=rows, crops=crops, totals=totals, columns=across_columns,
+                assignments=assignments, numbered_crops=numbered)
 
 
 def main():
