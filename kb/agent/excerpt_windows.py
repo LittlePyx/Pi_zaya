@@ -14,7 +14,9 @@ from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phases, without_references
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, concepts, question_parts
 
-from .excerpt_context import adjacent_support, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks
+from .excerpt_context import (
+    adjacent_support, caption_request, caption_window, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks,
+)
 
 _OTHER_RATE = re.compile(
     r"\b(?:(?:bit|frame|sampling|sample|error|dropout)[ ‐-]+rates?|rate[ ‐-]+distortion)\b", re.I,
@@ -138,6 +140,7 @@ class ExcerptFocus:
         if not any(any(request) or "data" in part.keywords for request, part in zip(self.methods, self.questions)):
             self.methods = []
         self.requested_settings = frozenset().union(*(p.conditions for p in self.questions))
+        self.captions = caption_request(self.questions)
         self.stages = tuple(n for p in self.questions for n in stage_numbers(p.text))
         self.dimensions = [dimensions(p.text) for p in self.questions]
         self.requested_dimensions = frozenset().union(*self.dimensions)
@@ -258,6 +261,8 @@ class ExcerptFocus:
 
     def select(self, text: str, seen: set[str], *, same_page: bool) -> dict | None:
         text = text[:32_000]
+        if same_page and self.captions and (caption := caption_window(text, seen, self.captions)):
+            return {"local_evidence_excerpt": caption}
         candidates = []
         for start, end in prose_ranges(text):
             value = text[start:end].strip()

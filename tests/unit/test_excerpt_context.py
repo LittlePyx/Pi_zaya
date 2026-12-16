@@ -235,3 +235,38 @@ def test_other_rate_does_not_supply_the_missing_learning_schedule(distractor):
     assert cited_passage(_pick(q, sentence + " " + distractor)) == sentence
     actual = "Training began at a learning rate of 0.002."
     assert actual in cited_passage(_pick(q, sentence + " " + actual))
+
+
+@pytest.mark.parametrize("label", ["Fig. 8.", "**Figure S8:**", "Figure 8a:", "图 8："])
+def test_requested_illustration_preserves_its_label_and_caption(label):
+    q = "How does the sensor report measurement uncertainty? How is salinity at low tide illustrated?"
+    caption = f"{label} Sea surface salinity measured at low tide with the two instruments."
+    text = f"42\n{caption}\nThe sensor does not report measurement uncertainty in cold waters."
+    assert cited_passage(_pick(q, text)) == caption
+    assert cited_passage(_pick(q, text, end=5)) != caption
+
+
+def test_caption_must_supply_its_own_specific_terms_in_prose():
+    from kb.agent.excerpt_context import caption_request, caption_window
+    from kb.evidence_questions import question_parts
+
+    q = "How does the sensor report measurement uncertainty? How is salinity at low tide illustrated?"
+    terms = caption_request(question_parts(q))
+    caption = "Fig. 5. The transect records salinity at low tide."
+    assert not caption_request(question_parts(q.replace("illustrated", "measured")))
+    assert not caption_request(question_parts(q.replace("illustrated", "depicted in Figure 7")))
+    assert not caption_window(caption, {caption}, terms)
+    for text in [
+        "Fig. 5. The transect records salinity. Sampling occurred at low tide.",
+        "We refer to Fig. 5. The transect records salinity at low tide.",
+        "Fig. 5. The transect records salinity at low tide and",
+        f"~~~\n{caption}\n~~~", f"$$\n{caption}\n$$", f"<!--\n{caption}\n-->",
+        f"Fig. 5. {'Long ' * 70}salinity at low tide.",
+    ]:
+        assert not caption_window(text, set(), terms)
+
+
+def test_illustration_question_in_chinese_keeps_the_original_caption():
+    q = "如何设置温度补偿？图中如何展示河口流量与盐度的关系？"
+    caption = "图 3：在涨潮和落潮时实测的河口流量与盐度对比。"
+    assert cited_passage(_pick(q, caption + "\n通过校准后的温度传感器设置温度补偿。")) == caption

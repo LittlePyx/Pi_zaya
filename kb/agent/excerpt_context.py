@@ -5,8 +5,8 @@ import re
 from collections.abc import Iterator
 
 from kb.evidence_fields import dataset_names
-from kb.evidence_questions import _RANGE, settings
-from kb.excerpt_boundaries import BLOCK_BOUNDARY, SENTENCE_SPLIT
+from kb.evidence_questions import QuestionPart, _RANGE, _words, concepts, settings
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT
 
 _AXIS_TICKS = re.compile(r"(?:^|\n)(?:[ \t]*[-+−]?\d{1,4}(?:\.\d+)?[ \t]*\n){4}")
 _LEGEND = re.compile(r"(?m)^([A-Za-z][\w-]{2,40}),[ \t]+\d+(?:\.\d+)?[ \t]+[A-Za-z]+\b")
@@ -176,3 +176,50 @@ def adjacent_support(
     if not (before and after and (after - before if adding_left else before - after)):
         return False
     return bool(meaningful or before & after)
+
+
+_FIGURE = r"(?:(?<![a-z])fig(?:ure)?\.?|图)[ \t]*"
+_CAPTION = re.compile(r"(?m)^[ \t]*(?P<label>(?:\*\*)?" + _FIGURE + r"S?\d{1,3}[a-z]?[.:：．](?:\*\*)?)[ \t]*", re.I)
+_ILLUSTRATE = re.compile(
+    r"\b(?:illustrate[ds]?|depict(?:s|ed)?|figures?|captions?)\b|图示|图中|图注|示意图", re.I,
+)
+_BROAD = frozenset("illustrate illustrated illustrates depict depicted depicts caption figure effect show result "
+                   "change comparison experiment plot about 图中 图示 影响 展示 图注 比较 变化".split())
+
+
+def caption_request(parts: list[QuestionPart]) -> list[set[str]]:
+    """Leave numbered lookups to the existing exact match path."""
+    requests = [terms for p in parts if _ILLUSTRATE.search(p.text)
+                if len(terms := {w for w in p.direct if not w.isdecimal()} - _BROAD) >= 2]
+    if requests and any(re.search(_FIGURE + r"S?\d", p.text, re.I) for p in parts):
+        return []
+    return requests
+
+
+def caption_window(text: str, seen: set[str], requests: list[set[str]]) -> str:
+    """Require two specific terms in the caption itself. Keep its printed label."""
+    labels = iter(_CAPTION.finditer(text))
+    label = next(labels, None)
+    if label is None or not requests:
+        return ""
+    best, score = "", 1
+    for a, b in prose_ranges(text):
+        while label and label.end() < a:
+            label = next(labels, None)
+        if not label:
+            break
+        if not a <= label.end() < b:
+            continue
+        body = text[label.end():b].strip()
+        caption = text[label.start("label"):b].rstrip()
+        label = next(labels, None)
+        if (len(body) < 10 or len(caption) > MAX_PREVIEW or "\n" in body
+                or not body.endswith((".", "?", "!", "。", "？", "！"))
+                or " ".join(body.split()) in seen or " ".join(caption.split()) in seen
+                or detached_cells(body) or title_or_ticks(body)):
+            continue
+        words = set(concepts(_words(body)))
+        overlap = max(len(terms & words) for terms in requests)
+        if overlap > score:
+            best, score = caption, overlap
+    return best
