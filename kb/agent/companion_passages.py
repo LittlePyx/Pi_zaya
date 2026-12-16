@@ -165,7 +165,27 @@ def _adjacent_page_context(
     return result
 
 
-def companion_passages(query: str, hits: list[dict]) -> list[dict]:
+def _incidental_match(
+    hit: dict, parts: list[QuestionPart], support: list[list[Cue]],
+) -> bool:
+    """Only a weak, unrequested background mention can yield a full-library slot."""
+    meta = hit.get("meta") or {}
+    raw = str(meta.get("local_evidence_excerpt") or "")
+    if (len(support) < 3 or not raw or raw not in str(hit.get("text") or "")
+            or not meta.get("source_path") or not meta.get("chunk_id")
+            or meta.get("evidence_ready") is False or meta.get("structured_kind")
+            or meta.get("local_phrase_match") or meta.get("local_companion_of")
+            or meta.get("citation_plan_evidence_quote") or meta.get("local_table_row")):
+        return False
+    names = {name for p in parts for name in p.names}
+    if (not names or not names.issubset(t for row in support for cue in row for t in cue.terms)
+            or names.intersection(_words(raw))):
+        return False
+    cues = excerpt_cues(parts, displayed_excerpt(raw, meta) or raw)
+    return all(c.score < 4 and not c.value and not c.technical_phrase for c in cues)
+
+
+def companion_passages(query: str, hits: list[dict], *, full_library: bool = False) -> list[dict]:
     """Reassign an unused or repetitive same-source slot, never count it as another retrieval.
 
     The caller has already evaluated retrieval confidence. Preserve both the real
@@ -221,6 +241,15 @@ def companion_passages(query: str, hits: list[dict]) -> list[dict]:
                 if not _redundant(cues, remaining, key, extra):
                     continue
                 alternatives.append((max(c.score for c in cues), -k))
+            if not alternatives and full_library and key[1] == "distribution":
+                # A conditional distribution and its sampling rule need
+                # independent anchors. Never bridge an intervening qualifier.
+                support = [strengths[k] for k in peers]
+                for k in range(len(hits) - 1, 1, -1):
+                    if (k not in peers and k not in protected and result[k] is hits[k]
+                            and _incidental_match(hits[k], parts, support)):
+                        alternatives.append((0, -k))
+                        break
             if not alternatives:
                 continue
             k = -min(alternatives)[1]
@@ -254,7 +283,7 @@ def _order_page_context(selected: list[tuple[int, dict]]) -> list[tuple[int, dic
 
 
 def visible_companions(
-    query: str, hits: list[dict], selected: list[tuple[int, dict]],
+    query: str, hits: list[dict], selected: list[tuple[int, dict]], *, full_library: bool = False,
 ) -> list[tuple[int, dict]]:
     """Replace only a weaker same-source repeat. Keep each real citation index."""
     selected = _order_page_context(selected)
@@ -299,6 +328,10 @@ def visible_companions(
             others = [cues[k] for k in [*peers, new] if k != i]
             if _redundant(cues[i], others):
                 options.append((max(c.score for c in cues[i]), -pos))
+        if not options and full_library and len(_PERCENT.findall(hits[n - 1]["meta"]["local_evidence_excerpt"])) >= 2:
+            for pos, (i, hit) in enumerate(result):
+                if i not in peers and i not in required and _incidental_match(hit, parts, [cues[k] for k in peers]):
+                    options.append((0, -pos))
         if options:
             result[-min(options)[1]] = new, hits[new - 1]
     return result

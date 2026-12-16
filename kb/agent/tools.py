@@ -37,6 +37,7 @@ from kb.web_sources import verify_web_citations
 
 from .claim_review import verify_answer_citations as _verify_answer_citations
 from .companion_passages import visible_companions
+from .paragraph_context import focus_sentence, selection_passage
 from .evidence_sections import bibliography_notice, body_positions
 from .local_passage import local_evidence_quote, local_scope_notice, passage_body
 from .table_passages import bind_table_passages, prioritize_table_pairs
@@ -832,7 +833,8 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
         for part in SENTENCE_SPLIT.split(text)[:8]
     ]
     viable = [part for part in candidates if len(part) >= 32]
-    sentence = text if pair else max(viable, key=len, default=(candidates[0] if candidates else text))
+    keep = pair or focus_sentence(hit, raw_text)
+    sentence = text if keep else max(viable, key=len, default=(candidates[0] if candidates else text))
     # The verifier recognizes standard figure/equation abbreviations in source
     # excerpts. Keep those literal, including any equation signs or suffixes.
     if not excerpt:
@@ -935,6 +937,8 @@ def _fallback_grounded_answer(
     positions, hits = _fallback_passages(query, hits, source_limit)
     if not hits:
         return bibliography_notice(prefer_zh)
+    rendered = hits
+    hits = [selection_passage(h) for h in hits]
     selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
     if source_limit == 4:
         run = (agent_notes or {}).get("research_run")
@@ -942,15 +946,16 @@ def _fallback_grounded_answer(
         selected_hits = complementary_excerpts(
             query, hits, selected_hits, full_library=full_library, render_preview=_extract_readable_evidence_sentence,
         )
-        selected_hits = visible_companions(query, hits, selected_hits)
+        selected_hits = visible_companions(query, hits, selected_hits, full_library=full_library)
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)
         if full_library and len({_source_path(h) for _, h in selected_hits}) > 1:
             previews = {i: _extract_readable_evidence_sentence(h) for i, h in selected_hits}
             if preferred := named_measurements(query, hits, previews):
                 selected_hits.sort(key=lambda pair: pair[0] not in preferred)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
-    for index, hit in selected_hits:
-        bullet = _format_grounded_evidence_bullet(positions[index - 1] + 1, hit, prefer_zh=prefer_zh)
+    for index, _ in selected_hits:
+        pos = index - 1
+        bullet = _format_grounded_evidence_bullet(positions[pos] + 1, rendered[pos], prefer_zh=prefer_zh)
         if bullet:
             lines.append(bullet)
     displayed = len(lines) - 2

@@ -36,6 +36,7 @@ from .tools import (
 from .types import AgentExecutionStep, AgentTrace, AgentVerification, EvidenceStatus, QuestionType
 from .claim_review import verify_answer_citations as verify_completed_answer
 from .companion_passages import companion_passages
+from .paragraph_context import retain_context
 from .local_passage import bilingual_overlap, local_method_statement, prepare_local_passages
 
 
@@ -421,7 +422,9 @@ def _prepare_scoped_evidence(
     if not (aliases or exact_lookup or getattr(settings, "text_api_key", None)):
         # The gate has already counted the independent retrievals. One page
         # can supply two distinct citation targets within the same budget.
-        retrieval_confidence["usable_hits"] = companion_passages(query, retrieval_confidence["usable_hits"])
+        usable = companion_passages(query, retrieval_confidence["usable_hits"],
+                                    full_library=scope_context.get("query_scope") == "library")
+        retrieval_confidence["usable_hits"] = retain_context(query, usable)
     return scoped_hits, retrieval_confidence
 
 

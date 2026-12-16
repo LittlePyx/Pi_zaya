@@ -335,6 +335,125 @@ def _keep_balanced_excerpts(
         result[:] = original
 
 
+_OPERATION = re.compile(
+    r"\b(?:is|are|was|were) (?:\w+ )?(?:added to|combined with|multiplied by|divided by|"
+    r"subtracted from|concatenated with|removed (?:by|using))\b|(?:加到|与.+?相加|从.+?减去)", re.I,
+)
+_COUNT_SETTING = re.compile(r"\b[a-zA-Z]\s*=\s*\d+\s+[A-Za-z]")
+_HOW_MANY = re.compile(r"\bhow many\b|多少个|几个", re.I)
+
+
+def _direct_answers(parts: list[QuestionPart], cues: list[Cue]) -> set[int]:
+    """Evidence in one visible sentence: a measured quantity, assignment or operation."""
+    answers = set()
+    for j, (p, cue) in enumerate(zip(parts, cues)):
+        if not cue.terms:
+            continue
+        text = cue.sentence
+        if (p.asks_for_value and cue.number and any(
+            kinds & cue.terms and rx.search(text) for kinds, rx in _MEASURE_TYPES
+        )):
+            answers.add(j)
+        if len(cue.terms) < 2:
+            continue
+        if p.quantity and _HOW_MANY.search(p.text) and _COUNT_SETTING.search(text):
+            answers.add(j)
+        if re.search(r"\bhow\b|如何|怎样", p.text, re.I) and _OPERATION.search(text):
+            answers.add(j)
+    return answers
+
+
+def _restore_statement(
+    parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
+    candidates: dict[int, Excerpt], cues: dict[int, list[Cue]],
+) -> None:
+    """Keep a sentence stating the operation over one just referring to it."""
+    visible = {i for i, _ in result}
+    if not visible <= candidates.keys() or len(candidates) == len(visible):
+        return
+    direct = {i: _direct_answers(parts, row) for i, row in cues.items()}
+    covered = set().union(*(direct[i] for i in visible))
+    for i, alt in candidates.items():
+        if i in visible or not direct[i] - covered or alt.diagram or bibliography_fragment(alt.quote):
+            continue
+        if not any(candidates[v].source == alt.source for v in visible):
+            continue
+        for j in sorted(direct[i] - covered):
+            cue = cues[i][j]
+            options = []
+            for pos, (index, _) in enumerate(result):
+                current = candidates[index]
+                if not pos or current.identifiers or cue.score < 3 or current.diagram:
+                    continue
+                others = visible - {index}
+                if not direct[index] <= set().union(*(direct[k] for k in others)):
+                    continue
+                if any(v.value and not any(cues[k][col].value for k in others | {i})
+                       for col, v in enumerate(cues[index]) if col != j):
+                    continue
+                same = current.source == alt.source
+                retained = [cues[k] for k in others | {i}]
+                redundant = all(v.score < 4 or any(row[col].score >= v.score for row in retained)
+                                for col, v in enumerate(cues[index]) if col != j)
+                shared = cue.terms.intersection(cues[index][j].terms)
+                if not redundant or not (shared or direct[index]):
+                    continue
+                if not same and (len(shared) < 2 or not _COUNT_SETTING.search(cue.sentence)):
+                    continue
+                options.append((not same, -len(shared), max(v.score for v in cues[index]), -pos))
+            if options:
+                result[-min(options)[-1]] = i, hits[i - 1]
+                return
+
+
+def _library_follow_up(
+    parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
+    candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter,
+) -> None:
+    """Recover at most one detail pushed out by an incidental, single-source mention."""
+    shown = {i for i, _ in result}
+    if len(result) != 4 or len(candidates) <= 4 or not shown <= candidates.keys():
+        return
+    owners = set().union(*(p.names for p in parts))
+    named = {i: owners.intersection(concepts(_words(item.quote))) for i, item in candidates.items()}
+    seen = Counter(candidates[i].source for i in shown)
+    quotes = {candidates[i].quote for i in shown}
+    for pos, (index, _) in sorted(enumerate(result), key=lambda pair: -pair[1][0]):
+        item = candidates[index]
+        if not pos or item.identifiers or item.diagram or seen[item.source] != 1:
+            continue
+        others = shown - {index}
+        if named[index].difference(*(named[i] for i in others)):
+            continue
+        covered = [max(cues[i][j].score for i in others) for j in range(len(parts))]
+        if index <= 4 and named[index] and any(
+            cue.score >= 5 and cue.score > previous for cue, previous in zip(cues[index], covered)
+        ):
+            continue
+        peak = max(c.score for c in cues[index])
+        repeated = any(c.score == peak and v >= peak for c, v in zip(cues[index], covered))
+        options = {}
+        for i, alt in candidates.items():
+            if (i in shown or alt.source not in seen or alt.quote in quotes or alt.diagram
+                    or bibliography_fragment(alt.quote)):
+                continue
+            # Prefer an earlier, displaced answer. Later alternatives need
+            # much stronger source agreement or an especially weak preview.
+            strength = max(c.score for c in cues[i])
+            if counts[item.source] > 1 and not (i < index and strength >= max(8, peak * 1.5)
+                                                 and any(c.value for c in cues[i])):
+                continue
+            if (counts[alt.source] < 4 and not (i < index and i <= 4) and peak >= 4
+                    and not (strength > peak and sum(c.score >= 5 for c in cues[i]) >= 2)):
+                continue
+            if strength >= 2 and (repeated or strength * 1.7 >= peak):
+                options[i] = strength + int(alt.measured) + min(2, len(named[i])), -i
+        if options:
+            best = max(options, key=options.get)
+            result[pos] = best, hits[best - 1]
+            return
+
+
 def prioritize_coverage(
     prompt: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
     *, original: list[tuple[int, dict]], full_library: bool,
@@ -478,6 +597,13 @@ def prioritize_coverage(
     _fill_missing_values(parts, hits, result, candidates, cues, concepts_by_hit, full_library=full_library)
     if len(counts) == 1 and len(candidates) == len(hits):
         _keep_balanced_excerpts(prompt, original, result, candidates, cues)
+    if full_library and not table_query and not numbered_labels(prompt):
+        # "Which method did the authors use?" requests primary evidence.
+        topic = re.sub(r"\b(?:did|do|have|will|can|could|would|should) (?:the )?authors?\b", "", prompt, flags=re.I)
+        if not _REFERENCE_REQUEST.search(topic):
+            if len(counts) > 1:
+                _library_follow_up(parts, hits, result, candidates, cues, counts)
+            _restore_statement(parts, hits, result, candidates, cues)
     if _REFERENCE_REQUEST.search(prompt):
         return
     # A bibliography can repeat both target phrases in unrelated article

@@ -131,6 +131,12 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
         value += 0.75
     if number and goal.fields and goal.details & common:
         value += 1.5 * parameter_support(goal.fields, region)
+        # Favor the complete settings reported together by the authors.
+        # A chunk ending in the middle of a value may overlap a complete one.
+        if (len(goal.fields) >= 2 and region.endswith((".", "。"))
+                and re.match(r"^(?:We |Our |我们|本实验)", region, re.I)
+                and all(field_value(frozenset({key}), region) for key in goal.fields)):
+            value += 6
         # For a comparison across phases, an assignment in a named setting
         # is more specific than two phases listed in the same paragraph.
         stages = part.conditions & _STAGES
