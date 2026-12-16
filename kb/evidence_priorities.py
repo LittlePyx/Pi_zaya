@@ -30,9 +30,10 @@ _ASSIGN = re.compile(r"(?:[=:]|(?:\bis|\bwas|\bof|set to|trained for|used?|with|
 _FIGURE = re.compile(r"\[\d[\d,\s–-]*\]|\b(?:figure|fig|table|eq|section|sec)\.?\s*\d+(?:\.\d+)*|\b(?:19|20)\d{2}\b", re.I)
 _ACTION = re.compile(
     r"\b(?:we (?:use|train|introduce|set|employ|apply|follow|replace|choose|obtain)|"
-    r"our (?:approach|experiment|model)|used|obtained|measured|chosen|achieve[sd]?|proposed)\b"
-    r"|我们|采用|测得|使用|选择", re.I,
+    r"our (?:approach|experiment|model)|used|obtained|measured|chosen|achieve[sd]?|proposed)\b", re.I,
 )
+_ACTION_ZH = re.compile(r"我们|采用|测得|使用|选择")
+_ASCII_ACTION = re.compile(_ACTION.pattern, re.ASCII)
 _LIST = re.compile(r"(?<!\w)(?:[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[A-Z]{2,}\d*)\b")
 _STAGES = frozenset({"pretraining", "finetuning", "inference", "validation", "test", "training"})
 _DIFFERENCE = frozenset({"rated", "actual", "initial", "optimized"})
@@ -62,6 +63,12 @@ _SETUP = re.compile(
     r"experimental setup|parameter settings|实现细节|训练设置|实验设置)[ \t]*[.:：]?[ \t]*$", re.I,
 )
 _REFERENCE_SUFFIX = re.compile(r"\b(?:figure|fig|table|eq|section|sec)\.$", re.I)
+
+
+def _has_action(region: str) -> bool:
+    if region.isascii():
+        return bool(_ASCII_ACTION.search(region.lower()))
+    return bool(_ACTION.search(region) or _ACTION_ZH.search(region))
 
 
 def _feature(body: str) -> tuple[str, tuple[str, ...]]:
@@ -102,7 +109,7 @@ def passage_features(text: str) -> tuple[tuple[str, tuple[str, ...]], ...]:
 
 
 def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: set[tuple[str, str]],
-                  phases: frozenset[str], number: bool) -> float:
+                  phases: frozenset[str], number: bool, action: bool) -> float:
     part = goal.part
     direct = common.intersection(part.direct)
     specific = common.difference(part.names)
@@ -143,7 +150,7 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
         value += 4
     if "corpus" in common or "dataset" in common:
         value += min(2, len(set(_LIST.findall(region))))
-    if _ACTION.search(region):
+    if action:
         value += 0.75
     if number and goal.fields and goal.details & common:
         value += 1.5 * parameter_support(goal.fields, region)
@@ -166,7 +173,7 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
     # Distinguish narrative citations from parenthesized attribution of
     # the method the authors actually used.
     if ("et al" in region and re.search(r"\b[A-Z][\w-]+ et al\.?\s+[a-z]", region)
-            and not _ACTION.search(region) and not re.search(
+            and not action and not re.search(
                 r"\b(?:et al|review|cited|previous|earlier|other|prior work)\b|相关工作|前人|先前", part.text, re.I,
             )):
         value *= 0.75
@@ -207,11 +214,12 @@ def regional_scores(
                     continue
                 if pairs is None:
                     pairs = set(zip(tokens, tokens[1:]))
+                    action = _has_action(plain)
                 if phases is None and goal.part.conditions:
                     phases = settings(plain)
                 if number is None and (goal.part.numeric or goal.details or goal.measures):
                     number = bool(_DIGIT.search(plain) and _VALUE.search(plain))
-                value = _score_region(goal, plain, common, pairs, phases or frozenset(), bool(number))
+                value = _score_region(goal, plain, common, pairs, phases or frozenset(), bool(number), action)
                 if (len(goal.fields) >= 2 and number and value >= 10 and not SENTENCE_SPLIT.search(plain)
                         and complete_settings(goal.fields, plain) and (setup := _SETUP.search(body[:6000]))
                         and plain in body[setup.end():6000]):

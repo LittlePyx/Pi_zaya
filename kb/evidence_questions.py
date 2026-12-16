@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from kb.render_computation_cache import memoize_render_computation
@@ -56,6 +56,7 @@ _MEASURE_TYPES = (
 )
 _EXPERIMENT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,9}\d{3,10}(?![A-Za-z0-9])")
 _ESTIMATE = re.compile(r"\d\s*(?:±|\+/-)\s*\d")
+_WORD_DROP = frozenset(t for t in _STOP if t.isascii()) | frozenset("abcdefghijklmnopqrstuvwxyz")
 _WORD = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
 _JOINED_TERM = re.compile(r"\b(?:pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b")
 _CJK_STOP = re.compile(r"什么|多少|分别|如何|为何|怎么|怎样|哪些|哪个|是否|为什么|什么样|[的与和及是为在了]")
@@ -70,20 +71,30 @@ def _parts(query: str) -> list[str]:
     return [p for i, p in enumerate(parts) if not i or not _INSTRUCTION.match(p)]
 
 
+def _split_mixed_tokens(tokens: list[str]) -> Iterator[str]:
+    for token in tokens:
+        if token.isascii():
+            yield token
+        else:
+            for unit in _CJK_STOP.split(token):
+                for start in range(len(unit) - 1):
+                    yield unit[start:start + 2]
+
+
 def _words(text: str) -> list[str]:
     value = unicodedata.normalize("NFKC", text).casefold()
-    if "pre" in value or "warm" in value or "fine" in value:
+    if ("pre-" in value or "pre " in value or "warm-" in value or "warm " in value
+            or "fine-" in value or "fine " in value):
         value = _JOINED_TERM.sub(lambda m: m[0].replace(" ", "").replace("-", ""), value)
-    out = []
-    for token in _WORD.findall(value):
-        if not token.isascii():
-            for unit in _CJK_STOP.split(token):
-                out.extend(unit[start:start + 2] for start in range(len(unit) - 1))
-        elif token in {"minibatches", "matrices", "approaches"}:
-            out.append(token)
-        elif token not in _STOP and (len(token) >= 2 or token.isdigit()):
-            out.append(token[:-1] if len(token) >= 5 and token[-1] == "s" and token[-2] not in "sui" else token)
-    return out
+    tokens = _WORD.findall(value)
+    # Keep single digits. Chinese bigrams use their own stop rules, even
+    # when a whole bigram also appears in the direct-prompt exclusions.
+    units = _split_mixed_tokens(tokens) if not value.isascii() and _CJK.search(value) else tokens
+    return [
+        t[:-1] if t[-1] == "s" and len(t) >= 5 and t[-2] not in "sui"
+        and t not in {"minibatches", "matrices", "approaches"} else t
+        for t in units if t not in _WORD_DROP
+    ]
 
 
 def _roles(part: str) -> tuple[list[str], bool]:

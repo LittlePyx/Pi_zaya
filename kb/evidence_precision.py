@@ -243,6 +243,20 @@ def cited_passage(hit: dict) -> str:
     return "\n\n".join(dict.fromkeys(p.strip() for p in parts if p.strip()))
 
 
+_CLAIM_START = re.compile(r"(?<![A-Za-z0-9_.-])")
+_CLAIM_END = re.compile(r"(?![A-Za-z0-9_-]|\.\d)")
+
+
+def _verbatim_in(value: str, paragraph: str) -> bool:
+    """Check every exact occurrence without compiling the claim into a regex."""
+    start = paragraph.find(value)
+    while start >= 0:
+        if _CLAIM_START.match(paragraph, start) and _CLAIM_END.match(paragraph, start + len(value)):
+            return True
+        start = paragraph.find(value, start + 1)
+    return False
+
+
 def claim_granularity(claim: str, hits: list[dict], matches: list[dict]) -> str:
     value = re.sub(r"\[\d+(?:\s*[,，-]\s*\d+)*\]", "", claim).strip(" \n\t“”\".。")
     value = " ".join(value.split())
@@ -250,7 +264,7 @@ def claim_granularity(claim: str, hits: list[dict], matches: list[dict]) -> str:
     if 8 <= len(value) < 280:
         for i in indices:
             for paragraph in re.split(r"\n\s*\n", cited_passage(hits[i - 1])):
-                if re.search(r"(?<![A-Za-z0-9_.-])" + re.escape(value) + r"(?![A-Za-z0-9_-]|\.\d)", " ".join(paragraph.split())):
+                if _verbatim_in(value, " ".join(paragraph.split())):
                     return "verbatim"
     passages = {(source_path_key(_path(hits[i - 1])), " ".join(cited_passage(hits[i - 1]).split())) for i in indices}
     return "synthesis" if len(passages) > 1 else "paraphrase"
