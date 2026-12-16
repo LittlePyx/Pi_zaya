@@ -441,6 +441,17 @@ def _library_follow_up(
             if (i in shown or alt.source not in seen or alt.quote in quotes or alt.diagram
                     or bibliography_fragment(alt.quote)):
                 continue
+            # In an unqualified question a second preview from one paper
+            # must add visible evidence before displacing another paper.
+            # Mere repetition of the same query phrase is not a new result.
+            if alt.source != item.source and not owners and not alt.measured:
+                peers = [k for k in others if candidates[k].source == alt.source]
+                if not any(
+                    cue.value or cue.condition or cue.pairs >= 2 or cue.score > max(cues[k][j].score for k in peers)
+                    or cue.terms.difference(*(cues[k][j].terms for k in peers))
+                    for j, cue in enumerate(cues[i])
+                ):
+                    continue
             # Prefer an earlier, displaced answer. Later alternatives need
             # much stronger source agreement or an especially weak preview.
             strength = max(c.score for c in cues[i])

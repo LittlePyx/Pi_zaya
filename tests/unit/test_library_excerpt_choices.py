@@ -138,3 +138,22 @@ def test_unscored_lead_allows_generic_replacements_but_preserves_specific_subjec
     hits[0]["meta"]["source_path"] = "study.md"
     hits[-1]["meta"]["excerpt_left_clipped"] = True
     assert slots() == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("follow_up, last", [
+    ("The prior trials were developed for unrelated tasks.", 5),
+    ("In prior trials the sensor achieved an accuracy of 92%.", 4),
+])
+def test_an_unqualified_follow_up_needs_more_than_the_same_repeated_phrase(follow_up, last):
+    question = "How does accuracy compare to prior trials? What prior trials did the authors use?"
+    rows = ["The submission references the associated calibration files.",
+            "Instrument accuracy was 73% after recalibration.",
+            "Prior trials included the fixed bias correction scheme.",
+            follow_up,
+            "We compare with prior trials from our own research program.",
+            "The efficiency improvements are illustrated in the appendix."]
+    hits = [_hit(source, text, i) for i, (source, text) in enumerate(zip("ABCCDE", rows), 1)]
+    answer = _answer(question, hits)
+    assert sum(line.startswith("- ") and line.endswith("].") for line in answer.splitlines()) == 4
+    assert f"[{last}]." in answer and f"[{9-last}]." not in answer
+    assert "[1]." in answer and "[2]." in answer and "[3]." in answer
