@@ -166,7 +166,31 @@ class PassageLayout:
         self.relations: dict[int, tuple[str, str]] = {}
         self.inline: list[tuple[int, int]] = []
         self.printed = None
+        self.estimates: list[tuple[int, int, str]] | None = None
+        self.matches: set[tuple[int, int]] = set()
+        self.operator_boxes: dict[int, tuple[float, ...]] = {}
         self.plot: tuple[int, int] | None = None
+
+    def locate_estimates(self, text: str, phrase: str) -> None:
+        """Require the complete value and condition, with or without its separate printed tag."""
+        if not self.estimates:
+            return
+        wanted = " ".join(phrase.split())
+        for start, stop, literal in self.estimates:
+            raw = text[start:stop]
+            a = start + len(raw) - len(raw.lstrip())
+            body, _, tag = literal.rpartition(" ")
+            if not raw.rstrip().endswith(tag):
+                continue
+            if literal == wanted:
+                self.matches.add((a, start + len(raw.rstrip())))
+            elif body == wanted or body.removesuffix(".").removesuffix(",") == wanted:
+                value = raw.rstrip()[:-len(tag)].rstrip()
+                if body != wanted:
+                    if value[-1:] != body[-1:]:
+                        continue
+                    value = value[:-1].rstrip()
+                self.matches.add((a, start + len(value)))
 
     def has_note(self, pos: int) -> bool:
         marker = self.markers.get(pos)
@@ -240,6 +264,8 @@ class PassageLayout:
 
     def ranges(self, text: str, quote: str, skip: set[int]) -> Iterator[tuple[int, int]]:
         """Locate every character, then verify every gap before accepting an interval."""
+        if not skip:
+            yield from self.matches
         quote = quote.translate(_QUOTES)
         yield from self._ranges(text, quote, skip)
         if self.printed is not None and (projection := self.printed.project(quote)):

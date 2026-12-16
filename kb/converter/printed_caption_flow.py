@@ -23,7 +23,7 @@ def _symbol(value: str) -> str:
     return GREEK_TO_LATEX.get(value, r"\ast" if value == "∗" else value)
 
 
-def _script(spans, pos, size, y):
+def _script(spans, pos, size, y, *, measurement=False):
     s = spans[pos]
     if not .60 <= s["size"] / size <= .82 or pos < 1:
         return None
@@ -42,8 +42,10 @@ def _script(spans, pos, size, y):
             j += 1
         unit = "".join(t["text"] for t in spans[at:j]).translate(_TRANSLATE)
         unit = unit.replace("−", "-")
-        if re.fullmatch(r"[a-zA-Z]{1,5}|[α-ωµℓ∗]|(?:[a-zA-Z],)?[+-]?\d{1,4}(?:\.\d{1,4})?", unit):
+        if re.fullmatch(r"[a-zA-Z]{1,5}|[α-ωΑ-Ωµℓ∗]|(?:[a-zA-Z],)?[+-]?\d{1,4}(?:\.\d{1,4})?", unit):
             return _symbol(unit), j
+        if measurement and re.fullmatch(r"[+-]\(\d{1,3}\.\d{1,8}\)\d{1,3}\.\d{1,8}", unit):
+            return unit, j
         if re.fullmatch(r"[+-]?\d{1,2}[α-ω]", unit):
             return unit[:-1] + _symbol(unit[-1]), j
         return "", j
@@ -64,7 +66,12 @@ def _script(spans, pos, size, y):
     if end < len(spans) and .60 <= spans[end]["size"] / size <= .82:
         # Simultaneous upper and lower limits share an origin, not a baseline.
         other = spans[end]
-        if (sign != "^" or abs(other["bbox"][0] - s["bbox"][0]) > .06 * size
+        # Italic correction can move the upper letters slightly right.
+        # Require the lower index to start at the end of the same base.
+        italic = (measurement and unit.isalpha() and other["text"].isalpha()
+                  and abs(other["bbox"][0] - spans[pos-1]["bbox"][2]) <= .02 * size
+                  and 0 < s["bbox"][0] - other["bbox"][0] <= .1 * size)
+        if (sign != "^" or (not italic and abs(other["bbox"][0] - s["bbox"][0]) > .06 * size)
                 or not .11 <= (other["origin"][1] - y) / size <= .42):
             return None
         lower, end = read(end)
@@ -74,7 +81,7 @@ def _script(spans, pos, size, y):
     return tex, end
 
 
-def _line(spans, size, baseline):
+def _line(spans, size, baseline, *, measurement=False):
     text = ""
     i = 0
     while i < len(spans):
@@ -107,13 +114,30 @@ def _line(spans, size, baseline):
                 return ""
         i += 1
         if i < len(spans) and spans[i]["size"] < .90 * size:
-            if not (script := _script(spans, i, size, baseline)):
+            if not (script := _script(spans, i, size, baseline, measurement=measurement)):
                 return ""
             tex, i = script
             unit = re.search(r"(?<![a-zA-Z])(?:[kMG]?pc|[kcm]?m|[kMG]?Hz|[kMG]?yr|s|K)$", value)
             if (unit and (len(unit[0]) > 1 or re.search(r"\d\s*$", text + value[:unit.start()]))
                     and re.fullmatch(r"\^\{[+-]?\d{1,2}\}", tex)):
-                value = value[:unit.start()] + r"$\mathrm{" + unit[0] + "}" + tex + "$"
+                if measurement:
+                    value = value[:unit.start()] + "$" + unit[0] + tex + "$"
+                    if text.endswith("$") and value.startswith("$"):
+                        text += " "
+                else:
+                    value = value[:unit.start()] + r"$\mathrm{" + unit[0] + "}" + tex + "$"
+            elif measurement and value.endswith("10") and (text + value[:-2]).rstrip().endswith("×") and (
+                re.fullmatch(r"\^\{[+-]?\d{1,3}\}", tex)
+            ):
+                value = value[:-2] + "$10" + tex + "$"
+            elif (measurement and tex.startswith("^{+") and "}_{-" in tex
+                  and (number := re.search(r"[−+-]?\d+(?:\.\d+)?$", text + value))):
+                text = (text + value)[:number.start()]
+                value = "$" + number[0].replace("−", "-") + tex + "$"
+            elif (measurement and value == ")" and re.fullmatch(r"\^\{[+-]?\d+(?:\.\d+)?\}", tex)
+                  and (group := re.search(r"\((\$[^$()\s]{1,30}\$)$", text))):
+                value = "$(" + group[1][1:-1] + ")" + tex + "$"
+                text = text[:group.start()]
             elif value == ")" and tex.startswith("^") and (
                 ratio := re.search(r"\(([A-Za-zα-ω])/(\$[a-zA-Z]_\{[a-zA-Z]{1,5}\}\$)$", text)
             ):

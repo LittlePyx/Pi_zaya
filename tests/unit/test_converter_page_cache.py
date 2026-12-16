@@ -341,7 +341,7 @@ def test_page_cache_invalidates_when_page_output_algorithm_version_changes(tmp_p
     "llm_worker.py", "caption_mentions.py", "page_corner_numbers.py", "estimate_tables.py",
     "table_grouped_rules.py", "printed_math_signs.py", "pdf_script_runs.py", "shared_figure_captions.py",
     "pdf_inline_measurements.py", "pdf_formula_regions.py", "equation_images.py",
-    "inline_math_prose.py", "column_figures.py", "printed_titles.py", "grouped_limits.py",
+    "measured_displays.py", "inline_math_prose.py", "column_figures.py", "printed_titles.py", "grouped_limits.py", "fraction_regions.py",
     "plot_panels.py", "labelled_plot_rows.py", "clipped_paths.py", "plot_columns.py",
 ])
 def test_page_cache_invalidates_when_direct_page_output_dependency_changes(

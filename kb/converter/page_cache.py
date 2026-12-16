@@ -14,7 +14,7 @@ from .config import canonical_speed_mode
 
 
 PAGE_CACHE_SCHEMA_VERSION = 2
-PAGE_OUTPUT_ALGORITHM_VERSION = 4
+PAGE_OUTPUT_ALGORITHM_VERSION = 5
 PAGE_CACHE_DIR_NAME = ".conversion_cache"
 
 # Hash files whose whole purpose contributes to the cached, per-page Markdown
@@ -45,6 +45,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "layout_analysis.py",
     "llm_worker.py",
     "models.py",
+    "measured_displays.py",
     "page_figure_metadata.py",
     "page_footnotes.py",
     "page_image_markdown.py",
@@ -69,6 +70,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "clipped_paths.py",
     "framed_graphics.py",
     "grouped_limits.py",
+    "fraction_regions.py",
     "labelled_plot_rows.py",
     "plot_panels.py",
     "printed_caption_flow.py",

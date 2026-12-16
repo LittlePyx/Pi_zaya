@@ -29,6 +29,7 @@ from .inline_math_prose import InlineProse
 from .page_footnotes import order_page_notes
 from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line, sort_blocks_reading_order
 from .models import TextBlock
+from .measured_displays import PrintedEstimates
 from .page_corner_numbers import drop_corner_number
 from .page_line_classification import contains_prose_assignment, looks_like_mixed_math_prose_line
 from .pdf_inline_measurements import inline_measurements
@@ -136,8 +137,14 @@ def extract_text_blocks(
         return any(_rect_intersection_area(rect, box) > _rect_area(rect) * 0.5 for box, _ in tables)
 
     inline_prose = InlineProse(page)
+    measurements = PrintedEstimates(page)
     if not is_references_page:
         raw_blocks = inline_measurements(page, raw_blocks)
+
+        def excluded(line):
+            return inside_table(line) or any(fitz.Rect(line["bbox"]).intersects(r) for r in visual_rects)
+
+        raw_blocks = measurements.blocks(raw_blocks, excluded)
     for b in raw_blocks:
         bbox = fitz.Rect(b["bbox"])
 
@@ -280,6 +287,16 @@ def extract_text_blocks(
                     assignments.add(id(lb))
 
         if not line_items:
+            continue
+
+        if (not is_references_page and not title and len(raw_lines) == len(b["lines"])
+                and len(line_items) == len(source_lines) and (estimates := measurements.rows(raw_lines))):
+            for row in estimates:
+                bounds = fitz.Rect()
+                for line in raw_lines[row.start:row.stop]:
+                    bounds.include_rect(line["bbox"])
+                text_blocks.append(TextBlock(bbox=tuple(bounds), text=row.text, max_font_size=max_size,
+                                             verified_estimate=True))
             continue
 
         # Split this raw block into sub-blocks by line-type (math-like vs prose-like).

@@ -13,6 +13,7 @@ from .printed_caption_flow import _line, _rows
 _EXTENSION = re.compile(r"txexs?|CMEX\d{1,2}")
 _WORDS = re.compile(r"\b[A-Za-z]{2,}\b")
 _CAPTION = re.compile(r"^(?:Fig(?:ure|\.)|Table)\s*\d", re.I)
+_ASIDE = re.compile(r"^\([a-zA-Z]{2,} [^()]{8,200}\)[,;]? [a-zA-Z]{2,}\b")
 
 
 def stacked_comparison(upper, lower):
@@ -82,6 +83,7 @@ class InlineProse:
                 or len(spans) > 60 or not any(s["size"] < .83 * spans[0]["size"] for s in spans[1:])):
             return None
         count = 1
+        aside = False
         if any(s["text"].strip() == "P" and _EXTENSION.fullmatch(s["font"]) for s in spans):
             if len(_WORDS.findall("".join(s["text"] for s in spans))) < 4:
                 return None
@@ -97,7 +99,11 @@ class InlineProse:
             source, count = merged[0], 3
             spans = source["spans"]
         elif not any(s["text"].strip() in {"=", "<", ">", "≤", "≥"} for s in spans):
-            return None
+            # A complete parenthetical clause with a prose continuation can
+            # contain multiple variables without being a separate equation.
+            if not _ASIDE.match("".join(s["text"] for s in spans).lstrip()):
+                return None
+            aside = True
 
         text = "".join(s["text"] for s in spans)
         if (len(_WORDS.findall(text)) < 4 or re.search(r"[\x00-\x1f\\_$^{}�]|\(\d{1,3}[a-z]?\)\s*$",
@@ -115,6 +121,7 @@ class InlineProse:
         if not re.search(r"\$[^$]{1,24}[_^]\{", rendered):
             return None
         if not (count > 1 or r"$\sum$" in rendered
+                or (aside and rendered.partition(")")[0].count("$") >= 4)
                 or re.search(r"\$[^$]+\$\s*[=<>≤≥]\s*[-−+]?\d", rendered)):
             return None
         return {**source, "verified_prose": True, "printed_comparison": rendered}, count

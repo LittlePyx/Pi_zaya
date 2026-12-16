@@ -2906,7 +2906,7 @@ class PDFConverter:
                 continue
 
             # Do not merge tables/code/captions/headings into math.
-            if b.is_table or b.is_code or b.is_caption or b.heading_level:
+            if b.is_table or b.is_code or b.is_caption or b.heading_level or b.verified_estimate:
                 merged.append(b)
                 i += 1
                 continue
@@ -2924,7 +2924,7 @@ class PDFConverter:
                     continue
 
                 # Stop at structural blocks.
-                if nb.is_table or nb.is_code or nb.is_caption or nb.heading_level:
+                if nb.is_table or nb.is_code or nb.is_caption or nb.heading_level or nb.verified_estimate:
                     break
 
                 # Avoid swallowing normal paragraphs into an equation merge.
@@ -3026,7 +3026,7 @@ class PDFConverter:
         # Apply classifications - create new blocks since TextBlock is immutable
         enhanced_blocks = []
         for i, b in enumerate(blocks):
-            item = cls_by_i.get(i)
+            item = None if b.verified_estimate else cls_by_i.get(i)
             
             if item:
                 kind = item.get("kind")

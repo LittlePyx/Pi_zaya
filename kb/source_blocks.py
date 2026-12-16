@@ -163,6 +163,12 @@ def is_display_equation_block(text: str) -> bool:
     if "\\[" in src and "\\]" in src:
         return True
 
+    if "%" in src and src.endswith(")"):
+        from .converter.measured_displays import estimate_tag
+
+        if estimate_tag(src):
+            return True
+
     # Inline formulas do not turn their surrounding quantifier into a display.
     prose = re.sub(r"(?<!\$)\$(?!\$)[^$]+\$(?!\$)", " ", src)
     if prose != src and len(re.findall(r"\b[A-Za-z]{3,}\b", prose)) >= 2:
@@ -200,6 +206,11 @@ def extract_equation_number(text: str) -> int:
     src = str(text or "")
     if not src:
         return 0
+    if "%" in src:
+        from .converter.measured_displays import estimate_tag
+
+        if tag := estimate_tag(src.strip()):
+            return int(tag) if tag.isdecimal() else 0
     m_tag = _EQ_TAG_RE.search(src)
     if m_tag:
         try:
@@ -732,6 +743,11 @@ def build_source_blocks(
                 next_caption_follow_context["remaining"] = remaining - 1
         else:
             caption_follow_context = None
+        if is_equation and "%" in raw:
+            from .converter.measured_displays import estimate_tag
+
+            if tag := estimate_tag(raw):
+                extras = {**(extras or {}), "equation_tag": tag}
         push(
             "equation" if is_equation else "paragraph",
             raw,

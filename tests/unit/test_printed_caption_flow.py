@@ -216,3 +216,21 @@ def test_only_verified_operators_replace_a_literal_letter_and_overprinted_relati
     assert InlineProse(None).rows(rows) == rows
     proof[0] = ("P", ("txex", 108, 53.2), "summationtext")
     assert InlineProse(None).rows(rows) == rows
+
+
+def test_complete_prose_aside_keeps_two_inline_variables_and_a_following_clause():
+    from kb.converter.inline_math_prose import InlineProse
+
+    first = _line(_span("(after fitting the values x", 20, 56, width=114), _span("a", 134, 58, 7),
+                  _span(" and y", 137, 56, width=25), _span("b", 162, 58, 7),
+                  _span("), the variability", 165, 56))
+    rows = [first, _line(_span("was lower.", 20, 68))]
+    original = deepcopy(rows)
+    result = InlineProse(None).rows(rows)
+    assert result[0]["printed_comparison"] == "(after fitting the values $x_{a}$ and $y_{b}$), the variability"
+    assert rows == original
+    first["spans"][-1]["text"] = ")"
+    assert InlineProse(None).rows(rows) == rows
+    first["spans"][-1]["text"] = "), the variability"
+    first["spans"][3]["size"] = 10
+    assert InlineProse(None).rows(rows) == rows

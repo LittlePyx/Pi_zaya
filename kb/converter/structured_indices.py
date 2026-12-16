@@ -550,10 +550,11 @@ def _build_equation_index_payload(md_path: Path, blocks: list[dict[str, Any]], m
                 "equation_number": int(block.get("number") or 0),
                 "equation_markdown": "" if image_only else raw_equation,
                 "normalized_tex": "" if image_only else _collapse_equation_text(raw_equation),
+                **({"equation_tag": str(block.get("equation_tag") or "")}
+                   if image_only or block.get("equation_tag") else {}),
                 **({
                     "evidence_status": "image_only",
                     "asset_name": str(block.get("asset_name") or ""),
-                    "equation_tag": str(block.get("equation_tag") or ""),
                     "locate_anchor": raw_equation,
                 } if image_only else {}),
                 "context_before": _nearest_equation_context(blocks, idx, step=-1),

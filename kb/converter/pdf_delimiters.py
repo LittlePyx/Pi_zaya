@@ -21,7 +21,22 @@ def _key(font: str, origin: tuple) -> tuple:
     return font, round(origin[0], 2), round(origin[1], 2)
 
 
-def _named_glyphs(page, wanted: set[str]) -> Iterator[tuple[str, tuple, str]]:
+def _display_outline(font, gid):
+    """The text line descent can cut off the bottom of a large operator."""
+    import fitz
+
+    try:
+        matrix = fitz.mupdf.FzMatrix()
+        path = fitz.mupdf.fz_outline_glyph(font.this, gid, matrix)
+        bounds = path.fz_bound_path(fitz.mupdf.FzStrokeState(None), matrix)
+        if .6 < bounds.y1 - bounds.y0 < 2.5 and -2.5 <= bounds.y0 < 0 <= bounds.y1 < 1:
+            return -bounds.y1, -bounds.y0
+    except (AttributeError, RuntimeError, ValueError, TypeError):
+        pass
+    return None
+
+
+def _named_glyphs(page, wanted: set[str], *, outlines=None) -> Iterator[tuple[str, tuple, str]]:
     """Join CID fallback text to the actual glyph index by font and origin.
 
     A code such as 0x02 alone does not mean "[". In particular, a CFF
@@ -62,6 +77,9 @@ def _named_glyphs(page, wanted: set[str]) -> Iterator[tuple[str, tuple, str]]:
         name = ""
         if font and len(ids[point]) == 1 and 0 < ids[point][0] < font.glyph_count:
             name = fitz.mupdf.fz_get_glyph_name2(font.this, ids[point][0]) or ""
+            if outlines is not None and name == "summationdisplay":
+                if extent := _display_outline(font, ids[point][0]):
+                    outlines[point] = extent
         yield code, point, name
 
 

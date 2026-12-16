@@ -239,3 +239,52 @@ def test_compact_cases_require_a_named_brace_both_rows_and_unique_tag(monkeypatc
         assert not formula_regions(page, blocks + [TextBlock(text="Adjacent prose", bbox=(255, 54, 410, 65))])
         rows[7]["spans"][0]["text"] = "an unrelated measurement"
         assert not formula_regions(page, blocks)
+
+
+@pytest.mark.parametrize("fault", ["", "unverified", "missing_rule", "table", "prose", "rotated", "wrong_value", "extra"])
+def test_fraction_crop_requires_all_delimiters_bars_and_independent_condition(monkeypatch, tmp_path, fault):
+    with fitz.open() as doc:
+        page = doc.new_page(width=560, height=260)
+        blocks = []
+        rows = []
+        for text, box in [
+            (" ! r", (32, 82, 68, 92)), ("km", (39, 96, 63, 106)), ("! 0.4", (70, 80, 82, 92)),
+            ("= 5.0 ± 0.1", (87, 90, 145, 100)), ("(90 %, red", (155, 84, 206, 94)),
+            ("+blue).", (155, 95, 194, 105)), ("(24)", (244, 89, 264, 99)),
+        ]:
+            page.insert_text((box[0], box[3]-2), text, fontsize=7)
+            if len(rows) < 4:
+                blocks.append(TextBlock(text=text, bbox=box, is_table=fault == "table" and not blocks))
+            if fault == "wrong_value" and text.startswith("="):
+                text = "Adjacent words"
+            row = _raw_row(text, box)
+            if box[0] == 32:
+                row["spans"] = [_raw_row(" ", (32, 82, 37, 92))["spans"][0],
+                                _raw_row("r", (40, 82, 52, 92))["spans"][0]]
+            rows.append(row)
+        blocks.append(TextBlock(text="(90 %, red +blue). (24)", bbox=(155, 84, 264, 105)))
+        if fault == "extra":
+            rows.append(_raw_row("other", (73, 77, 119, 85)))
+        if fault == "prose":
+            blocks.append(TextBlock(text="Other text.", bbox=(48, 97, 69, 107)))
+        if fault == "rotated":
+            page.set_rotation(90)
+        if fault != "missing_rule":
+            page.draw_line((37, 94), (68, 94), width=.65)
+        names = [("!", ("txex", 70, 83), "parenrightBigg")]
+        if fault != "unverified":
+            names.append((" ", ("txex", 32, 83), "parenleftBigg"))
+        monkeypatch.setattr("kb.converter.fraction_regions._named_glyphs", lambda *a: names)
+        monkeypatch.setattr("kb.converter.pdf_formula_regions.get_pdf_text",
+                            lambda *a, **kw: {"blocks": [dict(lines=rows)]})
+        regions = formula_regions(page, blocks)
+        if fault:
+            assert not regions
+            return
+        assert regions[0].members == (0, 1, 2, 3, 4) and regions[0].label == "24"
+        assert "![Equation (24) from the original PDF]" in _render(page, blocks, tmp_path)
+
+
+def _raw_row(text, bbox):
+    return dict(dir=(1, 0), bbox=bbox,
+                spans=[dict(text=text, bbox=bbox, size=10, origin=(bbox[0], bbox[3]-2))])

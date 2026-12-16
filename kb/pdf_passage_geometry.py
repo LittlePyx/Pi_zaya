@@ -33,19 +33,28 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
     text, glyphs = [], []
     line_no = 0
     blocks = data["blocks"]
+    estimates = None
     if isinstance(layout, PassageLayout):
         from .converter.pdf_inline_measurements import inline_measurements
 
         blocks = inline_measurements(page, blocks, raw=True)
+        if layout.estimates is not None:
+            from .converter.measured_displays import PrintedEstimates
+
+            estimates = PrintedEstimates(page, outlines=True)
+            blocks = estimates.blocks(blocks)
     starts = []
     for block in blocks:
         starts.append(len(glyphs))
         lines = block.get("lines", ())
+        offsets = []
         for index, line in enumerate(lines):
             line_no += 1
             dx, dy = line.get("dir", (1, 0))
             vertical = abs(dy) > abs(dx)
             line_start = len(glyphs)
+            if estimates:
+                offsets.append(line_start)
             values = []
             for span in line["spans"]:
                 first = len(text)
@@ -79,6 +88,13 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
                                          for m in re.finditer(tokens, "".join(values)))
             text.append("\n")
             glyphs.append(None)
+        if estimates:
+            offsets.append(len(glyphs))
+            for row in estimates.rows(lines):
+                pos = offsets[row.start]
+                layout.estimates.append((pos, offsets[row.stop] - 1, "".join(_fold(c) for c in row.text)))
+                if row.text.startswith(r"$\sum$ ") and (box := estimates.operator_box(lines[row.start]["spans"][0])):
+                    layout.operator_boxes[glyphs[pos][0]] = box
         text.append("\n")
         glyphs.append(None)
     if isinstance(layout, PassageLayout) and len(blocks) >= 4 and not getattr(page, "rotation", 0):
@@ -147,7 +163,7 @@ def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
             break
 
 
-def _line_boxes(page: Any, glyphs: list, text: str) -> list[dict[str, float]]:
+def _line_boxes(page: Any, glyphs: list, text: str, operator_boxes=None) -> list[dict[str, float]]:
     import fitz
 
     runs: list[tuple[int, Any]] = []
@@ -155,7 +171,8 @@ def _line_boxes(page: Any, glyphs: list, text: str) -> list[dict[str, float]]:
         if not item or char.isspace():
             continue
         line, vertical, bounds = item
-        rect = fitz.Rect(bounds)
+        outline = operator_boxes.get(line) if operator_boxes else None
+        rect = fitz.Rect(outline or bounds)
         if rect.is_empty or rect.is_infinite:
             return []
         # Font ascent and descent can extend into the next line, particularly
@@ -163,7 +180,7 @@ def _line_boxes(page: Any, glyphs: list, text: str) -> list[dict[str, float]]:
         thickness = rect.width if vertical else rect.height
         # Keep the center half. A following radical or superscript can
         # protrude into the lower quarter of the preceding line.
-        inset = thickness * 0.25
+        inset = 0 if outline else thickness * 0.25
         if vertical:
             rect.x0, rect.x1 = rect.x0 + inset, rect.x1 - inset
         else:
@@ -310,17 +327,25 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
         text, glyphs = _page_text(page, table)
         return _table_geometry(page, text, glyphs, phrase.strip(), table)
     layout = PassageLayout()
+    if "%" in phrase and re.search("[<=>≤≥±]", phrase):
+        layout.estimates = []
     if "$" in phrase:
         from .pdf_printed_runs import PrintedRuns
 
         layout.printed = PrintedRuns(page, phrase)
     text, glyphs = _page_text(page, layout)
+    layout.locate_estimates(text, phrase)
     found = None
     try:
         for stream, plot in _streams(text, phrase, layout.plot):
             for printed in printed_phrases(phrase):
                 for start, end in _occurrences(stream, printed, layout):
                     if plot and not (start < plot[0] < plot[1] < end):
+                        continue
+                    if layout.estimates and (start, end) not in layout.matches and any(
+                        a <= start < end <= b for a, b, _ in layout.estimates
+                    ):
+                        # A literal CID or flattened script is not the measured quantity.
                         continue
                     if any(a < start < b or a < end < b for a, b in layout.inline):
                         continue
@@ -335,5 +360,5 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
     if plot:
         a, b = plot
         glyphs[a:b] = [None] * (b - a)
-    boxes = _line_boxes(page, glyphs[start:end], text[start:end])
+    boxes = _line_boxes(page, glyphs[start:end], text[start:end], layout.operator_boxes)
     return ("passage" if boxes else "none"), boxes
