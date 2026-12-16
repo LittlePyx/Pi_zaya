@@ -154,3 +154,19 @@ def test_a_modifier_alone_cannot_carry_a_merged_exponent(i, change):
     rendered = _fallback(runs)
     assert r"\hat{" not in rendered
     assert "ˆ^{−1}" not in rendered
+
+
+@pytest.mark.parametrize("mark", ["ˆ", "˜"])
+def test_nested_lower_index_below_a_modifier_keeps_the_other_script_groups(mark):
+    # The mark and variable are drawn on top of each other inside a subscript.
+    # The last, smaller index is below both. It is not a signed exponent.
+    spans = [
+        _span("q", 0, 5), _span(mark, 5.6, 9.6, 31.5, 7), _span("b", 5, 9, 31.5, 7),
+        _span("n", 9, 12, 32.5, 5), _span("(ˆ", 13, 22), _span("b", 17, 22),
+        _span("n", 22, 25, 31.5, 7), _span(" |", 25, 31, 31.5),
+        _span(" ˆ", 31, 39), _span("κ", 34, 39), _span("n", 39, 42, 31.5, 7),
+        _span(") =", 42, 55),
+    ]
+    rendered = _fallback(spans)
+    assert rendered.startswith("q_{") and rendered.count("_{n}") == 3
+    assert "b_{n}|ˆκ_{n}" in rendered

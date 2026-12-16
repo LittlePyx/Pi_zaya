@@ -82,8 +82,10 @@ def _linear_script_math(spans: list[dict]) -> str:
             if not candidates:
                 return ""
             parent = candidates[-1]
-        if parent.get("text") == "ˆ":
-            return ""  # A separately drawn accent cannot establish a script base.
+        if parent.get("text") == "ˆ" and (sp.get("text") or "").startswith(("−", "-", "+")):
+            # Defer signed powers to the overprint check. A lower index on
+            # a marked variable must not discard every other script in the row.
+            return ""
         delta = sp["origin"][1] - parent["origin"][1]
         if sp["bbox"][0] - parent["bbox"][2] > size * .7 or abs(delta) > size:
             return ""
