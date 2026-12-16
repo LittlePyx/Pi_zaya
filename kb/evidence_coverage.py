@@ -10,6 +10,7 @@ from kb.evidence_methods import MethodHints, method_requests
 from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings,
 )
+from kb.evidence_visible_details import restore_detail
 from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, numbered_labels
 from kb.table_index import table_value_text
 
@@ -604,6 +605,8 @@ def prioritize_coverage(
             if len(counts) > 1:
                 _library_follow_up(parts, hits, result, candidates, cues, counts)
             _restore_statement(parts, hits, result, candidates, cues)
+            if len(counts) > 1 and not any(bibliography_fragment(c.quote) for c in candidates.values()):
+                restore_detail(parts, hits, result, candidates, cues, concepts_by_hit)
     if _REFERENCE_REQUEST.search(prompt):
         return
     # A bibliography can repeat both target phrases in unrelated article

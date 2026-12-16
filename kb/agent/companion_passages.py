@@ -182,7 +182,13 @@ def _incidental_match(
             or names.intersection(_words(raw))):
         return False
     cues = excerpt_cues(parts, displayed_excerpt(raw, meta) or raw)
-    return all(c.score < 4 and not c.value and not c.technical_phrase for c in cues)
+    return all(
+        not c.value and not c.technical_phrase and (
+            c.score < 4 or (not c.number and len(c.terms) == 1 and any(
+                c.terms <= peer[j].terms and c.score < peer[j].score for peer in support
+            ))
+        ) for j, c in enumerate(cues)
+    )
 
 
 def companion_passages(query: str, hits: list[dict], *, full_library: bool = False) -> list[dict]:
@@ -245,7 +251,7 @@ def companion_passages(query: str, hits: list[dict], *, full_library: bool = Fal
                 # A conditional distribution and its sampling rule need
                 # independent anchors. Never bridge an intervening qualifier.
                 support = [strengths[k] for k in peers]
-                for k in range(len(hits) - 1, 1, -1):
+                for k in range(len(hits) - 1, 0, -1):
                     if (k not in peers and k not in protected and result[k] is hits[k]
                             and _incidental_match(hits[k], parts, support)):
                         alternatives.append((0, -k))

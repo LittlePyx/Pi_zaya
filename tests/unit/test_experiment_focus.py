@@ -168,3 +168,15 @@ def test_linked_value_can_replace_an_earlier_mention_from_the_same_experiment():
     assert set(reorder(parts, rows, values, order, 3, {})[:3]) == {0, 3, 4}
     rows[2]["text"] = "The second ultrasonic survey also calibrated water samples."
     assert set(reorder(parts, rows, values, order, 3, {})[:3]) == {0, 1, 3}
+
+
+def test_a_named_opening_only_breaks_an_expansion_tie_inside_the_same_work():
+    from kb.evidence_source_focus import PaperPostings
+
+    focus = PaperPostings([_hit(s, 1, "An optical station.") for s in ("a", "b")])
+    for follow, expected in (("What does the Vega sensor record?", 7),
+                             ("In another paper, what does the Vega sensor record?", 6)):
+        parts = question_parts(f"In Orion, how was the station calibrated? {follow}")
+        weights = [{"a.md": 6, "b.md": 1}, {"a.md": 6, "b.md": 6}]
+        focus._follow_subject(parts, weights, [{"vega": 1}, {"vega": 1}])
+        assert weights[1] == {"a.md": expected, "b.md": 6}

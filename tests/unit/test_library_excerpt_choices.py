@@ -78,3 +78,33 @@ def test_do_not_displace_a_protected_passage_for_a_probability_rule(protection):
     else:
         hits[-1]["meta"][protection] = "locked"
     assert companion_passages(_QUERY, hits, full_library=True) == hits
+
+
+def test_second_result_can_be_an_incidental_mention_but_the_lead_is_unchanged():
+    hits = _sampling_case()
+    alternate = _hit("third", "There was also a training set.", 12)
+    hits = [hits[0], alternate, *hits[1:4]]
+    after = companion_passages(_QUERY, hits, full_library=True)
+    assert after[0] == hits[0] and after[1]["meta"]["local_companion_of"] == 3
+    assert after[1]["meta"]["chunk_id"] == hits[2]["meta"]["chunk_id"]
+    hits[1] = _hit("third", "Orion used a different field recording corpus.", 12)
+    assert companion_passages(_QUERY, hits, full_library=True) == hits
+
+
+def test_corresponding_parameters_retain_values_with_each_experiment():
+    prompt = ("What pulse duration and repetition frequency were measured in the first experiment? "
+              "What corresponding parameters were measured in the second experiment?")
+    hits = [
+        _hit("south", "The second experiment changed the pulse duration during calibration.", 1),
+        _hit("north", "In our first experiment we measured a pulse duration of 14 ns and repetition frequency of 24 MHz.", 2),
+        _hit("north", "The first experiment measured the pulse duration repeatedly.", 3),
+        _hit("south", "We also measured the repetition frequency in the second experiment.", 4),
+        _hit("south", "In the second experiment we measured a pulse duration of 16 ns and repetition frequency of 28 MHz.", 5),
+    ]
+    answer = _answer(prompt, hits)
+    assert "24 MHz" in answer and "28 MHz" in answer and "[2]" in answer and "[5]" in answer
+    assert answer.count("\n- ") == 4
+    claimed = _hit("south", "The rated pulse duration was 16 ns and repetition frequency was 28 MHz.", 5)
+    assert "28 MHz" not in _answer(prompt, [*hits[:4], claimed])
+    hits[4]["meta"]["local_evidence_excerpt"] = "No observation in this document."
+    assert "28 MHz" not in _answer(prompt, hits)

@@ -88,7 +88,7 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
                     weight += 1
             # Longer matches outrank an isolated subject in a related-work discussion.
             if len(labels) > 1 and " ".join(labels) in head.defined:
-                weight += 4 if head.introduced and " ".join(labels) not in head.introduced else 8
+                weight += 4 if head.introduced and " ".join(labels) not in head.introduced else 10
             first = concepts(list(head.tokens[:28]))
             weight += 2 * min(2, len(phrase.intersection(zip(first, first[1:]))))
             genre = part.keywords & _GENRES
@@ -222,6 +222,14 @@ class PaperPostings:
                 ):
                     break
             hints[key] = max(hints[key], min(8, peak))
+            # An explicit opening scope can break a tie between several
+            # expansions of a subsequent proper name, never an independent
+            # paper request or a stronger definition in another work.
+            if (part.names and hints[key] == max(hints.values()) == 6
+                    and list(hints.values()).count(6) > 1
+                    and re.match(r"^(?:in\b|within\b|在|根据)", parts[0].text, re.I)
+                    and not re.search(r"\b(?:in|according to|paper|study)\b|在|根据|论文", part.text, re.I)):
+                hints[key] += 1
 
     def expand(
         self, parts: list[QuestionPart], hits: list[dict], order: list[int], top_k: int, *,
