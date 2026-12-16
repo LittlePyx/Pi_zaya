@@ -262,6 +262,7 @@ class PaperPostings:
         seen = {candidate_identity(h) for h in hits}
         sources = [candidate_identity(hits[i])[0] for i in order[:top_k]]
         counts = Counter(sources)
+        first = {key: sources.index(key) for key in counts}
         # Break a tie on a repeated abbreviation only if the same paper
         # fits two different subjects and also leads the first-pass results.
         if len(counts) > 1:
@@ -293,9 +294,12 @@ class PaperPostings:
             # Limit work even for very long books. Use the corpus IDF and
             # document frequencies already held by this retriever.
             relevant = [k for k in heads if k in counts or k in paths or hints[k] >= 6]
-            papers = sorted(relevant, key=lambda k: (-hints[k], -counts[k]))[:3]
+            # Keep first-pass rank as the tie break when each paper has
+            # one representative. Corpus order must not decide which
+            # experiment gets all the follow-up slots.
+            papers = sorted(relevant, key=lambda k: (-hints[k], -counts[k], first.get(k, top_k)))[:3]
             width = min(12, top_k + 2 * int(bool(part.conditions or part.numeric)))
-            batch = []
+            by_paper = []
             for path in papers:
                 indices = self.rows[path]
                 step = max(1, (len(indices) + _MAX_PER_SOURCE - 1) // _MAX_PER_SOURCE)
@@ -309,9 +313,13 @@ class PaperPostings:
                         if {"class", "score"} <= part.keywords and any(t in freq for t in ("logit", "logits", "softmax")):
                             value *= 2
                         positives.append((-value, i))
-                for _, i in sorted(positives)[:width]:
-                    batch.append(i)
-            batches.append(batch)
+                by_paper.append([i for _, i in sorted(positives)[:width]])
+            if not any(hints.values()) and len(papers) > 1:
+                # No title or subject resolves this part. Try alternatives
+                # before exhausting a paper's second-tier candidates.
+                batches.append([group[n] for n in range(width) for group in by_paper if n < len(group)])
+            else:
+                batches.append([i for group in by_paper for i in group])
         extra = []
         # Interleave subquestions before adding the second candidate for any one of them.
         for n in range(max(map(len, batches), default=0)):

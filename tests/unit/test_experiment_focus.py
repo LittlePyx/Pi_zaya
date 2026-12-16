@@ -128,3 +128,43 @@ def test_adjacent_source_feature_reuse_keeps_reference_and_word_boundaries():
     assert "7" not in features["The pulse rate was 25 MHz.   shows the setup."]
     assert not any("table" in tokens and "10" in tokens
                    for _, tokens in passage_features("The previous Table.\n\n10 contains more measurements."))
+
+
+def test_comparison_attaches_properties_to_a_named_subject_within_one_statement():
+    parts = question_parts("Compare Orion and Vega's response to rapid fluctuations. Which is faster?")
+    direct = _hit("a", 0, "Vega's response to rapid fluctuations is robust in these conditions.")
+    adjacent = _hit("b", 0, "Vega's response is robust in these conditions. Rapid fluctuations remain a challenge.")
+    scores = regional_scores(parts, [direct, adjacent], [{}, {}])
+    assert scores[0][0] >= scores[1][0] + 2.9
+
+
+def test_followups_cover_different_experiments_before_a_single_one_exhausts_the_budget():
+    parts = question_parts("How long is the measurement duration? What is the acquisition frequency?")
+    sources = ("a", "b", "c", "d", "e")
+    pool = [_hit(key, 0, "Independent observations.") for key in sources]
+    extra = [_hit(key, i, f"Measurement duration and acquisition frequency during trial {i}.")
+             for key in sources for i in range(3, 14)]
+    background = [_hit("control", i, "Other observations.") for i in range(56)]
+    index = BM25Retriever(pool + extra + background)
+    added, hints = index.paper_candidates(parts, pool, [3, 2, 1, 0, 4], 4)
+    assert not any(v for group in hints for v in group.values())
+    assert len(added) <= 12
+    assert {hit["meta"]["source_path"] for hit in added[:3]} == {"d.md", "c.md", "b.md"}
+    assert len({candidate_identity(hit) for hit in added}) == len(added)
+
+
+def test_linked_value_can_replace_an_earlier_mention_from_the_same_experiment():
+    parts = question_parts("How did the ultrasonic survey calibrate water samples? "
+                           "What sampling rate was used for that ultrasonic survey?")
+    rows = [
+        _hit("a", 0, "Station report."),
+        _hit("b", 1, "The sampling frequency changed."),
+        _hit("c", 2, "We recorded the field."),
+        _hit("b", 3, "The ultrasonic survey calibrated water samples by interpolation."),
+        _hit("b", 4, "The sampling rate was 32 Hz."),
+    ]
+    values = [[2, 0], [0, 5], [1, 1], [12, 0], [0, 11]]
+    order = list(range(5))
+    assert set(reorder(parts, rows, values, order, 3, {})[:3]) == {0, 3, 4}
+    rows[2]["text"] = "The second ultrasonic survey also calibrated water samples."
+    assert set(reorder(parts, rows, values, order, 3, {})[:3]) == {0, 1, 3}

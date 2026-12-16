@@ -100,6 +100,13 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
     if not specific:
         return 0
     value = len(specific) + len(direct) * 0.4 + 1.6 * len(goal.pairs & pairs)
+    # When comparing named subjects, a method and the requested property
+    # in one sentence carry more information than a list of method names.
+    if (len(part.names) >= 2 and direct.intersection(part.names)
+            and any(a in specific and b in specific for a, b in goal.pairs & pairs)
+            and not SENTENCE_SPLIT.search(region)
+            and re.search(r"\b(?:compare|contrast)\b|比较|对比", part.text, re.I)):
+        value += 3
     if part.conditions & phases:
         value += 2
     for family in (_STAGES, _DIFFERENCE):
@@ -263,15 +270,15 @@ def reorder(
                 prior = max(peers, key=lambda i: scores[i][column])
                 if scores[prior][column] >= 3:
                     reserved.setdefault(prior, set()).add(column)
-        # A provisional answer from a different paper must not block the
-        # actual result of a linked follow-up. Keep all other reservations.
+        # Replace a provisional mention only for the same linked question.
+        # A passage reserved by another question stays in the top set.
         available = [i for i in peers if i not in protected and i != order[0]
                      and (not observed.get(i) or not observed[i].difference(
                          observed[winner], *(observed[p] for p in peers if i != p)))]
         named = bool(not slots and hints and len(hints[j]) > 1 and (peak := max(hints[j].values())) >= 6
                      and hints[j].get(keys[winner]) == peak and list(hints[j].values()).count(peak) == 1)
         options = [i for i in available if i not in reserved or (
-            reserved[i] == {j} and (named or linked.get(j) == keys[winner] != keys[i])
+            reserved[i] == {j} and (named or linked.get(j) == keys[winner])
         )]
         if slots and not options:
             # A full basket quota can consist entirely of provisional
