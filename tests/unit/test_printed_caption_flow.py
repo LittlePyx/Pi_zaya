@@ -234,3 +234,19 @@ def test_complete_prose_aside_keeps_two_inline_variables_and_a_following_clause(
     first["spans"][-1]["text"] = "), the variability"
     first["spans"][3]["size"] = 10
     assert InlineProse(None).rows(rows) == rows
+
+
+def test_an_inline_exponential_parameter_does_not_break_up_the_panel_description():
+    from kb.converter.inline_math_prose import InlineProse
+
+    sentence = "The comparative curves for the channel use ν = 2e−4 throughout the simulation."
+    rows = [_line(_span("Left: mean speed; Right: loss.", 10, 36)),
+            _line(_span(sentence, 10, 49)), _line(_span("The legend uses a shared scale.", 10, 62))]
+    saved = deepcopy(rows)
+    actual = InlineProse(None).rows(rows)
+    assert actual[1]["verified_prose"] and actual[1]["printed_comparison"] == sentence
+    assert rows == saved
+    for text in ("ν = 2e−4", "The printed relation is ν = 2e−4 (7)", sentence.replace("−4", "−"),
+                 sentence.replace("ν", "$u_1$"), sentence.replace("2e−4", "2e−4 + 3e−2")):
+        broken = [rows[0], _line(_span(text, 10, 49))]
+        assert InlineProse(None).rows(broken) == broken

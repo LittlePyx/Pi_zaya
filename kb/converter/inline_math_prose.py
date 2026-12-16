@@ -16,6 +16,26 @@ _CAPTION = re.compile(r"^(?:Fig(?:ure|\.)|Table)\s*\d", re.I)
 _ASIDE = re.compile(r"^\([a-zA-Z]{2,} [^()]{8,200}\)[,;]? [a-zA-Z]{2,}\b")
 
 
+_EXPONENTIAL = re.compile(r"(?<!\S)[A-Za-zα-ωΑ-Ω]\s*=\s*[+−-]?\d+(?:\.\d+)?[eE][+−-]?\d{1,3}(?= [A-Za-z])")
+
+
+def _inline_exponential(source, spans):
+    """Keep a short numeric setting between two runs of ordinary prose."""
+    text = "".join(s["text"] for s in spans)
+    if "=" not in text or not (m := _EXPONENTIAL.search(text)):
+        return None
+    if (len(_WORDS.findall(text[:m.start()])) < 3 or len(_WORDS.findall(text[m.end():])) < 2
+            or re.search(r"[\x00-\x1f\\_$^{}=�]|\(\d+[a-z]?\)\s*$", text[:m.start()] + text[m.end():])):
+        return None
+    size = spans[0]["size"]
+    if not 6 <= size <= 18 or any(abs(s["size"] - size) > size * .1 for s in spans):
+        return None
+    rendered = _line(spans, size, spans[0]["origin"][1])
+    if not rendered or not _EXPONENTIAL.search(rendered):
+        return None
+    return {**source, "verified_prose": True, "printed_comparison": rendered}, 1
+
+
 def stacked_comparison(upper, lower):
     """The relation and tilde must have equal width and straddle one baseline."""
     if upper["c"] not in (">", "<") or lower["c"] != "∼":
@@ -80,8 +100,10 @@ class InlineProse:
         source = lines[0]
         spans = source["spans"]
         if (not spans or source.get("verified_prose") or tuple(source["dir"]) != (1, 0)
-                or len(spans) > 60 or not any(s["size"] < .83 * spans[0]["size"] for s in spans[1:])):
+                or len(spans) > 60):
             return None
+        if not any(s["size"] < .83 * spans[0]["size"] for s in spans[1:]):
+            return _inline_exponential(source, spans)
         count = 1
         aside = False
         if any(s["text"].strip() == "P" and _EXTENSION.fullmatch(s["font"]) for s in spans):
