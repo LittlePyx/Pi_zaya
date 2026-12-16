@@ -7,6 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
+from kb.evidence_incidental_matches import prefer_visible_report
 from kb.evidence_rank_slots import basket_slots
 from kb.equation_images import location_only
 from kb.numbered_estimates import requested_estimates, verified_estimate
@@ -1025,6 +1026,7 @@ def _fallback_grounded_answer(
                 chosen = [(matching[i-1], h) for i, h in preferred]
                 selected_hits = (chosen + [p for p in selected_hits if p[0] not in matching])[:source_limit]
         if full_library and len({_source_path(h) for _, h in selected_hits}) > 1:
+            prefer_visible_report(query, hits, selected_hits, _extract_readable_evidence_sentence)
             previews = {i: _extract_readable_evidence_sentence(h) for i, h in selected_hits}
             if preferred := named_measurements(query, hits, previews):
                 selected_hits.sort(key=lambda pair: pair[0] not in preferred)

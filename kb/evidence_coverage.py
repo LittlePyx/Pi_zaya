@@ -78,6 +78,19 @@ def bibliography_heading(hit: dict) -> bool:
     return bool(_LIST_HEADING.fullmatch(leaf))
 
 
+_PINNED = (
+    "local_phrase_match", "local_table_row", "structured_kind", "citation_plan_evidence_quote",
+    "local_companion_of", "local_page_context_of", "local_symbol_sentence", "local_figure_tag",
+    "local_numbered_estimate", "local_equation_image",
+)
+
+
+def fixed_selection(hit: dict) -> bool:
+    """Structured targets, companion passages and exact lookups retain their own ordering rules."""
+    meta = hit.get("meta") or {}
+    return meta.get("evidence_ready") is False or any(meta.get(key) for key in _PINNED)
+
+
 def ranking_body(hit: dict, prompt: str) -> str:
     """Use content for subquestion competition, keeping original BM25 hits intact."""
     meta = hit.get("meta") or {}

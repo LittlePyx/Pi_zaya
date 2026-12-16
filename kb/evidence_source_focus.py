@@ -321,6 +321,18 @@ class PaperPostings:
             # one representative. Corpus order must not decide which
             # experiment gets all the follow-up slots.
             papers = sorted(relevant, key=lambda k: (-hints[k], -counts[k], first.get(k, top_k)))[:3]
+            # Several weak opening hints should not use up every follow-up
+            # slot before we inspect the source that actually names the
+            # compound subject twice in the first-pass passages.
+            name = " ".join(part.names or part.context)
+            if (sources and len(name.split()) >= 2 and sources[0] in relevant and sources[0] not in papers[:1]
+                    and not _CHANGE.search(part.text)
+                    and max(hints.values(), default=0) < 6 and counts[sources[0]] * 2 >= len(sources)):
+                pattern = re.compile(r"(?<![a-z0-9])" + re.escape(name) + r"(?![a-z0-9])", re.I)
+                matches = {(key, body) for key, i in zip(sources, order)
+                           if pattern.search(body := str(hits[i].get("text") or "")[:6000])}
+                if len(matches) >= 2 and all(key == sources[0] for key, _ in matches):
+                    papers = [sources[0], *(k for k in papers if k != sources[0])][:3]
             width = min(12, top_k + 2 * int(bool(part.conditions or part.numeric)))
             field = comparison_field(part)
             inventory = requests_groups(part)

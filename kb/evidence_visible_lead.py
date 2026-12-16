@@ -3,16 +3,12 @@ from __future__ import annotations
 
 import re
 
+from kb.evidence_coverage import fixed_selection
 from kb.evidence_priorities import regional_scores
 from kb.evidence_questions import question_parts
 from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER, numbered_labels
 from kb.retrieval_source_scope import source_path_key
 
-_PINNED = (
-    "local_phrase_match", "local_table_row", "structured_kind", "citation_plan_evidence_quote",
-    "local_companion_of", "local_page_context_of", "local_symbol_sentence", "local_figure_tag",
-    "local_numbered_estimate", "local_equation_image",
-)
 # In regional_scores two direct words contribute 2.8. A numeric question
 # discounts a passage without a number by a quarter. One numeric bonus is 1.
 _TWO_TERMS = 2.8
@@ -28,9 +24,9 @@ def joint_lead(prompt: str, hits: list[dict], previews: dict[int, str]) -> int |
     for rank, quote in previews.items():
         if not quote or not 1 <= rank <= len(hits):
             return None
-        meta = hits[rank-1].get("meta") or {}
+        meta = hits[rank - 1].get("meta") or {}
         source = source_path_key(meta.get("source_path"))
-        if not source or meta.get("evidence_ready") is False or any(meta.get(k) for k in _PINNED):
+        if not source or fixed_selection(hits[rank - 1]):
             return None
         groups.setdefault(source, []).append(rank)
         # Regional scoring can pair two neighboring sentences. Never let a

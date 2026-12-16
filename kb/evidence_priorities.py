@@ -6,7 +6,8 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from kb.evidence_coverage import bibliography_fragment, ranking_body
-from kb.evidence_page_spans import rank_page_spans
+from kb.evidence_incidental_matches import prefer_report
+from kb.evidence_page_spans import PageSpan, rank_page_spans
 from kb.evidence_fields import (
     complete_settings, detail_bonus, field_value, parameter_support, requested_fields, without_references,
 )
@@ -406,6 +407,12 @@ def focused_candidates(
     ranked = reorder(objectives, rows, support, [*order, *range(len(hits), len(rows))], top_k, slots, hints=sources)
     if full_library and not slots and not columns and not spans:
         ranked = prefer_subject_matches(query, parts, rows, values, ranked, top_k, hints, _GENERIC)
+        if promotion := prefer_report(query, parts, rows, values, ranked, top_k):
+            old, new, sentence = promotion
+            a, b = ranked.index(old), ranked.index(new)
+            ranked[a], ranked[b] = new, old
+            start = rows[new]["text"].index(sentence)
+            spans[new] = PageSpan(start, start + len(sentence))
     comparisons = [p for p in parts if len(p.names) >= 2 and not _TABLE_INTENT.search(p.text)
                    and re.search(r"\b(?:compare|contrast)\b|比较|对比", p.text, re.I)]
     if not slots and comparisons and not EXPLICIT_IDENTIFIER.search(query):
