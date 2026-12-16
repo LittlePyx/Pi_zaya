@@ -550,7 +550,7 @@ def _fanout_subquestion_hits(
 def search_hits_with_fallback(
     prompt_text: str, retriever: CandidateRetriever, top_k: int, settings: Any,
     *, local_db_dir: str | Path | None = None,
-    source_slots: dict[str, tuple[int, int]] | None = None, **options: Any,
+    source_slots: dict[str, tuple[int, int]] | None = None, full_library: bool = False, **options: Any,
 ) -> tuple[list[dict], list[float], str, bool, list[str]]:
     db_dir = local_db_dir or getattr(settings, "db_dir", None)
     labels = numbered_labels(prompt_text)
@@ -572,7 +572,7 @@ def search_hits_with_fallback(
     order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots, methods=focus)
     if focus:
         hits, scores, order = focused_candidates(
-            prompt_text, retriever, hits, scores, order, top_k=top_k, slots=source_slots or {},
+            prompt_text, retriever, hits, scores, order, top_k=top_k, slots=source_slots or {}, full_library=full_library,
         )
     if labels:
         variants = list(dict.fromkeys([*variants, *labels]))

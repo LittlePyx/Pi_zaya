@@ -1,0 +1,118 @@
+from __future__ import annotations
+
+from copy import deepcopy
+
+import pytest
+
+from kb.agent import tools
+from kb.evidence_library_topics import prefer_subject_matches
+from kb.evidence_priorities import _GENERIC
+from kb.evidence_questions import question_parts
+from kb.multi_evidence_retrieval import search_hits_with_fallback
+from kb.retriever import BM25Retriever
+
+_QUERY = "How did they collect polar samples? What water temperature did they measure?"
+
+
+def _row(name: str, text: str, n: int = 1, **meta) -> dict:
+    return {"text": text, "id": f"{name}/{n}",
+            "meta": {"source_path": name + ".md", "chunk_id": str(n), **meta}}
+
+
+def _pool():
+    return [
+        _row("generic", "How did they do it? What did they say? What did they do? How did they?"),
+        _row("ice", "To collect polar samples we drilled through the ice.", title="Polar samples from the ice shelf"),
+        _row("data", "The water temperature at depth was 3.1 degrees."),
+        _row("field", "The records include polar samples and field measurements."),
+        _row("ship", "They measured the water temperature in the open sea."),
+        _row("noise", "How did they know about our findings?"),
+    ]
+
+
+def test_promote_a_real_answer_with_no_change_to_the_queries_cost_or_hit_identities(monkeypatch):
+    rows = _pool() + [_row(f"n{i}", "Other content about the physical properties of solids.") for i in range(24)]
+    before = deepcopy(rows)
+    db = BM25Retriever(rows)
+    search = db.search
+    calls = []
+
+    def record(query, top_k):
+        calls.append((query, top_k))
+        return search(query, top_k=top_k)
+
+    monkeypatch.setattr(db, "search", record)
+    base, scores, *other = search_hits_with_fallback(_QUERY, db, 4, None, allow_translate=False)
+    original = calls.copy()
+    calls.clear()
+    hits, weights, *rest = search_hits_with_fallback(_QUERY, db, 4, None, allow_translate=False, full_library=True)
+    assert calls == original and other == rest
+    assert base[0]["id"] == "generic/1" and hits[0]["id"] == "ice/1"
+    assert {h["id"] for h in hits[:4]} == {"ice/1", "ship/1", "field/1", "data/1"}
+    assert sorted((h["id"], s) for h, s in zip(hits, weights)) == sorted((h["id"], s) for h, s in zip(base, scores))
+    assert rows == before
+
+
+def test_only_an_unrestricted_library_question_enables_topic_priority(tmp_path, monkeypatch):
+    rows = _pool()
+    monkeypatch.setattr(tools, "load_all_chunks", lambda _: rows)
+    observed = []
+    search = tools.search_hits_with_fallback
+
+    def record(*a, **kw):
+        observed.append(kw.get("full_library", False))
+        return search(*a, **kw)
+
+    monkeypatch.setattr(tools, "search_hits_with_fallback", record)
+    tools.retrieve_evidence(_QUERY, db_dir=tmp_path)
+    assert observed == [True]
+    for paths, query in ((["ice.md"], _QUERY), (["ice.md", "data.md"], _QUERY),
+                         ([r["meta"]["source_path"] for r in rows], _QUERY),
+                         (None, 'In the paper "Polar samples from the ice shelf", ' + _QUERY)):
+        observed.clear()
+        tools.retrieve_evidence(query, db_dir=tmp_path, source_paths=paths)
+        assert observed and not any(observed)
+
+
+@pytest.mark.parametrize("extra, hints, question", [
+    ({"title": "Water Measurements"}, {}, _QUERY),
+    ({"structured_kind": "table_row"}, {}, _QUERY),
+    ({}, {"generic.md": 3}, _QUERY),
+    ({}, {}, "In RD4800 " + _QUERY),
+    ({}, {}, "北极采样时，" + _QUERY),
+])
+def test_titles_hints_non_english_questions_and_structured_evidence_keep_their_place(extra, hints, question):
+    rows = _pool()[:3]
+    rows[0]["meta"].update(extra)
+    order = [0, 1, 2]
+    assert prefer_subject_matches(question, question_parts(question), rows, [[0, 0], [6, 0], [0, 9]],
+                                  order, 3, [hints, {}], _GENERIC) == order
+
+
+def test_a_summary_does_not_displace_an_answer_or_supply_a_second_slot_for_the_same_detail():
+    rows = _pool()[:3] + [
+        _row("ice", "Polar samples and water temperature are the two topics in this study.", 2),
+        _row("north", "We collect polar samples in January in the northern region."),
+    ]
+    order = list(range(len(rows)))
+    scores = [[0, 0], [8, 0], [0, 9], [5, 4], [6, 0]]
+    ranked = prefer_subject_matches(_QUERY, question_parts(_QUERY), rows, scores, order, 3, [{}, {}], _GENERIC)
+    assert ranked[:3] == [1, 2, 4]
+    assert sorted(ranked) == order == list(range(len(rows)))
+
+
+@pytest.mark.parametrize("strength, expected", [(3.5, [1, 3, 0]), (9.0, [0, 1, 2])])
+def test_long_identical_blocks_in_different_works_need_local_support(strength, expected):
+    boilerplate = "Please state what methods and equipment the team used to collect samples. " * 3
+    rows = [_row("manual-a", boilerplate), _pool()[1], _row("manual-b", boilerplate), _pool()[2]]
+    scores = [[strength, 0], [8, 0], [strength, 0], [0, 7]]
+    ranked = prefer_subject_matches(_QUERY, question_parts(_QUERY), rows, scores, [0, 1, 2, 3], 3, [{}, {}], _GENERIC)
+    assert ranked[:3] == expected
+
+
+def test_only_one_weak_match_is_not_a_reason_to_lose_a_named_subject():
+    query = "How did the Tundra station collect polar samples? What water temperature did they measure?"
+    rows = [_row("polar", "Measurements by Tundra."), *_pool()[1:3]]
+    scores = [[0, 0], [8, 0], [0, 7]]
+    ranked = prefer_subject_matches(query, question_parts(query), rows, scores, [0, 1, 2], 3, [{}, {}], _GENERIC)
+    assert ranked == [0, 1, 2]

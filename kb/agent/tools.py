@@ -535,7 +535,7 @@ def _retrieve_evidence_impl(
     hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
         query, retriever, limit, settings,
         allow_translate=True, allow_expand=False, local_terms=aliases, local_db_dir=db_root,
-        source_slots=basket_slots(groups, limit),
+        source_slots=basket_slots(groups, limit), full_library=source_paths is None and not title_resolved,
     )
     local = not getattr(settings, "text_api_key", None) and not aliases
     single_scope = len(requested_paths) <= 1 and len(groups) <= 1

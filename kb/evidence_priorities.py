@@ -10,6 +10,7 @@ from kb.evidence_page_spans import rank_page_spans
 from kb.evidence_fields import (
     complete_settings, detail_bonus, field_value, parameter_support, requested_fields, without_references,
 )
+from kb.evidence_library_topics import prefer_subject_matches
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
 from kb.evidence_phase_assignments import phase_columns
@@ -378,7 +379,7 @@ def _prefer_comparison_prose(
 
 def focused_candidates(
     query: str, retriever: BM25Retriever, hits: list[dict], scores: list[float], order: list[int], *,
-    top_k: int, slots: dict[str, tuple[int, int]],
+    top_k: int, slots: dict[str, tuple[int, int]], full_library: bool = False,
 ) -> tuple[list[dict], list[float], list[int]]:
     """A supplement can compete for a slot but may not increase the external result limit."""
     parts = question_parts(query)
@@ -395,6 +396,8 @@ def focused_candidates(
     sources = hints + [hints[j] for j, _ in columns]
     support = [v + [c[i] for _, c in columns] for i, v in enumerate(values)] if columns else values
     ranked = reorder(objectives, rows, support, [*order, *range(len(hits), len(rows))], top_k, slots, hints=sources)
+    if full_library and not slots and not columns and not spans:
+        ranked = prefer_subject_matches(query, parts, rows, values, ranked, top_k, hints, _GENERIC)
     comparisons = [p for p in parts if len(p.names) >= 2 and not _TABLE_INTENT.search(p.text)
                    and re.search(r"\b(?:compare|contrast)\b|比较|对比", p.text, re.I)]
     if not slots and comparisons and not EXPLICIT_IDENTIFIER.search(query):

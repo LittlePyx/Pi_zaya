@@ -1,0 +1,101 @@
+"""Prevent purely grammatical matches from taking a full-library citation slot."""
+from __future__ import annotations
+
+import re
+
+from kb.evidence_coverage import bibliography_fragment, ranking_body
+from kb.evidence_questions import QuestionPart, _words, concepts
+from kb.evidence_title import TITLE_FIELDS
+from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER
+from kb.product_query_policy import candidate_identity
+
+_QUESTION = re.compile(r"\b(?:who|what|which|where|when|why|how|do|does|did|is|are|was|were|can)\b", re.I)
+# Regional scores allocate 1.4 per direct term. Two terms allow a
+# comparison. A second hit from one source needs independent, strong support.
+_PAIR = 2.8
+_STRONG = 7.0
+
+
+def prefer_subject_matches(
+    query: str, parts: list[QuestionPart], rows: list[dict], scores: list[list[float]],
+    ranked: list[int], limit: int, hints: list[dict[str, float]], generic: frozenset[str],
+) -> list[int]:
+    """Compare only passages in the existing pool. Never treat a title as an answer."""
+    if not _QUESTION.search(query) or EXPLICIT_IDENTIFIER.search(query) or not query.isascii():
+        return ranked
+    wanted = set().union(*(p.direct for p in parts)) - generic
+    if len(wanted) < 2:
+        return ranked
+    sources = [candidate_identity(r)[0] for r in rows]
+    if len(set(sources)) < 2:
+        return ranked
+    titles: dict[str, set[str]] = {}
+    matches: dict[int, set[str]] = {}
+
+    def title(i: int) -> set[str]:
+        source = sources[i]
+        if source not in titles:
+            meta = rows[i].get("meta") or {}
+            text = " ".join(str(meta.get(k) or "")[:300] for k in TITLE_FIELDS)
+            titles[source] = wanted.intersection(concepts(_words(text)))
+        return titles[source]
+
+    def terms(i: int) -> set[str]:
+        if i not in matches:
+            body = ranking_body(rows[i], query)
+            matches[i] = wanted.intersection(concepts(_words(body))) if body and not bibliography_fragment(body) else set()
+        return matches[i]
+
+    head = ranked[:limit]
+    shared = set()
+    seen: dict[str, int] = {}
+    for i in head:
+        body = str(rows[i].get("text") or "").strip()
+        if len(body) >= 160:
+            other = seen.setdefault(body, i)
+            if sources[other] != sources[i]:
+                shared.update((other, i))
+
+    def weak(i: int) -> bool:
+        meta = rows[i].get("meta") or {}
+        if (meta.get("structured_kind") or title(i) or any(h.get(sources[i], 0) for h in hints)
+                or any(terms(i).intersection(p.names) for p in parts)):
+            return False
+        if i in shared:
+            return max(scores[i]) < _STRONG
+        return max(scores[i]) < _PAIR and len(terms(i)) < 2
+
+    def relevant(i: int) -> bool:
+        return i not in shared and max(scores[i]) >= _PAIR and len(terms(i)) >= 2
+
+    def support(i: int) -> tuple[int, int, float]:
+        subject = len(title(i) & terms(i))
+        return len(terms(i)) + subject, subject, sum(scores[i])
+
+    # Keep a lone term, a named method or a field match. Identical long
+    # blocks in different papers are a weak indicator of either subject.
+    noise = [i for i in head if weak(i) and (i in shared or not any(scores[i]) and not terms(i))]
+
+    if weak(ranked[0]):
+        choices = [i for i in head if relevant(i) and (not terms(ranked[0]) or support(i)[0] >= 3)]
+        if choices:
+            leader = max(choices, key=support)
+            head.insert(0, head.pop(head.index(leader)))
+    if noise:
+        # A summary that mentions several topics is not necessarily a better
+        # match than the individual answers. Preserve their relative priority.
+        extras = []
+        pool = (i for i in ranked[limit:] if relevant(i))
+        for i in sorted(pool, key=lambda k: (support(k)[0], sum(scores[k])), reverse=True):
+            peers = [k for k in head + extras if sources[k] == sources[i]]
+            # Only the main topic or a strong second answer can justify
+            # another slot from the same paper.
+            if any((v >= _STRONG or v == max(scores[i])) and all(scores[k][j] < v for k in peers)
+                   for j, v in enumerate(scores[i])):
+                extras.append(i)
+            if len(extras) == len(noise):
+                break
+        head = [i for i in head if i not in noise] + extras + noise[:len(noise) - len(extras)]
+    if head == ranked[:limit]:
+        return ranked
+    return head + [i for i in ranked if i not in head]
