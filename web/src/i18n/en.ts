@@ -2586,6 +2586,7 @@ export const S = {
   local_table_no_prose: 'None of these excerpts explicitly refers to this table on the same page.',
   local_table_hint: 'The header and row come from the converted paper. Check the units, conditions and notes. A reference to the same table does not imply agreement.',
   local_table_columns: 'Some columns may be merged or repeated. Check the values against the PDF.',
+  local_table_blank_header: 'The second column has no heading. Check the value and units in the PDF.',
   local_table_scroll: 'Scroll sideways to view the full table',
   agent_trace_qgate_trace_debug_removed: 'Internal trace text automatically stripped',
   agent_trace_qgate_debug_content_in_answer: 'Draft contained internal debug content',

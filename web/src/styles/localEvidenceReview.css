@@ -143,6 +143,26 @@
   white-space: nowrap;
 }
 
+.kb-local-measurement {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.12em;
+  vertical-align: middle;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.kb-local-errors {
+  display: inline-grid;
+  text-align: start;
+}
+
+.kb-local-errors :is(sup, sub) {
+  position: static;
+  font-size: 0.82em;
+  line-height: 1.15;
+}
+
 .kb-local-group {
   container-type: inline-size;
 }

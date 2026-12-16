@@ -551,3 +551,49 @@ test('a grouped card cannot manufacture an unverified metric or match a similarl
   })
   expect(results).toEqual({ correct: true, selected: [3, 4], anyInvalid: false })
 })
+
+
+test('parameter rows keep a blank header, signed offsets and literal evidence on narrow screens', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 850 })
+  const id = 'local-parameter-row'
+  const anchor = 'kb-cite-local-2-0-1'
+  const values = ['Offset (x ' + '$' + '{}_{eff}$)', '$−0.36^{+0.12}_{−0.03}$ m']
+  const literal = '| ' + values.join(' | ') + ' |'
+  const table = { anchor, headers: ['Measurement', ''], values, prose_anchor: '', parameter_row: true,
+    check_columns: true, note: '', caption: 'Table III. Derived quantities for ASK125.' }
+  const card = { num: 1, anchor, page_start: 2, page_end: 2, binding_status: 'grounded', citation_route: 'system_a',
+    title: 'Sensors', source_name: 'Sensors', source_path: 'Sensors.md', evidence_source: 'local_evidence_excerpt',
+    reader_evidence_quote: literal, evidence_quote: literal, card_evidence: literal }
+  const content = '- ' + literal + ' [1](#' + anchor + ').'
+  const packet = { version: 1, answer_markdown: content, rendered_body: content, rendered_content: content, cite_details: [card] }
+  await installAppShellMocks(page, {
+    rootConversations: [{ id, title: 'Sensors', project_id: null, created_at: 1, updated_at: 2 }],
+  })
+  await installIdleReferenceMocks(page)
+  await installEmptyCitationShelfMock(page)
+  await page.route('**/api/conversations/local-parameter-row/messages**', route => route.fulfill({
+    json: { messages: [
+      { id: 1, role: 'user', content: 'What is the Offset in Table III?', created_at: 1 },
+      { id: 2, role: 'assistant', content, created_at: 2, refs_user_msg_id: 1, meta: {
+        local_evidence_only: true, local_evidence_tables: [table], paper_guide_contracts: { render_packet: packet },
+      } },
+    ], has_more_before: false },
+  }))
+  await page.goto('/?conversation=' + id)
+  const review = page.getByTestId('local-evidence-tables')
+  const grid = review.locator('[data-parameter="true"]')
+  await expect(grid).toBeVisible()
+  await expect(grid.locator('thead th')).toHaveText(['Measurement', ''])
+  await expect(grid.locator('caption')).toHaveText(table.caption)
+  await expect(grid.locator('tbody th sub')).toHaveText('eff')
+  await expect(grid.locator('td [role=math]')).toHaveAttribute('title', values[1])
+  await expect(grid.locator('td')).toContainText('−0.36')
+  await expect(grid.locator('td sup')).toHaveText('+0.12')
+  await expect(grid.locator('td sub')).toHaveText('−0.03')
+  await expect(grid.locator(':scope > strong')).toHaveText(/第二列表头为空|second column has no heading/)
+  const top = await grid.locator('td sup').boundingBox()
+  const bottom = await grid.locator('td sub').boundingBox()
+  expect(top && bottom && top.y + top.height <= bottom.y + 0.25 && Math.abs(top.x - bottom.x) < 1).toBeTruthy()
+  await review.locator('button').press('Enter')
+  await expect(page.getByTestId('citation-popover')).toBeVisible()
+})

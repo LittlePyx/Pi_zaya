@@ -2587,6 +2587,7 @@ export const S = {
   local_table_no_prose: '本次摘录中未找到同页明确引用该表的正文。',
   local_table_hint: '表头和数据行取自转换后的原文。请核对单位、条件和表注，正文提到同一张表并不代表结论一致。',
   local_table_columns: '列可能合并或重复，请打开 PDF 核对数值对应的指标。',
+  local_table_blank_header: '第二列表头为空，请打开 PDF 核对数值和单位。',
   local_table_scroll: '横向滚动查看完整表格',
   agent_trace_qgate_trace_debug_removed: '已自动清理内部调试文本',
   agent_trace_qgate_debug_content_in_answer: '草稿残留内部调试文本',

@@ -45,6 +45,11 @@ export function validTable(
   // Do not let a stale table change a number or drop a column from the bound row.
   const normalize = (s: string) => s.trim().replace(/\s*\|\s*/g, '|')
   if (!literal || normalize(literal) !== normalize('|' + table.values.join('|') + '|')) return false
+  if (table.parameter_row !== undefined) {
+    return table.parameter_row === true && table.column_group === undefined && !table.prose_anchor
+      && table.check_columns && table.headers.length === 2 && !!table.headers[0] && table.headers[1] === ''
+      && table.values.every(v => !!v.trim())
+  }
   if (table.column_group !== undefined) return groupColumns(table).length > 0
   if (!table.prose_anchor) return true
   const prose = targets.get(table.prose_anchor)?.detail

@@ -17,6 +17,7 @@ export interface LocalEvidenceTable {
   note: string
   check_columns: boolean
   column_group?: string
+  parameter_row?: boolean
 }
 
 export interface LocalEvidenceOtherPage {
