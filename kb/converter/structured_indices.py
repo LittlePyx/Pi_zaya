@@ -134,6 +134,8 @@ def _collect_caption_continuation(
             block_fig_num = int(block.get("paper_figure_number") or 0)
         except Exception:
             block_fig_num = 0
+        if (page := _block_page(figure_block)) and _block_page(block) not in (0, page):
+            continue
         linked_figure_block_id = str(block.get("linked_figure_block_id") or "").strip()
         block_key = str(block.get("figure_key") or "").strip().lower()
         if figure_block_id and linked_figure_block_id == figure_block_id:
@@ -591,6 +593,8 @@ def _figure_key(value: dict[str, Any]) -> str:
 
 
 def _score_figure_row_match(row: dict[str, Any], block: dict[str, Any]) -> int:
+    if (page := _block_page(row)) and _block_page(block) not in (0, page):
+        return -100
     score = 0
     explicit_row_key = str(row.get("figure_key") or "").strip().lower()
     explicit_row_scope = str(row.get("figure_scope") or "").strip().lower()
@@ -646,6 +650,43 @@ def _find_best_figure_block(row: dict[str, Any], blocks: list[dict[str, Any]]) -
     return ranked[0][2]
 
 
+def _detached_caption(
+    row: dict[str, Any],
+    figure: dict[str, Any] | None,
+    blocks: list[dict[str, Any]],
+) -> dict[str, Any] | None:
+    """An axis label or a second panel can separate an image from its printed caption."""
+    page = _block_page(row)
+    number = _row_figure_number(row)
+    if (not figure or not page or page != _block_page(figure) or number <= 0
+            or _block_figure_number(figure) != number
+            or row.get("binding_source") not in {"caption_match", "shared_caption"}
+            or row.get("fig_ident") != str(number) or row.get("asset_name") != figure.get("asset_name")
+            or any(entry.get("figure_scope") not in (None, "", "main") for entry in (row, figure))):
+        return None
+    label = re.compile(rf"^(?:\*\*Figure {number}\.\*\*|Fig(?:ure)?\.?\s*{number}\s*[.:|])\s+(.+)$", re.I)
+
+    def body(text: Any) -> str:
+        # Ignore only label punctuation and whitespace. Preserve case, signs
+        # and every digit of the complete caption, including the last clause.
+        match = label.fullmatch(" ".join(str(text or "").split()))
+        return match[1] if match else ""
+
+    target = body(row.get("caption"))
+    if not target:
+        return None
+    found = None
+    for block in blocks:
+        if (not isinstance(block, dict) or block.get("kind") != "paragraph" or _block_page(block) != page
+                or body(block.get("raw_text")) != target):
+            continue
+        if (found or block.get("figure_role") or block.get("linked_figure_block_id")
+                or block.get("page_end") != page or block.get("figure_scope") not in (None, "", "main")):
+            return None
+        found = block
+    return found
+
+
 def _find_best_caption_block(
     row: dict[str, Any],
     blocks: list[dict[str, Any]],
@@ -660,6 +701,8 @@ def _find_best_caption_block(
         figure_role = str(block.get("figure_role") or "").strip().lower()
         if figure_role not in {"caption", "caption_continuation"}:
             continue
+        if (page := _block_page(figure_block)) and _block_page(block) not in (0, page):
+            continue
         score = _score_figure_row_match(row, block)
         if figure_block_id and str(block.get("linked_figure_block_id") or "").strip() == figure_block_id:
             score += 12
@@ -667,7 +710,7 @@ def _find_best_caption_block(
             continue
         ranked.append((score, -int(block.get("order_index") or 0), block))
     if not ranked:
-        return None
+        return _detached_caption(row, figure_block, blocks)
     ranked.sort(reverse=True)
     return ranked[0][2]
 
@@ -700,23 +743,7 @@ def _build_figure_index_payload(
             figure_block_id = str(fig.get("block_id") or "").strip()
             figure_anchor_id = str(fig.get("anchor_id") or "").strip()
             heading_path = str(fig.get("heading_path") or "").strip()
-            # Find a caption block that matches the same figure number if present.
-            caption_block = None
-            for block in blocks:
-                if not isinstance(block, dict):
-                    continue
-                role = str(block.get("figure_role") or "").strip().lower()
-                if role not in {"caption", "caption_continuation"}:
-                    continue
-                try:
-                    cap_num = int(block.get("paper_figure_number") or 0)
-                except Exception:
-                    cap_num = 0
-                cap_key = _figure_key(block)
-                if (figure_key and cap_key and cap_key != figure_key) or cap_num != figure_number:
-                    continue
-                caption_block = block
-                break
+            caption_block = _find_best_caption_block(fig, blocks, figure_block=fig)
             caption_block_id = str((caption_block or {}).get("block_id") or "").strip()
             caption_anchor_id = str((caption_block or {}).get("anchor_id") or "").strip()
             caption_text = _clean_text((caption_block or {}).get("raw_text") or (caption_block or {}).get("text") or "", limit=1200)
@@ -798,7 +825,11 @@ def _build_figure_index_payload(
             or str(rec.get("anchor_id") or "").strip()
         )
         figure_block_id = str((figure_block or {}).get("block_id") or "").strip() or str(rec.get("figure_block_id") or "").strip()
-        caption_block_id = str((caption_block or {}).get("block_id") or "").strip() or str(rec.get("caption_block_id") or "").strip()
+        # The previous index can refer to unrelated content after reconversion.
+        rec.pop("caption_block_id", None)
+        rec.pop("caption_anchor_id", None)
+        rec.pop("block_ids", None)
+        caption_block_id = str((caption_block or {}).get("block_id") or "").strip()
         block_ids = [value for value in [figure_block_id, caption_block_id] if value]
         if heading_path:
             rec["heading_path"] = heading_path
