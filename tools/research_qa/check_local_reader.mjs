@@ -11,14 +11,32 @@ const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
 const browser = await chromium.launch({ headless: true, args: ['--disable-background-networking'] })
 let step = 'start browser context'
-const navigation = { messages: [], errors: [], initialChips: 0 }
+const navigation = { messages: [], errors: [], initialChips: 0, messageRequests: 0,
+  scripts: 0, scriptResponses: 0, failed: {}, badStatus: {} }
+const requestKind = request => new URL(request.url()).pathname.endsWith('/messages_page')
+  ? 'messages' : request.resourceType()
 let pdfCheck
 let context
 try {
   context = await browser.newContext({ viewport: { width: 1440, height: 940 }, serviceWorkers: 'block' })
   const page = await context.newPage()
+  // Report counts and durations only. A failure before the app requests the
+  // message page needs a different diagnosis from failed citation rendering.
+  page.on('request', request => {
+    if (request.resourceType() === 'script') navigation.scripts++
+    if (requestKind(request) === 'messages') navigation.messageRequests++
+  })
+  page.on('requestfailed', request => {
+    const kind = requestKind(request)
+    navigation.failed[kind] = (navigation.failed[kind] || 0) + 1
+  })
   page.on('response', response => {
     const path = new URL(response.url()).pathname
+    if (response.request().resourceType() === 'script') navigation.scriptResponses++
+    if (response.status() >= 400) {
+      const key = requestKind(response.request()) + '-' + response.status()
+      navigation.badStatus[key] = (navigation.badStatus[key] || 0) + 1
+    }
     if (path.endsWith('/messages_page')) {
       navigation.messages.push({ expected: path.includes(`/${encodeURIComponent(conv)}/`), status: response.status() })
     }
@@ -50,11 +68,15 @@ try {
   const check = expect.configure({ timeout: 15000 })
   const chips = page.locator('a.kb-cite-chip[href^="#kb-cite-local-"]')
   step = 'open conversation link'
+  const started = performance.now()
   await page.goto(url)
+  navigation.loadMs = Math.round(performance.now() - started)
   step = 'render saved citations'
   try {
     await check(chips).toHaveCount(cards.length)
+    navigation.citationsMs = Math.round(performance.now() - started)
   } catch (error) {
+    navigation.elapsedMs = Math.round(performance.now() - started)
     navigation.initialChips = await chips.count()
     navigation.onTarget = new URL(page.url()).searchParams.get('conversation') === conv
     throw error
@@ -303,7 +325,8 @@ try {
     pages.push({ page: card.page_start, marks: await marks.count(), regions: boxes.length,
       rank: card.answer_hit_num, match: kind, boxes, error_px: Number(error.toFixed(5)), focus_ms: focusMs })
   }
-  process.stdout.write(JSON.stringify({ cards: other ? 0 : pages.length, pages, subquestions: rows.length, reviewed }))
+  process.stdout.write(JSON.stringify({ cards: other ? 0 : pages.length, pages, subquestions: rows.length, reviewed,
+    load_ms: navigation.loadMs, citations_ms: navigation.citationsMs }))
 } catch (error) {
   // The original assertion or URL can include private text and absolute paths.
   console.error(`Reader check failed at ${step} (${error?.name || 'Error'})`, JSON.stringify(pdfCheck || navigation))
