@@ -1,0 +1,67 @@
+"""A repeated paper cannot replace the only visible answer to an independent question."""
+from __future__ import annotations
+
+from collections import Counter
+
+import pytest
+
+from kb.evidence_coverage import Excerpt, _adds_information, _library_follow_up, excerpt_cues, prioritize_coverage
+from kb.evidence_questions import question_parts
+
+
+def _inputs(texts, sources):
+    hits = [{"text": text, "meta": {"source_path": src + ".md"}} for text, src in zip(texts, sources)]
+    excerpts = {i: Excerpt(src, text, set(), set(), 0, False, (), False, False, False, frozenset())
+                for i, (src, text) in enumerate(zip(sources, texts), 1)}
+    return hits, excerpts
+
+
+def test_repeating_the_first_answer_must_leave_a_match_for_the_second_question():
+    prompt = "Which material formed the coating? What detector recorded the temperature?"
+    texts = [
+        "The coating protects the film from water.",
+        "The material used for the coating was alumina.",
+        "The temperature was recorded by an external detector.",
+        "Our coating was not applied to all surfaces.",
+        "A coating was formed by adding a layer of this material to the film.",
+    ]
+    parts = question_parts(prompt)
+    hits, candidates = _inputs(texts, "ABCDA")
+    cues = {i: excerpt_cues(parts, text) for i, text in enumerate(texts, 1)}
+    assert cues[3][1].score and not any(cues[i][1].score for i in [1, 2, 4, 5])
+    selected = list(enumerate(hits[:4], 1))
+    _library_follow_up(parts, hits, selected, candidates, cues, Counter("ABCDA"), {2, 4})
+    assert [i for i, _ in selected] == [1, 2, 3, 4]
+
+
+def test_query_aligned_count_can_add_information_but_a_citation_number_cannot():
+    parts = question_parts("How many stations were selected? What regions were covered?")
+    peers = [excerpt_cues(parts, "We selected the stations using the survey results.")]
+    for word, expected in [("17", True), ("[17]", False)]:
+        option = excerpt_cues(parts, f"We selected {word} stations after the survey.")
+        assert _adds_information(parts, option, peers) is expected
+
+
+@pytest.mark.parametrize("intent, middle, show_extra", [
+    ("Which datasets did the team evaluate?", "In the future we intend to evaluate the datasets.", False),
+    ("Which datasets did the team evaluate?", "We evaluate the datasets in the lab.", True),
+    ("Which datasets will the team evaluate in future work?", "In the future we intend to evaluate the datasets.", True),
+])
+def test_planned_evaluation_does_not_displace_an_existing_source_for_a_completed_test(intent, middle, show_extra):
+    prompt = "What method detects incorrect readings? " + intent
+    texts = [
+        "The method uses measurements from the dataset.",
+        "The sensor detects failures in the detector.",
+        "We identified incorrect readings by cross-checking the channels.",
+        middle,
+        "Our method is robust to incorrect readings and sensor failures.",
+    ]
+    hits, candidates = _inputs(texts, "ABCAD")
+    original = [(i, hits[i - 1]) for i in (1, 2, 3, 5)]
+    result = original.copy()
+    prioritize_coverage(prompt, hits, result, candidates, original=original, full_library=True)
+    shown = {i for i, _ in result}
+    assert len(shown) == 4 and {1, 2} <= shown
+    assert (4 in shown) == show_extra
+    if not show_extra:
+        assert result == original

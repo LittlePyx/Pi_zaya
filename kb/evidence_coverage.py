@@ -410,6 +410,35 @@ def _restore_statement(
                 return
 
 
+_PLANNED = re.compile(
+    r"\b(?:future work|we (?:plan|intend|hope) to|we will (?:test|evaluate|explore))\b"
+    r"|未来工作|后续(?:将|计划)|我们(?:将|计划)(?:测试|评估|验证|探索)", re.I,
+)
+
+
+def _plans_only(parts: list[QuestionPart], cues: list[Cue], changes: list[float]) -> bool:
+    """A plan can answer a question about plans, not establish a completed evaluation."""
+    for part, cue, gain in zip(parts, cues, changes):
+        if gain <= 0:
+            continue
+        if not _PLANNED.search(cue.sentence) or re.search(
+            r"\b(?:future|next steps?|plans?|planned|planning|intends?|intended|will|proposed work)\b|未来|打算|计划|后续|将要", part.text, re.I,
+        ):
+            return False
+    return any(gain > 0 for gain in changes)
+
+
+def _adds_information(parts: list[QuestionPart], option: list[Cue], rows: list[list[Cue]]) -> bool:
+    """Compare the proposed repeat with every visible answer, including the outgoing one."""
+    for part, cue, peers in zip(parts, option, zip(*rows)):
+        if (cue.value or (part.quantity and cue.number and _counted_terms(cue.sentence, cue.terms))
+                or (cue.condition and not any(v.condition for v in peers))
+                or cue.score > max(v.score for v in peers)
+                or cue.terms.difference(*(v.terms for v in peers))):
+            return True
+    return False
+
+
 def _library_follow_up(
     parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
     candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter, settings_rows: set[int],
@@ -440,6 +469,16 @@ def _library_follow_up(
         for i, alt in candidates.items():
             if (i in shown or alt.source not in seen or alt.quote in quotes or alt.diagram
                     or bibliography_fragment(alt.quote)):
+                continue
+            if _plans_only(parts, cues[i], [c.score for c in cues[i]]):
+                continue
+            # Repeating a paper must not erase the last visible cue for
+            # another part or merely repeat information already on screen.
+            if any(not old and lone.score and not replacement.score
+                   for lone, replacement, old in zip(cues[index], cues[i], covered)):
+                continue
+            if (i > len(result) and counts[alt.source] < 3 and not alt.measured and not named[i]
+                    and not _adds_information(parts, cues[i], [cues[k] for k in shown])):
                 continue
             # In an unqualified question a second preview from one paper
             # must add visible evidence before displacing another paper.
@@ -598,6 +637,9 @@ def prioritize_coverage(
             if item.diagram and not (item.source == current.source and len(item.terms & owners) >= 2):
                 continue
             improvements = [max(a, c) - max(a, b) for a, b, c in zip(covered, scores[index], scores[i])]
+            if (full_library and not peers and item.source != current.source
+                    and _plans_only(parts, cues[i], improvements)):
+                continue
             added_name = compare and bool(owners & extra) and len(item.terms) >= 2
             if min(improvements) < -0.5 and not added_name:
                 continue
