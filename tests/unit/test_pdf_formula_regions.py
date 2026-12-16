@@ -79,7 +79,7 @@ def test_ambiguous_region_keeps_the_source_blocks(monkeypatch, fault):
         assert not formula_regions(page, blocks)
 
 
-@pytest.mark.parametrize("tag", ["13", "A.13", ""])
+@pytest.mark.parametrize("tag", ["13", "A.13", "13a", "13b", ""])
 def test_image_remains_an_equation_in_both_indices_and_never_borrows_a_figure(tag):
     item = PrintedEquation(2, tag, "page_2_eq_1.png")
     image = item.markdown()
@@ -147,3 +147,56 @@ def test_location_text_is_never_stored_or_returned_as_the_printed_math(tmp_path,
         hit, = direct_question_evidence_hits(md, question)
         assert hit["meta"]["cite_policy"] == "locate_only" and hit["meta"]["asset_name"] == item.asset
         assert not direct_question_evidence_hits(md, "Explain equation (2).")
+
+
+def _aligned_limits(doc, monkeypatch):
+    page = doc.new_page(width=500, height=460)
+    rows, blocks = [], []
+    brace = "\uf8fc\uf8f4\uf8fd\uf8f4\uf8fe"
+    for box, t in [
+        ((40, 50, 110, 62), "X = 0.2"),
+        ((40, 70, 110, 82), "Y < 0.1"),
+        ((112, 48, 119, 84), brace),
+        ((122, 61, 193, 73), "95% combined"),
+        ((280, 54, 475, 66), "The adjacent column must remain intact."),
+        ((226, 61, 253, 73), "(7a)"),
+    ]:
+        span = dict(bbox=box, text=t, font="ABCXYZ+txex" if t == brace else "CMR10", size=9)
+        rows.append(dict(bbox=box, dir=(1, 0), spans=[span]))
+        blocks.append(TextBlock(text=t, bbox=box, is_math=t == brace))
+        page.insert_text((box[0], box[3] - 2), "}" if t == brace else t, fontsize=8)
+    monkeypatch.setattr("kb.converter.pdf_formula_regions.get_pdf_text",
+                        lambda *a, **kw: {"blocks": [dict(lines=rows)]})
+    return page, blocks, rows
+
+
+def test_number_after_next_column_owns_only_its_own_blocks(tmp_path, monkeypatch):
+    monkeypatch.delenv("KB_PDF_SAFE_COMPLEX_FALLBACK", raising=False)
+    with fitz.open() as doc:
+        page, blocks, _ = _aligned_limits(doc, monkeypatch)
+        region = formula_regions(page, blocks)[0]
+        assert region.members == (0, 1, 2, 3, 5) and region.label == "7a"
+        md = _render(page, blocks, tmp_path)
+        assert md.strip().endswith(blocks[4].text)
+        assert md.count("Equation (7a) from the original PDF") == 1 and "0.2" not in md
+        assert (tmp_path / "assets/page_3_eq_1.png").is_file()
+
+
+@pytest.mark.parametrize("break_proof", [
+    lambda b, r: r[2]["spans"][0].update(font="Times"),
+    lambda b, r: r[2]["spans"][0].update(text="\uf8fc\uf8f4\uf8fd\uf8fe"),
+    lambda b, r: r[0]["spans"][0].update(text="See also"),
+    lambda b, r: r[3]["spans"][0].update(text="Something else"),
+    lambda b, r: r[3]["spans"][0].update(text="95% were excluded from the initial comparison."),
+    lambda b, r: r[5]["spans"][0].update(text="(7ab)"),
+    lambda b, r: r[5].update(dir=(0, 1)),
+    lambda b, r: r.append(r[5]),
+    lambda b, r: setattr(b[0], "heading_level", 2),
+    lambda b, r: setattr(b[0], "is_table", True),
+    lambda b, r: setattr(b[4], "bbox", (249, 54, 475, 66)),
+])
+def test_grouped_limits_reject_ambiguous_or_overlapping_material(monkeypatch, break_proof):
+    with fitz.open() as doc:
+        page, blocks, rows = _aligned_limits(doc, monkeypatch)
+        break_proof(blocks, rows)
+        assert not formula_regions(page, blocks)

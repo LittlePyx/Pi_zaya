@@ -6,7 +6,7 @@ import re
 
 
 _IMAGE = re.compile(
-    r"!\[Equation(?: \(((?:[A-Z]\.)?[1-9]\d{0,3})\))? from the original PDF\]"
+    r"!\[Equation(?: \(((?:[A-Z]\.)?[1-9]\d{0,3}[a-z]?)\))? from the original PDF\]"
     r"\(\./assets/(page_([1-9]\d{0,4})_eq_[1-9]\d{0,3}\.png)\)"
 )
 

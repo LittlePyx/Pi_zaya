@@ -12,6 +12,7 @@ import re
 
 from kb.pdf_page_access import get_pdf_text
 
+from .grouped_limits import grouped_limits
 from .models import TextBlock
 
 
@@ -26,6 +27,7 @@ class FormulaRegion:
     stop: int
     clip: tuple[float, float, float, float]
     label: str
+    members: tuple[int, ...] = ()
 
 
 def _fragment(block: TextBlock) -> bool:
@@ -121,7 +123,7 @@ def _clip(area, rows: list[dict]):
 
 
 def formula_regions(page, blocks: list[TextBlock]) -> dict[int, FormulaRegion]:
-    if page is None or not any(re.search(r"[\x18ˆ]", getattr(b, "text", "") or "") for b in blocks):
+    if page is None or not any(re.search(r"[\x18ˆ\uf8fd]", getattr(b, "text", "") or "") for b in blocks):
         return {}
     try:
         import fitz
@@ -152,6 +154,16 @@ def formula_regions(page, blocks: list[TextBlock]) -> dict[int, FormulaRegion]:
                    if not start <= i < stop):
                 continue
             regions[start] = FormulaRegion(start, stop, *proof)
+        if any("\uf8fd" in b.text for b in blocks):
+            if rows is None:
+                data = get_pdf_text(page, "dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
+                rows = [row for block in data["blocks"] for row in block.get("lines", ())]
+            occupied = {i for r in regions.values() for i in range(r.start, r.stop)}
+            for members, clip, label in grouped_limits(page, blocks, rows):
+                if not occupied.intersection(members):
+                    start = members[0]
+                    regions[start] = FormulaRegion(start, members[-1] + 1, clip, label, members)
+                    occupied.update(members)
         return regions
     except (AttributeError, KeyError, TypeError, ValueError, RuntimeError, IndexError, OverflowError):
         return {}

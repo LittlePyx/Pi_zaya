@@ -458,15 +458,17 @@ def render_blocks_to_markdown(
     if (not is_references_page and not safe_complex_fallback and assets_dir is not None
             and os.environ.get("KB_PDF_SAFE_COMPLEX_FALLBACK", "").lower() not in {"0", "false", "no", "off"}):
         printed = formula_regions(page, blocks)
-    skip_until = 0
+    rendered_blocks: set[int] = set()
     for block_idx, b in enumerate(blocks):
-        if block_idx < skip_until:
+        if block_idx in rendered_blocks:
             continue
         if region := printed.get(block_idx):
             image = _save_eq_image(region.clip, force=True, source=region)
             if image:
                 out.extend([image, ""])
-                skip_until = region.stop
+                # A label from the left column may be sorted after the
+                # right column. Never skip intervening, unrelated blocks.
+                rendered_blocks.update(region.members or range(region.start, region.stop))
                 continue
         block_start = time.time()
         if safe_complex_fallback:

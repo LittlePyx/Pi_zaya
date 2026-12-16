@@ -177,3 +177,23 @@ def test_separate_upper_figure_and_lower_left_right_pair_need_both_printed_capti
     for damaged in (md.replace(prior, ""), md.replace(before, ""), md.replace(after, after + "\n" + after),
                     md.replace(label, label.replace("noon", "dawn")), md.replace(_LAST, "## Later\n" + _LAST)):
         assert not _publish(tmp_path, entries, damaged)[2].get("shared_caption_from")
+
+
+def test_formula_on_the_same_page_cannot_redirect_a_panel_or_join_two_separate_figures(tmp_path):
+    from kb.converter.page_image_markdown import remap_page_image_links_by_caption
+    from kb.converter.shared_figure_captions import has_plot_caption
+    from kb.equation_images import PrintedEquation
+
+    entries = _entries()
+    for e in entries:
+        e["panel_label"] = "column"
+    meta = {e["asset_name"]: e for e in entries}
+    eq = PrintedEquation(4, "8b", "page_4_eq_1.png").markdown()
+    md = "\n\n".join((_PAGE, _LAST, _FIRST, _CAPTION, eq))
+    assert has_plot_caption(meta, md, 4)
+    assert not has_plot_caption(meta, md.replace("page_4_eq", "page_5_eq"), 4)
+    assert remap_page_image_links_by_caption(md, page_index=3, figure_meta_by_asset=meta) == md
+    assert len(_publish(tmp_path, entries, _MD + "\n\n" + eq)) == 2
+    assert _publish(tmp_path, entries, _MD + "\n\n" + eq)[0]["shared_caption_from"] == entries[1]["asset_name"]
+    separated = _MD.replace(_FIRST, _FIRST + "\n\n" + eq)
+    assert not _publish(tmp_path, entries, separated)[0].get("shared_caption_from")

@@ -5,6 +5,8 @@ from collections import Counter, defaultdict
 import math
 import re
 
+from kb.equation_images import printed_equation
+
 from .text_utils import _normalize_text
 
 PAGE_MARKER = re.compile(r"<!--\s*kb_page:\s*(\d+)\s*-->", re.IGNORECASE)
@@ -105,6 +107,9 @@ def _matches_page(page: str, entries: list[dict], number: int, body: str) -> boo
     for i, raw in enumerate(page.splitlines()):
         text = raw.strip()
         if image := _IMAGE.fullmatch(text):
+            if printed_equation(text, entries[0].get("page")):
+                boundaries.append(i)
+                continue
             if image[1] and not re.fullmatch(rf"fig(?:ure)?\.?(?:\s*{number})?", image[1], re.I):
                 return False
             names.append(image[2])
@@ -152,6 +157,23 @@ def _retained_pair(boxes: list[_Box], crops: list[_Box], caption: _Box, text: st
                 and abs(full[3] - detail[3]) <= .1 * h and full[3] <= caption[1])
 
 
+def _spanning_legend(entries, boxes, crops, caption) -> bool:
+    if len(boxes) != len(crops) or not 4 <= len(boxes) <= 5 or boxes != crops:
+        return False
+    legends = [i for i, r in enumerate(entries) if r.get("panel_label") == "legend"]
+    if len(legends) != 1:
+        return False
+    legend = boxes[legends[0]]
+    columns = sorted(b for b in boxes if b != legend)
+    return (len(columns) == len(boxes) - 1 and _row(columns) and 5 < legend[3] - legend[1] < 32
+            and abs(legend[0] - columns[0][0]) <= 2 and abs(legend[2] - columns[-1][2]) <= 2
+            and legend[3] < caption[1] and all(c[3] - c[1] >= 50 for c in columns)
+            and (all(0 <= c[1] - legend[3] <= 2 for c in columns)
+                 or all(0 <= legend[1] - c[3] <= 2 for c in columns))
+            and all(0 <= c[0] - b[2] <= 1 for b, c in zip(columns, columns[1:]))
+            and _aligned(columns, columns, caption, ""))
+
+
 def _subcaption_grid(entries, boxes, crops, caption) -> bool:
     """Both the printed label sequence and the physical grid must agree."""
     labels = [str(r.get("panel_label") or "") for r in entries]
@@ -195,8 +217,11 @@ def _anchor(entries: list[dict], *, retained: bool = False) -> dict | None:
     boxes = [box for r in entries if (box := _box(r.get("bbox")))]
     if (caption and len(boxes) == len(entries) and len(_body(text, number)) >= 20
             and (_aligned(boxes, crops, caption, text)
+                 or _spanning_legend(entries, boxes, crops, caption)
                  or _subcaption_grid(entries, boxes, crops, caption)
-                 or (retained and _retained_pair(boxes, crops, caption, text, entries.index(anchor))))):
+                 or ((retained or (anchor.get("panel_label") == "plot"
+                                   and any(r.get("panel_label") == "scale" for r in entries)))
+                     and _retained_pair(boxes, crops, caption, text, entries.index(anchor))))):
         return anchor
     return None
 
@@ -228,7 +253,7 @@ def distinct_panel_links(metadata: dict[str, dict], md: str, page: int) -> bool:
         return False
     if not (_anchor(entries) or _labelled_pair(entries)):
         return False
-    names = [m[2] for m in _IMAGE.finditer(md)]
+    names = [m[2] for m in _IMAGE.finditer(md) if not printed_equation(m[0], page)]
     return sorted(names) == sorted(metadata)
 
 
@@ -241,7 +266,7 @@ def order_printed_panels(metadata: dict[str, dict], md: str, page: int) -> str:
     if not anchor:
         return md
     lines = md.splitlines(keepends=True)
-    positions = [i for i, s in enumerate(lines) if _IMAGE.fullmatch(s.strip())]
+    positions = [i for i, s in enumerate(lines) if _IMAGE.fullmatch(s.strip()) and not printed_equation(s, page)]
     if (len(positions) != len(metadata) or any(lines[i].strip() and i not in positions
                                               for i in range(positions[0], positions[-1]))):
         return md
@@ -275,7 +300,7 @@ def has_plot_caption(metadata: dict[str, dict], md: str, page: int) -> bool:
         return False
     number = anchor["fig_no"]
     lines = [s.strip() for s in md.splitlines() if s.strip()]
-    images = [i for i, line in enumerate(lines) if _IMAGE.fullmatch(line)]
+    images = [i for i, line in enumerate(lines) if _IMAGE.fullmatch(line) and not printed_equation(line, page)]
     return bool(len(images) == len(metadata) and images[-1] - images[0] + 1 == len(images)
                 and images[-1] + 1 < len(lines) and distinct_panel_links(metadata, md, page)
                 and _body(lines[images[-1] + 1].strip("*"), number) == _body(anchor["caption"], number))
@@ -333,7 +358,7 @@ def associate_panels(rows: list[dict], md: str, printed: dict[str, str]) -> None
             # upper figure and its printed caption to be intact, then check
             # the lower pair as a separate group in the original order.
             upper = min((r for r in entries if r.get("caption_bbox")), key=lambda r: float(r["caption_bbox"][1]))
-            images = list(_IMAGE.finditer(page))
+            images = [m for m in _IMAGE.finditer(page) if not printed_equation(m[0], key)]
             if len(images) != 3 or images[0][2] != upper["asset_name"]:
                 continue
             start = images[1].start()
