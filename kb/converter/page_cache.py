@@ -28,6 +28,7 @@ PAGE_CACHE_DIR_NAME = ".conversion_cache"
 # version whenever a page-output helper in either mixed module changes.
 _PAGE_OUTPUT_COMPONENTS = (
     "block_classifier.py",
+    "clipped_figures.py",
     "config.py",
     "estimate_tables.py",
     "figure_assets.py",

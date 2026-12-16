@@ -1,22 +1,16 @@
 """Recover complete, individually labelled plots from a shared PDF drawing."""
 from __future__ import annotations
 
-from dataclasses import dataclass
 import re
 
 from kb.pdf_page_access import get_pdf_text
+
+from .clipped_figures import Panel, clear_seam, clipped_panels
 
 try:
     import fitz
 except ImportError:
     fitz = None
-
-
-@dataclass(frozen=True)
-class Panel:
-    frame: fitz.Rect
-    clip: fitz.Rect
-    label: str
 
 
 def _frames(drawings: list[dict], detected: list[fitz.Rect]):
@@ -66,9 +60,7 @@ def _seam(page, canvas, a, b, labels):
         return None
     x = gaps[0][1]
     # A line or symbol may be drawn as a vector without any text box.
-    strip = fitz.Rect(x - 1.5, canvas.y0 - 2, x + 1.5, canvas.y1 + 2)
-    pix = page.get_pixmap(clip=strip, dpi=144, colorspace=fitz.csGRAY, alpha=False)
-    return x if pix.width >= 6 and pix.height and min(pix.samples) >= 250 else None
+    return x if clear_seam(page, x, canvas) else None
 
 
 def _panels(page, detected, captions, data):
@@ -131,6 +123,41 @@ def verified_plot_panels(page, detected, captions, *, page_dict=None) -> list[Pa
     if fitz is None or not captions:
         return []
     try:
-        return _panels(page, detected, captions, page_dict)
+        if (page.rotation or max(page.rect.width, page.rect.height) > 2000 or len(captions) != 1
+                or not captions[0].get("fig_no") or any(r.is_empty or r.is_infinite for r in detected)):
+            return []
+        return (_panels(page, detected, captions, page_dict)
+                or clipped_panels(page, detected, captions, page_dict))
     except (AttributeError, KeyError, IndexError, TypeError, RuntimeError, ValueError, OverflowError):
         return []
+
+
+def incomplete_layouts(doc, rows: list[dict]) -> dict[int, tuple[int, int]]:
+    """Find old crops that need reconversion, not merely a higher resolution."""
+    from .page_figure_metadata import extract_page_figure_caption_candidates
+
+    if doc is None or fitz is None:
+        return {}
+    pages = {}
+    for row in rows:
+        pages.setdefault(row.get("page"), []).append(row)
+    affected = {}
+    for number, group in pages.items():
+        if not isinstance(number, int) or not 1 <= number <= len(doc) or not 2 <= len(group) <= 48:
+            continue
+        if not all(r.get("bbox") and r.get("crop_bbox") for r in group):
+            continue
+        try:
+            page = doc[number - 1]
+            data = get_pdf_text(page, "dict", flags=0)
+            caps = extract_page_figure_caption_candidates(page, page_dict=data)
+            if len(caps) != 1 or not any(r.get("fig_no") == caps[0]["fig_no"] for r in group):
+                continue
+            panels = verified_plot_panels(page, [fitz.Rect(r["bbox"]) for r in group], caps, page_dict=data)
+            if panels and (len(panels) != len(group) or any(
+                not (fitz.Rect(r["crop_bbox"]) + (-2, -2, 2, 2)).contains(p.clip) for r, p in zip(group, panels)
+            )):
+                affected[number] = len(group), len(panels)
+        except (AttributeError, KeyError, IndexError, TypeError, RuntimeError, ValueError, OverflowError):
+            continue
+    return affected

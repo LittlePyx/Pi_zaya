@@ -152,6 +152,26 @@ def _retained_pair(boxes: list[_Box], crops: list[_Box], caption: _Box, text: st
                 and abs(full[3] - detail[3]) <= .1 * h and full[3] <= caption[1])
 
 
+def _subcaption_grid(entries, boxes, crops, caption) -> bool:
+    """Both the printed label sequence and the physical grid must agree."""
+    labels = [str(r.get("panel_label") or "") for r in entries]
+    if (len(crops) != len(boxes) or not 3 <= len(entries) <= 6
+            or sorted(labels) != list("abcdef"[:len(entries)])):
+        return False
+    previous = None
+    for _, b, c in sorted(zip(labels, boxes, crops)):
+        if (not (c[0] <= b[0] < b[2] <= c[2] and c[1] <= b[1] < b[3] <= c[3] < caption[1])
+                or min(b[2] - b[0], b[3] - b[1]) < 32):
+            return False
+        if previous and not ((previous[2] <= c[0] and abs(previous[3] - c[3]) <= 2)
+                             or 0 < c[1] - previous[3] <= 24):
+            return False
+        previous = c
+    return (0 < caption[1] - max(c[3] for c in crops) <= 24
+            and min(c[0] for c in crops) >= caption[0] - 26
+            and max(c[2] for c in crops) <= caption[2] + 26)
+
+
 def _anchor(entries: list[dict], *, retained: bool = False) -> dict | None:
     if not 2 <= len(entries) <= 6:
         return None
@@ -175,6 +195,7 @@ def _anchor(entries: list[dict], *, retained: bool = False) -> dict | None:
     boxes = [box for r in entries if (box := _box(r.get("bbox")))]
     if (caption and len(boxes) == len(entries) and len(_body(text, number)) >= 20
             and (_aligned(boxes, crops, caption, text)
+                 or _subcaption_grid(entries, boxes, crops, caption)
                  or (retained and _retained_pair(boxes, crops, caption, text, entries.index(anchor))))):
         return anchor
     return None
@@ -209,6 +230,40 @@ def distinct_panel_links(metadata: dict[str, dict], md: str, page: int) -> bool:
         return False
     names = [m[2] for m in _IMAGE.finditer(md)]
     return sorted(names) == sorted(metadata)
+
+
+def order_printed_panels(metadata: dict[str, dict], md: str, page: int) -> str:
+    """Keep stable file names, but display a single contiguous group in printed order."""
+    if (not all(isinstance(row, dict) and row.get("panel_label") for row in metadata.values())
+            or not distinct_panel_links(metadata, md, page)):
+        return md
+    anchor = _anchor(list(metadata.values()))
+    if not anchor:
+        return md
+    lines = md.splitlines(keepends=True)
+    positions = [i for i, s in enumerate(lines) if _IMAGE.fullmatch(s.strip())]
+    if (len(positions) != len(metadata) or any(lines[i].strip() and i not in positions
+                                              for i in range(positions[0], positions[-1]))):
+        return md
+    # Never reorder an alt text separately from its source image.
+    originals = {_IMAGE.fullmatch(lines[i].strip())[2]: lines[i].strip() for i in positions}
+    labels = [str(r["panel_label"]) for r in metadata.values()]
+    if sorted(labels) not in (list("abcdef"[:len(labels)]), ["left", "right"]):
+        return md
+    for i, name in zip(positions, sorted(metadata, key=lambda k: metadata[k]["panel_label"])):
+        lines[i] = lines[i].replace(lines[i].strip(), originals[name])
+    j = next((k for k in range(positions[-1] + 1, len(lines)) if lines[k].strip()), None)
+    if j is not None:
+        # A short final line below a panel can be lost as noise. Accept
+        # only an unfinished verbatim prefix of the same physical caption.
+        original = lines[j].strip()
+        partial = _body(original.strip("*"), anchor["fig_no"])
+        full = _body(anchor["caption"], anchor["fig_no"])
+        if (partial.endswith((",", "，")) and full.startswith(partial)
+                and len(partial) >= 80 and 0 < len(full) - len(partial) <= 48
+                and full[len(partial):] not in re.sub(r"\s+", "", "".join(lines[j+1:j+4]))):
+            lines[j] = lines[j].replace(original, "*" + anchor["caption"] + "*")
+    return "".join(lines)
 
 
 def has_plot_caption(metadata: dict[str, dict], md: str, page: int) -> bool:

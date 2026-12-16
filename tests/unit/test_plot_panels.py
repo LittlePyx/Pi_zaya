@@ -81,3 +81,39 @@ def test_a_caption_after_a_plot_row_must_not_also_appear_inside_the_row():
         for operation in (inject_page_image_captions_from_meta, normalize_page_image_caption_order):
             assert operation(original, page_index=0, figure_meta_by_asset=meta) == original
             assert _CAPTION in operation(images, page_index=0, figure_meta_by_asset=meta)
+
+
+def test_the_scanner_flags_old_crops_without_modifying_any_reading_anchors(tmp_path):
+    import json
+
+    from kb.converter.figure_assets import refresh_figure_assets_from_pdf, scan_figure_asset_quality
+    from kb.converter.plot_panels import incomplete_layouts
+
+    source = tmp_path / "article.pdf"
+    assets = tmp_path / "assets"
+    assets.mkdir()
+    rows = [dict(asset_name=f"page_1_fig_{i}.png", page=1, index=i, bbox=list(r), crop_bbox=list(r),
+                 fig_no=5 if i == 2 else None) for i, r in enumerate(_rects(), 1)]
+    index = assets / "figure_index.json"
+    index.write_text(json.dumps({"figures": rows}), encoding="utf-8")
+    md = tmp_path / "article.md"
+    md.write_text("\n\n".join(f"![Figure](./assets/{r['asset_name']})" for r in rows), encoding="utf-8")
+    with fitz.open() as doc:
+        page = _sheet(doc)
+        panels = verified_plot_panels(page, _rects(), extract_page_figure_caption_candidates(page))
+        assert incomplete_layouts(doc, rows) == {1: (2, 3)}
+        assert not incomplete_layouts(None, rows)
+        assert not incomplete_layouts(doc, [dict(r, page=11) for r in rows])
+        assert not incomplete_layouts(doc, [dict(r, bbox=None) for r in rows])
+        assert not incomplete_layouts(doc, [dict(r, fig_no=7) for r in rows])
+        assert not incomplete_layouts(doc, [dict(page=1, fig_no=5, bbox=list(p.frame), crop_bbox=list(p.clip))
+                                            for p in panels])
+        doc.save(source)
+    before = {p: p.read_bytes() for p in [source, md, index]}
+    report = scan_figure_asset_quality(md, source_pdf_path=source)
+    assert report["issue_counts"]["incomplete_figure_layout"] == 1
+    assert report["refresh_recommended"]
+    result = refresh_figure_assets_from_pdf(md, source)
+    assert not result["ok"] and result["requires_reconversion"]
+    assert before == {p: p.read_bytes() for p in before}
+    assert list(assets.iterdir()) == [index]

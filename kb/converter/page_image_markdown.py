@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from .shared_figure_captions import distinct_panel_links, has_plot_caption
+from .shared_figure_captions import distinct_panel_links, has_plot_caption, order_printed_panels
 from .text_utils import _normalize_text
 
 
@@ -926,6 +926,7 @@ def remap_page_image_links_by_caption(
     if not figure_meta_by_asset:
         return md
 
+    md = order_printed_panels(figure_meta_by_asset, md, page_index + 1)
     fig_to_asset: dict[int, str] = {}
     ambiguous: set[int] = set()
     for asset_name, meta in (figure_meta_by_asset or {}).items():

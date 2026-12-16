@@ -167,7 +167,8 @@ def _extract_page_visual_assets(
             if cropped_rect.width <= 0 or cropped_rect.height <= 0:
                 continue
 
-            img_name = f"page_{page_index+1}_fig_{rect_idx+1}.png"
+            asset_number = (panels[rect_idx].asset_number if panels else None) or rect_idx + 1
+            img_name = f"page_{page_index+1}_fig_{asset_number}.png"
             img_path = assets_dir / img_name
             used_clip = cropped_rect
 
@@ -181,7 +182,7 @@ def _extract_page_visual_assets(
                         "asset_name": img_name,
                         "bbox": [float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1)],
                         "crop_bbox": [float(saved_clip.x0), float(saved_clip.y0), float(saved_clip.x1), float(saved_clip.y1)],
-                        **({"panel_label": panels[rect_idx].label} if panels and saved_clip == panels[rect_idx].clip else {}),
+                        **({"panel_label": panels[rect_idx].label} if panels and panels[rect_idx].label and saved_clip == panels[rect_idx].clip else {}),
                     }
                 )
 

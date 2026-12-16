@@ -10,6 +10,8 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from kb.pdf_page_access import get_pdf_text
 
+from .plot_panels import incomplete_layouts
+
 try:
     import fitz
 except ImportError:  # pragma: no cover - PyMuPDF is required in normal conversion.
@@ -659,6 +661,7 @@ def scan_figure_asset_quality(
         issues.append(issue)
 
     try:
+        layouts = incomplete_layouts(pdf_doc, rows)
         for row in rows:
             asset_name = _clean_asset_name(row.get("asset_name") or row.get("asset_name_raw") or row.get("asset_name_alias"))
             if not asset_name:
@@ -677,6 +680,13 @@ def scan_figure_asset_quality(
                 "issue_codes": [],
             }
 
+            if page_no in layouts:
+                before, after = layouts.pop(page_no)
+                message = (f"Page {page_no} has {before} crops for {after} figure panels." if before != after
+                           else f"Figure crops on page {page_no} omit part of a plot.")
+                add_issue(_issue(code="incomplete_figure_layout", severity="warning", row=row,
+                                 message=message + " Refresh from the original PDF."))
+                detail["issue_codes"].append("incomplete_figure_layout")
             try:
                 file_size = asset_path.stat().st_size if asset_path.exists() else 0
             except Exception:
@@ -831,6 +841,7 @@ def scan_figure_asset_quality(
         "duplicate_asset",
         "suspicious_crop",
         "top_edge_clipped",
+        "incomplete_figure_layout",
     }
     source_pdf = Path(source_pdf_path).expanduser() if source_pdf_path else None
     return {
@@ -935,6 +946,11 @@ def refresh_figure_assets_from_pdf(
     before = scan_figure_asset_quality(md, source_pdf_path=pdf, target_dpi=dpi)
     if fitz is None or not md.is_file() or not pdf.is_file():
         return {"ok": False, "refreshed": 0, "before": before, "after": before}
+
+    if before.get("issue_counts", {}).get("incomplete_figure_layout"):
+        # The library queues a full reconversion. A crop-only refresh cannot
+        # safely update the Markdown, its page cache and its reading anchors.
+        return {"ok": False, "refreshed": 0, "requires_reconversion": True, "before": before, "after": before}
 
     assets_dir = md.parent / "assets"
     rows_by_name = {
