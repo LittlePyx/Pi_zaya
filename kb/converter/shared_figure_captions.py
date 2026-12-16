@@ -46,7 +46,24 @@ def _four_panels(boxes: list[_Box], text: str) -> bool:
                     and max(abs(a[i] - b[i]) for i in (0, 2)) <= (a[2] - a[0]) * .15 for a, b in zip(upper, lower)))
 
 
-def _aligned(boxes: list[_Box], caption: _Box, text: str) -> bool:
+def _columns_with_legend(boxes: list[_Box], crops: list[_Box]) -> bool:
+    """A short outer plot may have a legend beneath it inside its crop."""
+    if len(boxes) != 4 or len(crops) != 4:
+        return False
+    row = sorted(boxes)
+    if not _row(row[:3]):
+        return False
+    height = min(x[3] - x[1] for x in crops)
+    width = min(b[2] - b[0] for b in row)
+    return (abs(row[-1][1] - row[0][1]) < height * .05
+            and row[-1][3] < row[0][3] and row[-1][3] - row[-1][1] > .3 * height
+            and max(b[2] - b[0] for b in row) <= 1.1 * width
+            and all(0 <= b[0] - a[2] <= .6 * width for a, b in zip(row, row[1:]))
+            and all(max(b[i] for b in crops) - min(b[i] for b in crops) <= .15 * height for i in (1, 3))
+            and all(x[0] <= b[0] and x[2] >= b[2] and x[1] <= b[1] and x[3] >= b[3] for b, x in zip(boxes, crops)))
+
+
+def _aligned(boxes: list[_Box], crops: list[_Box], caption: _Box, text: str) -> bool:
     """A row, two stacked plots or a labelled grid above one spanning caption."""
     left, top, right, _ = caption
     margin = (right - left) * .1
@@ -56,7 +73,7 @@ def _aligned(boxes: list[_Box], caption: _Box, text: str) -> bool:
     span = max(b[2] for b in boxes) - min(b[0] for b in boxes)
     if span < .45 * (right - left) or top - max(b[3] for b in boxes) > min(150, .7 * span):
         return False
-    if _row(boxes):
+    if _row(boxes) or _columns_with_legend(boxes, crops):
         return True
     if len(boxes) == 4:
         return _four_panels(boxes, text)
@@ -94,6 +111,11 @@ def _matches_page(page: str, entries: list[dict], number: int, body: str) -> boo
             positions.append(i)
         elif _CAPTION_START.match(text.lstrip("*")):
             value = _body(text, number)
+            # A wrapped "as shown in Fig. N, ..." is prose, even if
+            # post-processing emphasized the number at the start of its line.
+            if value.startswith(","):
+                boundaries.append(i)
+                continue
             if value != body and not (len(value) >= 48 and body.startswith(value)):
                 return False
             captions.append(value)
@@ -126,15 +148,37 @@ def _anchor(entries: list[dict]) -> dict | None:
     caption = _box(anchor["caption_bbox"])
     boxes = [box for r in entries if (box := _box(r.get("bbox")))]
     if (caption and len(boxes) == len(entries) and len(_body(text, number)) >= 20
-            and _aligned(boxes, caption, text)):
+            and _aligned(boxes, crops, caption, text)):
         return anchor
     return None
+
+
+def _labelled_pair(entries: list[dict]) -> bool:
+    """Two side-by-side panels with one left/right caption below a separate plot."""
+    if len(entries) != 3:
+        return False
+    captions = [(r, _box(r["caption_bbox"])) for r in entries if r.get("caption_bbox")]
+    if len(captions) != 2 or not all(box for _, box in captions):
+        return False
+    (upper, first), (lower, last) = sorted(captions, key=lambda item: item[1][1])
+    upper_no = upper.get("fig_no")
+    if (not upper_no or upper_no == lower.get("fig_no")
+            or not _body(str(upper.get("caption") or ""), upper_no)
+            or not re.search(r"\bleft\s*:.*\bright\s*:", str(lower.get("caption") or ""), re.I)):
+        return False
+    top = _box(upper.get("crop_bbox")) or _box(upper.get("bbox"))
+    if not top or top[3] > first[1] or first[3] >= last[1]:
+        return False
+    pair = [r for r in entries if r is not upper]
+    return _anchor(pair) is lower and first[3] < min(float(r["bbox"][1]) for r in pair)
 
 
 def distinct_panel_links(metadata: dict[str, dict], md: str, page: int) -> bool:
     """A shared caption cannot replace another, already-linked physical panel."""
     entries = list(metadata.values())
-    if any(not isinstance(r, dict) or r.get("page") != page for r in entries) or not _anchor(entries):
+    if any(not isinstance(r, dict) or r.get("page") != page for r in entries):
+        return False
+    if not (_anchor(entries) or _labelled_pair(entries)):
         return False
     names = [m[2] for m in _IMAGE.finditer(md)]
     return sorted(names) == sorted(metadata)

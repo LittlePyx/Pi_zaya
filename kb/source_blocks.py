@@ -232,12 +232,12 @@ def extract_figure_number(text: str) -> int:
 def extract_figure_identity(text: str) -> dict[str, object]:
     """Extract a stable figure scope/key from an explicit caption or image alt."""
     src = normalize_inline_markdown(text)
-    if not src:
+    if not src or narrative_mention(src):
         return {}
     patterns = (
         ("extended_data", re.compile(r"^Extended\s+Data\s+Fig(?:ure)?\.?\s*(\d{1,4})\b", re.IGNORECASE)),
         ("supplementary", re.compile(r"^(?:Supplementary|Supplemental)\s+Fig(?:ure)?\.?\s*S?\s*(\d{1,4})\b", re.IGNORECASE)),
-        ("supplementary", re.compile(r"^Fig(?:ure)?\.?\s*S\s*(\d{1,4})\b", re.IGNORECASE)),
+        ("supplementary", re.compile(r"^Fig(?:ure)?(?:[.\s]+S\s*|(?-i:S))([0-9]{1,4})\b", re.IGNORECASE)),
         ("main", re.compile(r"^Fig(?:ure)?\.?\s*#?\s*(\d{1,4})\b", re.IGNORECASE)),
     )
     for scope, pattern in patterns:
@@ -623,7 +623,18 @@ def build_source_blocks(
         if pending_figure_context:
             pending_number = int(pending_figure_context.get("paper_figure_number") or pending_figure_context.get("number") or 0)
             caption_identity = extract_figure_identity(raw)
-            caption_number = int(caption_identity.get("paper_figure_number") or extract_figure_number(raw) or 0)
+            # Only a label can introduce a caption. A plot label on the
+            # preceding line can share a paragraph with a marked caption.
+            if not caption_identity and pending_number and "\n" in raw:
+                labels = [line for line in raw.splitlines()[1:] if line.lstrip().startswith("**")]
+                if len(labels) == 1:
+                    caption_identity = extract_figure_identity(labels[0])
+            caption_number = int(caption_identity.get("paper_figure_number") or 0)
+            if not caption_number and re.match(
+                r"^(?:图|第\s*\d+\s*张图|fig(?:ure)?\.?\s*\d{1,4}[a-z][.:|])",
+                normalize_inline_markdown(raw), re.I,
+            ):
+                caption_number = extract_figure_number(raw)
             effective_number = pending_number if pending_number > 0 else caption_number
             if effective_number > 0 and (pending_number <= 0 or caption_number == pending_number):
                 linked_figure_block_id = str(pending_figure_context.get("figure_block_id") or "").strip()
@@ -677,6 +688,17 @@ def build_source_blocks(
                     "asset_name_alias": str(pending_figure_context.get("asset_name_alias") or "").strip(),
                     "heading_path": figure_heading or heading_path(),
                     "remaining": 2,
+                }
+            elif not pending_number and re.match(
+                r"(?i)^fig(?:ure)?\.?\s+[a-z]\.\s*\d{1,3}[.:|]", normalize_inline_markdown(raw),
+            ):
+                # Appendix labels such as A.1 may refer to a numeric figure in
+                # the body. Preserve the local caption without borrowing its number.
+                extras = {
+                    "linked_figure_block_id": pending_figure_context.get("figure_block_id"),
+                    "figure_role": "caption",
+                    "caption_text": normalize_inline_markdown(raw)[:1200],
+                    "asset_name": pending_figure_context.get("asset_name"),
                 }
             pending_figure_context = None
         elif caption_follow_context and _looks_like_figure_panel_continuation(raw):

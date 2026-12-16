@@ -15,7 +15,7 @@ except ImportError:
 
 from .geometry_utils import _overlap_1d
 from .shared_figure_captions import PAGE_MARKER, associate_panels, recover_lower_caption
-from .text_utils import _normalize_text
+from .text_utils import _looks_like_body_figure_reference_sentence, _normalize_text
 
 
 def extract_page_figure_caption_candidates(page, *, page_dict: dict | None = None) -> list[dict]:
@@ -57,7 +57,8 @@ def extract_page_figure_caption_candidates(page, *, page_dict: dict | None = Non
         # block. Locate the first caption-prefixed line instead of requiring
         # the entire block to start with "Figure N".
         start_index = next(
-            (index for index, (line, _) in enumerate(line_parts) if cap_start_re.match(line)),
+            (index for index, (line, _) in enumerate(line_parts)
+             if cap_start_re.match(line) and not _looks_like_body_figure_reference_sentence(line)),
             0,
         )
         selected = line_parts[start_index:]
@@ -65,7 +66,7 @@ def extract_page_figure_caption_candidates(page, *, page_dict: dict | None = Non
         if not txt:
             continue
         m = cap_start_re.match(txt)
-        if not m:
+        if not m or _looks_like_body_figure_reference_sentence(txt):
             continue
         selected_boxes = [line_bbox for _, line_bbox in selected]
         selected_bbox = [
@@ -786,7 +787,7 @@ def _parse_markdown_figure_caption(line: str) -> Optional[dict]:
     st = re.sub(r"\s*\*{1,2}\s*$", "", st)
     st = st.replace("**", "").replace("*", "").replace("`", "")
     match = re.match(r"^(?:Figure|Fig\.?)\s*(\d{1,4}[A-Za-z]?)\s*[.:]?\s*(.*)$", st, flags=re.IGNORECASE)
-    if not match:
+    if not match or _looks_like_body_figure_reference_sentence(st):
         return None
     ident = str(match.group(1) or "").strip()
     tail = str(match.group(2) or "").strip()

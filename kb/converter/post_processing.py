@@ -1626,7 +1626,7 @@ def _normalize_figure_caption_blocks(md: str) -> str:
         if not t:
             return ""
         m = re.match(
-            r"^(fig(?:ure)?\.?|table)\s*([A-Za-z0-9]+)\s*(?:[.:]\s*|\-\s*|\s+)?(.*)$",
+            r"^(fig(?:ure)?\.?|table)\s*([A-Za-z]\.\d{1,3}(?=[.:|])|[A-Za-z0-9]+)\s*(?:[.:]\s*|\-\s*|\s+)?(.*)$",
             t,
             flags=re.IGNORECASE,
         )
