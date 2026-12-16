@@ -229,3 +229,29 @@ def test_manual_navigation_can_report_a_partial_match_but_cannot_verify_it(tmp_p
     payload["pages"][0]["boxes"] = []
     with pytest.raises(ValueError):
         read(True)
+
+
+def test_reader_waits_for_the_delayed_scan_and_its_child_before_removing_the_profile(monkeypatch):
+    from tools.research_qa import local_reader_audit as reader
+
+    finished = []
+
+    class Worker:
+        def __init__(self, name):
+            self.name = name
+
+        def join(self, timeout):
+            assert timeout > 0
+            finished.append(self.name)
+            workers.remove(self)
+            if self.name == "kb_refs_conv_warm_delay":
+                workers.append(Worker("kb_refs_conv_warm"))
+
+    existing = Worker("kb_refs_conv_warm")
+    workers = [existing, Worker("another-job"), Worker("kb_refs_conv_warm_delay")]
+    monkeypatch.setattr(reader.threading, "enumerate", lambda: workers)
+    with pytest.raises(RuntimeError, match="outlived"):
+        reader._finish_reader_workers({existing}, timeout=0)
+    reader._finish_reader_workers({existing})
+    assert finished == ["kb_refs_conv_warm_delay", "kb_refs_conv_warm"]
+    assert workers[0] is existing

@@ -20,8 +20,11 @@ async function inspect(row) {
     page.on('pageerror', error => errors.push(error.name))
     await page.route('**/*', route => new URL(route.request().url()).origin === base ? route.continue() : route.abort())
     await page.goto(base + '/?conversation=' + encodeURIComponent(row.conv))
+    step = 'image buttons'
     await check(page.getByTestId('local-equation-locations').locator('button')).toHaveCount(row.links)
+    step = 'text citations'
     await check(page.locator('a.kb-cite-chip[href^="#kb-cite-local-"]')).toHaveCount(row.cards)
+    step = 'activation'
     await page.locator(`[data-equation-slot="${row.slot}"]`).press('Enter')
     step = 'reader'
     const content = page.getByTestId('reader-content')
@@ -50,8 +53,11 @@ async function inspect(row) {
     await check(preview).toHaveAttribute('src', src)
     expect(errors).toHaveLength(0)
     return { passed: true }
-  } catch {
-    return { passed: false, step }
+  } catch (error) {
+    // Keep diagnostics reproducible without saving the conversation or its paths.
+    return { passed: false, step, error: error?.name || 'Error', errors,
+      buttons: await page.getByTestId('local-equation-locations').locator('button').count().catch(() => -1),
+      citations: await page.locator('a.kb-cite-chip[href^="#kb-cite-local-"]').count().catch(() => -1) }
   } finally {
     await page.close()
   }

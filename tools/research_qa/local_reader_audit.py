@@ -34,6 +34,21 @@ def reader_session(work: Path):
         yield partial(check_reader, work=work, script=script, port=port)
 
 
+def _finish_reader_workers(previous: set[threading.Thread], timeout: float = 60) -> None:
+    # Opening a reply can start a delayed reference scan, followed by
+    # another worker. Keep both inside the offline profile until they stop.
+    names = {"kb_refs_conv_warm_delay", "kb_refs_conv_warm", "kb_citation_card_polish"}
+    deadline = time.monotonic() + timeout
+    while True:
+        pending = [t for t in threading.enumerate() if t not in previous and t.name in names]
+        if not pending:
+            return
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise RuntimeError("Reference processing outlived the isolated reader")
+        pending[0].join(timeout=remaining)
+
+
 @contextmanager
 def reader_server():
     import uvicorn
@@ -44,6 +59,7 @@ def reader_server():
         raise RuntimeError("Build the web frontend before checking a reader journey")
     # Bind first, so no other process can take the port between discovery
     # and startup. Skip unrelated startup and background jobs in this profile.
+    previous = set(threading.enumerate())
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         server = uvicorn.Server(uvicorn.Config(app, host="127.0.0.1", log_level="error", lifespan="off"))
@@ -61,6 +77,7 @@ def reader_server():
             thread.join(timeout=15)
             if thread.is_alive():
                 raise RuntimeError("Local reader server did not stop")
+            _finish_reader_workers(previous)
 
 
 def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int, table: bool = False,
