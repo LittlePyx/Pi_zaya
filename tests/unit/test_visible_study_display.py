@@ -127,3 +127,13 @@ def test_there_is_no_reason_to_swap_for_another_first_person_description_of_the_
         "The experimental setup is given in the appendix.",
     ]
     assert [i for i, _ in _display(_hits(rows), query)] == [1, 2, 3, 4]
+
+
+@pytest.mark.parametrize("first,last", [(0, 4), (2, 4), (3, 5)])
+def test_clipped_text_on_both_sides_preserves_order_even_when_another_slot_could_move(first, last):
+    hits = _hits()
+    if last == 5:
+        hits[4], hits[5] = hits[5], hits[4]
+    hits[first]["meta"]["excerpt_right_clipped"] = True
+    hits[last]["meta"]["excerpt_left_clipped"] = True
+    assert [slot for slot, _ in _display(hits)] == [1, 2, 3, 4]

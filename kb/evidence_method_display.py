@@ -125,8 +125,12 @@ def prefer_visible_statement(
     if not requests:
         return
     parts = question_parts(prompt)
-    # One clipped or unscored quotation need not stop comparisons among
-    # the other slots. It cannot vote, be displaced or be promoted.
+    # A single cut quotation stays fixed. If cuts affect both the visible
+    # set and its alternatives we lack a complete side for comparing roles.
+    clipped = [bool(h["meta"].get("excerpt_left_clipped") or h["meta"].get("excerpt_right_clipped"))
+               for h in hits]
+    if any(clipped[:4]) and any(clipped[4:]):
+        return
     keywords = [distinctive_terms(part.text) for part in parts]
     blank = _Support([0.0] * len(parts), [0.0] * len(parts), set(), False, True, set())
     items, indices, seen = [], [], set()
@@ -142,7 +146,7 @@ def prefer_visible_statement(
             return
         sentence = preview(hit)
         if (not item or not sentence or sentence in seen or sentence not in item.quote
-                or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped")
+                or clipped[i-1]
                 or len([s for s in SENTENCE_SPLIT.split(sentence) if s.strip()]) != 1):
             if i <= 4:
                 items.append(blank)
