@@ -13,6 +13,7 @@ from .acronym_glossary import build_corpus_acronym_glossary, expand_query_with_a
 from .bm25_postings import BM25Postings, build_okapi, stable_top_indices
 from .evidence_questions import QuestionPart
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
+from .scientific_symbols import add_symbol_scores, requested_symbols
 from .tokenize import tokenize
 
 
@@ -253,6 +254,8 @@ class BM25Retriever:
             adjusted_scores = self._postings.scores(q)
         else:
             adjusted_scores = self._bm25.get_scores(q)
+        if symbols := requested_symbols(query):
+            add_symbol_scores(adjusted_scores, symbols, self._chunks, self._bm25, self._postings)
         adjusted_scores[self._unready] = -np.inf
         query_tokens = {str(token or "").lower() for token in q if str(token or "").strip()}
         excludes_metrics = query_excludes_table_metrics(query)

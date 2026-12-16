@@ -88,6 +88,14 @@ class BM25Postings:
                 data.append(count)
         self._postings = postings
 
+    def rows(self, terms: set[str]) -> set[int]:
+        """Read row numbers for a handful of alternate source spellings."""
+        found = set()
+        for term in terms:
+            if data := self._postings.get(term):
+                found.update(data[::2])
+        return found
+
     def scores(self, tokens: list[str]) -> np.ndarray:
         scores = np.zeros(self._size)
         for token in tokens:

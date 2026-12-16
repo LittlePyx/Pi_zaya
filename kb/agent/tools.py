@@ -42,7 +42,7 @@ from .claim_review import verify_answer_citations as _verify_answer_citations
 from .companion_passages import visible_companions
 from .paragraph_context import focus_sentence, selection_passage
 from .evidence_sections import bibliography_notice, body_positions
-from .local_passage import local_evidence_quote, local_scope_notice, passage_body
+from .local_passage import explicit_symbol_quote, local_evidence_quote, local_scope_notice, passage_body
 from .table_passages import bind_table_passages, prioritize_table_pairs
 
 
@@ -833,6 +833,10 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
         # A legacy or unbound fallback can contain an asset path. Omitting
         # that text would silently join unrelated fragments in one quote.
         return ""
+    if meta.get("local_symbol_sentence"):
+        if max_chars is not None and len(raw_text) > max_chars:
+            return ""
+        return explicit_symbol_quote(hit)
     if meta.get("local_figure_tag"):
         if max_chars is not None and len(raw_text) > max_chars:
             return ""
@@ -999,6 +1003,18 @@ def _fallback_grounded_answer(
         )
         selected_hits = visible_companions(query, hits, selected_hits, full_library=full_library)
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)
+        if full_library and any(_hit_meta(h).get("local_symbol_sentence") for h in hits):
+            # Diversify among passages containing the requested quantity
+            # before allowing a generic word in another paper to take a slot.
+            from kb.scientific_symbols import requested_symbols, symbol_occurrences
+
+            symbols = requested_symbols(query)
+            matching = [i for i, h in enumerate(hits, 1) if (quote := explicit_symbol_quote(h))
+                        and any(item in symbols for item, _ in symbol_occurrences(quote))]
+            if len(symbols) == 1 and matching:
+                preferred = _select_source_diverse_indexed_hits([hits[i-1] for i in matching], limit=source_limit)
+                chosen = [(matching[i-1], h) for i, h in preferred]
+                selected_hits = (chosen + [p for p in selected_hits if p[0] not in matching])[:source_limit]
         if full_library and len({_source_path(h) for _, h in selected_hits}) > 1:
             previews = {i: _extract_readable_evidence_sentence(h) for i, h in selected_hits}
             if preferred := named_measurements(query, hits, previews):

@@ -96,10 +96,11 @@ def _bound_bullet(line: str, n: int, hit: dict, slot: dict, path: str) -> bool:
     # Reproduce the entire displayed line from the very same bounded quote,
     # including page range, abbreviations and clipping. An edited number,
     # neighbouring passage, or label alone cannot authorize a citation.
-    # A caption also needs its same-page image and literal number. The
-    # bullet formatter revalidates that binding against the source chunk.
-    if meta.get("local_figure_tag"):
-        if quote != meta.get("citation_plan_evidence_quote"):
+    # Revalidate structural boundaries on the original source. Replacing
+    # the chunk by the quote would discard the caption's image, or turn
+    # any substring into an apparent complete sentence or display row.
+    if meta.get("local_figure_tag") or meta.get("local_numbered_estimate") or meta.get("local_symbol_sentence"):
+        if quote != (meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")):
             return False
         return any(line == _format_grounded_evidence_bullet(n, hit, prefer_zh=zh) for zh in (False, True))
     bounded = {**hit, "text": quote, "meta": dict(meta)}

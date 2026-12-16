@@ -9,11 +9,13 @@ from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_questions import _words, concepts, local_concepts, question_parts
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.excerpt_boundaries import (
-    ELLIPSIS, EXPLICIT_IDENTIFIER, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, measurement_window, numbered_labels, single_page,
+    ELLIPSIS, EXPLICIT_IDENTIFIER, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt,
+    measurement_window, numbered_labels, single_page,
     statement_sources, statement_window,
 )
 from kb.multi_evidence_retrieval import excerpt_relevance
 from kb.retrieval_source_scope import source_path_key
+from kb.scientific_symbols import requested_symbols, symbol_occurrences
 from kb.retrieval_terms import literal_term_pattern
 
 from .excerpt_context import cut_by_object, prose_ranges
@@ -109,7 +111,28 @@ def passage_body(text: str) -> str:
     return re.sub(r"(?m)^[ \t]{0,3}#{1,6}[ \t]+[^\n]*$", "\n", text[:32_000])
 
 
-def _preview(sentence: str, position: int, limit: int = 340) -> tuple[str, bool, bool]:
+def _whole_symbol_sentence(text: str) -> bool:
+    """Only grant the longer window to a single, uninterrupted original sentence."""
+    return bool(12 <= len(text) <= MAX_PAIRED_PREVIEW and text.count("$") % 2 == 0
+                and not re.search(r"[\r\n]|\[\s*\d+[\d, –-]*\]|\[Source passage\b|!\[|\.{3}|…", text, re.I)
+                and re.match(r'^[A-Z\u3400-\u9fffΔ∆δ$]', text)
+                and re.search(r'[.!?。！？][”’")]?$', text)
+                and not SENTENCE_SPLIT.search(text))
+
+
+def explicit_symbol_quote(hit: dict) -> str:
+    meta = hit.get("meta") or {}
+    text = str(meta.get("local_evidence_excerpt") or "")
+    if (meta.get("local_symbol_sentence") is not True or not single_page(meta)
+            or meta.get("citation_plan_evidence_quote") or meta.get("excerpt_left_clipped")
+            or meta.get("excerpt_right_clipped") or not _whole_symbol_sentence(text)
+            or not any(symbol_occurrences(text))):
+        return ""
+    body = passage_body(str(hit.get("text") or ""))
+    return text if any(body[a:b].strip() == text for a, b in prose_ranges(body)) else ""
+
+
+def _preview(sentence: str, position: int, limit: int = MAX_PREVIEW) -> tuple[str, bool, bool]:
     if len(sentence) <= limit:
         return sentence, False, False
     start = min(max(position - limit // 3, 0), len(sentence) - limit)
@@ -134,6 +157,7 @@ def prepare_local_passages(
     relevance = None if exact_lookup else excerpt_relevance(query)
     questions = ExcerptFocus(query) if relevance and not aliases else None
     labels = [] if exact_lookup else numbered_labels(query)
+    symbols = () if exact_lookup or aliases or labels else requested_symbols(query)
     owners = statement_sources(query, labels, hits) if labels else []
     seen: dict[str, set[str]] = {}
     matched = []
@@ -177,21 +201,31 @@ def prepare_local_passages(
             low = sentence.casefold()
             exact = {term: found.start() for term, pattern in phrases.items() if (found := pattern.search(sentence))}
             direct = [pos for term, pos in exact.items() if term in focus]
+            complete = False
+            if symbols:
+                offsets = [at for symbol, at in symbol_occurrences(sentence) if symbol in symbols]
+                direct.extend(offsets)
+                complete = bool(offsets and len(symbols) == 1 and single_page(meta) and _whole_symbol_sentence(sentence))
             overlap = terms & evidence_alignment_tokens(sentence)
-            if not exact and not overlap:
+            if not direct and not exact and not overlap:
                 continue
             focus_score = relevance(sentence) if relevance else 0
             local_score = len(overlap) + focus_score
-            score = (int(bool(direct)), len(exact), local_score, -abs(len(sentence) - 145))
+            score = (2 if complete else int(bool(direct)), len(exact), local_score, -abs(len(sentence) - 145))
             consider_alternate = earlier and focus_score >= 2 and score > alternate_score
             if score <= best and not consider_alternate:
                 continue
-            offset = min(direct or exact.values()) if exact else min((low.index(t) for t in overlap if t in low), default=0)
-            quote, left, right = _preview(sentence, offset)
+            if direct or exact:
+                offset = min(direct or exact.values())
+            else:
+                offset = min((low.index(t) for t in overlap if t in low), default=0)
+            quote, left, right = _preview(sentence, offset, MAX_PAIRED_PREVIEW if complete else MAX_PREVIEW)
             right = right or cut_by_object(body, a + len(body[a:b].rstrip()))
             if not quote:
                 continue
             candidate = {**meta, "local_evidence_excerpt": quote, "excerpt_left_clipped": left, "excerpt_right_clipped": right}
+            if complete:
+                candidate.update(local_symbol_sentence=True, anchor_match_score=4.0)
             if score > best:
                 best, chosen = score, candidate
             if consider_alternate and " ".join(quote.split()) not in earlier:
