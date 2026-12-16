@@ -118,3 +118,45 @@ def test_two_sides_of_an_elision_are_scored_independently(monkeypatch):
     previews[3] = "The sensor reports acquisition frequency. […] An unrelated value was 57 Hz."
     assert not joint_lead(_QUERY, _hits(), previews)
     assert captured[2:4] == ["The sensor reports acquisition frequency.", "An unrelated value was 57 Hz."]
+
+
+def test_one_continuous_preview_can_give_two_separate_measurements():
+    question = "How many pulse pairs were retained? What was the sampling frequency?"
+    previews = {1: "A survey on sensor networks.", 2: "Prior work on the experiment.",
+                3: "We retained 36 pulse pairs at a sampling frequency of 15 Hz.", 4: "The detector was aligned."}
+    hits = _hits()
+    hits[3]["meta"]["source_path"] = "fourth.md"
+    assert joint_lead(question, hits, previews) == 3
+    for other in ("We retained pulse pairs at a sampling frequency of 15 Hz.",
+                  "We retained pulse pairs [36] at a sampling frequency of 15 Hz.",
+                  "We will use 36 pulse pairs at a sampling frequency of 15 Hz.",
+                  "We retained 36 pulse pairs. […] The sampling frequency was 15 Hz.",
+                  "We retained 36 pulse pairs. … The sampling frequency was 15 Hz."):
+        assert not joint_lead(question, hits, {**previews, 3: other})
+    named = {**previews, 1: "Helix was deployed on the platform."}
+    assert not joint_lead("For Helix, " + question, hits, named)
+    assert not joint_lead("Compare these instruments. " + question, hits, previews)
+
+
+@pytest.mark.parametrize("query", [
+    "What years are included in the training dataset? Which years were used in the validation dataset?",
+    "训练集覆盖哪些年份？验证集的时间划分是什么？",
+])
+def test_time_periods_have_to_be_reported_for_both_requested_datasets(query):
+    previews = {1: "Other trials were considered.", 2: "A short introduction.", 4: "The method.",
+                3: "The training dataset covers 2010 to 2012. The validation dataset includes the years 2013 and 2014."}
+    assert joint_lead(query, _hits(), previews) == 3
+    for wrong in ("test", "training"):
+        assert not joint_lead(query, _hits(), {**previews, 3: previews[3].replace("validation", wrong)})
+
+
+def test_exact_identifier_in_a_different_preview_of_the_same_paper_can_resolve_a_weak_lead():
+    q = "Compare the calibration of AX401 with prior work. What was the calibration uncertainty?"
+    previews = {1: "A general discussion of prior results.", 2: "Extra measurements were taken.",
+                3: "The calibration uncertainty was measured to be 12 percent.", 4: "We deployed the AX401 for the launch."}
+    assert joint_lead(q, _hits(), previews) == 3
+    for value in ("AX4016", "AX401 alongside AX402", "another instrument"):
+        assert not joint_lead(q, _hits(), {**previews, 4: previews[4].replace("AX401", value)})
+    hits = _hits()
+    hits[3]["meta"]["source_path"] = "other.md"
+    assert not joint_lead(q, hits, previews)
