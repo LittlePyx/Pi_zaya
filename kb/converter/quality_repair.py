@@ -8,7 +8,7 @@ import re
 import shutil
 import threading
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from datetime import datetime
 from pathlib import Path
@@ -1171,26 +1171,38 @@ def _has_caption_nearby(lines: list[str], image_idx: int) -> bool:
     return False
 
 
+def _inject_missing_captions(md: str, lookup: Callable[[str, str], str]) -> tuple[str, bool]:
+    # Several crops can share one physical caption. Only suppress additions,
+    # never remove an existing caption or merge different signs or conditions.
+    lines = md.splitlines()
+    known: set[tuple[str, str]] = set()
+    page = ""
+    for line in lines:
+        if marker := PAGE_MARKER_RE.fullmatch(line.strip()):
+            page = marker[1]
+        elif page and CAPTION_LINE_RE.match(line):
+            known.add((page, _normalize_text(line)))
+    out: list[str] = []
+    page = ""
+    for idx, line in enumerate(lines):
+        out.append(line)
+        if marker := PAGE_MARKER_RE.fullmatch(line.strip()):
+            page = marker[1]
+        m = IMAGE_LINE_RE.match(line)
+        if not m or _has_caption_nearby(lines, idx):
+            continue
+        caption = lookup(_asset_name_from_image_target(m[3]), m[2])
+        if caption and (not page or (page, _normalize_text(caption)) not in known):
+            out.extend(("", caption))
+            known.add((page, _normalize_text(caption)))
+    return ("\n".join(out), True) if len(out) > len(lines) else (md, False)
+
+
 def _inject_figure_metadata_captions(md_path: Path, md: str) -> tuple[str, bool]:
     captions = _load_figure_metadata_captions(md_path)
     if not captions:
         return md, False
-    lines = str(md or "").splitlines()
-    out: list[str] = []
-    changed = False
-    for idx, line in enumerate(lines):
-        out.append(line)
-        m = IMAGE_LINE_RE.match(line or "")
-        if not m or _has_caption_nearby(lines, idx):
-            continue
-        asset_name = _asset_name_from_image_target(m.group(3) or "")
-        caption_line = captions.get(asset_name) or _format_caption_line(m.group(2) or "")
-        if not caption_line:
-            continue
-        out.append("")
-        out.append(caption_line)
-        changed = True
-    return "\n".join(out), changed
+    return _inject_missing_captions(md, lambda name, alt: captions.get(name) or _format_caption_line(alt))
 
 
 def _asset_page_and_fig(asset_name: str) -> tuple[int, int]:
@@ -1314,26 +1326,9 @@ def _inject_pdf_text_captions(md_path: Path, md: str, source_pdf_path: Path | st
     captions_by_page = _load_pdf_text_captions_by_page(pdf_path)
     if not captions_by_page:
         return md, False
-    lines = str(md or "").splitlines()
-    out: list[str] = []
-    changed = False
-    for idx, line in enumerate(lines):
-        out.append(line)
-        m = IMAGE_LINE_RE.match(line or "")
-        if not m or _has_caption_nearby(lines, idx):
-            continue
-        asset_name = _asset_name_from_image_target(m.group(3) or "")
-        caption_line = _choose_pdf_caption_for_image(
-            asset_name=asset_name,
-            alt_text=m.group(2) or "",
-            captions_by_page=captions_by_page,
-        )
-        if not caption_line:
-            continue
-        out.append("")
-        out.append(caption_line)
-        changed = True
-    return "\n".join(out), changed
+    return _inject_missing_captions(md, lambda name, alt: _choose_pdf_caption_for_image(
+        asset_name=name, alt_text=alt, captions_by_page=captions_by_page,
+    ))
 
 
 def _markdown_image_target_path(md_path: Path, target: str) -> Path | None:

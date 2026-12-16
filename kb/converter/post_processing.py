@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import re
-import unicodedata
 from typing import Optional
 
 from .abstract_headings import starts_after_first_page
@@ -41,7 +40,7 @@ from .post_layout_repairs import (
 from .prose_fidelity import repair_prose_fidelity
 from .tables import normalize_markdown_tables_document
 from .heuristics import _looks_like_author_name_line
-from .text_utils import _looks_like_body_figure_reference_sentence, _normalize_text, unmark_figure_reference
+from .text_utils import _looks_like_body_figure_reference_sentence, _normalize_text, normalize_pdf_characters, unmark_figure_reference
 
 
 
@@ -890,6 +889,12 @@ def _normalize_body_citation_markers(md: str) -> str:
             return _stash(_norm_cite(m.group(1) or ""))
 
         def _unicode_sup_repl(m: re.Match) -> str:
+            # Both signs of a power and trailing ionic charges belong
+            # to the notation, even when the base is an unfamiliar word.
+            before = t[m.start() - 1] if m.start() else None
+            after = t[m.end()] if m.end() < len(t) else None
+            if before in {"⁺", "⁻", "ℓ"} or after in {"⁺", "⁻"}:
+                return m.group(0)
             body = (m.group(1) or "").translate(sup_digit_map)
             if _numeric_superscript_is_exponent_context(t, m.start(), body):
                 return m.group(0)
@@ -948,7 +953,7 @@ def _body_joiner(md: str):
     def join(left: str, right: str) -> str:
         nonlocal compounds
         left, right = left.rstrip(), right.lstrip()
-        if not left.endswith("-"):
+        if not left.endswith("-") or re.match(r"(?:and|or|nor)\b", right):
             return (left + " " + right).strip()
         # A second, unbroken occurrence establishes the hyphen. Only
         # scan the document when there is a candidate split to check.
@@ -1486,17 +1491,7 @@ def _normalize_common_rendering_artifacts(md: str) -> str:
             in_display_math = not in_display_math
             out.append(ln)
             continue
-        protected_superscripts: dict[str, str] = {}
-
-        def _protect_superscript(match: re.Match) -> str:
-            key = f"__KB_SUPERSCRIPT_{len(protected_superscripts)}__"
-            protected_superscripts[key] = match.group(0)
-            return key
-
-        t = re.sub(r"[⁰¹²³⁴⁵⁶⁷⁸⁹]+", _protect_superscript, ln)
-        t = unicodedata.normalize("NFKC", t)
-        for key, value in protected_superscripts.items():
-            t = t.replace(key, value)
+        t = normalize_pdf_characters(ln)
         t = re.sub(
             rf"\\mu([{unit_letters}])\b",
             lambda m: f"\\mu\\mathrm{{{m.group(1)}}}",
@@ -1544,7 +1539,7 @@ def _normalize_common_rendering_artifacts(md: str) -> str:
             t,
         )
         t = re.sub(r"\biISM-\s+APR\b", "iISM-APR", t)
-        t = re.sub(r"\b([A-Za-z]{3,})-\s+([a-z]{2,})\b", lambda m: m.group(1) + m.group(2), t)
+        t = re.sub(r"\b([A-Za-z]{3,})-\s+(?!(?:and|or|nor)\b)([a-z]{2,})\b", r"\1\2", t)
         t = _repair_common_ocr_word_splits(t)
         t = re.sub(r"\bonflat-fielded\b", "on flat-fielded", t)
         t = re.sub(r"\b(Fig\.|Figure)\s+(\d+)\s+([a-z])\b", r"\1 \2\3", t)

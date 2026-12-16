@@ -32,3 +32,55 @@ def test_numbered_notes_and_attested_compound_hyphens_are_preserved():
     assert "devel-\n\n2 Here" in text
     assert "devel2" not in text
     assert "the distance" in postprocess_markdown("Calculate the\n\ndistance from these coordinates.")
+
+
+@pytest.mark.parametrize("prefix", ["The range at", "**Figure 7.** The range at", "| Term |"])
+def test_compatibility_normalization_preserves_letterlike_variables_and_scripts(prefix):
+    original = f"{prefix} ℓ ≤ 30 in H₂O and x⁻² with a ﬁxed coefﬁcient" + (" |" if prefix.startswith("|") else ".")
+    text = postprocess_markdown(original)
+    assert "ℓ ≤ 30 in H₂O and x⁻² with a fixed coefficient" in text
+    assert postprocess_markdown(text) == text
+
+
+def test_signed_unicode_exponents_and_charges_stay_distinct_from_paper_numbers():
+    raw = "We fit ℓ² and 10⁺¹² and checked Ca²⁺, SO₄²⁻ as reported in previous work²⁵."
+    result = postprocess_markdown(raw)
+    assert "ℓ² and 10⁺¹² and checked Ca²⁺, SO₄²⁻" in result
+    assert "[25]" in result
+    assert postprocess_markdown(result) == result
+
+
+@pytest.mark.parametrize("spacing", [" ", "\n", "\n\n"])
+@pytest.mark.parametrize("word", ["and", "or"])
+def test_suspended_hyphens_are_not_broken_words(spacing, word):
+    original = f"We compare the low-{spacing}{word} high-multipole results with the previ- ous model."
+    text = postprocess_markdown(original)
+    assert f"low- {word} high-multipole" in text and "previous model" in text
+    assert postprocess_markdown(text) == text
+
+
+@pytest.mark.parametrize("metadata", [True, False])
+def test_shared_caption_is_injected_once_per_page_and_existing_panel_text_is_untouched(tmp_path, monkeypatch, metadata):
+    from kb.converter import quality_repair as qr
+
+    caption = "**Figure 8.** A ﬁxed offset of −2 at ℓ = 30."
+    existing = caption.replace("ﬁ", "fi")
+    other = existing.replace("−2", "+2")
+    first = "![Figure](./assets/page_1_fig_1.png)"
+    second = "![Figure 8](./assets/page_1_fig_2.png)"
+    source = (f"<!-- kb_page: 1 -->\n\n{first}\n\n{second}\n\n{existing}\n\n{other}\n\n"
+              f"<!-- kb_page: 2 -->\n\n{first.replace('page_1', 'page_2')}\n\n{second.replace('page_1', 'page_2')}")
+    if metadata:
+        monkeypatch.setattr(qr, "_load_figure_metadata_captions", lambda _: {
+            f"page_{page}_fig_{i}.png": caption for i in (1, 2) for page in (1, 2)
+        })
+        inject = qr._inject_figure_metadata_captions
+    else:
+        monkeypatch.setattr(qr, "_load_pdf_text_captions_by_page", lambda _: {1: [], 2: []})
+        monkeypatch.setattr(qr, "_choose_pdf_caption_for_image", lambda **kw: caption)
+        inject = qr._inject_pdf_text_captions
+    path = tmp_path / "output.md"
+    result, changed = inject(path, source)
+    assert changed and result.count(caption) == 1
+    assert result.split("<!-- kb_page: 2 -->")[0] == source.split("<!-- kb_page: 2 -->")[0]
+    assert inject(path, result) == (result, False)

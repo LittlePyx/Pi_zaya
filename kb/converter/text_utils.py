@@ -201,10 +201,25 @@ def normalize_known_superscript_tokens(s: str) -> str:
     )
 
 
+_SCIENTIFIC_SYMBOLS = re.compile(r"([¹²³\u2070-\u209f\u2100-\u214f]+)")
+
+
+def normalize_pdf_characters(text: str) -> str:
+    """Expand ligatures without turning ℓ, x⁻² or H₂O into different terms."""
+    if text.isascii():
+        return text
+    if not _SCIENTIFIC_SYMBOLS.search(text):
+        return unicodedata.normalize("NFKC", text)
+    return "".join(
+        unicodedata.normalize("NFC" if i % 2 else "NFKC", part)
+        for i, part in enumerate(_SCIENTIFIC_SYMBOLS.split(text))
+    )
+
+
 def _normalize_text(s: str) -> str:
     if not s:
         return ""
-    s = unicodedata.normalize("NFKC", s)
+    s = normalize_pdf_characters(s)
     s = _fix_detached_acute(s)
     for k, v in LIGATURES.items():
         s = s.replace(k, v)
@@ -228,7 +243,7 @@ def _normalize_line_keep_indent(s: str) -> str:
     indent_len = len(s) - len(s.lstrip(" "))
     indent = " " * indent_len
     body = s.lstrip(" ")
-    body = unicodedata.normalize("NFKC", body)
+    body = normalize_pdf_characters(body)
     body = _fix_detached_acute(body)
     for k, v in LIGATURES.items():
         body = body.replace(k, v)
