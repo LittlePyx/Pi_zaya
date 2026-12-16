@@ -882,6 +882,13 @@ def _normalize_body_citation_markers(md: str) -> str:
                 return _stash(_numeric_superscript_to_unicode(body))
             return _stash(_norm_cite(body))
 
+        def _plain_sup_repl(m: re.Match) -> str:
+            # A detached sign followed by a numeric superscript can be
+            # one printed exponent. Never promote its magnitude to a cite.
+            if re.search(r"\^\{\s*[−+-]\s*\}\s*$", t[max(0, m.start()-32):m.start()]):
+                return m.group(0)
+            return _stash(_norm_cite(m.group(1) or ""))
+
         def _unicode_sup_repl(m: re.Match) -> str:
             body = (m.group(1) or "").translate(sup_digit_map)
             if _numeric_superscript_is_exponent_context(t, m.start(), body):
@@ -895,8 +902,8 @@ def _normalize_body_citation_markers(md: str) -> str:
         t = sup_pat.sub(_sup_repl, t)
         t = bare_sup_pat.sub(_sup_repl, t)
         t = html_sup_pat.sub(_wrapped_numeric_sup_repl, t)
-        t = math_plain_sup_pat.sub(lambda m: _stash(_norm_cite(m.group(1) or "")), t)
-        t = bare_plain_sup_pat.sub(lambda m: _stash(_norm_cite(m.group(1) or "")), t)
+        t = math_plain_sup_pat.sub(_plain_sup_repl, t)
+        t = bare_plain_sup_pat.sub(_plain_sup_repl, t)
         t = latex_textsup_pat.sub(_wrapped_numeric_sup_repl, t)
         t = cite_pat.sub(lambda m: _norm_cite(m.group(0) or ""), t)
         t = unicode_sup_pat.sub(_unicode_sup_repl, t)
@@ -935,6 +942,27 @@ def _normalize_body_citation_markers(md: str) -> str:
     return "\n".join(out)
 
 
+def _body_joiner(md: str):
+    compounds = None
+
+    def join(left: str, right: str) -> str:
+        nonlocal compounds
+        left, right = left.rstrip(), right.lstrip()
+        if not left.endswith("-"):
+            return (left + " " + right).strip()
+        # A second, unbroken occurrence establishes the hyphen. Only
+        # scan the document when there is a candidate split to check.
+        if compounds is None:
+            compounds = set(re.findall(r"\b[A-Za-z]+-[A-Za-z]+\b", md))
+        prefix = re.search(r"\b[A-Za-z]+-$", left[-100:])
+        suffix = re.match(r"[A-Za-z]+\b", right)
+        if prefix and suffix and prefix[0] + suffix[0] in compounds:
+            return left + right
+        return left[:-1] + right
+
+    return join
+
+
 def _merge_obvious_body_continuation_lines(md: str) -> str:
     if not md:
         return md
@@ -964,7 +992,7 @@ def _merge_obvious_body_continuation_lines(md: str) -> str:
             return False
         if re.match(r"^\*[^*].*\*$", st):
             return False
-        if ref_entry_re.match(st):
+        if ref_entry_re.match(st) or re.match(r"^\d{1,3}\s+[A-Z][a-z]{2,}\b", st):
             return False
         if re.match(r"^\s*```", st) or st == "$$":
             return False
@@ -1003,12 +1031,7 @@ def _merge_obvious_body_continuation_lines(md: str) -> str:
             or re.match(r"^(?:voc\d{4}|pascal)\b", st, flags=re.IGNORECASE)
         )
 
-    def _join_lines(left: str, right: str) -> str:
-        l = (left or "").rstrip()
-        r = (right or "").lstrip()
-        if l.endswith("-"):
-            return l[:-1] + r
-        return (l + " " + r).strip()
+    _join_lines = _body_joiner(md)
 
     i = 0
     while i < len(lines):
@@ -1108,12 +1131,7 @@ def _repair_sentence_split_by_figure_blocks(md: str) -> str:
             or re.match(r"^(?:voc\d{4}|pascal)\b", st, flags=re.IGNORECASE)
         )
 
-    def _join_lines(left: str, right: str) -> str:
-        l = (left or "").rstrip()
-        r = (right or "").lstrip()
-        if l.endswith("-"):
-            return l[:-1] + r
-        return (l + " " + r).strip()
+    _join_lines = _body_joiner(md)
 
     i = 0
     while i < len(lines):
@@ -1894,6 +1912,11 @@ def _dedupe_nearby_repeated_captions(md: str) -> str:
             return None
         return (m2.group(1) or "").strip().lower(), (m2.group(2) or "").strip()
 
+    def _asset_above(idx: int) -> str:
+        prior = next((s for s in reversed(lines[max(0, idx-3):idx]) if s.strip()), "")
+        match = image_re.fullmatch(prior)
+        return prior.partition("](")[2].rstrip() if match else ""
+
     drop: set[int] = set()
     caption_idxs = [i for i, ln in enumerate(lines) if _caption_key(ln) is not None]
     for pos, i in enumerate(caption_idxs):
@@ -1913,6 +1936,11 @@ def _dedupe_nearby_repeated_captions(md: str) -> str:
             if key_j[:2] != key_i[:2]:
                 continue
             if not _tails_look_duplicate(key_i[2], key_j[2]):
+                continue
+            # Panels may share an entire caption. Each distinct crop
+            # still needs its own link to that caption in the reader.
+            first, second = _asset_above(i), _asset_above(j)
+            if first and second and first != second:
                 continue
             kind, ident, _ = key_i
             matching_images = [
