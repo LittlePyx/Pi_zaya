@@ -6,7 +6,9 @@ import re
 from kb.evidence_coverage import bibliography_fragment, bibliography_heading
 from kb.evidence_method_balance import distinctive_terms
 from kb.evidence_questions import _words
-from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, numbered_labels, single_page
+from kb.excerpt_boundaries import (
+    BLOCK_BOUNDARY, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page,
+)
 
 from .excerpt_context import detached_cells, title_or_ticks
 
@@ -28,6 +30,14 @@ _REFER = re.compile(r"\b(?:the|this|these|those|same) (?:data ?sets?|data|sample
 _LIMIT = re.compile(
     r"\b(?:only (?:if|when|for|in)|unless|except|limited to|does not|do not|did not|"
     r"no (?:significant|evidence)|not applicable)\b|(?:仅适用|仅限|不适用|未发现|不显著)", re.I,
+)
+_FOLLOW_UP = re.compile(
+    r"\b(?:also|further|additionally|similarly|therefore|likewise|in contrast|by contrast|whereas|however)\b"
+    r"|(?:也表明|还显示|进一步|此外|因此|同样|然而|相反)", re.I,
+)
+_BOUND = re.compile(
+    r"[<>=≤≥±]\s*[−+-]?\s*\d|\d(?:\.\d+)?\s*%|\b(?:at least|at most|below|above|under|over|up to)\s+\d"
+    r"|(?:低于|高于|不少于|不超过|至少|至多)\s*\d", re.I,
 )
 _UNSAFE = re.compile(
     r"\n\s*\n|\[\s*\d+[\d, –-]*\]|\[\s*Source passage\b|\(\s*refs?\.?\s*\d|"
@@ -55,10 +65,18 @@ def focus_sentence(hit: dict, raw: str) -> str:
     """Recheck the actual source on replay. No gaps, interpolations or implicit page numbers."""
     meta = hit.get("meta") or {}
     n = meta.get("local_excerpt_sentence")
-    if (type(n) is not int or not _plain(meta) or raw != meta.get("local_evidence_excerpt")
-            or not 0 < len(raw) <= MAX_PREVIEW or raw not in str(hit.get("text") or "") or not _safe(raw)):
+    if type(n) is not int or raw != meta.get("local_evidence_excerpt") or not 0 < len(raw) <= MAX_PAIRED_PREVIEW:
+        return ""
+    paired = len(raw) > MAX_PREVIEW
+    if paired:
+        if displayed_excerpt(raw, meta) != raw or meta.get("local_excerpt_gaps"):
+            return ""
+        meta = {**meta, "local_excerpt_joined": False}
+    if not _plain(meta) or raw not in str(hit.get("text") or "") or not _safe(raw):
         return ""
     parts = [p.strip() for p in SENTENCE_SPLIT.split(raw) if p.strip()]
+    if paired and len(parts) != 2:
+        return ""
     if 2 <= len(parts) <= 3 and 1 <= n <= len(parts) and all(_STOP.search(p.strip()) for p in parts):
         return parts[n - 1]
     return ""
@@ -74,6 +92,7 @@ def selection_passage(hit: dict) -> dict:
         return hit
     original = {**meta, "local_evidence_excerpt": seed}
     original.pop("local_excerpt_sentence")
+    original.pop("local_excerpt_joined", None)
     return {**hit, "meta": original}
 
 
@@ -120,12 +139,25 @@ def _extend(hit: dict, wanted: set[str]) -> dict:
         a, b = bounds[j]
         neighbor = text[a:b].strip()
         left, right = min(a, start), max(b, start + len(seed))
-        if right - left > MAX_PREVIEW or len(neighbor) < 15 or not _STOP.search(neighbor):
+        if right - left > MAX_PAIRED_PREVIEW or not 15 <= len(neighbor) <= MAX_PREVIEW or not _STOP.search(neighbor):
             continue
         if not _safe(text[left:right]) or neighbor == seed:
             continue
         terms = distinctive_terms(neighbor)
         shared = main & terms
+        if right - left > MAX_PREVIEW:
+            # A numerical restriction may precede its interpretation. Use
+            # the existing two-sentence allowance only for the same subject,
+            # with the second sentence explicitly continuing the first.
+            after = seed if j < current else neighbor
+            if (single_page(meta) and len(shared & wanted) >= 2 and _BOUND.search(neighbor)
+                    and (_REFERENCE.search(after) or _FOLLOW_UP.search(after))):
+                excerpt = text[left:right].strip()
+                combined = {**hit, "meta": {**meta, "local_evidence_excerpt": excerpt, "local_excerpt_joined": True,
+                                            "local_excerpt_sentence": 2 if j < current else 1}}
+                if focus_sentence(combined, excerpt) == seed:
+                    return combined
+            continue
         linked = _linked(neighbor, seed) if j < current else _linked(seed, neighbor)
         qualification = bool(_LIMIT.search(neighbor))
         overlap = len(terms & wanted)

@@ -139,3 +139,34 @@ def test_a_sequence_marker_does_not_push_out_the_explanation():
     row = _hit(lead, " ".join((first, lead, explanation)))
     (hit,) = retain_context("How were the field recordings compared?", [row])
     assert cited_passage(hit) == lead + " " + explanation
+
+
+def test_longer_adjacent_bound_and_its_interpretation_use_one_literal_paired_window():
+    bound = ("Under the same alignment the relative detector response below 12 mV "
+             "excluded the shaded portion of the calibrated range.")
+    seed = ("The detector response also shows that signals recorded during the illuminated "
+            "interval remain consistent with the calibration, while the readings from the "
+            "second interval cannot distinguish between the two possible configurations "
+            "within the stated tolerance.")
+    prompt = "What does detector response imply about those configurations?"
+    quote = bound+" "+seed
+    original = _hit(seed, quote, page_start=9, page_end=9)
+    hit, = retain_context(prompt, [original])
+    assert len(quote) > MAX_PREVIEW and hit["meta"]["local_excerpt_joined"]
+    assert cited_passage(hit) == quote
+    assert selection_passage(hit) == original
+    assert _extract_readable_evidence_sentence(hit) == quote.rstrip(".")
+    assert focus_sentence(hit, quote) == seed
+    for key in ("local_excerpt_joined", "chunk_id", "page_end"):
+        incomplete = deepcopy(hit)
+        incomplete["meta"].pop(key)
+        assert not focus_sentence(incomplete, quote)
+    for first, second, q, page in [
+        (bound, seed, prompt, 10),
+        (bound, seed.replace("also ", ""), prompt, 9),
+        (bound.replace("below 12 mV", "in the dark"), seed, prompt, 9),
+        (bound, seed, "What does the configuration imply?", 9),
+        (bound, seed.replace("calibration", "calibration of the first detector " * 6), prompt, 9),
+    ]:
+        row = _hit(second, first+" "+second, page_start=9, page_end=page)
+        assert retain_context(q, [row])[0] is row
