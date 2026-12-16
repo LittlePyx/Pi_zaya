@@ -56,11 +56,6 @@ _TABLE_CAPTION_START_RE = re.compile(r"^\s*(?:table\.?\s*#?\s*)(\d{1,4})\b", re.
 _BOX_START_RE = re.compile(r"^\s*<!--\s*box:start\s+id=(\d+)\s*-->\s*$", re.IGNORECASE)
 _BOX_END_RE = re.compile(r"^\s*<!--\s*box:end(?:\s+id=(\d+))?\s*-->\s*$", re.IGNORECASE)
 _BOX_TITLE_RE = re.compile(r"^\s*\*\*\[\s*Box\s+(\d+)\b[^\]]*\]\*\*\s*$", re.IGNORECASE)
-_EQ_NUMBER_RE = re.compile(
-    r"(?:\b(?:eq|equation|formula)\s*[#(]?\s*|[\(])(\d{1,4})(?:\s*[)])",
-    re.IGNORECASE,
-)
-_EQ_TAG_RE = re.compile(r"\\tag\{\s*(\d{1,4})\s*\}", re.IGNORECASE)
 _FIG_NUMBER_RE = re.compile(r"(?:\bfig(?:ure)?\.?\s*#?\s*S?\s*|图\s*|第\s*)(\d{1,4})(?:\s*张图)?", re.IGNORECASE)
 _TABLE_NUMBER_RE = re.compile(r"(?:table\.?\s*#?\s*|表\s*|第\s*(?=\d+\s*张表))(\d{1,4})(?!\d)", re.IGNORECASE)
 _ANCHOR_HEADING_TAIL_RE = re.compile(r"\s*/\s*(?:Figure|Table|Equation|图|表|公式)\s*\d+\s*$", re.IGNORECASE)
@@ -203,30 +198,9 @@ def is_display_equation_block(text: str) -> bool:
 
 
 def extract_equation_number(text: str) -> int:
-    src = str(text or "")
-    if not src:
-        return 0
-    if " (" in src:
-        from .converter.measured_displays import estimate_tag
+    from .equation_tags import equation_number
 
-        if tag := estimate_tag(src.strip()):
-            return int(tag) if tag.isdecimal() else 0
-    m_tag = _EQ_TAG_RE.search(src)
-    if m_tag:
-        try:
-            number = int(str(m_tag.group(1) or "0"))
-        except Exception:
-            number = 0
-        if number > 0:
-            return number
-    m = _EQ_NUMBER_RE.search(src)
-    if not m:
-        return 0
-    try:
-        number = int(str(m.group(1) or "0"))
-    except Exception:
-        return 0
-    return number if number > 0 else 0
+    return equation_number(str(text or ""))
 
 
 def extract_figure_number(text: str) -> int:
@@ -743,10 +717,12 @@ def build_source_blocks(
                 next_caption_follow_context["remaining"] = remaining - 1
         else:
             caption_follow_context = None
-        if is_equation and " (" in raw:
+        if is_equation:
             from .converter.measured_displays import estimate_tag
+            from .equation_tags import display_tag
 
-            if tag := estimate_tag(raw):
+            label = display_tag(raw)
+            if tag := estimate_tag(raw) or (label if not label.isdecimal() else ""):
                 extras = {**(extras or {}), "equation_tag": tag}
         push(
             "equation" if is_equation else "paragraph",
