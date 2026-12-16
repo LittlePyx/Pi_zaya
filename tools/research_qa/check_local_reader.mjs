@@ -5,7 +5,7 @@ import { win32 as paths } from 'node:path'
 
 const require = createRequire(new URL('../../web/package.json', import.meta.url))
 const { chromium, expect } = require('@playwright/test')
-const { port, conv, table, other, grouped } = JSON.parse(readFileSync(0, 'utf8'))
+const { port, conv, table, other, grouped, parameter } = JSON.parse(readFileSync(0, 'utf8'))
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid test port')
 const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
@@ -49,11 +49,17 @@ try {
   expect(response.status()).toBe(200)
   const reply = (await response.json()).messages.at(-1)
   const cards = reply.meta.paper_guide_contracts.render_packet.cite_details
-  expect(cards.length).toBe(grouped ? 1 : 4)
+  expect(cards.length).toBe(grouped || parameter ? 1 : 4)
   const pair = reply.meta.local_evidence_tables?.[0]
   if (grouped) {
     expect(reply.meta.local_evidence_tables).toHaveLength(1)
     expect(pair.anchor === cards[0].anchor && !pair.check_columns && !pair.prose_anchor).toBe(true)
+  }
+  if (parameter) {
+    expect(reply.meta.local_evidence_tables).toHaveLength(1)
+    expect(pair.anchor === cards[0].anchor && pair.check_columns && !pair.prose_anchor).toBe(true)
+    expect(pair.parameter_row).toBe(true)
+    expect(pair.headers).toEqual(['Parameter', ''])
   }
   const extra = reply.meta.local_evidence_other_pages || []
   const targets = other ? extra.map(({ slot, page, source_anchor }) => {
@@ -125,6 +131,37 @@ try {
     step = `card ${i + 1} - reopen message`
     if (i) await page.goto(url)
     await check(chips).toHaveCount(cards.length)
+    if (parameter) {
+      step = 'verify the blank value heading, scripts, signs and error positions'
+      const grid = page.getByTestId('local-evidence-tables').locator('[data-parameter="true"] table')
+      await check(grid).toBeVisible()
+      expect(await grid.locator('caption').textContent() === pair.caption).toBe(true)
+      expect(await grid.locator('thead th').allTextContents()).toEqual(pair.headers)
+      const cells = grid.locator('tbody tr > :is(th, td)')
+      await check(cells).toHaveCount(2)
+      for (const [j, value] of pair.values.entries()) {
+        const cell = cells.nth(j)
+        await check(cell).toBeVisible()
+        const matches = await cell.evaluate((el, literal) => {
+          const math = el.querySelector('[role="math"]')
+          if (!literal.includes('$')) return !math && el.textContent === literal
+          if (math?.title !== literal || math.getAttribute('aria-label') !== literal) return false
+          const errors = el.querySelector('.kb-local-errors')
+          const scripts = [...el.querySelectorAll('sup, sub')]
+          if (!scripts.length || scripts.some(s => !s.getClientRects().length)) return false
+          if (literal.includes('^{')) {
+            const hi = errors?.querySelector('sup')?.getBoundingClientRect()
+            const lo = errors?.querySelector('sub')?.getBoundingClientRect()
+            if (!hi || !lo || hi.bottom > lo.top + 0.1 || Math.abs(hi.left - lo.left) > 0.1) return false
+          } else if (errors) return false
+          const expected = [...literal.matchAll(/([_^])\{([^{}]+)\}/g)]
+          return el.textContent === literal.replace(/\s*\$\{\}_/g, '').replace(/[$_{}^]/g, '')
+            && scripts.length === expected.length && scripts.every((s, k) =>
+              s.textContent === expected[k][2] && s.tagName === (expected[k][1] === '^' ? 'SUP' : 'SUB'))
+        }, value)
+        expect(matches).toBe(true)
+      }
+    }
     if (grouped) {
       step = 'read every header and value in the saved table card'
       const focus = page.getByTestId('local-evidence-group')
@@ -177,7 +214,7 @@ try {
       await row.press('Enter')
       await check(page.getByTestId('citation-popover')).toBeHidden()
     } else {
-      const chip = table || grouped
+      const chip = table || grouped || parameter
         ? page.getByTestId('local-evidence-tables').locator(`button[data-review-anchor="${card.anchor}"]`)
         : page.locator(`a[href="#${card.anchor}"]`).first()
       await chip.scrollIntoViewIfNeeded()
@@ -200,7 +237,7 @@ try {
     const focusMs = Math.round(performance.now() - started)
     const marks = reader.locator('mark.kb-reader-inline-hit')
     const binding = reply.meta.local_evidence_tables?.find(t => t.anchor === card.anchor)
-    if ((table || grouped) && !i) expect(binding === pair).toBe(true)
+    if ((table || grouped || parameter) && !i) expect(binding === pair).toBe(true)
     await check.poll(() => marks.evaluateAll((items, { text, pageNo, row }) => {
       const normalize = s => s.replace(/\s+/g, ' ').trim()
       const source = []

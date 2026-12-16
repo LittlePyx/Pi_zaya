@@ -115,12 +115,59 @@ def compare(markdown: str, trace: list) -> dict:
                 limits=sum(row["limits"] for row in checks), checks=checks)
 
 
-def audit(pdf: Path, markdown: Path) -> dict:
-    import fitz
-
+def _check_edition(pdf: Path) -> None:
     spec = load_plan(COLLECTIONS["heldout"])["sources"][PAPER]
     if sha256(pdf.read_bytes()).hexdigest() != spec["sha256"]:
         raise ValueError("This check requires the pinned edition")
+
+
+def _selection(trace: list, width: float, height: float, quote: str, boxes: list) -> dict:
+    if (len(boxes) != 2 or any(not (0 <= x < x + w <= 1 and 0 <= y < y + h <= 1) for x, y, w, h in boxes)
+            or boxes[0][0] + boxes[0][2] >= boxes[1][0]):
+        raise ValueError("Expected two separate cells in reading order")
+    cells = [_plain(s) for s in quote[1:-1].split("|")]
+    rows = _physical(trace)
+    if not quote.startswith("|") or not quote.endswith("|") or rows.count(cells) != 1:
+        raise ValueError("Expected a unique two-cell literal from the pinned grid")
+    index = rows.index(cells)
+    # Check all ink on the page, including punctuation, signs and both
+    # baselines of the error pair. No center may fall under the wrong cell.
+    counts = [0, 0]
+    digits = alphanumeric = 0
+    for run in trace:
+        for code, gid, (x, y), (left, top, right, bottom) in run["chars"]:
+            if chr(code).isspace():
+                continue
+            cx, cy = (left + right) / (2 * width), (top + bottom) / (2 * height)
+            marked = [i for i, (a, b, w, h) in enumerate(boxes) if a <= cx <= a + w and b <= cy <= b + h]
+            expected = 314 < x < 560 and abs(y - (483.5 + 15 * index)) <= 4
+            if marked != ([int(x > 493)] if expected else []):
+                raise ValueError("Missing, extra or misplaced ink in the two rendered cells")
+            if expected:
+                counts[marked[0]] += 1
+                token = _INK.get((run["font"], gid, chr(code)), chr(code))
+                digits += token.isdigit()
+                alphanumeric += token.isalnum()
+    if min(counts) == 0:
+        raise ValueError("Both cells must contain ink")
+    return dict(index=index + 1, glyphs=sum(counts), digits=digits, alphanumeric=alphanumeric)
+
+
+def check_row(pdf: Path, page: int, quote: str, boxes: list) -> dict:
+    import fitz
+
+    if page != PAGE:
+        raise ValueError("Unexpected physical page for the parameter grid")
+    _check_edition(pdf)
+    with fitz.open(pdf) as doc:
+        sheet = doc[page - 1]
+        return _selection(sheet.get_texttrace(), sheet.rect.width, sheet.rect.height, quote, boxes)
+
+
+def audit(pdf: Path, markdown: Path) -> dict:
+    import fitz
+
+    _check_edition(pdf)
     with fitz.open(pdf) as doc:
         return compare(markdown.read_text(encoding="utf8"), doc[PAGE-1].get_texttrace())
 

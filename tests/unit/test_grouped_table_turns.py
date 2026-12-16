@@ -83,3 +83,58 @@ def test_explicit_one_row_mode_does_not_relax_four_card_reader_checks(tmp_path, 
     payload["pages"][0]["match"] = "partial"
     with pytest.raises(ValueError, match="complete passage"):
         read(grouped=True)
+
+
+def test_parameter_journey_rejects_changed_header_sign_label_or_physical_row():
+    lines = ["| Parameter |  |", "| --- | --- |"] + [f"| Name {i} | −{i} |" for i in range(1, 17)]
+    case = audit._parameter_cases("\n".join(lines))[0]
+    row = case["row"]
+    source = {"source_path": "sample.md", "page_start": 4, "page_end": 4}
+    meta = dict(**source, table_number=0, local_parameter_row="I", table_row_index=1,
+                table_row_label="Name 1", table_caption="Table I. Parameters", citation_plan_evidence_quote=row)
+    table = dict(caption=meta["table_caption"], headers=case["headers"], values=case["values"],
+                 parameter_row=True, anchor="t", check_columns=True)
+    card = dict(**source, reader_evidence_quote=row, anchor="t")
+    pdf = dict(rank=1, verified=True, match="passage", page=4, index=1)
+
+    def check(m=meta, t=table, p=pdf):
+        saved = {"content": row, "meta": {"paper_guide_contracts": {"render_packet": {"cite_details": [card]}},
+                                          "local_evidence_tables": [t]}}
+        return audit._check(case, "sample.md", [{"meta": m, "text": row}], row, saved, [p])["verified"]
+
+    assert check()
+    assert not check(t=dict(table, headers=["Parameter", "Value"]))
+    assert not check(t=dict(table, values=["Name 1", "1"]))
+    assert not check(t=dict(table, parameter_row=False))
+    assert not check(m=dict(meta, table_number=1))
+    assert not check(m=dict(meta, local_parameter_row="II"))
+    assert not check(p=dict(pdf, index=2))
+    with pytest.raises(ValueError):
+        audit._parameter_cases("\n".join(lines[:15]))
+
+
+def test_parameter_ink_check_rejects_clipped_sign_spill_and_reversed_boxes(monkeypatch):
+    from tools.research_qa import audit_estimate_table as grid
+
+    monkeypatch.setattr(grid, "_physical", lambda trace: [["A", "−7"]])
+
+    def glyph(letter, x, y):
+        return (ord(letter), 1, (x, y), (x - 1, y - 1, x + 1, y + 1))
+
+    trace = [{"font": "example", "chars": [
+        glyph("A", 320, 483), glyph("−", 501, 483), glyph("7", 511, 483),
+        glyph("0", 511, 498), glyph("x", 280, 483),
+    ]}]
+    left = [.31, .48, .06, .01]
+    right = [.5, .48, .04, .01]
+
+    def check(boxes, row="| A | −7 |"):
+        return grid._selection(trace, 1000, 1000, row, boxes)
+
+    assert check([left, right]) == {"index": 1, "digits": 1, "alphanumeric": 2, "glyphs": 3}
+    with pytest.raises(ValueError):
+        check([left, right], "| A | 7 |")
+    for boxes in [[right, left], [right], [left, [.51, .48, .03, .01]], [left, [.5, .48, .04, .03]],
+                  [[.26, .48, .1, .01], right], [[.31, .48, .2, .01], right]]:
+        with pytest.raises(ValueError):
+            check(boxes)

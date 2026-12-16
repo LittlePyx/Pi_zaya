@@ -121,7 +121,7 @@ def glyph_verdict(pdf: Path, number: int, quote: str, kind: str, boxes: list[lis
     return row
 
 
-def check_cards(client, conv: str, hits: list[dict], pdf_dir: Path) -> list[dict]:
+def check_cards(client, conv: str, hits: list[dict], pdf_dir: Path, *, parameter: bool = False) -> list[dict]:
     """Use the saved reader quotes and real page-info API, without launching a browser."""
     from kb.evidence_precision import cited_passage
 
@@ -150,6 +150,11 @@ def check_cards(client, conv: str, hits: list[dict], pdf_dir: Path) -> list[dict
         kind = body["highlight_match_kind"]
         boxes = [[box[k] for k in ("x", "y", "w", "h")] for box in body["highlight_boxes"]]
         row = {"rank": rank, "page": number, "match": kind, "boxes": len(boxes)}
-        row.update(glyph_verdict(pdf, number, quote, kind, boxes))
+        if parameter and kind == "passage":
+            from tools.research_qa.audit_estimate_table import check_row
+
+            row.update(check_row(pdf, number, quote, boxes), verified=True)
+        else:
+            row.update(glyph_verdict(pdf, number, quote, kind, boxes))
         rows.append(row)
     return rows

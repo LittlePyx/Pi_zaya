@@ -59,6 +59,28 @@ def _cases(page: str, subset: str) -> list[dict]:
     return result
 
 
+def _parameter_cases(page: str) -> list[dict]:
+    names = (
+        "Primary mass", "Secondary mass", "Primary spin magnitude", "Secondary spin magnitude",
+        "Total mass", "Mass ratio", "Effective inspiral spin parameter", "Effective precession spin parameter",
+        "Luminosity Distance", "Redshift", "Final mass", "Final spin", "P (m1 < 65 M⊙)",
+        "log Bayes factor for orbital precession", "log Bayes factor for nonzero spins",
+        "log Bayes factor for higher harmonics",
+    )
+    lines = [s.strip() for s in page.splitlines() if s.strip().startswith("|") and s.strip().endswith("|")]
+    cells = [[v.strip() for v in s[1:-1].split("|")] for s in lines]
+    if (len(lines) != len(names) + 2 or any(len(row) != 2 for row in cells)
+            or cells[:2] != [["Parameter", ""], ["---", "---"]]):
+        raise ValueError("Expected the independently verified parameter grid")
+    result = []
+    for i, name in enumerate(names, 1):
+        prompt = (f"In GW190521 Table I, what is the reported value for {name}?" if i % 2
+                  else f"GW190521 的表 I 中，{name} 的数值是多少？")
+        result.append(dict(index=i, part="parameter", prompt=prompt, row=lines[i + 1],
+                           headers=cells[0], values=cells[i + 1]))
+    return result
+
+
 def _check(case: dict, path: str, hits: list[dict], answer: str, saved: dict, cards: list[dict]) -> dict:
     """The row, values and labels have already passed the independent PDF grid check."""
     reply = saved.get("meta") or {}
@@ -68,19 +90,29 @@ def _check(case: dict, path: str, hits: list[dict], answer: str, saved: dict, ca
     table = tables[0] if len(tables) == 1 else {}
     hit = hits[0] if len(hits) == 1 else {}
     meta = hit.get("meta") or {}
+    parameter = case["part"] == "parameter"
+    page = 4 if parameter else 50
     source = (meta.get("source_path") == path == card.get("source_path") and meta.get("page_start")
-              == meta.get("page_end") == card.get("page_start") == card.get("page_end") == 50)
+              == meta.get("page_end") == card.get("page_start") == card.get("page_end") == page)
     row = case["row"]
-    label = (meta.get("table_number") == 5 and meta.get("table_row_index") == case["index"]
-             and meta.get("table_row_label") == case["values"][0] and meta.get("local_grouped_row") is True
-             and str(meta.get("table_caption")).startswith("Table 5. Detailed significance test results"))
+    if parameter:
+        identifier = (meta.get("table_number") == 0 and meta.get("local_parameter_row") == "I"
+                      and str(meta.get("table_caption")).startswith("Table I."))
+        columns = table.get("parameter_row") is True and not table.get("column_group")
+    else:
+        identifier = (meta.get("table_number") == 5 and meta.get("local_grouped_row") is True
+                      and str(meta.get("table_caption")).startswith("Table 5. Detailed significance test results"))
+        columns = table.get("column_group") == meta.get("local_grouped_column") == case["group"]
+    label = (identifier and meta.get("table_row_index") == case["index"]
+             and meta.get("table_row_label") == case["values"][0])
     quoted = (row in hit.get("text", "").splitlines() and row == meta.get("citation_plan_evidence_quote")
               == card.get("reader_evidence_quote") and answer.count(row) == 1 and saved.get("content") == answer)
-    grid = (table.get("column_group") == meta.get("local_grouped_column") == case["group"]
+    grid = (columns
             and table.get("caption") == meta.get("table_caption") and table.get("headers") == case["headers"]
-            and table.get("values") == case["values"] and table.get("check_columns") is False
+            and table.get("values") == case["values"] and table.get("check_columns") is parameter
             and bool(table.get("anchor")) and table["anchor"] == card.get("anchor") and not table.get("prose_anchor"))
-    exact = (len(cards) == 1 and cards[0]["rank"] == 1 and cards[0]["page"] == 50
+    exact = (len(cards) == 1 and cards[0]["rank"] == 1 and cards[0]["page"] == page
+             and (not parameter or cards[0].get("index") == case["index"])
              and cards[0]["match"] == "passage" and cards[0]["verified"] is True)
     return dict(index=case["index"], subset=case["part"], hits=len(hits), source=source, label=label,
                 quoted=quoted, grid=grid, pdf=exact, cards=cards, verified=source and label and quoted and grid and exact,
@@ -113,13 +145,17 @@ def _prepare(root: Path, pdf_dir: Path, converted_dir: Path) -> tuple[dict, dict
     return paths, signatures
 
 
-def _run(root: Path, pdf_dir: Path, converted_dir: Path, scope: str, subset: str, browser: bool) -> dict:
+def _run(root: Path, pdf_dir: Path, converted_dir: Path, scope: str, subset: str, browser: bool,
+         parameter: bool = False, indices: list[int] | None = None) -> dict:
     from fastapi.testclient import TestClient
 
     from api.main import app
     from api.routers import chat as router
     from kb.llm import DeepSeekChat
-    from tools.research_qa.audit_grouped_table_cells import PAPER, audit
+    if parameter:
+        from tools.research_qa.audit_estimate_table import PAPER, audit
+    else:
+        from tools.research_qa.audit_grouped_table_cells import PAPER, audit
     from tools.research_qa.audit_pdf_glyphs import check_cards
     from tools.research_qa.converted_evidence_audit import split_pages
     from tools.research_qa.local_reader_audit import reader_session
@@ -130,7 +166,12 @@ def _run(root: Path, pdf_dir: Path, converted_dir: Path, scope: str, subset: str
     paths, sources = _prepare(root, pdf_dir, converted_dir)
     source = Path(paths[PAPER])
     grid = audit(root / "pdfs" / source.with_suffix(".pdf").name, source)
-    cases = _cases(split_pages(source.read_text(encoding="utf-8"), 102)[49], subset)
+    pages = split_pages(source.read_text(encoding="utf-8"), 17 if parameter else 102)
+    cases = _parameter_cases(pages[3]) if parameter else _cases(pages[49], subset)
+    if indices is not None:
+        cases = [case for case in cases if case["index"] in indices]
+        if not cases or len(cases) != len(indices):
+            raise ValueError("Repeated or out-of-range row number")
     limit = router.LocalEvidenceTurnBody(prompt="probe").top_k
     results = {}
     client = TestClient(app)
@@ -152,16 +193,19 @@ def _run(root: Path, pdf_dir: Path, converted_dir: Path, scope: str, subset: str
                     response = client.get(f"/api/conversations/{conv}/messages_page")
                     response.raise_for_status()
                     saved = response.json()["messages"][-1]
-                    cards = check_cards(client, conv, hits, root / "pdfs") if hits else []
+                    cards = check_cards(client, conv, hits, root / "pdfs", parameter=parameter) if hits else []
                     item = _check(case, str(source), hits, payload["answer"], saved, cards)
                     item["turn_review_ms"] = ms
                     if reader and item["verified"]:
-                        page, = reader(conv, hits, grouped=True)["pages"]
+                        page, = reader(conv, hits, grouped=not parameter, parameter=parameter)["pages"]
+                        if parameter and any(page[k] != cards[0][k] for k in ("index", "glyphs")):
+                            raise ValueError("Browser selected a different physical row")
                         if (page["regions"] != cards[0]["boxes"] or any(
                             page[k] != cards[0][k] for k in ("page", "rank", "alphanumeric", "digits", "verified")
                         )):
                             raise ValueError("Browser and saved PDF card disagree")
                         item["browser"] = True
+                        item["reader"] = page
                     rows.append(item)
                     totals.update({k: int(item.get(k, False)) for k in (
                         "source", "label", "quoted", "grid", "pdf", "verified", "browser",
@@ -181,9 +225,13 @@ def main() -> int:
     parser.add_argument("--pdf-dir", required=True, type=Path)
     parser.add_argument("--converted-dir", required=True, type=Path)
     parser.add_argument("--scope", choices=("both", "selected", "library"), default="both")
+    parser.add_argument("--table", choices=("grouped", "parameter"), default="grouped")
+    parser.add_argument("--rows", nargs="+", type=int, help="One-based physical row numbers for targeted reruns")
     parser.add_argument("--subset", choices=("all", "initial", "remaining"), default="all")
     parser.add_argument("--browser", action="store_true", help="Reopen verified rows with the production web build")
     args = parser.parse_args()
+    if args.table == "parameter" and args.subset != "all":
+        parser.error("--subset applies to the grouped table only")
     if "api.main" in sys.modules or "kb.config" in sys.modules:
         raise RuntimeError("Start the audit in a fresh process")
     with TemporaryDirectory(prefix="pi-zaya-row-check-") as folder:
@@ -191,7 +239,7 @@ def main() -> int:
         with patch.dict(os.environ, turns._environment(root), clear=True), turns._local_network():
             with patch("dotenv.load_dotenv", return_value=False):
                 result = _run(root, args.pdf_dir.resolve(strict=True), args.converted_dir.resolve(strict=True),
-                              args.scope, args.subset, args.browser)
+                              args.scope, args.subset, args.browser, args.table == "parameter", args.rows)
             if "openai" in sys.modules:
                 raise RuntimeError("Unexpected model SDK")
     print(json.dumps(result, indent=2))

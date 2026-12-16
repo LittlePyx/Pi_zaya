@@ -58,20 +58,21 @@ def reader_session(work: Path):
 
 
 def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int, table: bool = False,
-                 other: bool = False, grouped: bool = False) -> dict:
+                 other: bool = False, grouped: bool = False, parameter: bool = False) -> dict:
     from kb.evidence_precision import cited_passage
     from tools.research_qa.audit_pdf_glyphs import check_centers, glyph_verdict
 
-    if sum((table, other, grouped)) > 1:
-        raise ValueError("Table, single grouped row and other-page reader checks are distinct")
+    if sum((table, other, grouped, parameter)) > 1:
+        raise ValueError("Choose one reader journey at a time")
     run = subprocess.run(
         ["node", str(script)], cwd=work, check=True, timeout=210,
-        input=json.dumps({"port": port, "conv": conv, "table": table, "other": other, "grouped": grouped}),
+        input=json.dumps({"port": port, "conv": conv, "table": table, "other": other,
+                          "grouped": grouped, "parameter": parameter}),
         text=True, encoding="utf-8", stdout=subprocess.PIPE,
     )
     result = json.loads(run.stdout)
     pages = result["pages"]
-    expected = 1 if grouped else 2 if table else 4
+    expected = 1 if grouped or parameter else 2 if table else 4
     valid_count = 1 <= len(pages) <= 2 and not result["cards"] if other else len(pages) == expected
     if len({p["rank"] for p in pages}) != len(pages) or not valid_count:
         raise ValueError("Reader must show all requested distinct candidates")
@@ -89,7 +90,11 @@ def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port:
         pdf = work / "pdfs" / source.with_suffix(".pdf").name
         boxes = entry.pop("boxes")
         quote = cited_passage(hit)[:900]
-        if entry.get("match") == "passage" and boxes:
+        if parameter and entry.get("match") == "passage" and boxes:
+            from tools.research_qa.audit_estimate_table import check_row
+
+            entry.update(check_row(pdf, entry["page"], quote, boxes), verified=True)
+        elif entry.get("match") == "passage" and boxes:
             entry.update(check_centers(pdf, entry["page"], quote, boxes), verified=True)
         elif other and entry.get("match") == "partial" and boxes:
             entry.update(glyph_verdict(pdf, entry["page"], quote, "partial", boxes))
