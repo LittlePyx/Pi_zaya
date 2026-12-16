@@ -114,3 +114,17 @@ def test_controls_for_nested_and_incomplete_relations():
     runs[9]["text"] = ".5"
     runs[9]["bbox"] = (167, 20, 167.3, 27)
     assert r"e^{-12.5\beta}" in line_text(runs, prose=True)
+
+
+def test_shorter_source_with_merged_powers_still_needs_the_complete_glyph_stream():
+    from kb.converter.pipeline_render_markdown import _complete_script_reading
+
+    source = "V 0  =  (73.25  ±  0.40) km s − 1 Mpc − 1 ,\nΩ n  =  0.2210  ±  0.0083 ,"
+    raw = "V_{0}=(73.25±0.40) km s^{−1}Mpc^{−1},\nΩ_{n}=0.2210±0.0083,"
+    assert len(raw) < int(.85 * len(source))
+    assert _complete_script_reading(raw, source)
+    for old, new in (("−1", "1"), ("−1", "+1"), ("3.25", "3.2"), ("73", "7 3"),
+                     ("0.40", "040"), ("Mpc", "mpc"), ("±", ""), ("\n", ""), ("Ω", "")):
+        assert not _complete_script_reading(raw.replace(old, new, 1), source)
+    assert not _complete_script_reading("a_{i} = b_{i}", "a i = b i")
+    assert not _complete_script_reading("x^{−2}", "x − 2")

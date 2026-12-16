@@ -17,6 +17,19 @@ from .text_utils import _normalize_text
 _UNICODE_MATH_SYMBOLS_RE = r"[∑∏∫√∞≈≠≤≥±×·⋅∈∂∇]"
 
 
+def _complete_script_reading(raw: str, source: str) -> bool:
+    """A joined exponent can make the same glyphs shorter than the usual guard."""
+    if len(raw) < 12 or not re.search(r"\^\{[−+-][0-9]{1,3}(?:\.[0-9]{1,3})?[α-ω]?\}", raw):
+        return False
+    # The span reader may remove font-run spaces. Keep physical line breaks,
+    # number boundaries, operators, case and punctuation in the comparison.
+    def lines(value: str) -> list[str]:
+        return [re.sub(r"(?<!\d) +| +(?!\d)", "", " ".join(line.split())) for line in value.splitlines()]
+
+    plain = re.sub(r"[_^]\{([−+.\w-]{1,9})\}", r"\1", raw)
+    return lines(plain) == lines(source)
+
+
 def _has_mathish_symbol(text: str) -> bool:
     return bool(re.search(rf"[=^_\\]|{_UNICODE_MATH_SYMBOLS_RE}", text or ""))
 
@@ -561,7 +574,8 @@ def render_blocks_to_markdown(
                     if bb and isinstance(bb, tuple) and len(bb) == 4:
                         raw2 = math_reader.read(bb)
                         # Only replace if it looks non-trivial.
-                        if raw2 and len(raw2) >= max(12, int(len(math_src) * 0.85)):
+                        if raw2 and (len(raw2) >= max(12, int(len(math_src) * 0.85))
+                                     or _complete_script_reading(raw2, math_src)):
                             math_src = raw2
                             text_stripped = math_src.strip()
             except Exception:
