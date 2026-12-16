@@ -117,3 +117,31 @@ def test_equation_image_retry_marker_becomes_safe_searchable_locator():
     assert chunks[0]["meta"]["conversion_fallback_kinds"] == ["equation_image"]
     assert chunks[0]["meta"]["equation_numbers"] == [3]
     assert chunks[0]["meta"]["equation_assets"] == ["page_4_eq_1.png"]
+
+
+def test_hash_in_a_formula_or_code_never_relabels_the_next_page():
+    md = r"""# Results
+<!-- kb_page: 2 -->
+$$
+#^{4/3} x
+# Fragment
+$$
+\[
+## Formula
+x\]
+~~~
+# Program
+~~~
+#^{4/3}
+<!-- kb_page: 3 -->
+The upper limit is reported here under the stated conditions.
+
+## Checks
+An independent cross-check.
+"""
+    chunks = chunk_markdown(md, source_path="test.md", chunk_size=1000, overlap=0)
+    assert len(chunks) == 3
+    assert "# Fragment" in chunks[0]["text"] and "# Program" in chunks[0]["text"]
+    assert [c["meta"]["heading_path"] for c in chunks] == ["Results", "Results", "Results / Checks"]
+    assert chunks[1]["meta"]["page_start"] == chunks[1]["meta"]["page_end"] == 3
+    assert "upper limit" in chunks[1]["text"] and "#" not in chunks[1]["text"]

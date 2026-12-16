@@ -32,7 +32,45 @@ def _script_label(box, rows, left):
                for r, t in left)
 
 
-def _region(page, blocks, rows, brace):
+def _case_braces(page, rows):
+    """A short TeX brace can be a single glyph whose text layer says '('.
+
+    The extraction bbox describes one em, even though the glyph spans two
+    rows. Use the font program to verify the opening brace, and both rows
+    and the detached tag below to prove the extent of the display.
+    """
+    import fitz
+    from .pdf_delimiters import _key, _named_glyphs
+
+    spans = [s for row in rows for s in row["spans"]
+             if len(s["text"]) == 1 and s["text"].strip()
+             and re.fullmatch(r"CMEX\d{1,2}|txexs?", s.get("font", ""))]
+    by_point = {_key(s["font"], s["origin"]): s for s in spans}
+    if not by_point or len(by_point) != len(spans):
+        return
+    for code, key, name in _named_glyphs(page, {s["text"] for s in spans}):
+        if name != "braceleftBigg" or key not in by_point:
+            continue
+        span = by_point[key]
+        x, y = span["origin"]
+        size = span["size"]
+        if span["text"] == code and 6 <= size <= 18:
+            yield fitz.Rect(x, y - .2 * size, span["bbox"][2], y + 2.35 * size)
+
+
+def _two_cases(left, right, boxes, brace):
+    if len(right) != 2 or not 3 <= len(left) <= 9:
+        return False
+    a, b = sorted(boxes, key=lambda box: box.y0)
+    if (abs(a.x0 - b.x0) > 1 or not 0 < a.x0 - brace.x1 < 8
+            or not a.y0 < b.y0 or a.y1 > b.y0 + 1 or b.y1 - a.y0 < .62 * brace.height):
+        return False
+    return (sum("=" in line for line in left) == 1 and "×" in left
+            and all(re.fullmatch(r"\d{1,3}\s*/\s*\d{1,3}\s+[a-zA-Z]{2,24}\s*[,.;]?", line)
+                    for line in right))
+
+
+def _region(page, blocks, rows, brace, *, cases=False):
     import fitz
 
     candidates = []
@@ -68,7 +106,9 @@ def _region(page, blocks, rows, brace):
             or min(brace.x0 - area.x0, area.x1 - brace.x1) < 45):
         return None
     indices = tuple(i for i, _ in candidates)
-    clip = area + (-4, -3, 4, 3)
+    # A space before the numerator can reach the previous line. For the
+    # compact two-case display require clear margins within the top edge.
+    clip = area + (-4, 0 if cases else -3, 4, 3)
     if not page.rect.contains(clip):
         return None
     for i, other in enumerate(blocks):
@@ -84,6 +124,8 @@ def _region(page, blocks, rows, brace):
     tags = []
     left = []
     right = []
+    right_boxes = []
+    case_glyphs = 0
     for row in rows:
         box = fitz.Rect(row["bbox"])
         if not clip.intersects(box):
@@ -104,11 +146,18 @@ def _region(page, blocks, rows, brace):
             left.append(text)
         elif box.x0 >= brace.x1 - 1:
             right.append(text)
+            right_boxes.append(box)
+        elif cases and brace.contains(box) and len(text) == 1:
+            case_glyphs += 1
         elif m := _BRACE.match(text):
             if extra := text[m.end():].strip():
                 right.append(extra)
         else:
             return None
+    if cases:
+        if case_glyphs == len(tags) == 1 and _two_cases(left, right, right_boxes, brace):
+            return indices, tuple(clip), tags[0]
+        return None
     if (len(tags) != 1 or len(left) < 2 or not right or len(right) > 5
             or not re.search(r"\b\d{1,3}\s*%", " ".join(right))
             or any(len(re.findall(r"[A-Za-z]{3,}", t)) > 4 for t in left + right)
@@ -118,7 +167,7 @@ def _region(page, blocks, rows, brace):
     return indices, tuple(clip), tags[0]
 
 
-def grouped_limits(page, blocks, rows):
+def grouped_limits(page, blocks, rows, *, cases=False):
     import fitz
 
     regions = []
@@ -132,6 +181,10 @@ def grouped_limits(page, blocks, rows):
             if not (2 < brace.width < 20 and 20 <= brace.height <= 100 and brace.height > 3 * brace.width):
                 continue
             if result := _region(page, blocks, rows, brace):
+                regions.append(result)
+    if cases:
+        for brace in _case_braces(page, rows):
+            if result := _region(page, blocks, rows, brace, cases=True):
                 regions.append(result)
     for indices, clip, tag in regions:
         if sum(bool(set(indices).intersection(other)) or label == tag for other, _, label in regions) == 1:

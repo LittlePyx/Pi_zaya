@@ -123,7 +123,11 @@ def _clip(area, rows: list[dict]):
 
 
 def formula_regions(page, blocks: list[TextBlock]) -> dict[int, FormulaRegion]:
-    if page is None or not any(re.search(r"[\x18ˆ\uf8fd]", getattr(b, "text", "") or "") for b in blocks):
+    if page is None:
+        return {}
+    # Some TeX fonts expose a large right bracket as '#' before a product.
+    cases = any("#" in (t := getattr(b, "text", "") or "") and "×" in t for b in blocks)
+    if not cases and not any(re.search(r"[\x18ˆ\uf8fd]", getattr(b, "text", "") or "") for b in blocks):
         return {}
     try:
         import fitz
@@ -154,12 +158,12 @@ def formula_regions(page, blocks: list[TextBlock]) -> dict[int, FormulaRegion]:
                    if not start <= i < stop):
                 continue
             regions[start] = FormulaRegion(start, stop, *proof)
-        if any("\uf8fd" in b.text for b in blocks):
+        if cases or any("\uf8fd" in b.text for b in blocks):
             if rows is None:
                 data = get_pdf_text(page, "dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
                 rows = [row for block in data["blocks"] for row in block.get("lines", ())]
             occupied = {i for r in regions.values() for i in range(r.start, r.stop)}
-            for members, clip, label in grouped_limits(page, blocks, rows):
+            for members, clip, label in grouped_limits(page, blocks, rows, cases=cases):
                 if not occupied.intersection(members):
                     start = members[0]
                     regions[start] = FormulaRegion(start, members[-1] + 1, clip, label, members)

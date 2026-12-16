@@ -8,7 +8,7 @@ from .equation_images import printed_equation
 from .table_index import table_chunks_from_markdown
 
 
-CHUNK_SCHEMA_VERSION = 12
+CHUNK_SCHEMA_VERSION = 13
 
 
 @dataclass
@@ -68,7 +68,7 @@ def _parse_blocks(md: str, chunk_size: int = 1400) -> list[Block]:
     for index, line in enumerate(lines):
         stripped = line.strip()
         if in_fence:
-            if stripped.startswith(in_fence):
+            if stripped.startswith(in_fence) or (in_fence in {"$$", r"\]"} and stripped.endswith(in_fence)):
                 in_fence = ""
         elif stripped.startswith(("\x60\x60\x60", "~~~")):
             in_fence = stripped[:3]
@@ -132,7 +132,9 @@ def _parse_blocks(md: str, chunk_size: int = 1400) -> list[Block]:
                 ))
             continue
 
-        if stripped.startswith("#"):
+        # A printed delimiter can decode as '#', even in a multi-line
+        # display. It must never become a section inherited by later pages.
+        if not in_fence and re.match(r"^#{1,6}[ \t]+\S", stripped):
             # Flush previous text block
             flush_buf()
 

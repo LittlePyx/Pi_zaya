@@ -200,3 +200,42 @@ def test_grouped_limits_reject_ambiguous_or_overlapping_material(monkeypatch, br
         page, blocks, rows = _aligned_limits(doc, monkeypatch)
         break_proof(blocks, rows)
         assert not formula_regions(page, blocks)
+
+
+def test_compact_cases_require_a_named_brace_both_rows_and_unique_tag(monkeypatch):
+    with fitz.open() as doc:
+        page = doc.new_page(width=500, height=460)
+        rows = []
+        for box, value in [
+            ((40, 55, 74, 65), "Y = g"),
+            ((78, 42, 95, 55), '" 16'),
+            ((78, 62, 95, 74), "8g"),
+            ((97, 47, 106, 57), "#"),
+            ((108, 56, 114, 65), "×"),
+            ((116, 49, 122, 59), "("),
+            ((124, 50, 175, 60), "3/4 alpha,"),
+            ((124, 61, 175, 71), "2/3 beta,"),
+            ((235, 56, 254, 66), "(12)"),
+        ]:
+            span = dict(bbox=box, text=value, font="txex" if value == "(" else "CMR10",
+                        origin=(box[0], box[1] + 1), size=10)
+            rows.append(dict(bbox=box, dir=(1, 0), spans=[span]))
+        blocks = [
+            TextBlock(text="Y = g", bbox=rows[0]["bbox"]),
+            TextBlock(text='" 16', bbox=rows[1]["bbox"]),
+            TextBlock(text="# × ( 3/4 alpha, 2/3 beta, (12)", bbox=(97, 47, 254, 71), is_math=True),
+            TextBlock(text="8g", bbox=rows[2]["bbox"]),
+        ]
+        monkeypatch.setattr("kb.converter.pdf_formula_regions.get_pdf_text",
+                            lambda *a, **kw: {"blocks": [dict(lines=rows)]})
+        glyph = [("(", ("txex", 116, 50), "parenleftBigg")]
+        monkeypatch.setattr("kb.converter.pdf_delimiters._named_glyphs", lambda *a: glyph)
+        assert not formula_regions(page, blocks)
+        glyph[0] = ("(", ("txex", 116, 50), "braceleftBigg")
+        assert formula_regions(page, blocks)[0].label == "12"
+        rows.append(rows[-1])
+        assert not formula_regions(page, blocks)
+        rows.pop()
+        assert not formula_regions(page, blocks + [TextBlock(text="Adjacent prose", bbox=(255, 54, 410, 65))])
+        rows[7]["spans"][0]["text"] = "an unrelated measurement"
+        assert not formula_regions(page, blocks)
