@@ -6,6 +6,7 @@ import re
 import json
 import threading
 import time
+import unicodedata
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from typing import Any, Optional, List, Dict, Set, Tuple
@@ -1030,7 +1031,9 @@ class PDFConverter:
 
     @staticmethod
     def _looks_axis_or_panel_text(text: str) -> bool:
-        t = _normalize_text(text or "").strip()
+        # Match single-letter axis labels by shape class only. The visible
+        # text and the stored line boxes retain their original math symbols.
+        t = unicodedata.normalize("NFKC", _normalize_text(text or ""))
         if not t:
             return False
         low = t.lower()

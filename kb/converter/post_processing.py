@@ -1470,6 +1470,16 @@ def _normalize_caption_panel_ranges(text: str) -> str:
     return out
 
 
+def _join_wrapped_words(text: str) -> str:
+    return re.sub(r"\b([A-Za-z]{3,})-\s+(?!(?:and|or|nor)\b)([a-z]{2,})\b", r"\1\2", text)
+
+
+def caption_repair_key(line: str) -> str:
+    """Compare candidate additions using the same separators and word wraps as the reader text."""
+    value = _join_wrapped_words(_normalize_text(line))
+    return re.sub(r"^(\*\*(?:Figure|Table|Algorithm) \w+\.\*\*) \| ", r"\1 ", value)
+
+
 def _normalize_common_rendering_artifacts(md: str) -> str:
     if not md:
         return md
@@ -1539,7 +1549,7 @@ def _normalize_common_rendering_artifacts(md: str) -> str:
             t,
         )
         t = re.sub(r"\biISM-\s+APR\b", "iISM-APR", t)
-        t = re.sub(r"\b([A-Za-z]{3,})-\s+(?!(?:and|or|nor)\b)([a-z]{2,})\b", r"\1\2", t)
+        t = _join_wrapped_words(t)
         t = _repair_common_ocr_word_splits(t)
         t = re.sub(r"\bonflat-fielded\b", "on flat-fielded", t)
         t = re.sub(r"\b(Fig\.|Figure)\s+(\d+)\s+([a-z])\b", r"\1 \2\3", t)

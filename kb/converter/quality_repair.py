@@ -22,7 +22,7 @@ from .prose_fidelity import notation_review, repair_prose_fidelity
 from .pdf_delimiters import glyph_diagnostics
 from .pdf_heading_evidence import heading_diagnostics
 from .quality_page_text import quality_page_text, reuse_quality_text
-from .post_processing import postprocess_markdown
+from .post_processing import caption_repair_key, postprocess_markdown
 from .post_math_rules import contains_bare_tagged_display_math, repair_inline_math_prose_boundaries_document
 from .page_alignment_beam import select_page_path
 from .page_math_boundaries import repair_page_display_math_boundaries
@@ -1181,7 +1181,7 @@ def _inject_missing_captions(md: str, lookup: Callable[[str, str], str]) -> tupl
         if marker := PAGE_MARKER_RE.fullmatch(line.strip()):
             page = marker[1]
         elif page and CAPTION_LINE_RE.match(line):
-            known.add((page, _normalize_text(line)))
+            known.add((page, caption_repair_key(line)))
     out: list[str] = []
     page = ""
     for idx, line in enumerate(lines):
@@ -1192,9 +1192,10 @@ def _inject_missing_captions(md: str, lookup: Callable[[str, str], str]) -> tupl
         if not m or _has_caption_nearby(lines, idx):
             continue
         caption = lookup(_asset_name_from_image_target(m[3]), m[2])
-        if caption and (not page or (page, _normalize_text(caption)) not in known):
+        key = (page, caption_repair_key(caption))
+        if caption and (not page or key not in known):
             out.extend(("", caption))
-            known.add((page, _normalize_text(caption)))
+            known.add(key)
     return ("\n".join(out), True) if len(out) > len(lines) else (md, False)
 
 

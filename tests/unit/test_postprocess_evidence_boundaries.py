@@ -63,8 +63,8 @@ def test_suspended_hyphens_are_not_broken_words(spacing, word):
 def test_shared_caption_is_injected_once_per_page_and_existing_panel_text_is_untouched(tmp_path, monkeypatch, metadata):
     from kb.converter import quality_repair as qr
 
-    caption = "**Figure 8.** A ﬁxed offset of −2 at ℓ = 30."
-    existing = caption.replace("ﬁ", "fi")
+    caption = "**Figure 8.** | A ﬁxed off- set of −2 at ℓ = 30."
+    existing = "**Figure 8.** A fixed offset of −2 at ℓ = 30."
     other = existing.replace("−2", "+2")
     first = "![Figure](./assets/page_1_fig_1.png)"
     second = "![Figure 8](./assets/page_1_fig_2.png)"
@@ -84,3 +84,24 @@ def test_shared_caption_is_injected_once_per_page_and_existing_panel_text_is_unt
     assert changed and result.count(caption) == 1
     assert result.split("<!-- kb_page: 2 -->")[0] == source.split("<!-- kb_page: 2 -->")[0]
     assert inject(path, result) == (result, False)
+    # A distinct sign on the same page still warrants the missing caption.
+    assert caption in inject(path, source.split("<!-- kb_page: 2 -->")[0].replace(existing, other))[0]
+
+
+@pytest.mark.parametrize("symbol", ["ℓ", "ℝ", "ℂ"])
+def test_letterlike_axes_stay_in_the_crop_without_altering_the_published_text(symbol):
+    fitz = pytest.importorskip("fitz")
+    from kb.converter.pipeline import PDFConverter
+    from kb.converter.text_utils import _normalize_text
+
+    converter = PDFConverter.__new__(PDFConverter)
+    bounds = fitz.Rect(80, 90, 370, 320)
+    crop = converter._expanded_visual_crop_rect(
+        rect=bounds, page_w=600, page_h=840, is_full_width=False,
+        line_boxes=[
+            (fitz.Rect(200, 348, 210, 360), symbol),
+            (fitz.Rect(70, 385, 530, 397), "The next paragraph must stay outside the chart."),
+        ],
+    )
+    assert 360 <= crop.y1 < 385
+    assert _normalize_text(symbol) == symbol
