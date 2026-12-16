@@ -484,6 +484,17 @@ _COMPILED_CJK_EVIDENCE_HINTS = tuple(
 )
 
 
+# For a negative shortcut every alternative must start with a mandatory
+# Han literal, escaped or plain. Keep grouped, optional and English terms
+# on both paths. Splitting inside a group can only retain extra candidates.
+_HAS_HAN = re.compile(r"[\u3400-\u9fff]")
+_HAN_START = re.compile(r"(?:[\u3400-\u9fff]|\\u[4-9][A-Fa-f0-9]{3})(?![*?{])")
+_NON_HAN_HINTS = tuple(
+    (pattern, aliases) for pattern, aliases in _COMPILED_CJK_EVIDENCE_HINTS
+    if any(not _HAN_START.match(branch) for branch in pattern.pattern.split("|"))
+)
+
+
 def canonical_evidence_term(term: str) -> str:
     return {'unbiasedness': 'unbiased', 'invariance': 'invariant'}.get(term.lower(), term.lower())
 
@@ -498,7 +509,8 @@ def _alignment_token_snapshot(text: str, extra_stopwords: frozenset[str]) -> fro
         for token in re.findall(r"[a-z0-9]+", text.lower())
         if (len(token) >= 3 or token in {"2d", "3d"}) and token not in stopwords
     }
-    for pattern, aliases in _COMPILED_CJK_EVIDENCE_HINTS:
+    hints = _COMPILED_CJK_EVIDENCE_HINTS if _HAS_HAN.search(text) else _NON_HAN_HINTS
+    for pattern, aliases in hints:
         if pattern.search(text):
             tokens.update(aliases)
     # One converted HSI/FSI benchmark table carries the obvious OCR/header

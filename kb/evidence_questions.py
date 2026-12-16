@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass
 
 from kb.render_computation_cache import memoize_render_computation
@@ -181,7 +182,13 @@ _FORMS = (
 _ROOT = {form: group[0] for group in _FORMS for form in group}
 
 
-def concepts(words: list[str]) -> list[str]:
+@memoize_render_computation
+def excerpt_words(text: str) -> tuple[str, ...]:
+    """Reuse only identical text within this turn. Never cache a citation or its support."""
+    return tuple(_words(text))
+
+
+def concepts(words: Sequence[str]) -> list[str]:
     return [_ROOT.get(w, w) for w in words]
 
 

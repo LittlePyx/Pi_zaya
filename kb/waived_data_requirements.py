@@ -11,6 +11,8 @@ _CATEGORIES = {
 _WAIVER = re.compile(r"\b(?:remove\w*|eliminat\w*|waiv\w*)\s+(?:the\s+)?(?:requirement|need)\s+(?:of|for)\s+|(?:does?\s+not|don't|doesn't|not)\s+(?:require\w*|need\w*)\b|(?:require\w*|need\w*)\s+(?:neither|no)\b|不(?:再)?(?:需要|要求)|无需|无须|不必|不用|免除|省去|省掉|\b(?:dispose\s+of|dispense\s+with)\s+(?:the\s+)?|\bwithout\s+(?:(?:observing|using|needing)\s+)?", re.I)
 _NEW_REQUIREMENT = re.compile(r'\b(?:but|whereas|however|while|require\w*|need\w*)\b|但|而|不过|(?<!不)(?:需要|要求)', re.I)
 
+_PASSIVE_TERM = re.compile(r"\b(?:needed|required|necessary)\b", re.I)
+
 
 @lru_cache(maxsize=512)
 def _waived_categories(text: str) -> frozenset[str]:
@@ -21,6 +23,10 @@ def _waived_categories(text: str) -> frozenset[str]:
                 continue
             scope = _NEW_REQUIREMENT.split(sentence[waiver.end():], maxsplit=1)[0]
             result.update(name for name, pattern in _CATEGORIES.items() if pattern.search(scope))
+        # A passive subject can span a long sentence. Skip the search
+        # when none of the three required predicates is present.
+        if not _PASSIVE_TERM.search(sentence):
+            continue
         neither = re.search(r'\bneither\b(?P<objects>.+?\bnor\b.+?)\s+(?:is|are)\s+(?:needed|required|necessary)\b', sentence, re.I)
         if neither:
             result.update(name for name, pattern in _CATEGORIES.items() if pattern.search(neither['objects']))

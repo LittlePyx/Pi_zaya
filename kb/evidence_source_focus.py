@@ -10,7 +10,7 @@ from pathlib import PurePosixPath
 from kb.evidence_coverage import bibliography_fragment, excerpt_cues, ranking_body
 from kb.evidence_fields import group_list, requested_fields, requests_groups
 from kb.evidence_phase_assignments import comparison_field, section_assignment
-from kb.evidence_questions import QuestionPart, _FORMS, _words, concepts
+from kb.evidence_questions import QuestionPart, _FORMS, _words, concepts, excerpt_words
 from kb.evidence_title import TITLE_FIELDS
 from kb.excerpt_boundaries import SENTENCE_SPLIT
 from kb.product_query_policy import candidate_identity
@@ -274,7 +274,7 @@ class PaperPostings:
                     hints[source] = min(6, peak + 2)
         if not heads or len(hits) >= 160:
             return [], weights
-        previews = [set(concepts(_words(str(hits[i].get("text") or "")[:1400]))) for i in order[:top_k]]
+        previews = [set(concepts(excerpt_words(str(hits[i].get("text") or "")[:1400]))) for i in order[:top_k]]
         seen = {candidate_identity(h) for h in hits}
         sources = [candidate_identity(hits[i])[0] for i in order[:top_k]]
         counts = Counter(sources)

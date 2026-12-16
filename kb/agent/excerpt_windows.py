@@ -12,7 +12,7 @@ from kb.excerpt_stages import MAX_STAGE_PREVIEW, stage_numbers, stage_series
 from kb.evidence_methods import method_answers, method_requests
 from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phases, without_references
-from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, _words, concepts, question_parts
+from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, excerpt_words, concepts, question_parts
 
 from .excerpt_context import (
     adjacent_support, caption_request, caption_window, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks,
@@ -159,7 +159,7 @@ class ExcerptFocus:
         self.keywords = set().union(*(p.keywords for p in self.questions))
         self.direct_words = {term for part in self.questions for term in part.direct}
         self.phrases = [set(zip(part.direct, part.direct[1:])) for part in self.questions]
-        self.direct = set(_words(query))
+        self.direct = set(excerpt_words(query))
         self.identifiers = {w for w in self.direct if re.search(r"[a-z].*\d", w)}
         self.subjects = {w.lower() for w in re.findall(r"\b[A-Z][a-zA-Z0-9]{2,}\b", query)
                          if any(c.isupper() for c in w[1:]) or query.count(w) > 1}
@@ -171,7 +171,7 @@ class ExcerptFocus:
         if detached_cells(sentence):
             return None
         plain = without_references(_CITATION, sentence, "")
-        words = _words(plain)
+        words = excerpt_words(plain)
         matched = self.wanted.intersection(words)
         normalized = concepts(words)
         additional = self.keywords.intersection(normalized) - set(concepts(list(matched)))
@@ -250,8 +250,8 @@ class ExcerptFocus:
         """The same quantity is reported under two different queried conditions."""
         if not first.numbers or not second.numbers or min(first.best, second.best) < 2:
             return False
-        a = self.direct.intersection(_words(text[first.start:first.end]))
-        b = self.direct.intersection(_words(text[second.start:second.end]))
+        a = self.direct.intersection(excerpt_words(text[first.start:first.end]))
+        b = self.direct.intersection(excerpt_words(text[second.start:second.end]))
         if len(a & b) < 2 or not a - b or not b - a:
             return False
         # A unit in the first sentence can inflate both facet scores. Count
@@ -369,7 +369,7 @@ class ExcerptFocus:
                 continue
             if len(set().union(*(dataset_names(value) for value in sentences))) > 1:
                 continue
-            terms = set(concepts(_words(" ".join(sentences))))
+            terms = set(concepts(excerpt_words(" ".join(sentences))))
             if not self.keywords.intersection(terms) - {"first", "second", "third", "phase", "stage", "阶段"}:
                 continue
             quote = text[seq[0].start:seq[-1].end]

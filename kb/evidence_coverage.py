@@ -11,7 +11,7 @@ from kb.evidence_fields import (
 )
 from kb.evidence_methods import MethodHints, method_requests
 from kb.evidence_questions import (
-    QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings,
+    QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, excerpt_words, concepts, question_parts, settings,
 )
 from kb.evidence_visible_details import restore_detail
 from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, numbered_labels
@@ -132,7 +132,7 @@ _GRID = re.compile(r"(?<!\d)\d+\s*[×x]\s*\d+(?:\s*[×x]\s*\d+)?(?!\d)")
 def _counted_terms(value: str, terms: frozenset[str]) -> bool:
     """Require the noun next to a count, not a number elsewhere in the sentence."""
     nouns = terms - {"size", "rate", "ratio", "number", "level", "value", "range", "order", "average"}
-    return any(nouns.intersection(concepts(_words(a or b))) for a, b in _COUNTED.findall(value))
+    return any(nouns.intersection(concepts(excerpt_words(a or b))) for a, b in _COUNTED.findall(value))
 
 
 def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
@@ -141,7 +141,7 @@ def excerpt_cues(parts: list[QuestionPart], preview: str) -> list[Cue]:
     fields = [requested_fields(p) for p in parts]
     for sentence in SENTENCE_SPLIT.split(preview.replace(ELLIPSIS, "\n\n")):
         value = without_references(_REFERENCE, sentence, " ")
-        tokens = concepts(_words(value))
+        tokens = concepts(excerpt_words(value))
         words = set(tokens)
         if not words:
             continue
@@ -204,7 +204,7 @@ def _paired_limits(part: QuestionPart, text: str) -> bool:
     found: dict[tuple[str, str], set[str]] = {}
     start = 0
     for match in _BOUND.finditer(text):
-        words = concepts(_words(text[max(start, match.start() - 40):match.start()]))
+        words = concepts(excerpt_words(text[max(start, match.start() - 40):match.start()]))
         for pair in phrases.intersection(zip(words, words[1:])):
             seen = found.setdefault(pair, set())
             seen.add(match[0])
@@ -448,7 +448,7 @@ def _library_follow_up(
     if len(result) != 4 or len(candidates) <= 4 or not shown <= candidates.keys():
         return
     owners = set().union(*(p.names for p in parts))
-    named = {i: owners.intersection(concepts(_words(item.quote))) for i, item in candidates.items()}
+    named = {i: owners.intersection(concepts(excerpt_words(item.quote))) for i, item in candidates.items()}
     seen = Counter(candidates[i].source for i in shown)
     quotes = {candidates[i].quote for i in shown}
     for pos, (index, _) in sorted(enumerate(result), key=lambda pair: -pair[1][0]):
@@ -522,7 +522,7 @@ def prioritize_coverage(
     source_names = {s: set().union(*(set(c.terms) & owners for c in candidates.values() if c.source == s))
                     for s in counts}
     wanted = set().union(*(p.keywords for p in parts)) - _BROAD
-    concepts_by_hit = {i: wanted.intersection(concepts(_words(item.quote))) for i, item in candidates.items()}
+    concepts_by_hit = {i: wanted.intersection(concepts(excerpt_words(item.quote))) for i, item in candidates.items()}
     compare = bool(re.search(r"\b(?:compare|contrast|vs)\b|对比|比较", prompt, re.I))
     table_query = bool(re.search(r"\b(?:table|row|column|cell)s?\b|表格|行列", prompt, re.I))
     # A repeated paper with several relevant passages is a better context

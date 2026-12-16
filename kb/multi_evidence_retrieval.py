@@ -16,6 +16,7 @@ from kb.evidence_page_repeats import replace_page_repeat
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
     _ESTIMATE, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _RANGE, _ROLES, _facets, _parts, _roles, _words,
+    excerpt_words,
 )
 from kb.evidence_rank_slots import balance_leaders, coordinated_topics, first_subject_passage, paired_setting_slot
 from kb.excerpt_boundaries import (
@@ -45,7 +46,7 @@ def _score_facets(facets: list[tuple[list[str], bool]]) -> Callable[[str], float
     ]
 
     def score(sentence: str) -> float:
-        words = _words(sentence)
+        words = excerpt_words(sentence)
         pairs = set(zip(words, words[1:]))
         best = 0.0
         for terms, phrases, quantity, measures in questions:
@@ -181,14 +182,14 @@ def complementary_excerpts(
         pairs = set()
         specific = False
         for sentence in sentences:
-            words = _words(sentence)
+            words = excerpt_words(sentence)
             matched = phrases.intersection(zip(words, words[1:]))
             pairs.update(matched)
             if matched and re.search(r"\d+\.\d+|\d+\s*(?:%|[a-zA-Z]?[hH]z\b)|\b[kKMG]Hz\b", sentence):
                 specific = True
         quality = tuple(max(score(s) for s in sentences) for score in relevance)
         candidates[index] = _Excerpt(
-            source, quote, wanted.intersection(_words(quote)), pairs,
+            source, quote, wanted.intersection(excerpt_words(quote)), pairs,
             max(quality), any(pattern.search(quote) for pattern in (_MEASUREMENT, _RANGE, _ESTIMATE)),
             quality, raw.strip() == body.strip(), specific, _diagram_labels(preview),
             frozenset(label.casefold() for label in identifier.findall(quote)) if identifier else frozenset(),
@@ -312,7 +313,7 @@ def diversify_evidence(
             continue
         key = source_path_key(meta.get("source_path") or meta.get("source_name"))
         body = bodies[rank]
-        words = _words(body)
+        words = excerpt_words(body)
         overlap = set(words) & terms
         if not key or not overlap:
             continue

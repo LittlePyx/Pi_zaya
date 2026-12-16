@@ -59,12 +59,15 @@ _REJECTED_ACRONYMS = {
     "ix",
 }
 
-# Fast non-backtracking anchor on `(ACRONYM)` — avoids O(N*9) word-span backtracking on long paragraphs!
+# Start from the literal bracket in either direction. A definition can
+# have arbitrary whitespace before it, but its token spans at most 12 chars.
 _PAREN_ACR_RE = re.compile(r"\(\s*([A-Za-z0-9][A-Za-z0-9\-]{1,11})\s*\)")
-# Fast non-backtracking anchor on `ACRONYM (Full Term Words)`
-_ACR_BEFORE_PAREN_RE = re.compile(
-    r"(?<![A-Za-z0-9\-])([A-Za-z0-9][A-Za-z0-9\-]{1,11})\s*\(\s*([A-Za-z][A-Za-z0-9/\-\s]{4,110})\s*\)"
-)
+_PAREN_PHRASE_RE = re.compile(r"\(\s*([A-Za-z][A-Za-z0-9/\-\s]{4,110})\s*\)")
+_PRECEDING_ACR = re.compile(r"(?<![A-Za-z0-9\-])([A-Za-z0-9][A-Za-z0-9\-]{1,11})\Z")
+_INITIAL_SPLIT = re.compile(r"[/\-]+")
+_NON_TERM = re.compile(r"[^A-Za-z0-9]")
+_HYPHENS = re.compile(r"[\u2010-\u2015]")
+_PREFIX_BREAK = re.compile(r"[.!?;:\n()\[\]]")
 
 
 def _is_candidate_acronym(raw: str) -> bool:
@@ -91,7 +94,7 @@ def _subword_initials(words: list[str]) -> list[str]:
     """Split hyphenated/slash words into candidate initial characters per word."""
     out: list[str] = []
     for w in words:
-        for part in re.split(r"[/\-]+", w):
+        for part in _INITIAL_SPLIT.split(w):
             p = part.strip(".,;:'\"")
             if not p:
                 continue
@@ -100,7 +103,7 @@ def _subword_initials(words: list[str]) -> list[str]:
 
 
 def _phrase_aligns_with_acronym(words: list[str], acronym: str) -> bool:
-    acr_clean = re.sub(r"[^A-Za-z0-9]", "", acronym).lower()
+    acr_clean = _NON_TERM.sub("", acronym).lower()
     if len(acr_clean) < 2:
         return False
     parts = _subword_initials(words)
@@ -147,7 +150,7 @@ def _find_matching_trailing_span(prefix_phrase: str, acronym: str) -> str:
     raw_words = [w.strip(".,;:'\"[]") for w in prefix_phrase.split() if w.strip(".,;:'\"[]")]
     if len(raw_words) < 2:
         return ""
-    acr_len = len(re.sub(r"[^A-Za-z0-9]", "", acronym))
+    acr_len = len(_NON_TERM.sub("", acronym))
     max_window = min(len(raw_words), acr_len + 3)
     for win in range(2, max_window + 1):
         cand_words = raw_words[-win:]
@@ -163,7 +166,7 @@ def extract_acronym_pairs_from_text(text: str) -> list[tuple[str, str]]:
     src = unicodedata.normalize("NFKC", str(text or ""))
     if "(" not in src or ")" not in src:
         return []
-    src = re.sub(r"[\u2010-\u2015]", "-", src)
+    src = _HYPHENS.sub("-", src)
 
     pairs: list[tuple[str, str]] = []
     seen: set[tuple[str, str]] = set()
@@ -176,7 +179,7 @@ def extract_acronym_pairs_from_text(text: str) -> list[tuple[str, str]]:
             continue
         prefix_window = src[max(0, m.start() - 140) : m.start()].rstrip()
         # Stop at sentence/clause boundaries before the definition span
-        prefix_tail = re.split(r"[.!?;:\n()\[\]]", prefix_window)[-1].strip()
+        prefix_tail = _PREFIX_BREAK.split(prefix_window)[-1].strip()
         if not prefix_tail:
             continue
         matched_phrase = _find_matching_trailing_span(prefix_tail, acr)
@@ -187,8 +190,14 @@ def extract_acronym_pairs_from_text(text: str) -> list[tuple[str, str]]:
             seen.add(key)
             pairs.append((acr, matched_phrase))
 
-    for m in _ACR_BEFORE_PAREN_RE.finditer(src):
-        acr, inner_phrase = m.group(1).strip(), m.group(2).strip()
+    for m in _PAREN_PHRASE_RE.finditer(src):
+        end = m.start()
+        while end and src[end-1].isspace():
+            end -= 1
+        candidate = _PRECEDING_ACR.search(src, max(0, end-12), end)
+        if not candidate:
+            continue
+        acr, inner_phrase = candidate[1], m[1].strip()
         if not _is_candidate_acronym(acr):
             continue
         words = [w.strip(".,;:'\"[]") for w in inner_phrase.split() if w.strip(".,;:'\"[]")]
@@ -238,7 +247,7 @@ def expand_query_with_acronym_glossary(query: str, glossary: dict[str, Any], *, 
     q = unicodedata.normalize("NFKC", str(query or "")).strip()
     if not q or not glossary:
         return []
-    q_norm = re.sub(r"[\u2010-\u2015]", "-", q)
+    q_norm = _HYPHENS.sub("-", q)
     q_low = q_norm.lower()
 
     acr_to_phrases: dict[str, list[str]] = glossary.get("acr_to_phrases") or {}
