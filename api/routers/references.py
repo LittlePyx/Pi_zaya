@@ -7371,12 +7371,13 @@ def get_reader_doc(body: ReaderDocBody):
 
     asset_roots = _reference_asset_roots()
     settings = get_settings()
+    try:
+        md_text = md_path.read_text(encoding="utf-8-sig", errors="ignore")
+    except OSError:
+        raise HTTPException(500, "failed to read markdown")
+    doc_hash = _reader_doc_hash(md_text)
 
     def _build_base_doc() -> dict[str, Any]:
-        try:
-            md_text = md_path.read_text(encoding="utf-8", errors="ignore")
-        except Exception:
-            raise HTTPException(500, "failed to read markdown")
         public_source_path = root_relative_file_id(md_path, asset_roots) or md_path.name
         md_render = _rewrite_md_asset_links(
             md_text,
@@ -7390,7 +7391,6 @@ def get_reader_doc(body: ReaderDocBody):
             source_name = source_name[:-6] + ".pdf"
         elif low.endswith(".md"):
             source_name = source_name[:-3] + ".pdf"
-        doc_hash = _reader_doc_hash(md_text)
         cite_details = _reader_reference_cite_details(
             md_text,
             source_path=source_path,
@@ -7420,7 +7420,7 @@ def get_reader_doc(body: ReaderDocBody):
         library_db_path=settings.library_db_path,
         references_index_path=Path(settings.db_dir) / "references_index.json",
         asset_roots=asset_roots,
-        builder=_build_base_doc,
+        builder=_build_base_doc, doc_hash=doc_hash,
     )
     locator_resolution: dict[str, Any] | None = None
     if body.locator is not None:

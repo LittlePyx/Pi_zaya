@@ -29,12 +29,13 @@ def get_or_build_cached_reader_doc(
     references_index_path: Path | None,
     asset_roots: list[Path] | tuple[Path, ...],
     builder: Callable[[], dict[str, Any]],
+    doc_hash: str = "",
 ) -> tuple[dict[str, Any], bool]:
-    """Thread-safe mtime/size-validated LRU cache for parsed Reader document payloads."""
+    """Cache parsed documents. Reader callers pass the hash of the exact text the builder uses."""
     resolved_md = md_path.expanduser().resolve(strict=False)
     key = str(resolved_md).casefold()
     signature = (
-        _stat_sig(resolved_md),
+        _stat_sig(resolved_md), doc_hash,
         _stat_sig(library_db_path),
         _stat_sig(references_index_path),
         tuple(str(Path(r).resolve(strict=False)).casefold() for r in asset_roots),
