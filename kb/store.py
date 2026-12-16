@@ -277,13 +277,15 @@ _CHUNK_READERS = 8
 _CHUNK_POOL = ThreadPoolExecutor(max_workers=_CHUNK_READERS, thread_name_prefix="kb-chunk")
 
 
-def _read_chunk_file(path: Path) -> list[dict]:
+def _read_chunk_file(path: Path) -> tuple[list[dict], float]:
     try:
+        start = time.perf_counter()
         with path.open("r", encoding="utf-8") as stream:
-            return [json.loads(line) for raw in stream if (line := raw.strip())]
+            opened = time.perf_counter() - start
+            return [json.loads(line) for raw in stream if (line := raw.strip())], opened
     except FileNotFoundError:
         # A purge can remove a published filename after enumeration.
-        return []
+        return [], 0.0
 
 
 def _ordered_chunk_reads(files: list[Path]) -> list[dict]:
@@ -296,7 +298,8 @@ def _ordered_chunk_reads(files: list[Path]) -> list[dict]:
         for path in islice(paths, 2 * _CHUNK_READERS):
             pending.append(_CHUNK_POOL.submit(_read_chunk_file, path))
         while pending:
-            chunks.extend(pending.popleft().result())
+            rows, _ = pending.popleft().result()
+            chunks.extend(rows)
             if (path := next(paths, None)) is not None:
                 pending.append(_CHUNK_POOL.submit(_read_chunk_file, path))
     finally:
@@ -318,9 +321,19 @@ def load_all_chunks(db_dir: Path, *, include_non_ready: bool = False) -> list[di
     # stage files first and purge the manifest before removing old JSONL.
     files = [path for path in sorted(d.glob("*.jsonl"))
              if include_non_ready or _doc_index_is_ready(docs_index.get(path.stem))]
-    if os.name == "nt" and len(files) >= 64:
-        return _ordered_chunk_reads(files)
-    return [row for path in files for row in _read_chunk_file(path)]
+    chunks = []
+    slow = 0
+    for i, path in enumerate(files, 1):
+        rows, delay = _read_chunk_file(path)
+        chunks.extend(rows)
+        # On Windows the first open of newly published files can take
+        # tens of milliseconds. Already cached files are CPU-bound, so
+        # only switch after two slow opens, excluding JSON decoding time.
+        slow = slow + 1 if delay >= 0.004 else 0
+        if os.name == "nt" and len(files) >= 64 and slow == 2 and len(files) - i >= _CHUNK_READERS:
+            chunks.extend(_ordered_chunk_reads(files[i:]))
+            break
+    return chunks
 
 
 def prune_missing_docs(db_dir: Path, docs_index: dict) -> int:

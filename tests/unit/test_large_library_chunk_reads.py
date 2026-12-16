@@ -34,11 +34,12 @@ def test_only_published_sources_reach_workers_and_slow_first_file_stays_first(mo
     def slow_first(path):
         with lock:
             opened.add(path.stem)
-        if path.stem == "item000":
+        if path.stem == "item002":
             assert second_read.wait(timeout=10)
-        if path.stem == "item001":
+        if path.stem == "item003":
             second_read.set()
-        return original(path)
+        rows, _ = original(path)
+        return rows, 0.02
 
     monkeypatch.setattr(store, "os", SimpleNamespace(name="nt"))
     monkeypatch.setattr(store, "_read_chunk_file", slow_first)
@@ -47,6 +48,12 @@ def test_only_published_sources_reach_workers_and_slow_first_file_stays_first(mo
     assert opened == set(chosen)
     assert store.load_all_chunks(tmp_path, include_non_ready=True) == [r for k in sorted(rows) for r in rows[k]]
     assert opened == set(rows)
+
+    # Even in a large library, a single slow file is not enough to
+    # parallelize warm, CPU-bound reads of the remaining documents.
+    monkeypatch.setattr(store, "_read_chunk_file", lambda p: (original(p)[0], 0.02 if p.stem == "item001" else 0))
+    monkeypatch.setattr(store, "_ordered_chunk_reads", lambda _: pytest.fail("Unexpected parallel reads"))
+    assert store.load_all_chunks(tmp_path) == [r for k in chosen for r in rows[k]]
 
 
 def test_parallel_errors_surface_in_file_order_and_in_flight_reads_finish(monkeypatch, tmp_path):
