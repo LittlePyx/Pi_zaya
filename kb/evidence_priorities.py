@@ -6,10 +6,13 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from kb.evidence_coverage import bibliography_fragment, ranking_body
-from kb.evidence_estimates import rank_estimates
-from kb.evidence_fields import detail_bonus, field_value, parameter_support, requested_fields, without_references
+from kb.evidence_page_spans import rank_page_spans
+from kb.evidence_fields import (
+    complete_settings, detail_bonus, field_value, parameter_support, requested_fields, without_references,
+)
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
+from kb.evidence_phase_assignments import phase_columns
 from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
 from kb.evidence_source_focus import linked_measurements
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT
@@ -53,6 +56,10 @@ class Objective:
 
 
 _DIGIT = re.compile(r"\d")
+_SETUP = re.compile(
+    r"(?m)^[ \t]*(?:\d+(?:\.\d+)*\.?[ \t]+)?(?:implementation(?: details)?|training (?:details|setup)|"
+    r"experimental setup|parameter settings|实现细节|训练设置|实验设置)[ \t]*[.:：]?[ \t]*$", re.I,
+)
 _REFERENCE_SUFFIX = re.compile(r"\b(?:figure|fig|table|eq|section|sec)\.$", re.I)
 
 
@@ -142,8 +149,7 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
         # Favor the complete settings reported together by the authors.
         # A chunk ending in the middle of a value may overlap a complete one.
         if (len(goal.fields) >= 2 and region.endswith((".", "。"))
-                and re.match(r"^(?:We |Our |我们|本实验)", region, re.I)
-                and all(field_value(frozenset({key}), region) for key in goal.fields)):
+                and not SENTENCE_SPLIT.search(region) and complete_settings(goal.fields, region)):
             value += 6
         # For a comparison across phases, an assignment in a named setting
         # is more specific than two phases listed in the same paragraph.
@@ -205,6 +211,10 @@ def regional_scores(
                 if number is None and (goal.part.numeric or goal.details or goal.measures):
                     number = bool(_DIGIT.search(plain) and _VALUE.search(plain))
                 value = _score_region(goal, plain, common, pairs, phases or frozenset(), bool(number))
+                if (len(goal.fields) >= 2 and number and value >= 10 and not SENTENCE_SPLIT.search(plain)
+                        and complete_settings(goal.fields, plain) and (setup := _SETUP.search(body[:6000]))
+                        and plain in body[setup.end():6000]):
+                    value += 2
                 best[i] = max(best[i], value)
         observed = set(EXPLICIT_IDENTIFIER.findall(body[:6000])) if any(identifiers) else set()
         for i, hints in enumerate(weights):
@@ -313,6 +323,14 @@ def reorder(
     # can make room for a second, unrelated paper ahead of both answers.
     if not slots and len(winners) >= 3 and len({keys[i] for i in ranked[:limit]}) > 1:
         leads = [i for _, i, _ in winners if i in ranked[:limit]]
+        # If every part has its own winner from one work, show those
+        # before a second general mention in a different work. Keep the
+        # BM25 lead, the hit set and the relative rank of each group.
+        if (len(leads) == len(parts) and len(set(leads)) >= 3 and len({keys[i] for i in leads}) == 1
+                and keys[ranked[0]] != keys[leads[0]] and hints
+                and any(terms.get(keys[leads[0]], 0) >= 6 for terms in hints)):
+            ranked[1:limit] = sorted(ranked[1:limit], key=lambda i: i not in protected)
+            return ranked
         for i in leads:
             if leads.count(i) < 2 or i == ranked[0]:
                 continue
@@ -371,18 +389,22 @@ def focused_candidates(
         return hits, scores, order
     rows = [*hits, *extra]
     values = regional_scores(parts, rows, hints, features=retriever.passage_features)
-    estimates = rank_estimates(parts, rows, values)
-    ranked = reorder(parts, rows, values, [*order, *range(len(hits), len(rows))], top_k, slots, hints=hints)
+    spans = rank_page_spans(parts, rows, values, hints)
+    columns = phase_columns(parts, rows, values, hints)
+    objectives = parts + [parts[j] for j, _ in columns]
+    sources = hints + [hints[j] for j, _ in columns]
+    support = [v + [c[i] for _, c in columns] for i, v in enumerate(values)] if columns else values
+    ranked = reorder(objectives, rows, support, [*order, *range(len(hits), len(rows))], top_k, slots, hints=sources)
     comparisons = [p for p in parts if len(p.names) >= 2 and not _TABLE_INTENT.search(p.text)
                    and re.search(r"\b(?:compare|contrast)\b|比较|对比", p.text, re.I)]
     if not slots and comparisons and not EXPLICIT_IDENTIFIER.search(query):
         _prefer_comparison_prose(comparisons, rows, ranked, values, top_k, retriever.passage_features)
     if not slots and len(hints[0]) == 1 and all(candidate_identity(row)[0] in hints[0] for row in rows):
         ranked = balance_methods(parts, method_requests(query), rows, ranked, top_k)
-    if estimates:
+    if spans:
         for i in ranked[:top_k]:
-            if i in estimates:
-                rows[i] = {**rows[i], "_estimate_span": estimates[i]}
+            if i in spans:
+                rows[i] = {**rows[i], "_page_span": spans[i]}
         hits = rows[:len(hits)]
     if not extra or all(i < len(hits) for i in ranked[:top_k]):
         return hits, scores, [i for i in ranked if i < len(hits)]

@@ -5,7 +5,10 @@ import re
 from collections import Counter
 from dataclasses import dataclass
 
-from kb.evidence_fields import SPLITS, detail_bonus, direct_multiplier, field_value, requested_fields, without_references
+from kb.evidence_fields import (
+    SPLITS, complete_settings, detail_bonus, direct_multiplier, field_value, group_entry, group_list, requested_fields, requests_groups,
+    without_references,
+)
 from kb.evidence_methods import MethodHints, method_requests
 from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _words, concepts, question_parts, settings,
@@ -221,7 +224,7 @@ def _new_detail(part: QuestionPart, cue: Cue, shown: list[Cue]) -> bool:
 
 def _fill_missing_values(
     parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
-    cues: dict[int, list[Cue]], concepts_by_hit: dict[int, set[str]], *, full_library: bool,
+    cues: dict[int, list[Cue]], concepts_by_hit: dict[int, set[str]], *, full_library: bool, settings_rows: set[int],
 ) -> None:
     """Give an unanswered measurement a slot when another aspect has duplicate background."""
     if len(candidates) <= len(result) or not any(part.asks_for_value for part in parts):
@@ -241,7 +244,7 @@ def _fill_missing_values(
             continue
         moves = []
         for pos, (index, _) in enumerate(result):
-            if not pos or index not in candidates:
+            if not pos or index not in candidates or index in settings_rows:
                 continue
             current = candidates[index]
             if current.whole or current.diagram or _CAPTION.search(current.quote):
@@ -409,7 +412,7 @@ def _restore_statement(
 
 def _library_follow_up(
     parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
-    candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter,
+    candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter, settings_rows: set[int],
 ) -> None:
     """Recover at most one detail pushed out by an incidental, single-source mention."""
     shown = {i for i, _ in result}
@@ -421,7 +424,7 @@ def _library_follow_up(
     quotes = {candidates[i].quote for i in shown}
     for pos, (index, _) in sorted(enumerate(result), key=lambda pair: -pair[1][0]):
         item = candidates[index]
-        if not pos or item.identifiers or item.diagram or seen[item.source] != 1:
+        if not pos or item.identifiers or item.diagram or seen[item.source] != 1 or index in settings_rows:
             continue
         others = shown - {index}
         if named[index].difference(*(named[i] for i in others)):
@@ -485,6 +488,17 @@ def prioritize_coverage(
         ]
 
     scores = {i: support(i) for i in candidates}
+    fields = [requested_fields(p) for p in parts]
+    settings_rows = {i for i, row in cues.items() if full_library and not table_query and any(
+        c.number and complete_settings(keys, c.sentence) for keys, c in zip(fields, row)
+    )}
+    inventories = set()
+    for j, part in enumerate(parts):
+        if requests_groups(part):
+            for i, item in candidates.items():
+                if group_entry(item.quote) or group_list(item.quote):
+                    inventories.add(i)
+                    scores[i][j] += 4
     # A table with condition labels next to explicit bounds can be more
     # useful than a paragraph reporting results for those conditions.
     bounds = {i: {j for j, part in enumerate(parts) if cue[j].pairs and _paired_limits(part, candidates[i].quote)}
@@ -511,6 +525,10 @@ def prioritize_coverage(
             continue
         sources = {candidates[i].source for i in others}
         peers = [candidates[i] for i in others if candidates[i].source == current.source]
+        # Do not exchange a paper's only complete parameter statement
+        # for another study merely because it names more of the subjects.
+        if not peers and index in settings_rows:
+            continue
         covered = tuple(max(values) for values in zip(*(scores[i] for i in others)))
         keywords = concepts_by_hit[index].difference(*(concepts_by_hit[i] for i in others))
         duplicate = any(current.pairs <= c.pairs and c.specific for c in peers)
@@ -589,13 +607,19 @@ def prioritize_coverage(
                 continue
             if item.source != current.source and current.measured and not extra and current.pairs:
                 continue
-            if gain >= 1 and any(len(c.terms) >= 2 and (delta > 0 or added_name or c.terms & extra or item.source != current.source)
-                                 for c, delta in zip(cues[i], improvements)):
+            # Dataset names are the answer to a "which datasets" question.
+            # They need not also occur verbatim in that question.
+            inventory = i in inventories and index not in inventories and current.source == item.source
+            if gain >= 1 and (inventory or any(
+                len(c.terms) >= 2 and (delta > 0 or added_name or c.terms & extra or item.source != current.source)
+                for c, delta in zip(cues[i], improvements)
+            )):
                 options[i] = (gain, item.source == current.source, -i)
         if options:
             best = max(options, key=options.get)
             result[pos] = best, hits[best - 1]
-    _fill_missing_values(parts, hits, result, candidates, cues, concepts_by_hit, full_library=full_library)
+    _fill_missing_values(parts, hits, result, candidates, cues, concepts_by_hit,
+                         full_library=full_library, settings_rows=settings_rows)
     if len(counts) == 1 and len(candidates) == len(hits):
         _keep_balanced_excerpts(prompt, original, result, candidates, cues)
     if full_library and not table_query and not numbered_labels(prompt):
@@ -603,7 +627,7 @@ def prioritize_coverage(
         topic = re.sub(r"\b(?:did|do|have|will|can|could|would|should) (?:the )?authors?\b", "", prompt, flags=re.I)
         if not _REFERENCE_REQUEST.search(topic):
             if len(counts) > 1:
-                _library_follow_up(parts, hits, result, candidates, cues, counts)
+                _library_follow_up(parts, hits, result, candidates, cues, counts, settings_rows)
             _restore_statement(parts, hits, result, candidates, cues)
             if len(counts) > 1 and not any(bibliography_fragment(c.quote) for c in candidates.values()):
                 restore_detail(parts, hits, result, candidates, cues, concepts_by_hit)

@@ -8,9 +8,11 @@ from dataclasses import dataclass
 from pathlib import PurePosixPath
 
 from kb.evidence_coverage import bibliography_fragment, excerpt_cues, ranking_body
-from kb.evidence_fields import requested_fields
+from kb.evidence_fields import group_list, requested_fields, requests_groups
+from kb.evidence_phase_assignments import comparison_field, section_assignment
 from kb.evidence_questions import QuestionPart, _FORMS, _words, concepts
 from kb.evidence_title import TITLE_FIELDS
+from kb.excerpt_boundaries import SENTENCE_SPLIT
 from kb.product_query_policy import candidate_identity
 from kb.retrieval_source_scope import source_path_key
 from kb.source_filters import is_temporary_source_path
@@ -58,14 +60,19 @@ def _opening(path: str, rows: list[dict]) -> Opening:
     return Opening(frozenset(_words(title)), frozenset(tokens), frozenset(defined), introduced, tokens)
 
 
-def _spelled_out(name: str, opening: Opening) -> bool:
-    # Camel-case abbreviation and a nearby expansion in the title/abstract.
+def _compound_hint(name: str, opening: Opening) -> int:
+    # Two short prefixes separated by intervening words can readily be
+    # accidental. Require an adjacent phrase, with repetition and a title
+    # anchor for strong support. An explicit introduction still ranks first.
     stems = re.findall(r"[A-Z][a-z]{2,}", name)
     if len(stems) != 2:
-        return False
+        return 0
     a, b = (s.casefold() for s in stems)
-    return any(word.startswith(a) and any(t.startswith(b) for t in opening.tokens[i+1:i+6])
-               for i, word in enumerate(opening.tokens))
+    paired = Counter(x for x, y in zip(opening.tokens, opening.tokens[1:])
+                     if x.startswith(a) and y.startswith(b))
+    if any(n >= 2 and x in opening.title for x, n in paired.items()):
+        return 8
+    return 3 if paired else 0
 
 
 def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list[dict[str, float]]:
@@ -80,12 +87,11 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
             for name in dict.fromkeys(labels):
                 if name in head.introduced or (name in head.defined and name in head.title):
                     weight += 10
-                elif name in head.defined or _spelled_out(display.get(name, ""), head):
+                elif name in head.defined:
                     weight += 6
-                elif name in head.title:
-                    weight += 3
-                elif name in head.introduction:
-                    weight += 1
+                else:
+                    literal = 3 if name in head.title else int(name in head.introduction)
+                    weight += max(literal, _compound_hint(display.get(name, ""), head))
             # Longer matches outrank an isolated subject in a related-work discussion.
             if len(labels) > 1 and " ".join(labels) in head.defined:
                 weight += 4 if head.introduced and " ".join(labels) not in head.introduced else 10
@@ -159,7 +165,9 @@ def _local_terms(part: QuestionPart) -> set[str]:
 
 def _missing(part: QuestionPart, previews: list[set[str]]) -> bool:
     wanted = set(part.direct) - set(part.names)
-    if len(wanted) < 2 or part.conditions or part.numeric:
+    # A results paragraph can name a subset of the datasets. Reserve a
+    # lookup for the inventory even when that paragraph matches every word.
+    if len(wanted) < 2 or part.conditions or part.numeric or requests_groups(part):
         return True
     return not any(len(wanted & group) >= max(2, 0.75 * len(wanted)) for group in previews)
 
@@ -184,11 +192,11 @@ class PaperPostings:
                 self.by_definition.setdefault(token, []).append(key)
             for token in head.defined | head.title | {t[:3] for t in head.introduction if len(t) > 3}:
                 self.by_name.setdefault(token, []).append(key)
-            for i, first in enumerate(head.tokens):
-                if len(first) >= 4 and first in head.title:
-                    for last in head.tokens[i+1:i+6]:
-                        if len(last) >= 4:
-                            self.by_name.setdefault(first[:3] + "-" + last[:3], []).append(key)
+            # One posting per paper. Repetitions in an abstract must not
+            # consume several of the bounded source lookup positions.
+            for code in {x[:3] + "-" + y[:3] for x, y in zip(head.tokens, head.tokens[1:])
+                         if len(x) >= 3 and len(y) >= 3 and x in head.title}:
+                self.by_name.setdefault(code, []).append(key)
 
     def _follow_subject(
         self, parts: list[QuestionPart], weights: list[dict[str, float]], frequencies: list[dict],
@@ -307,6 +315,8 @@ class PaperPostings:
             # experiment gets all the follow-up slots.
             papers = sorted(relevant, key=lambda k: (-hints[k], -counts[k], first.get(k, top_k)))[:3]
             width = min(12, top_k + 2 * int(bool(part.conditions or part.numeric)))
+            field = comparison_field(part)
+            inventory = requests_groups(part)
             by_paper = []
             for path in papers:
                 indices = self.rows[path]
@@ -320,6 +330,11 @@ class PaperPostings:
                     if value > 0:
                         if {"class", "score"} <= part.keywords and any(t in freq for t in ("logit", "logits", "softmax")):
                             value *= 2
+                        if field and section_assignment(str(chunks[i].get("text") or "")[:6000], field):
+                            value *= 2
+                        if inventory and ("dataset" in freq or "datasets" in freq):
+                            if any(group_list(s) for s in SENTENCE_SPLIT.split(str(chunks[i].get("text") or "")[:6000])):
+                                value *= 2
                         positives.append((-value, i))
                 by_paper.append([i for _, i in sorted(positives)[:width]])
             if not any(hints.values()) and len(papers) > 1:

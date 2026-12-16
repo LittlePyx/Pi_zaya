@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from kb.agent.local_passage import prepare_local_passages
-from kb.evidence_estimates import rank_estimates
+from kb.evidence_page_spans import rank_page_spans
 from kb.evidence_priorities import focused_candidates, passage_features as features
 from kb.evidence_questions import question_parts
 
@@ -24,7 +24,7 @@ def _row(text, n=1, **meta):
 def _rank(rows, q=_QUERY):
     parts = question_parts(q)
     scores = [[0.] * len(parts) for _ in rows]
-    return rank_estimates(parts, rows, scores)
+    return rank_page_spans(parts, rows, scores, [{} for _ in parts])
 
 
 def test_both_aliases_must_be_defined_on_the_same_page_and_bound_to_the_value():
@@ -77,7 +77,7 @@ def test_top_k_keeps_a_literal_measurement_without_writing_to_the_index():
     assert hits[0]["id"] == "1"
     hit = next(h for h in hits if h["id"] == "4")
     assert hit["meta"]["local_evidence_excerpt"] == _REPORT
-    assert "_estimate_span" not in hit
+    assert "_page_span" not in hit
     assert [*rows, extra] == originals
 
 
@@ -86,7 +86,7 @@ def test_stored_offsets_cannot_be_used_as_ranker_decisions():
     lead = "An unrelated remark."
     target = "The probe was deployed manually and the devices recorded the measurements."
     row = _row(f"{lead} {target}")
-    row["_estimate_span"] = [0, len(lead)]
+    row["_page_span"] = [0, len(lead)]
     hit, = prepare_local_passages([row], q, [], [])
     assert hit["meta"]["local_evidence_excerpt"] == target
-    assert "_estimate_span" not in hit
+    assert "_page_span" not in hit

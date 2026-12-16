@@ -4,6 +4,7 @@ from __future__ import annotations
 import re
 
 from kb.evidence_questions import QuestionPart, settings
+from kb.excerpt_boundaries import MAX_PREVIEW, SENTENCE_SPLIT
 
 _RATE_FIELDS = {
     "sampling_rate": r"\bsampling[ -]rates?\b|采样率",
@@ -25,6 +26,20 @@ _FIELDS = {key: re.compile(pattern, re.I) for key, pattern in _EXPERIMENT_PAIRS.
 _NEAR_VALUE = re.compile(r"(?:^|(?<=[\s,:(=±]))[+\-−]?\d+(?:[.,]\d+)*(?:\s*[%×±]|[kKMG]?\b)")
 _BATCH_STEPS = re.compile(r"\b\d[\d,]*(?:\s*[kKM])?\s+(?:steps?|iterations?|epochs?)\b", re.I)
 _NAMED_SET = re.compile(r"(?<![\w-])([A-Z][a-zA-Z0-9-]+)\s+(?:data\s?set|Data\s?[Ss]et|cohort)\b")
+_COORDINATED = re.compile(
+    r"(?<![\w-])(?:([A-Z][A-Za-z0-9-]+),\s*)?([A-Z][A-Za-z0-9-]+),?\s+(?:and|&)\s+"
+    r"([A-Z][A-Za-z0-9-]+)(?=[.,;:!?)]|\s+(?:datasets|data sets|cohorts)\b|$)"
+)
+_GROUPS = re.compile(r"\b(?:data ?sets|cohorts)\b", re.I)
+_SET_HEADING = re.compile(r"(?:^|(?<=[.!?])\s+)([A-Z][\w-]+)\s+(?:[Dd]ata ?[Ss]et|[Cc]ohort)\d{0,2}[.:](?:\s|$)")
+_SCHEDULE = re.compile(
+    r"\b(?:linear|logarithmic|exponential|polynomial|cosine|stepwise|quadratic|inverse)\s+"
+    r"(?:learning[ -]rate\s+)?warm[ -]?up\s+and\s+(?:learning[ -]rate\s+)?decay\b", re.I,
+)
+_LABEL = re.compile(
+    r"\b(?:labell?ed|classified|marked)\s+(?:as\s+)?[“\"']?([a-z\d][\w-]{0,31})\b|"
+    r"(?:标注|标记|分类)为[“\"']?([\w-]{1,24})", re.I,
+)
 _PERCENT = re.compile(r"\d+(?:\.\d+)?\s*%")
 _UNIT = re.compile(r"\d\s*(?:[kKmMuμnG]?(?:Hz|s|pc|m|W)|dB|fps|°[CF])\b")
 _CROSS = re.compile(r"\d+\s*[×x]\s*\d+")
@@ -84,6 +99,35 @@ def dataset_names(text: str) -> set[str]:
             if m[1].lower() not in {"the", "on", "each", "this", "that", "our", "test", "training", "validation"}}
 
 
+def requests_groups(part: QuestionPart) -> bool:
+    return bool("dataset" in part.keywords and re.search(
+        r"\b(?:which|what)\s+data ?sets\b|哪些数据集", part.text, re.I,
+    ))
+
+
+def group_list(sentence: str) -> set[str]:
+    """Possible list members. Page-local labels must confirm their role."""
+    if (len(sentence) > MAX_PREVIEW or not (" and " in sentence or " & " in sentence)
+            or SENTENCE_SPLIT.search(sentence) or "\n" in sentence):
+        return set()
+    explicit = dataset_names(sentence)
+    if explicit or _GROUPS.search(sentence):
+        for match in _COORDINATED.finditer(sentence):
+            names = {name for name in match.groups() if name}
+            if len(names) >= 2 and len(names | explicit) >= 3:
+                return names | explicit
+    return set()
+
+
+def declared_groups(text: str) -> set[str]:
+    return dataset_names(text) | {m[1] for m in _SET_HEADING.finditer(text)}
+
+
+def group_entry(text: str) -> bool:
+    names = dataset_names(text)
+    return len(names) >= 2 and any(m.start() and m[1] in names for m in _SET_HEADING.finditer(text))
+
+
 def requested_fields(part: QuestionPart) -> frozenset[str]:
     return frozenset(k for k in _FIELDS if k in part.keywords or (k == "iteration" and "step" in part.keywords)
                      or (k in _RATE_FIELDS and _FIELDS[k].search(part.text)))
@@ -110,7 +154,7 @@ def parameter_support(fields: frozenset[str], region: str) -> int:
 
 _FIELD_VALUE = re.compile(
     r"\s*(?:(?:of|was|is|at|to|set to|equal to|为|设为|[:：=])\s*){0,2}"
-    r"(?:[a-zA-Zα-ω][a-zA-Z_]{0,7}\s*=\s*)?[-+−]?\d", re.I,
+    r"(?:[a-zA-Zα-ω][a-zA-Z_]{0,7}\s*=\s*)?(?P<value>[-+−]?\d)", re.I,
 )
 _COUNT_BEFORE = re.compile(r"\d(?:[.,]\d+)?\s*[kKmM]?\s*$")
 
@@ -124,6 +168,42 @@ def field_value(fields: frozenset[str], sentence: str) -> bool:
             if key in {"epoch", "iteration", "warmup"} and _COUNT_BEFORE.search(sentence[:match.start()]):
                 return True
     return False
+
+
+_FOLLOWING = re.compile(r"^(?:following|as in|according to|based on)\b|^(?:沿用|遵循|按照)", re.I)
+_CONFLICT = re.compile(r"\b(?:not|except|but|instead|unlike|rather than|whereas|without)\b|除外|但|而非|不同|没有", re.I)
+
+
+def repeated_assignment(part: QuestionPart, old: str, new: str) -> bool:
+    """Require the same parameter, stage, literal value and immediate context."""
+    if (not _FOLLOWING.search(old) or _FOLLOWING.search(new) or _CONFLICT.search(old + " " + new)
+            or not {"pretraining", "finetuning"} <= part.conditions):
+        return False
+    stages = settings(old) & part.conditions
+    fields = requested_fields(part)
+    if len(fields) != 1 or len(stages) != 1 or stages != settings(new) & part.conditions:
+        return False
+    field = _FIELDS[next(iter(fields))]
+
+    def value(sentence: str) -> list[str]:
+        found = [m for key in field.finditer(sentence) if (m := _FIELD_VALUE.match(sentence, key.end()))]
+        if len(found) != 1:
+            return []
+        # Preserve signs, units, decimals and an immediate duration.
+        return re.findall(
+            r"[+\-−]?\d+(?:[.,]\d+)*|[\w-]+|\S", sentence[found[0].start("value"):],
+        )[:6]
+
+    left = value(old)
+    return len(left) == 6 and left == value(new)
+
+
+def complete_settings(fields: frozenset[str], text: str) -> bool:
+    """An explicit value for every requested field, all in one short statement."""
+    return bool(len(fields) >= 2 and len(text) <= MAX_PREVIEW
+                and re.match(r"^(?:We |Our |我们|本实验)", text, re.I)
+                and not _CONFLICT.search(text)
+                and all(field_value(frozenset({key}), text) for key in fields))
 
 
 def direct_multiplier(part: QuestionPart, region: str) -> bool:
@@ -164,13 +244,24 @@ def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int
         if any(w in prefix.casefold().split() for w in common):
             score += 5
     if "dataset" in common:
-        score += 2 * min(2, len(dataset_names(region)))
+        names = dataset_names(region)
+        score += 2 * min(2, len(names))
+        # Prefer an actual list of the experimental groups over a heading
+        # about results for a subset. The second name must start a new entry.
+        if len(names) >= 2 and requests_groups(part) and group_entry(region):
+            score += 4
     if "corpus" in common and "pretraining" in common:
         score += 3
     if {"pretraining", "finetuning"} <= part.conditions and "batch" in common and _BATCH_STEPS.search(region):
         score += 3
     if "random" in common and _PERCENT.search(region):
         score += 3
+        # When asked how examples are generated, a pair of explicit
+        # assignments distinguishes the actual labels from a restatement.
+        if (len(common) >= 2 and part.keywords & {"negative", "label", "positive"}
+                and len(_PERCENT.findall(region)) >= 2
+                and len({(a or b).casefold() for a, b in _LABEL.findall(region)}) >= 2):
+            score += 5
     if "saturation" in common and ("kernel" in common or _CROSS.search(region)):
         score += 4 + 3 * bool(_CROSS.search(region))
     if "improvement" in part.keywords and len(common) >= 2 and _PERCENT.search(region):
@@ -189,6 +280,10 @@ def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int
         score += 2
     if "warmup" in common and "decay" in common:
         score += 3
+        # A shared schedule describes both operations. A step count and
+        # an unrelated weight decay do not establish the shape of either.
+        if not part.quantity and re.search(r"\bhow\b|如何|怎样", part.text, re.I) and _SCHEDULE.search(region):
+            score += 5
     if "merge" in common and "feature" in common and _CROSS.search(region):
         score += 3
     if "removal" in part.keywords and common.intersection({"subtracted", "mitigate", "mitigation"}):

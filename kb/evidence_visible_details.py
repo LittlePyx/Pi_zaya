@@ -5,6 +5,7 @@ import re
 from collections import Counter
 from typing import TYPE_CHECKING
 
+from kb.evidence_fields import repeated_assignment
 from kb.evidence_questions import QuestionPart, _MEASUREMENT, _words, concepts
 
 if TYPE_CHECKING:
@@ -68,7 +69,11 @@ def restore_detail(
             or (c.technical_phrase and _MEASUREMENT.search(c.sentence))
             or len(_MEASUREMENT.findall(c.sentence)) >= 2
         ) for p, c in zip(parts, cues[i]))
-        if not (gain or paired or specific):
+        # A later study can explicitly reuse a setting. Keep the original
+        # source when it covers both named subjects and the same assignment.
+        matches = [j for j, p in enumerate(parts) if p.conditions and p.names and cues[i][j].condition
+                   and set(p.names) <= terms[i] and any(terms[k] & set(p.names) for k in peers)]
+        if not (gain or paired or specific or matches):
             continue
         for pos, (index, _) in enumerate(result):
             item = candidates[index]
@@ -80,11 +85,17 @@ def restore_detail(
             lost = (terms[index] & direct) - remaining
             if lost and (not paired or len(lost) > 1 or lost & owners):
                 continue
-            if item.measured and (not same or any(c.value for c in cues[index])):
+            reused = not same and not lost and terms[index] < terms[i] and any(
+                cues[i][j].score >= cues[index][j].score and not set(parts[j].names) <= terms[index]
+                and repeated_assignment(parts[j], cues[index][j].sentence, cues[i][j].sentence) for j in matches
+            )
+            if not (gain or paired or specific or reused):
+                continue
+            if not reused and item.measured and (not same or any(c.value for c in cues[index])):
                 if not paired or not any(candidates[k].source == item.source and candidates[k].measured
                                          and terms[index] <= terms[k] for k in retained):
                     continue
-            if not same and sources[item.source] == 1 and (lost or not new or item.measured):
+            if not (reused or same) and sources[item.source] == 1 and (lost or not new or item.measured):
                 continue
             if not claims[index] <= set().union(*(claims[k] for k in retained)):
                 continue
