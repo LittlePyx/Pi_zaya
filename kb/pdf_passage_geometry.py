@@ -37,7 +37,9 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
         from .converter.pdf_inline_measurements import inline_measurements
 
         blocks = inline_measurements(page, blocks, raw=True)
+    starts = []
     for block in blocks:
+        starts.append(len(glyphs))
         lines = block.get("lines", ())
         for index, line in enumerate(lines):
             line_no += 1
@@ -79,6 +81,11 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
             glyphs.append(None)
         text.append("\n")
         glyphs.append(None)
+    if isinstance(layout, PassageLayout) and len(blocks) >= 4 and not getattr(page, "rotation", 0):
+        from .converter.column_figures import column_break
+
+        if gap := column_break(blocks, page.rect.width, page.rect.height):
+            layout.plot = (starts[gap.left + 1], starts[gap.right])
     return "".join(text), glyphs
 
 
@@ -276,6 +283,19 @@ def _table_geometry(
     return ("passage" if boxes else "none"), boxes
 
 
+def _streams(text: str, phrase: str, plot: tuple[int, int] | None):
+    yield text, None
+    if not plot:
+        return
+    # Also require an unbroken sequence across both column edges. Retain
+    # every offset in the original page, including those inside the plot.
+    a, b = plot
+    letters = lambda s: "".join(c for c in s if c.isalnum())
+    left, right = letters(text[max(0, a-90):a])[-12:], letters(text[b:b+90])[:12]
+    if len(left) == len(right) == 12 and left + right in letters(phrase):
+        yield text[:a] + " " * (b - a) + text[b:], plot
+
+
 def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]]:
     """Distinguish repetition from a miss before any approximate locator runs."""
     if not quote.strip() or len(quote) > 1600:
@@ -297,17 +317,23 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
     text, glyphs = _page_text(page, layout)
     found = None
     try:
-        for printed in printed_phrases(phrase):
-            for start, end in _occurrences(text, printed, layout):
-                if any(a < start < b or a < end < b for a, b in layout.inline):
-                    continue
-                if found is not None and found != (start, end):
-                    return "ambiguous", []
-                found = (start, end)
+        for stream, plot in _streams(text, phrase, layout.plot):
+            for printed in printed_phrases(phrase):
+                for start, end in _occurrences(stream, printed, layout):
+                    if plot and not (start < plot[0] < plot[1] < end):
+                        continue
+                    if any(a < start < b or a < end < b for a, b in layout.inline):
+                        continue
+                    if found is not None and found != (start, end, plot):
+                        return "ambiguous", []
+                    found = (start, end, plot)
     except TooManyLayoutMatches:
         return "ambiguous", []
     if found is None:
         return "none", []
-    start, end = found
+    start, end, plot = found
+    if plot:
+        a, b = plot
+        glyphs[a:b] = [None] * (b - a)
     boxes = _line_boxes(page, glyphs[start:end], text[start:end])
     return ("passage" if boxes else "none"), boxes

@@ -99,6 +99,39 @@ def _projection(page: str):
     return "".join(parts), offsets, directions
 
 
+_COLUMN_ROWS = {
+    27: [(206, 739, 299, 750), (40, 750, 299, 761), (306, 500, 548, 510)],
+    58: [(231, 739, 299, 750), (40, 750, 299, 761), (306, 718, 565, 750), (306, 750, 396, 761)],
+}
+
+
+def _column_quote(page, md: str, areas):
+    """Count both clauses and every skipped plot label, independently of PDF block ownership."""
+    import unicodedata
+
+    from kb.pdf_passage_geometry import passage_geometry
+
+    ink = _paint(page)
+    indices = [i for a, b, c, d in areas for i, (_, x, y, _, _) in enumerate(ink)
+               if a <= x < c and b <= y < d]
+    printed = unicodedata.normalize("NFKC", "".join(ink[i][0] for i in indices))
+    plain, positions, _ = _projection(md)
+    if plain.count(printed) != 1:
+        raise ValueError(f"Both clauses must be contiguous on page {page.number+1}")
+    start = plain.index(printed)
+    quote = md[positions[start][0]:positions[start+len(printed)-1][1]]
+    kind, boxes = passage_geometry(page, quote)
+    if kind != "passage":
+        raise ValueError("Missing cross-column selection")
+    _selection(page, ink, indices, boxes)
+    for token in ("Figure", "except"):
+        altered = quote[:len(quote)//2] + token + quote[len(quote)//2:]
+        if passage_geometry(page, altered) != ("none", []):
+            raise ValueError("Changed cross-column quote accepted")
+    return dict(page=page.number+1, nonblank=len(indices), boxes=len(boxes), rejected=2,
+                quote_sha256=sha256(quote.encode()).hexdigest())
+
+
 def _paint(page):
     if page.rotation:
         raise ValueError("Unexpected rotation")
@@ -205,7 +238,7 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
     import fitz
 
     sources = load_plan(COLLECTIONS["heldout"])["sources"]
-    rows, crops = [], []
+    rows, crops, across_columns = [], [], []
     for key in sorted({_PAPER, *(item[0] for item in _CROPS)}):
         spec = sources[key]
         path = pdf_dir / f"{key}.pdf"
@@ -214,6 +247,9 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
         root = converted_dir / key
         pages = split_pages((root/"output.md").read_text(encoding="utf-8"), spec["pages"])
         with fitz.open(path) as doc:
+            if key == "1807.06209":
+                across_columns.extend(_column_quote(doc[n-1], pages[n-1], areas)
+                                      for n, areas in _COLUMN_ROWS.items())
             if key == _PAPER:
                 for n, regions in _ROWS.items():
                     page = doc[n-1]
@@ -227,7 +263,7 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
     totals = {k: sum(row[k] for row in rows) for k in ("limits", "plus_minus", "nonblank", "boxes", "rejected")}
     if totals["limits"] != 27 or totals["plus_minus"] != 2:
         raise ValueError("Missing printed limits or operators")
-    return dict(paper=_PAPER, rows=rows, crops=crops, totals=totals)
+    return dict(paper=_PAPER, rows=rows, crops=crops, totals=totals, columns=across_columns)
 
 
 def main():

@@ -1151,6 +1151,11 @@ LaTeX:"""
         for block_idx, block_type, block_time in slow_blocks:
             print(f"      [Page {page_index+1}] Slow block {block_idx+1} ({block_type}): {block_time:.2f}s", flush=True)
     
-    return "\n".join(out)
+    rendered = "\n".join(out)
+    if not is_references_page and "![Figure " in rendered:
+        from .column_figures import keep_column_sentence
+
+        return keep_column_sentence(rendered, page, page_index + 1)
+    return rendered
 
 
