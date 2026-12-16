@@ -37,3 +37,15 @@ def test_distractors_share_ids_titles_and_bodies_across_splits():
         "2209.0104": doc("New", "Distinct."),
     }
     assert list(dict(scale._distractors(candidates, set(rows), digests, titles))) == ["2209.0104"]
+
+
+def test_result_digest_excludes_only_diagnostics_and_tracks_order_scores_and_quote_text():
+    hits = [{"id": "a", "score": 1.23, "meta": {"local_evidence_excerpt": "Fine."}}, {"id": "b"}]
+    turn = {"answer": "Two sources.", "hits": hits, "agent_trace": {"elapsed_ms": 3}}
+    digest = scale._result_digest(turn)
+    assert digest == scale._result_digest(dict(turn, agent_trace={"elapsed_ms": 12}))
+    assert digest != scale._result_digest(dict(turn, hits=hits[::-1]))
+    assert digest != scale._result_digest(dict(turn, answer="One source."))
+    assert digest != scale._result_digest(dict(turn, hits=[dict(hits[0], score=1.230001), hits[1]]))
+    hits[0]["meta"]["local_evidence_excerpt"] = "Changed."
+    assert digest != scale._result_digest(turn)

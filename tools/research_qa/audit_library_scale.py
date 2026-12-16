@@ -1,7 +1,7 @@
 """Offline library-size sweep with the frozen mixed questions and QASPER paragraphs.
 
 Run once per size in a fresh process. Times exclude PDF extraction, fixture setup
-and scoring. Memory is the process high-water mark, including fixture setup.
+and scoring. --isolate-queries excludes PDF preparation from peak process RSS.
 """
 from __future__ import annotations
 
@@ -125,24 +125,35 @@ def _prepare(
     }
 
 
-def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int) -> dict:
+def _result_digest(turn: dict) -> str:
+    """Compare all ranked passages, scores, metadata and actual answer, excluding runtime traces."""
+    payload = json.dumps([turn["answer"], turn["hits"]], ensure_ascii=False, allow_nan=False, sort_keys=True)
+    return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int, *, timings=False) -> dict:
     from kb.agent.runner import run_research_agent
     from kb.retriever_cache import clear_retriever_cache, get_cached_retriever
     from tools.research_qa.offline_turn_audit import visible_groups
 
     clear_retriever_cache()
     gc.collect()
-    t0 = time.perf_counter()
+    t0, c0 = time.perf_counter(), time.process_time()
     retriever, n, _ = get_cached_retriever(db)
     cold_index_ms = (time.perf_counter() - t0) * 1000
+    cold_cpu_ms = (time.process_time() - c0) * 1000
+    index_peak = _peak_mb()
     if n != corpus["chunks"]:
         raise ValueError("Index size mismatch")
 
-    def run(case: dict) -> tuple[float, dict]:
-        start = time.perf_counter()
+    samples, hashes = [], {}
+
+    def run(case: dict, repeat: int) -> tuple[float, dict]:
+        start, cpu = time.perf_counter(), time.process_time()
         turn = run_research_agent(case["query"], db_dir=db, top_k=6, settings=None,
                                   query_scope="library", external_supplement_mode="disabled")
         elapsed = (time.perf_counter() - start) * 1000
+        cpu_ms = (time.process_time() - cpu) * 1000
         trace = turn["agent_trace"]
         if trace["status"] != "done" or any(p["calls"] for p in trace.get("phase_metrics", {}).values()):
             raise ValueError("Expected an offline evidence turn")
@@ -150,13 +161,18 @@ def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int) -> dict:
         if not 0 < len(hits) <= 6 or visible_groups(turn["answer"], hits, case["groups"], offline._covers)[0] > 4:
             raise ValueError("Invalid candidate or preview count")
         groups = offline._matched_groups(turn["answer"], hits, case["groups"])
+        digest = _result_digest(turn)
+        if hashes.setdefault(case["id"], digest) != digest:
+            raise ValueError(f"Changed ordering, text, score or metadata in {case['id']}")
+        samples.append(dict(case=case["id"], repeat=repeat, wall_ms=round(elapsed, 3), cpu_ms=round(cpu_ms, 3),
+                            result_sha256=digest))
         return elapsed, groups
 
-    first_ms, first = run(cases[0])
+    first_ms, first = run(cases[0], 0)
     times, scores = [], {cases[0]["id"]: first}
-    for _ in range(repeats):
+    for repeat in range(1, repeats + 1):
         for case in cases:
-            elapsed, row = run(case)
+            elapsed, row = run(case, repeat)
             times.append(elapsed)
             if scores.setdefault(case["id"], row) != row:
                 raise ValueError("Unstable coverage between repeated runs")
@@ -171,8 +187,20 @@ def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int) -> dict:
         "cold_index_ms": round(cold_index_ms, 1), "first_query_ms": round(first_ms, 1), "warm_calls": len(times),
         "p50_ms": round(statistics.median(times), 1),
         "p95_ms": round(sorted(times)[math.ceil(0.95 * len(times)) - 1], 1),
-        "peak_rss_mib": _peak_mb(), **totals, "by_question": scores,
+        "index_peak_rss_mib": index_peak, "peak_rss_mib": _peak_mb(),
+        "cold_index_cpu_ms": round(cold_cpu_ms, 1), "first_query_cpu_ms": samples[0]["cpu_ms"],
+        # Individual Windows process times can be quantised at 15.625 ms.
+        "warm_cpu_total_ms": round(sum(s["cpu_ms"] for s in samples[1:]), 1),
+        "warm_total_ms": round(sum(times), 1),
+        "result_sha256": hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(),
+        **totals, "by_question": scores, **({"timings": samples} if timings else {}),
     }
+
+
+def _isolated(db, cases, corpus, repeats, timings):
+    with TemporaryDirectory() as folder:
+        with patch.dict(os.environ, offline._environment(Path(folder)), clear=True), offline._local_network():
+            return _measure(db, cases, corpus, repeats, timings=timings)
 
 
 def main() -> None:
@@ -183,6 +211,8 @@ def main() -> None:
     p.add_argument("--alternate-dev", type=Path)
     p.add_argument("--size", default="all", help="Final number of papers, 25 or more, or all")
     p.add_argument("--repeats", type=int, default=2)
+    p.add_argument("--timings", action="store_true", help="Report individual calls and result digests")
+    p.add_argument("--isolate-queries", action="store_true", help="Start a fresh process after fixture preparation")
     args = p.parse_args()
     if bool(args.alternate_test) != bool(args.alternate_dev):
         p.error("Use --alternate-test and --alternate-dev together")
@@ -194,7 +224,15 @@ def main() -> None:
         with patch.dict(os.environ, offline._environment(Path(root)), clear=True), offline._local_network():
             size = None if args.size == "all" else int(args.size)
             cases, corpus = _prepare(db, args.pdf_dir, args.train, size, alternate=alternate)
-            result = _measure(db, cases, corpus, args.repeats)
+            if args.isolate_queries:
+                import multiprocessing
+                from concurrent.futures import ProcessPoolExecutor
+
+                with ProcessPoolExecutor(max_workers=1, mp_context=multiprocessing.get_context("spawn")) as pool:
+                    result = pool.submit(_isolated, db, cases, corpus, args.repeats, args.timings).result()
+            else:
+                result = _measure(db, cases, corpus, args.repeats, timings=args.timings)
+            result["isolated_after_preparation"] = args.isolate_queries
     print(json.dumps(result, sort_keys=True))
 
 
