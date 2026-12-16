@@ -542,3 +542,26 @@ def test_local_render_rejects_changed_or_unbacked_excerpts_and_stale_cache():
         assert "measured timing jitter" in packet["rendered_body"]
         assert not packet["cite_details"]
         assert "#kb-cite-" not in packet["rendered_body"]
+
+
+def test_prose_lookup_cannot_bind_image_paths_or_bridge_display_math():
+    from kb.agent.excerpt_context import prose_ranges
+
+    first = "We measured the bias effect at low temperature"
+    next_sentence = "The detector warmed up rapidly."
+    for link in ("![Figure 8](./assets/page_3_fig_1.png)", "\n![Figure 8](./assets/page_3_fig_1.png)\n",
+                 "\n$$\nR = 0.20\n$$\n"):
+        text = f"{first} {link} {next_sentence}"
+        row = _hit(8, "a.md", text, end=3)
+        assert [text[a:b].strip() for a, b in prose_ranges(text) if text[a:b].strip()] == [first, next_sentence]
+        for q, exact in (("bias effect", True), ("How was the bias effect measured?", False)):
+            hit, = prepare_local_passages([row], q, [], [], exact_lookup=exact)
+            assert cited_passage(hit) == first
+            assert tools._extract_readable_evidence_sentence(hit) == first + "…"
+        other, = prepare_local_passages([row], "detector", [], [], exact_lookup=True)
+        assert cited_passage(other) == next_sentence
+        if "![" in link:
+            assert not prepare_local_passages([row], "assets", [], [], exact_lookup=True)
+            assert not tools._extract_readable_evidence_sentence(row)
+    whole, = prepare_local_passages([_hit(9, "a.md", first + ".\n" + link)], "bias effect", [], [])
+    assert not whole["meta"].get("excerpt_right_clipped")

@@ -15,7 +15,7 @@ from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phase
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, excerpt_words, concepts, question_parts
 
 from .excerpt_context import (
-    adjacent_support, caption_request, caption_window, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks,
+    adjacent_support, caption_request, caption_window, cut_by_object, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks,
 )
 
 _OTHER_RATE = re.compile(
@@ -277,7 +277,7 @@ class ExcerptFocus:
                     if b < len(value) and (space := value.rfind(" ", b - 36, b)) > a:
                         b = space
                     a, b = measurement_window(value, a, b, MAX_PREVIEW)
-                    clipped = (a > 0, b < len(value))
+                    clipped = (a > 0, b < len(value) or cut_by_object(text, offset + b))
                     if item := self._sentence(text, offset + a, offset + b, seen, clipped):
                         candidates.append(item)
 

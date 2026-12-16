@@ -21,7 +21,7 @@ SENTENCE_SPLIT = re.compile(
 # A labeled caption may itself supply evidence, but never join prose above it.
 # Some PDFs expose a displayed equation as one inline math line and a tag.
 BLOCK_BOUNDARY = re.compile(
-    r"<!--|(?m:^[ \t]*(?:#{1,6}[ \t]|arXiv:\d{4}\.\d{4,5}(?:v\d+)?\b|!\[|\||~~~|[$][$]|\x60{3}|<table\b"
+    r"<!--|!\[|(?m:^[ \t]*(?:#{1,6}[ \t]|arXiv:\d{4}\.\d{4,5}(?:v\d+)?\b|\||~~~|[$][$]|\x60{3}|<table\b"
     r"|\$[^$\r\n]{2,1200}\$[ \t]*\r?\n[ \t]*\(\d{1,4}[a-z]?\)[ \t]*\r?$))"
     # Older converters turned linked panel prose ("Figure 7b shows ...")
     # into a bold label followed by the split panel letter.

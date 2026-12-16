@@ -816,6 +816,10 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
     meta = _hit_meta(hit)
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
     raw_text = local_evidence_quote(hit).strip()
+    if "![" in raw_text:
+        # A legacy or unbound fallback can contain an asset path. Omitting
+        # that text would silently join unrelated fragments in one quote.
+        return ""
     if meta.get("local_table_row") is True and len(raw_text) <= (max_chars or MAX_PREVIEW):
         lines = raw_text.splitlines()
         if meta.get("local_table_header") is True and len(lines) == 3:

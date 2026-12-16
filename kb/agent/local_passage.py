@@ -16,6 +16,7 @@ from kb.multi_evidence_retrieval import excerpt_relevance
 from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import literal_term_pattern
 
+from .excerpt_context import cut_by_object, prose_ranges
 from .excerpt_windows import ExcerptFocus
 
 _STOP = {"how", "what", "when", "which", "where", "why", "show", "does", "paper", "study", "using", "used", "compare"}
@@ -169,9 +170,9 @@ def prepare_local_passages(
         best = alternate_score = (0, 0, 0, 0)
         chosen = alternate = None
         body = passage_body(str(hit.get("text") or ""))
-        for sentence in SENTENCE_SPLIT.split(body):
-            sentence = sentence.strip()
-            if len(sentence) < 10 or sentence.startswith(("#", "<!--", "![", "|", "$$")):
+        for a, b in prose_ranges(body):
+            sentence = body[a:b].strip()
+            if len(sentence) < 10 or "![" in sentence or sentence.startswith(("#", "<!--", "![", "|", "$$")):
                 continue
             low = sentence.casefold()
             exact = {term: found.start() for term, pattern in phrases.items() if (found := pattern.search(sentence))}
@@ -187,6 +188,7 @@ def prepare_local_passages(
                 continue
             offset = min(direct or exact.values()) if exact else min((low.index(t) for t in overlap if t in low), default=0)
             quote, left, right = _preview(sentence, offset)
+            right = right or cut_by_object(body, a + len(body[a:b].rstrip()))
             if not quote:
                 continue
             candidate = {**meta, "local_evidence_excerpt": quote, "excerpt_left_clipped": left, "excerpt_right_clipped": right}

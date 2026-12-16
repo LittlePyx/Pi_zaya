@@ -89,7 +89,23 @@ _EXPONENT_NOTE = re.compile(
 )
 
 
+def cut_by_object(text: str, end: int) -> bool:
+    """A figure or display interrupts the sentence, even on a single page."""
+    return (end < len(text) and text[end - 1] not in ".?!。！？"
+            and text[end:end + 128].lstrip().startswith(("![", "$$", "<table", "\x60\x60\x60", "~~~")))
+
+
 def _sentences(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
+    # Asset links are normally standalone blocks. A flattened chunk may
+    # place a link after a partial sentence. Never splice across the link.
+    if text.find("![", start, end) >= 0:
+        for image in re.compile(r"!\[[^\]\n]{0,240}\]\([^()\r\n]{1,1024}\)").finditer(text, start, end):
+            yield from _prose(text, start, image.start())
+            start = image.end()
+    yield from _prose(text, start, end)
+
+
+def _prose(text: str, start: int, end: int) -> Iterator[tuple[int, int]]:
     for boundary in SENTENCE_SPLIT.finditer(text, start, end):
         yield from _split_exponent_note(text, start, boundary.start())
         start = boundary.end()
