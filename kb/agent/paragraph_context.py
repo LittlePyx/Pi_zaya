@@ -5,6 +5,7 @@ import re
 
 from kb.evidence_coverage import bibliography_fragment, bibliography_heading
 from kb.evidence_method_balance import distinctive_terms
+from kb.evidence_questions import _words
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, numbered_labels, single_page
 
 from .excerpt_context import detached_cells, title_or_ticks
@@ -13,9 +14,14 @@ _STOP = re.compile(r"""[.?!。？！][”’"')）\]]*$""")
 _REFERENCE = re.compile(
     r"^(?:it|its|they|these|this|that|those|their|such|here|however|therefore|thus|instead|"
     r"consequently|furthermore|specifically|moreover|in particular|in contrast|for (?:this|example)|"
-    r"as a result|to this end|the (?:results?|former|latter|above|same))\b|"
-    r"^(?:这|上述|该|其中|由此|因此|然而|相反|即使|但|例如|具体来说)", re.I,
+    r"as a result|to this end|the (?:results?|former|latter|above|same|first one|second one|other)|"
+    r"we (?:also|then|further|next)|there (?:are|were) (?:a total of )?\d+|a full list of)\b|"
+    r"^(?:这|上述|该|其中|由此|因此|然而|相反|即使|但|例如|具体来说|前者|后者|其余|我们还|随后)", re.I,
 )
+_SUPPORT = frozenset("data dataset sample observation participant training procedure experiment test".split())
+_COLLECTION = frozenset("data dataset response sample observation record measurement".split())
+_REFER = re.compile(r"\b(?:the|this|these|those|same) (?:data ?sets?|data|samples?|observations?|participants?|"
+                    r"training|procedure|experiments?|tests?)\b", re.I)
 _LIMIT = re.compile(
     r"\b(?:only (?:if|when|for|in)|unless|except|limited to|does not|do not|did not|"
     r"no (?:significant|evidence)|not applicable)\b|(?:仅适用|仅限|不适用|未发现|不显著)", re.I,
@@ -68,6 +74,17 @@ def selection_passage(hit: dict) -> dict:
     return {**hit, "meta": original}
 
 
+def _linked(before: str, after: str) -> bool:
+    if _REFERENCE.search(after):
+        return True
+    # Generic words such as "dataset" are deliberately weak in ranking.
+    # A repeated, definite noun may still tie a result to its setup.
+    if not _REFER.search(after):
+        return False
+    left, right = set(_words(before)), set(_words(after))
+    return bool(_SUPPORT & left & right or "data" in right and _COLLECTION & left)
+
+
 def _extend(hit: dict, wanted: set[str]) -> dict:
     meta = hit.get("meta") or {}
     seed = str(meta.get("local_evidence_excerpt") or "")
@@ -106,8 +123,7 @@ def _extend(hit: dict, wanted: set[str]) -> dict:
             continue
         terms = distinctive_terms(neighbor)
         shared = main & terms
-        follows = seed if j < current else neighbor
-        linked = bool(_REFERENCE.search(follows))
+        linked = _linked(neighbor, seed) if j < current else _linked(seed, neighbor)
         qualification = bool(_LIMIT.search(neighbor))
         overlap = len(terms & wanted)
         if not (linked or shared or overlap or qualification):
@@ -120,8 +136,24 @@ def _extend(hit: dict, wanted: set[str]) -> dict:
     for _, a, b in sorted(options, reverse=True):
         if max(right, b) - min(left, a) <= MAX_PREVIEW:
             left, right = min(left, a), max(right, b)
-    excerpt = text[left:right].strip()
     position = 2 if left < start else 1
+    if left == start or right == start + len(seed):
+        # A short clarification may itself introduce a following count or
+        # exception. Look only one sentence farther, never across a gap.
+        direction = 1 if left == start else -1
+        j = current + 2 * direction
+        if 0 <= j < len(bounds):
+            a, b = bounds[j]
+            neighbor = text[a:b].strip()
+            lo, hi = min(a, left), max(b, right)
+            if hi - lo <= MAX_PREVIEW and len(neighbor) >= 15 and _STOP.search(neighbor) and _safe(text[lo:hi]):
+                near_start, near_end = bounds[j - direction]
+                adjacent = text[near_start:near_end].strip()
+                linked = _linked(adjacent, neighbor) if direction > 0 else _linked(neighbor, adjacent)
+                if neighbor not in (seed, adjacent) and (linked or (main | wanted) & distinctive_terms(neighbor)):
+                    left, right = lo, hi
+                    position += int(direction < 0)
+    excerpt = text[left:right].strip()
     expanded = {**hit, "meta": {**meta, "local_evidence_excerpt": excerpt, "local_excerpt_sentence": position}}
     return expanded if focus_sentence(expanded, excerpt) == seed else hit
 

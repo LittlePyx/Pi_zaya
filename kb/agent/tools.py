@@ -835,7 +835,8 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
     text = re.sub(r"(?<=[A-Za-z]{3})\$\^\{\s*\d+(?:\s*[,–-]\s*\d+)+\s*\}\$", " ", text)
     text = re.sub(r"\[[0-9][0-9,\-–\s]*\]", " ", text)
     text = re.sub(r"(?:^|\n)\s*#{1,6}\s+[^\n]+", " ", text)
-    text = re.sub(r"(?:^|\s)#{1,6}\s*", " ", text)
+    # Keep literal hashtags, rank markers and identifiers in quoted prose.
+    text = re.sub(r"(?:^|\s)#{1,6}(?=\s|$)", " ", text)
     text = re.sub(r"[*_`|]+", " ", text) if not excerpt else text
     text = re.sub(r"\s+", " ", text).strip()
     candidates = [

@@ -87,3 +87,43 @@ def test_chinese_negative_qualification_keeps_the_source_order():
     hit, = retain_context("探测器的测量精度有何变化？", [_hit(lead, lead + other)])
     assert cited_passage(hit) == lead + other
     assert "并未发现" in _extract_readable_evidence_sentence(hit)
+
+
+def test_keep_the_actual_count_with_its_short_dataset_explanation():
+    lead = "We collected responses using a multilingual questionnaire."
+    pointer = "The data are summarized in the supplementary table."
+    count = "There were a total of 28,504 responses from five regions."
+    extra = "However, this separate pilot exercise ran in another city."
+    text = " ".join((lead, pointer, count, extra))
+    hit, = retain_context("How many responses did the questionnaire receive?",
+                          [_hit(lead, text, page_start=7, page_end=7)])
+    passage = cited_passage(hit)
+    assert passage == " ".join((lead, pointer, count))
+    assert focus_sentence(hit, passage) == lead
+    assert "28,504 responses" in _extract_readable_evidence_sentence(hit)
+    assert extra not in _extract_readable_evidence_sentence(hit)
+
+
+def test_keep_a_short_chain_of_referents_without_crossing_into_the_previous_topic():
+    topic = "The southern station entered service in spring."
+    setup = "A new detector was put into operation."
+    pointer = "This instrument was used to test eight specimens."
+    result = "These included six with a hard coating."
+    hit, = retain_context(_QUERY, [_hit(result, " ".join((topic, setup, pointer, result)))])
+    passage = cited_passage(hit)
+    assert passage == " ".join((setup, pointer, result))
+    assert focus_sentence(hit, passage) == result
+    assert selection_passage(hit)["meta"]["local_evidence_excerpt"] == result
+    split = _hit(result, setup + "\n\n" + pointer + " " + result)
+    assert cited_passage(retain_context(_QUERY, [split])[0]) == pointer + " " + result
+
+
+def test_numbered_samples_and_hashtags_survive_an_exact_local_quote():
+    lead = "The sample #12 contained the token #NorthSea in the original report."
+    hit = _hit(lead, lead, page_start=9, page_end=9)
+    assert _extract_readable_evidence_sentence(hit) == lead[:-1]
+    numbered, plan, paths = build_local_evidence_system_a_plan([hit])
+    bullet = _format_grounded_evidence_bullet(1, numbered[0], prefer_zh=False)
+    assert "#12" in bullet and "#NorthSea" in bullet
+    assert _bound_bullet(bullet, 1, numbered[0], plan["slots"][0], paths[0])
+    assert not _bound_bullet(bullet.replace("#12", "#13"), 1, numbered[0], plan["slots"][0], paths[0])
