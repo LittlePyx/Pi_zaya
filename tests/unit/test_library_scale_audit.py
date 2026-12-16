@@ -49,3 +49,20 @@ def test_result_digest_excludes_only_diagnostics_and_tracks_order_scores_and_quo
     assert digest != scale._result_digest(dict(turn, hits=[dict(hits[0], score=1.230001), hits[1]]))
     hits[0]["meta"]["local_evidence_excerpt"] = "Changed."
     assert digest != scale._result_digest(turn)
+
+
+def test_source_and_position_scores_do_not_depend_on_page_coverage_or_hidden_hits():
+    groups = [{"paper": k} for k in ("north", "south", "south")]
+    turn = {
+        "agent_trace": {"status": "done"},
+        "hits": [{"meta": {"source_path": k + ".md"}} for k in ("east", "north", "north", "south")],
+        "answer": "- Body A [2].\n- Body B [3].\n- Body C [1].",
+    }
+    assert scale._source_slots(turn, groups) == {
+        "first_candidate": 0, "first_visible": 1, "candidate_count": 4, "matching_candidates": 3,
+        "visible_count": 3, "matching_visible": 2, "all_targets_visible": 0,
+    }
+    turn["answer"] += "\n- Body D [4]."
+    assert scale._source_slots(turn, groups)["all_targets_visible"] == 1
+    turn["answer"] = ""
+    assert scale._source_slots(turn, groups)["first_visible"] == 0

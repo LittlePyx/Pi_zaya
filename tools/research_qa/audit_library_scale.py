@@ -131,6 +131,25 @@ def _result_digest(turn: dict) -> str:
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
 
 
+def _source_slots(turn: dict, groups: list[dict]) -> dict:
+    """Look only at paper identity here. The group scores still require page and text."""
+    from tools.research_qa.visible_evidence_control import LocalTurn
+
+    checked = LocalTurn.read_library(turn)
+    targets = {g["paper"] for g in groups}
+    papers = [Path(h["meta"]["source_path"]).stem for h in checked.hits]
+    visible = [papers[i] for i in checked.displayed]
+    return {
+        "first_candidate": int(bool(papers) and papers[0] in targets),
+        "first_visible": int(bool(visible) and visible[0] in targets),
+        "candidate_count": len(papers),
+        "matching_candidates": sum(p in targets for p in papers),
+        "visible_count": len(visible),
+        "matching_visible": sum(p in targets for p in visible),
+        "all_targets_visible": int(targets <= set(visible)),
+    }
+
+
 def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int, *, timings=False) -> dict:
     from kb.agent.runner import run_research_agent
     from kb.retriever_cache import clear_retriever_cache, get_cached_retriever
@@ -146,7 +165,7 @@ def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int, *, timings
     if n != corpus["chunks"]:
         raise ValueError("Index size mismatch")
 
-    samples, hashes = [], {}
+    samples, hashes, positions = [], {}, {}
 
     def run(case: dict, repeat: int) -> tuple[float, dict]:
         start, cpu = time.perf_counter(), time.process_time()
@@ -161,6 +180,9 @@ def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int, *, timings
         if not 0 < len(hits) <= 6 or visible_groups(turn["answer"], hits, case["groups"], offline._covers)[0] > 4:
             raise ValueError("Invalid candidate or preview count")
         groups = offline._matched_groups(turn["answer"], hits, case["groups"])
+        slots = _source_slots(turn, case["groups"])
+        if positions.setdefault(case["id"], slots) != slots:
+            raise ValueError("Unstable source positions")
         digest = _result_digest(turn)
         if hashes.setdefault(case["id"], digest) != digest:
             raise ValueError(f"Changed ordering, text, score or metadata in {case['id']}")
@@ -193,7 +215,9 @@ def _measure(db: Path, cases: list[dict], corpus: dict, repeats: int, *, timings
         "warm_cpu_total_ms": round(sum(s["cpu_ms"] for s in samples[1:]), 1),
         "warm_total_ms": round(sum(times), 1),
         "result_sha256": hashlib.sha256(json.dumps(hashes, sort_keys=True).encode()).hexdigest(),
-        **totals, "by_question": scores, **({"timings": samples} if timings else {}),
+        **totals, "by_question": scores, "source_positions": positions,
+        "source_totals": {k: sum(row[k] for row in positions.values()) for k in next(iter(positions.values()))},
+        **({"timings": samples} if timings else {}),
     }
 
 
