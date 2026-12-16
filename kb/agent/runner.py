@@ -424,6 +424,8 @@ def _prepare_scoped_evidence(
             signal["query_overlap_terms"] = [t for t in signal["query_overlap_terms"] if t in public_terms]
     if result.get("only_bibliography") and not scoped_hits:
         retrieval_confidence["reasons"].append("only_bibliography")
+    if result.get("estimate_outside_selection") and not scoped_hits:
+        retrieval_confidence["reasons"].append("estimate_outside_selection")
     if result.get("grouped_row_unavailable") and not scoped_hits:
         retrieval_confidence["reasons"].append("unverified_table_row")
     if exact_lookup and not getattr(settings, "text_api_key", None) and not scoped_hits:
