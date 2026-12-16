@@ -32,6 +32,7 @@ from ..paper_guide_prompting import (
 )
 from ..paper_guide_provenance import _extract_figure_number
 from ..paper_guide_target_scope import _build_paper_guide_target_scope, _extract_prompt_panel_letters
+from ..equation_tags import requested_equation_tags
 from ..source_blocks import extract_equation_number
 
 PromptPredicateFn = Callable[[str], bool]
@@ -123,7 +124,7 @@ def _paper_guide_prompt_requests_exact_equation_support(prompt: str) -> bool:
     )
     if not has_equation_marker:
         return False
-    if extract_equation_number(q) > 0:
+    if requested_equation_tags(q) or extract_equation_number(q) > 0:
         return True
     return bool(
         re.search(

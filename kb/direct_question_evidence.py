@@ -9,7 +9,8 @@ from kb.source_question_facets import _NOISY_TARGET_EXPECTATION_QUESTION, measur
 from kb.source_fact_scope import scope_explicit_source_facts
 from kb.requested_source_premises import ensure_requested_source_premises
 from kb.provided_premises import attach_supplied_source_passages
-from kb.source_blocks import extract_equation_number, load_source_blocks, normalize_match_text
+from kb.equation_tags import matches_equation_tag, requested_equation_tags
+from kb.source_blocks import load_source_blocks, normalize_match_text
 from kb.citation_sentences import citation_sentence_spans
 from kb.claim_source_eligibility import incomplete_source_prose
 from kb.source_question_facets import _known_noise_training_premise, requests_comparison_boundary, requested_method_premise_priority, requests_bernoulli_training_requirement, requests_comparison_facets, requests_noise_model_requirement, requests_sample_relation_evidence, requests_source_facets, sample_relation_priority, source_facet_quote, source_facet_score
@@ -253,15 +254,6 @@ def prioritize_selected_source_relation_hits(selected: list[dict], candidates: l
 _STATEMENT = re.compile(
     r"(?i)(proposition|theorem|lemma|definition|命题|定理|引理|定义)\s*(\d+)"
 )
-_EQUATION_QUERY = re.compile(
-    r"(?i)(?:\b(?:equations?|eqs?\.?|formulas?)|公式|方程|等式)\s*"
-    r"([（(]?\d{1,4}[)）]?(?:\s*(?:and|与|和|及|,|，)\s*[（(]?\d{1,4}[)）]?){0,3})"
-)
-
-
-def _requested_equation_numbers(prompt: str) -> set[int]:
-    return {int(n) for match in _EQUATION_QUERY.finditer(prompt)
-            for n in re.findall(r"\d+", match[1]) if int(n) > 0}
 _INTERVAL_QUESTION = re.compile(
     r"(?i)(?:noise.{0,45}(?:interval|range)|(?:interval|range).{0,45}noise|噪声.{0,20}(?:范围|区间))"
 )
@@ -426,7 +418,7 @@ def _requested_facet_score(prompt: str, text: str) -> int:
 def requests_direct_question_evidence(prompt: str) -> bool:
     return bool(
         _STATEMENT.search(prompt)
-        or _requested_equation_numbers(prompt)
+        or requested_equation_tags(prompt)
         or requests_source_facets(prompt)
         or _INTERVAL_QUESTION.search(prompt)
         or _VARIANCE_QUESTION.search(prompt)
@@ -487,7 +479,7 @@ def direct_question_evidence_hits(
         and matches_statement(str(b.get("raw_text") or b.get("text") or "")) for b in blocks
     ):
         statement = None
-    equation_numbers = _requested_equation_numbers(prompt)
+    equation_tags = requested_equation_tags(prompt)
     requested_pages = {
         int(a or b) for a, b in re.findall(r"第\s*(\d+)\s*页|\bpage\s+(\d+)\b", prompt, re.I)
     }
@@ -517,8 +509,8 @@ def direct_question_evidence_hits(
                     break
                 if row.get("kind") != "figure":
                     selected.append(following)
-        elif equation_numbers:
-            if block.get("kind") != "equation" or extract_equation_number(text) not in equation_numbers:
+        elif equation_tags:
+            if not matches_equation_tag(block, text, equation_tags):
                 continue
             if index > 0:
                 before = blocks[index - 1]
@@ -531,7 +523,7 @@ def direct_question_evidence_hits(
                     or row.get("kind") in {"heading", "code", "figure"}
                     or _STATEMENT.match(normalize_match_text(raw))):
                     break
-                if row.get("kind") == "equation" and extract_equation_number(raw) not in equation_numbers:
+                if row.get("kind") == "equation" and not matches_equation_tag(row, raw, equation_tags):
                     break
                 selected.append(following)
         elif _SINGLETON_QUESTION.search(prompt):
@@ -621,15 +613,19 @@ def direct_question_evidence_hits(
                     and 'reference' not in str(b.get('heading_path') or '').lower()
                     and source_facet_score(prompt, str(b.get('raw_text') or '')) >= 24]
         chosen = list(dict.fromkeys([chosen[0], *premises, *chosen[1:]]))
-    if requests_source_facets(prompt) and not statement and not equation_numbers:
+    if requests_source_facets(prompt) and not statement and not equation_tags:
         chosen = list(dict.fromkeys(i for _, _, bundle in candidates for i in bundle))
-    if equation_numbers and not statement:
+    if equation_tags and not statement:
         chosen = sorted({i for _, _, bundle in candidates for i in bundle})
         equations = [i for i in chosen if blocks[i].get("kind") == "equation"]
         context = [i for i in chosen if i not in equations]
         context.sort(key=lambda i: (-len(query_words & set(re.findall(
             r"[a-z]{4,}", str(blocks[i].get("raw_text") or "").lower()))), i))
-        chosen = (context[:1] + equations + context[1:]) if len(equations) < limit else equations
+        if any(blocks[i].get("equation_tag") for i in equations):
+            # Give each requested measurement a slot before nearby prose.
+            chosen = equations + context
+        else:
+            chosen = (context[:1] + equations + context[1:]) if len(equations) < limit else equations
     if _NOISY_TARGET_EXPECTATION_QUESTION.search(prompt):
         # The theorem states invariance; the separate observation premise says
         # which clean target the noisy observation estimates. Keep both facets.
@@ -659,7 +655,7 @@ def direct_question_evidence_hits(
     for index in chosen[: max(1, limit)]:
         block = blocks[index]
         text = str(block.get("raw_text") or block.get("text") or "").strip()
-        method_facet = source_facet_score(prompt, text) if (not statement or measurement_conditions_question(prompt)) and not equation_numbers else 0
+        method_facet = source_facet_score(prompt, text) if (not statement or measurement_conditions_question(prompt)) and not equation_tags else 0
         if method_facet and not statement:
             text = source_facet_quote(prompt, text)
         if _QUALITY_BOUNDARY_QUESTION.search(prompt):
@@ -697,9 +693,9 @@ def direct_question_evidence_hits(
                             "page_end",
                         )
                     },
+                    **({"equation_tag": block["equation_tag"]} if block.get("equation_tag") else {}),
                     **({
                         "asset_name": block.get("asset_name"),
-                        "equation_tag": block.get("equation_tag"),
                         "conversion_fallback_kind": "equation_image",
                         "evidence_status": "image_only",
                         "cite_policy": "locate_only",

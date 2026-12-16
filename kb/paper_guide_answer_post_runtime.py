@@ -65,6 +65,7 @@ from kb.paper_guide_structured_index_runtime import (
 )
 from kb.paper_guide_target_scope import _extract_prompt_panel_letters
 from kb.inpaper_citation_grounding import parse_ref_num_set
+from kb.equation_tags import requested_equation_tags
 from kb.source_blocks import extract_equation_number, load_source_blocks, normalize_inline_markdown
 
 _PAPER_GUIDE_LOCATE_ONLY_DROP_FAMILIES = {
@@ -943,7 +944,8 @@ def _select_exact_equation_index_entry(
             entry_number = int(raw.get("equation_number") or 0)
         except Exception:
             entry_number = 0
-        if entry_number != int(equation_number):
+        if (entry_number != int(equation_number)
+                or (raw.get("equation_tag") and str(raw["equation_tag"]) != str(equation_number))):
             continue
         heading_low = str(raw.get("heading_path") or "").strip().lower()
         equation_low = str(raw.get("equation_markdown") or "").strip().lower()
@@ -1062,7 +1064,7 @@ def _paper_guide_prompt_requests_exact_equation_support(prompt: str) -> bool:
     )
     if not has_equation_marker:
         return False
-    if extract_equation_number(q) > 0:
+    if requested_equation_tags(q) or extract_equation_number(q) > 0:
         return True
     return bool(
         re.search(
@@ -1104,8 +1106,14 @@ def _resolve_exact_equation_support_from_source(
     q = str(prompt or "").strip()
     if (not src) or (not q):
         return {}
-    equation_number = int(extract_equation_number(q) or 0)
-    if equation_number <= 0:
+    tags = requested_equation_tags(q)
+    if len(tags) > 1:
+        # A single-equation answer cannot explain a requested comparison.
+        return {}
+    tag = next(iter(tags), "")
+    compound = bool(tag and not tag.isdecimal())
+    equation_number = int(tag) if tag.isdecimal() else (0 if compound else int(extract_equation_number(q) or 0))
+    if not compound and equation_number <= 0:
         return {}
 
     md_path = _resolve_paper_guide_md_path(src, db_dir=db_dir)
@@ -1117,7 +1125,9 @@ def _resolve_exact_equation_support_from_source(
         blocks = []
     cue_tokens = [tok for tok in _paper_guide_cue_tokens(q) if tok not in {"equation", "formula", "variables"}]
     block_lookup, block_index_lookup = _paper_guide_block_lookup(blocks)
-    indexed_entry = _select_exact_equation_index_entry(
+    # A subnumber or appendix label must be explicit in the current source.
+    # Legacy integer-only indexes cannot prove which expression is meant.
+    indexed_entry = {} if compound else _select_exact_equation_index_entry(
         load_paper_guide_equation_index(md_path),
         equation_number=equation_number,
         cue_tokens=cue_tokens,
@@ -1134,7 +1144,7 @@ def _resolve_exact_equation_support_from_source(
         indexed_markdown = str(indexed_entry.get("equation_markdown") or "").strip()
         if indexed_block_id and indexed_block_id in block_lookup:
             best_block = dict(block_lookup.get(indexed_block_id) or {})
-            best_index = int(block_index_lookup.get(indexed_block_id) or -1)
+            best_index = int(block_index_lookup.get(indexed_block_id, -1))
         elif indexed_markdown:
             best_block = {
                 "kind": "equation",
@@ -1165,14 +1175,18 @@ def _resolve_exact_equation_support_from_source(
             block_equation_number = 0
         if block_equation_number <= 0:
             block_equation_number = int(extract_equation_number(raw_text) or 0)
-        if block_equation_number != equation_number:
+        block_tag = str(block.get("equation_tag") or "").casefold()
+        if compound:
+            if kind != "equation" or block_tag != tag:
+                continue
+        elif block_equation_number != equation_number or (block_tag and block_tag != str(equation_number)):
             continue
         heading_low = str(block.get("heading_path") or "").strip().lower()
         text_low = raw_text.lower()
         score = 0.0
         if kind == "equation":
             score += 18.0
-        if f"\\tag{{{int(equation_number)}}}" in raw_text:
+        if f"\\tag{{{tag or equation_number}}}" in raw_text:
             score += 8.0
         if any(token in heading_low for token in ("method", "background", "equation", "formula", "derivation")):
             score += 4.0
@@ -1283,6 +1297,7 @@ def _resolve_exact_equation_support_from_source(
         "source_path": src,
         "heading_path": target_heading,
         "equation_number": int(equation_number),
+        "equation_tag": str(best_block.get("equation_tag") or equation_number),
         "equation_markdown": equation_markdown,
         "equation_block_id": str(best_block.get("block_id") or indexed_entry.get("block_id") or "").strip(),
         "equation_anchor_id": str(best_block.get("anchor_id") or indexed_entry.get("anchor_id") or "").strip(),
@@ -1308,7 +1323,8 @@ def _build_exact_equation_support_answer(record: dict) -> tuple[str, list[dict]]
     image_only = str(rec.get("equation_evidence_status") or "").strip().lower() == "image_only"
 
     lines: list[str] = []
-    intro = f"Equation ({int(equation_number)}) is stated"
+    tag = str(rec.get("equation_tag") or equation_number)
+    intro = f"Equation ({tag}) is stated"
     if heading_path:
         intro += f" in {heading_path}"
     else:
@@ -1338,6 +1354,7 @@ def _build_exact_equation_support_answer(record: dict) -> tuple[str, list[dict]]
                 "segment_text": equation_markdown,
                 "segment_index": -1,
                 "equation_number": int(equation_number or 0),
+                "equation_tag": tag,
             }
         )
     elif image_only:
@@ -1354,6 +1371,7 @@ def _build_exact_equation_support_answer(record: dict) -> tuple[str, list[dict]]
                 "segment_text": intro,
                 "segment_index": -1,
                 "equation_number": int(equation_number or 0),
+                "equation_tag": tag,
                 "asset_name": str(rec.get("equation_asset_name") or "").strip(),
             }
         )
