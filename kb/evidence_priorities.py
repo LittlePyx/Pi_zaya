@@ -2,10 +2,11 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from kb.evidence_coverage import bibliography_fragment, ranking_body
-from kb.evidence_fields import detail_bonus, parameter_support, requested_fields, without_references
+from kb.evidence_fields import detail_bonus, field_value, parameter_support, requested_fields, without_references
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
 from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
@@ -111,14 +112,31 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
                 value += 1.5
             if any(p.search(region) for p in goal.measures):
                 value += 5 if len(common) >= 2 else 3
+                if (len(common) == 1 and not common & {"accuracy", "error", "fraction", "percent", "percentage"}
+                        and any(kinds & common and rx.search(region) for kinds, rx in _MEASURE_TYPES)):
+                    # The quantity name and compatible unit are both present,
+                    # even if the subject is only named in the title.
+                    value += 3
+            if part.quantity and re.search(r"\bhow many\b|多少个|几个", part.text, re.I) and re.search(
+                r"\b[a-zA-Z]\s*=\s*\d+\s+[A-Za-z]", region
+            ) and len(common) >= 2:
+                value += 4
         elif part.numeric:
             value *= 0.75
+    if "dataset" in common and "benchmark" in common:
+        value += 4
     if "corpus" in common or "dataset" in common:
         value += min(2, len(set(_LIST.findall(region))))
     if _ACTION.search(region):
         value += 0.75
     if number and goal.fields and goal.details & common:
         value += 1.5 * parameter_support(goal.fields, region)
+        # For a comparison across phases, an assignment in a named setting
+        # is more specific than two phases listed in the same paragraph.
+        stages = part.conditions & _STAGES
+        if (len(stages) >= 2 and len(stages & phases) == 1 and part.names and set(part.names) <= common
+                and field_value(goal.fields, region)):
+            value += 3
     value += detail_bonus(part, common, region)
     # A flattened matrix of numbers can appear to assign several different
     # values to one quantity. Prefer equally relevant prose if available.
@@ -178,20 +196,23 @@ def regional_scores(
         for i, hints in enumerate(weights):
             # An already strong local match can refer to an identifier
             # introduced by the section heading instead of repeating it.
+            if (identifiers[i] and observed and not identifiers[i] & observed
+                    and parts[i].numeric and not allow_refs):
+                best[i] *= 0.75
             if best[i] >= 7 and parts[i].numeric and identifiers[i] & observed:
                 best[i] *= 1.45
             if (best[i] >= 6 and len(parts[i].names) == 1 and not identifiers[i]
                     and not parts[i].numeric and parts[i].names[0] in body[:6000].casefold().split()):
                 best[i] *= 1.2
             if i not in tied:
-                best[i] *= 1 + 0.11 * min(6, hints.get(source, 0))
+                best[i] *= 1 + 0.11 * min(12, hints.get(source, 0))
         scores.append(best)
     return scores
 
 
 def reorder(
     parts: list[QuestionPart], rows: list[dict], scores: list[list[float]], order: list[int],
-    limit: int, slots: dict[str, tuple[int, int]],
+    limit: int, slots: dict[str, tuple[int, int]], *, hints: list[dict[str, float]] | None = None,
 ) -> list[int]:
     """Protect the lead, then admit a stronger answer to an underrepresented part."""
     ranked = order.copy()
@@ -241,8 +262,10 @@ def reorder(
         available = [i for i in peers if i not in protected and i != order[0]
                      and (not observed.get(i) or not observed[i].difference(
                          observed[winner], *(observed[p] for p in peers if i != p)))]
+        named = bool(not slots and hints and len(hints[j]) > 1 and (peak := max(hints[j].values())) >= 6
+                     and hints[j].get(keys[winner]) == peak and list(hints[j].values()).count(peak) == 1)
         options = [i for i in available if i not in reserved or (
-            reserved[i] == {j} and linked.get(j) == keys[winner] != keys[i]
+            reserved[i] == {j} and (named or linked.get(j) == keys[winner] != keys[i])
         )]
         if slots and not options:
             # A full basket quota can consist entirely of provisional
@@ -254,12 +277,18 @@ def reorder(
                        and (not observed.get(i) or observed[i] <= observed[winner])]
         if not options:
             continue
-        target = min(options, key=lambda i: max(scores[i]) + 6 / (1 + ranked.index(i)))
-        if max(scores[target]) > 0.9 * value:
-            continue
-        if any(contains(target, words) and not any(
-            i != target and keys[i] == keys[target] and contains(i, words) for i in [*peers, winner]
-        ) for words in required):
+        # When source evidence is decisive, try the next replaceable slot
+        # if the weakest one still supplies a unique setting.
+        targets = sorted(options, key=lambda i: max(scores[i]) + 6 / (1 + ranked.index(i)))
+        for target in targets if named else targets[:1]:
+            if max(scores[target]) > 0.9 * value:
+                continue
+            if not any(contains(target, words) and not any(
+                i != target and (keys[i] == keys[target] or named and i == winner and words <= part.keywords)
+                and contains(i, words) for i in [*peers, winner]
+            ) for words in required):
+                break
+        else:
             continue
         at, other = ranked.index(target), ranked.index(winner)
         ranked[at], ranked[other] = winner, target
@@ -282,6 +311,39 @@ def reorder(
     return ranked
 
 
+_INTRODUCE = re.compile(r"\bwe (?:design|propose|introduce|present|define)\b|我们(?:提出|设计|定义)", re.I)
+_TABLE_INTENT = re.compile(r"\b(?:tables?|rows?|columns?|scores?|metrics?|figures?)\b|表格|得分|分数|指标", re.I)
+
+
+def _prefer_comparison_prose(
+    parts: list[QuestionPart], rows: list[dict], ranked: list[int],
+    scores: list[list[float]], limit: int, features: Callable,
+) -> None:
+    """A score table naming two methods cannot explain their relationship."""
+    for pos, idx in enumerate(ranked[1:limit], 1):
+        text = str(rows[idx].get("text") or "")[:6000]
+        if any(scores[idx]) or len(_VALUE.findall(text)) < 12:
+            continue
+        source = candidate_identity(rows[idx])[0]
+        for part in parts:
+            terms = set(part.names).intersection(_words(text))
+            if len(terms) < 2:
+                continue
+            for j, other in enumerate(ranked[limit:], limit):
+                row = rows[other]
+                if candidate_identity(row)[0] != source or (row.get("meta") or {}).get("evidence_ready") is False:
+                    continue
+                body = ranking_body(row, part.text)
+                if not body or bibliography_fragment(body):
+                    continue
+                if any(len(tokens) >= 10 and len(terms.intersection(tokens)) >= 2
+                       and (verb := _INTRODUCE.search(sentence)) and terms.intersection(_words(sentence[verb.end():]))
+                       and len(_VALUE.findall(sentence)) < 12
+                       for sentence, tokens in features(body[:6000])):
+                    ranked[pos], ranked[j] = other, idx
+                    return
+
+
 def focused_candidates(
     query: str, retriever: BM25Retriever, hits: list[dict], scores: list[float], order: list[int], *,
     top_k: int, slots: dict[str, tuple[int, int]],
@@ -295,7 +357,11 @@ def focused_candidates(
         return hits, scores, order
     rows = [*hits, *extra]
     values = regional_scores(parts, rows, hints, features=retriever.passage_features)
-    ranked = reorder(parts, rows, values, [*order, *range(len(hits), len(rows))], top_k, slots)
+    ranked = reorder(parts, rows, values, [*order, *range(len(hits), len(rows))], top_k, slots, hints=hints)
+    comparisons = [p for p in parts if len(p.names) >= 2 and not _TABLE_INTENT.search(p.text)
+                   and re.search(r"\b(?:compare|contrast)\b|比较|对比", p.text, re.I)]
+    if not slots and comparisons and not EXPLICIT_IDENTIFIER.search(query):
+        _prefer_comparison_prose(comparisons, rows, ranked, values, top_k, retriever.passage_features)
     if not slots and len(hints[0]) == 1 and all(candidate_identity(row)[0] in hints[0] for row in rows):
         ranked = balance_methods(parts, method_requests(query), rows, ranked, top_k)
     if not extra or all(i < len(hits) for i in ranked[:top_k]):

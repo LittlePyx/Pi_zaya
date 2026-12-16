@@ -1,0 +1,119 @@
+"""Cross-paper interference must not widen the scope or change the citation budget."""
+from __future__ import annotations
+
+from copy import deepcopy
+
+from kb.evidence_priorities import focused_candidates, regional_scores, reorder
+from kb.evidence_questions import question_parts
+from kb.product_query_policy import candidate_identity
+from kb.retriever import BM25Retriever
+
+
+def _row(paper, text, n=1, **meta):
+    return {
+        "id": f"{paper}/{n}", "text": text,
+        "meta": {"source_path": f"{paper}.md", "chunk_id": str(n), "page_start": n, **meta},
+    }
+
+
+def test_definition_can_compete_when_many_introductions_repeat_the_name():
+    pool = [_row(f"paper-{i}", f"Solstice receiver alignment technique used in field survey {i}.")
+            for i in range(32)]
+    rows = pool + [
+        _row("owner", "We propose a new optical receiver called Solstice."),
+        _row("owner", "The sampling frequency of the optical receiver was set to 6 MHz.", 2),
+        _row("owner", "The optical receiver sampling frequency was 42 MHz.", 3, evidence_ready=False),
+        _row("_tmp_upload", "Our optical receiver is called Solstice. The frequency was 60 MHz."),
+    ]
+    before = deepcopy(rows)
+    query = "How does Solstice correct alignment? What is the sampling frequency of the optical receiver?"
+    index = BM25Retriever(rows)
+    order = list(range(len(pool)))
+    hits, scores, ranked = focused_candidates(
+        query, index, pool, [1.0] * len(pool), order, top_k=6, slots={},
+    )
+    assert ranked[0] == 0
+    assert ("owner.md", "2") in {candidate_identity(hits[i]) for i in ranked[:6]}
+    assert len(hits) == len(scores) == len(set(ranked)) == len(ranked)
+    assert all(hits[i]["meta"].get("evidence_ready", True) for i in ranked)
+    assert all("_tmp" not in hits[i]["id"] for i in ranked)
+    assert rows == before
+
+    scoped = BM25Retriever(pool)
+    extra, _ = scoped.paper_candidates(question_parts(query), pool, order, 6)
+    assert extra == []
+
+
+def test_do_not_bind_a_follow_up_to_a_different_named_experiment():
+    pool = [
+        _row("one", "The receiver is called Solstice."),
+        _row("two", "Rainfall detection and water levels"),
+        _row("three", "Maple transmitter design for the same network"),
+    ]
+    index = BM25Retriever(pool)
+    for follow_up in ("What was the Maple transmission rate?", "What rainfall detection threshold was used?",
+                      "How did another paper compare receivers?"):
+        parts = question_parts("How does Solstice correct alignment? " + follow_up)
+        _, (first, second) = index.paper_candidates(parts, pool, [0, 1, 2], 6)
+        assert first["one.md"] >= 6 and second["one.md"] < 6
+
+
+def test_chinese_genre_is_a_hint_only_when_the_opening_supports_it():
+    pool = [_row(f"source{i}", "Model training relies on adjusting the input size.") for i in range(26)]
+    index = BM25Retriever([*pool, _row("manual", "A practical tutorial on optical instruments"),
+                           _row("manual", "The detector integration time was 2 ms.", 2)])
+    parts = question_parts("教程里的 detector 校准方法是什么？integration time 是多少？")
+    extra, hints = index.paper_candidates(parts, pool, list(range(len(pool))), 6)
+    assert hints[0]["manual.md"] >= 6
+    assert ("manual.md", "2") in {candidate_identity(h) for h in extra}
+
+
+def test_assignment_without_a_repeated_subject_beats_a_different_identifier():
+    parts = question_parts("For RD4821 how far was the target? How long did the observation take?")
+    rows = [_row("a", "The estimated distance was 51 km."),
+            _row("b", "For RD7711 the estimated distance was 17 km.")]
+    scores = regional_scores(parts, rows, [{}, {}])
+    assert scores[0][0] > scores[1][0] > 0
+
+
+def test_require_a_clear_source_before_replacing_the_last_literal_setting():
+    parts = question_parts("How does the receiver work? What was the RF sampling rate during training?")
+    rows = [_row("a", "Calibration."), _row("b", "The receiver uses averaging."),
+            _row("c", "RF sampling rate during training was 23 Hz."),
+            _row("b", "RF sampling rate during training was 37 Hz.")]
+    values = [[5, 0], [9, 0], [0, 7], [0, 14]]
+    order = list(range(4))
+    hints = [{"b.md": 6}, {"b.md": 6, "c.md": 6}]
+    assert reorder(parts, rows, values, order, 3, {}, hints=hints) == order
+    hints[1]["b.md"] = 8
+    assert reorder(parts, rows, values, order, 3, {}, hints=hints)[:3] == [0, 1, 3]
+    slots = {"a.md": (1, 1), "b.md": (2, 1), "c.md": (3, 1)}
+    assert reorder(parts, rows, values, order, 3, slots, hints=hints) == order
+
+
+def test_more_unrelated_mentions_do_not_outvote_a_claim_in_the_correct_paper():
+    mentions = [_row(f"mention-{i}", "Previous studies of Solstice achieved high signal strength.")
+                for i in range(36)]
+    rows = [_row("source", "We introduce a new receiver called Solstice."),
+            _row("source", "The sampling frequency is 13 kHz.", 2), *mentions]
+    parts = question_parts("What is the Solstice method? What was its sampling frequency?")
+    index = BM25Retriever(rows)
+    for order in (mentions, mentions[::-1]):
+        _, hints = index.paper_candidates(parts, order, list(range(len(order))), 6)
+        assert all(hint["source.md"] > max(v for k, v in hint.items() if k != "source.md") for hint in hints)
+
+
+def test_method_comparison_can_replace_a_score_table_but_only_from_the_same_paper():
+    table = _row("a", "Comet Prism 13 17 12 14 19 6 73 72 44 26 60 49")
+    claim = "To exploit differences in the Prism objective, we introduce a new loss function called Comet."
+    caption = "Comet and Prism are labels in the following figure. We design a new camera for near-field imaging."
+    rows = [_row("lead", "The test score was 93."), table, _row("b", "The speed was 8 m/s."),
+            _row("c", claim, 2), _row("a", caption, 3), _row("a", claim, 4, evidence_ready=False),
+            _row("a", claim, 2)]
+    index = BM25Retriever(rows)
+    for question, expected in [("Compare Prism and Comet.", "a/2"),
+                               ("Compare Prism and Comet scores.", "a/1")]:
+        query = question + " What test score was reported?"
+        hits, _, ranked = focused_candidates(query, index, rows, [1.0] * len(rows), list(range(len(rows))),
+                                              top_k=3, slots={})
+        assert expected in [hits[i]["id"] for i in ranked[:3]]

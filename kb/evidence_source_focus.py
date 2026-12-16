@@ -16,6 +16,8 @@ from kb.source_filters import is_temporary_source_path
 from kb.tokenize import tokenize
 
 _MAX_PER_SOURCE = 256
+_GENRES = frozenset("review tutorial survey handbook manual guideline".split())
+_CHANGE = re.compile(r"\b(?:compare|contrast|versus|vs|other|another|different)\b|相比|对比|比较|另一", re.I)
 _TITLE_FIELDS = ("title", "paper_title", "doc_title", "source_title")
 _NAME = re.compile(r"(?<![a-zA-Z0-9])[A-Z][A-Za-z0-9]+")
 _CLAIM = re.compile(
@@ -29,6 +31,7 @@ class Opening:
     title: frozenset[str]
     introduction: frozenset[str]
     defined: frozenset[str]
+    introduced: frozenset[str]
     tokens: tuple[str, ...]
 
 
@@ -39,7 +42,8 @@ def _opening(path: str, rows: list[dict]) -> Opening:
                        if str(row["meta"].get("page_start") or "1") in {"1", "2"})[:3400]
     title = " ".join([PurePosixPath(path).stem, *(str(meta.get(k) or "")[:240] for k in _TITLE_FIELDS),
                       leading.partition("\n")[0][:160]])
-    defined = {clause.casefold() for clause in _CLAIM.findall(leading)}
+    introduced = frozenset(clause.casefold() for clause in _CLAIM.findall(leading))
+    defined = set(introduced)
     for match in re.finditer(r"\(([A-Z][A-Za-z0-9-]{1,14})\)", leading):
         code = match[1]
         before = _words(leading[max(0, match.start()-100):match.start()])
@@ -51,7 +55,7 @@ def _opening(path: str, rows: list[dict]) -> Opening:
             elif n == 2 and code[0].casefold() == before[-2][0] and code[-1].casefold() == before[-1][0]:
                 defined.add(" ".join(before[-n:]))
     tokens = tuple(_words(leading))
-    return Opening(frozenset(_words(title)), frozenset(tokens), frozenset(defined), tokens)
+    return Opening(frozenset(_words(title)), frozenset(tokens), frozenset(defined), introduced, tokens)
 
 
 def _spelled_out(name: str, opening: Opening) -> bool:
@@ -74,7 +78,9 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
         for path, head in heads.items():
             weight = 0
             for name in dict.fromkeys(labels):
-                if name in head.defined or _spelled_out(display.get(name, ""), head):
+                if name in head.introduced or (name in head.defined and name in head.title):
+                    weight += 10
+                elif name in head.defined or _spelled_out(display.get(name, ""), head):
                     weight += 6
                 elif name in head.title:
                     weight += 3
@@ -82,12 +88,14 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
                     weight += 1
             # Longer matches outrank an isolated subject in a related-work discussion.
             if len(labels) > 1 and " ".join(labels) in head.defined:
-                weight += 8
+                weight += 4 if head.introduced and " ".join(labels) not in head.introduced else 8
             first = concepts(list(head.tokens[:28]))
             weight += 2 * min(2, len(phrase.intersection(zip(first, first[1:]))))
-            genre = part.keywords & {"review", "tutorial", "survey", "handbook", "manual", "guideline"}
-            if genre and phrase.intersection(zip(first, first[1:])):
-                weight = weight + 5 if genre & head.title else min(1, weight)
+            genre = part.keywords & _GENRES
+            if genre & head.title:
+                weight += 6
+            elif genre and phrase.intersection(zip(first, first[1:])):
+                weight = min(1, weight)
             weights[path] = weight
         out.append(weights)
     # A leading clause such as "in the ... paper, ..." supplies a soft
@@ -169,8 +177,11 @@ class PaperPostings:
             grouped.setdefault(key, []).append(i)
         self.rows = {k: tuple(indices) for k, indices in grouped.items() if not is_temporary_source_path(k)}
         self.openings = {k: _opening(k, [rows[i] for i in indices[:3]]) for k, indices in self.rows.items()}
+        self.by_definition: dict[str, list[str]] = {}
         self.by_name: dict[str, list[str]] = {}
         for key, head in self.openings.items():
+            for token in head.defined | (head.title & _GENRES):
+                self.by_definition.setdefault(token, []).append(key)
             for token in head.defined | head.title | {t[:3] for t in head.introduction if len(t) > 3}:
                 self.by_name.setdefault(token, []).append(key)
             for i, first in enumerate(head.tokens):
@@ -179,19 +190,60 @@ class PaperPostings:
                         if len(last) >= 4:
                             self.by_name.setdefault(first[:3] + "-" + last[:3], []).append(key)
 
+    def _follow_subject(
+        self, parts: list[QuestionPart], weights: list[dict[str, float]], frequencies: list[dict],
+    ) -> None:
+        """Use a distinctive opening only while the follow-ups fit the same work."""
+        lead = weights[0]
+        peak = max(lead.values())
+        if peak < 6 or list(lead.values()).count(peak) != 1:
+            return
+        if _CHANGE.search(parts[0].text):
+            return
+        key = max(lead, key=lead.get)
+        for part, hints in zip(parts[1:], weights[1:]):
+            if _CHANGE.search(part.text):
+                break
+            # A new method, dataset or experiment must actually appear in
+            # this paper. An unsupported name ends the soft preference.
+            if not part.names and max(hints.values()) > max(1, hints[key]):
+                break
+            if part.context and any(v >= 2 for k, v in hints.items() if k != key):
+                terms = _local_terms(part) - set(part.context)
+                if terms and not any(terms.intersection(frequencies[i]) for i in self.rows[key][:_MAX_PER_SOURCE]):
+                    # A subject copied across a question mark is weaker
+                    # than a new topic that the previous article lacks.
+                    hints[key] = 0
+                    break
+            if part.names:
+                names = tokenize(" ".join(part.names))
+                if (max(hints.values()) > 6 and hints[key] < max(hints.values())) or not all(
+                    any(t in frequencies[i] for i in self.rows[key][:_MAX_PER_SOURCE]) for t in names
+                ):
+                    break
+            hints[key] = max(hints[key], min(8, peak))
+
     def expand(
         self, parts: list[QuestionPart], hits: list[dict], order: list[int], top_k: int, *,
         chunks: list[dict], frequencies: list[dict], idf: dict[str, float],
     ) -> tuple[list[dict], list[dict[str, float]]]:
         paths = list(dict.fromkeys(candidate_identity(h)[0] for h in hits[:160]))
         heads = {k: self.openings[k] for k in paths[:24] if k in self.openings}
+        # A widely cited name can fill the local pool with other papers.
+        # Reserve lookup space for its definition, independently of mentions.
+        for part in parts:
+            for name in [*part.names[:4], " ".join(part.names), *sorted(part.keywords & _GENRES)]:
+                sources = self.by_definition.get(name, [])
+                if len(sources) <= 6:
+                    heads.update((k, self.openings[k]) for k in sources if len(heads) < 36)
         for part in parts:
             for name in _NAME.findall(part.text):
                 stems = re.findall(r"[A-Z][a-z]{2,}", name)
                 if len(stems) == 2:
                     code = "-".join(w[:3].casefold() for w in stems)
                     for k in self.by_name.get(code, [])[:6]:
-                        heads.setdefault(k, self.openings[k])
+                        if len(heads) < 36:
+                            heads.setdefault(k, self.openings[k])
             for name in part.names[:4]:
                 for token in (name, name[:3]):
                     sources = self.by_name.get(token, [])
@@ -199,6 +251,7 @@ class PaperPostings:
                         heads.update((k, self.openings[k]) for k in sources if len(heads) < 36)
         weights = _source_scores(parts, heads)
         if len(heads) > 1:
+            self._follow_subject(parts, weights, frequencies)
             for j, source in linked_measurements(parts, hits, order[:top_k * 2]).items():
                 hints = weights[j]
                 if source in hints and (peak := max(hints.values())) < 6:
@@ -209,6 +262,15 @@ class PaperPostings:
         seen = {candidate_identity(h) for h in hits}
         sources = [candidate_identity(hits[i])[0] for i in order[:top_k]]
         counts = Counter(sources)
+        # Break a tie on a repeated abbreviation only if the same paper
+        # fits two different subjects and also leads the first-pass results.
+        if len(counts) > 1:
+            lead, count = counts.most_common(1)[0]
+            if (count > top_k // 2 and lead in heads
+                    and len({p.names for p, w in zip(parts, weights) if p.names and w[lead] >= 6}) >= 2):
+                for hints in weights:
+                    if hints[lead] == max(hints.values()) == 6:
+                        hints[lead] += 1
         batches = []
         budget = min(160 - len(hits), 3 * top_k, 36)
         for part, hints in zip(parts, weights):
@@ -219,7 +281,12 @@ class PaperPostings:
             if len(heads) > 1 and (peak := max(hints.values())) >= 6 and list(hints.values()).count(peak) == 1:
                 check = [words for source, words in zip(sources, previews) if hints.get(source) == peak]
             if not _missing(part, check):
-                continue
+                # Repetition in a method and results section can hide the
+                # actual definition. Only spend a slot on that ambiguity
+                # when doing so cannot crowd out a different subject.
+                subject = max(hints, key=hints.get)
+                if check is previews or not all(w.get(subject, 0) >= 6 for w in weights):
+                    continue
             terms = sorted(w for w in _local_terms(part) if w in idf and w not in part.names)
             if not terms:
                 continue

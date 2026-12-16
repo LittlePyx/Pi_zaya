@@ -121,6 +121,7 @@ _SETTING = re.compile(
 )
 # Additional local cues do not alter the literal query, prompt, or private glossary.
 _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
+    (r"教程", "tutorial"), (r"综述", "survey review"), (r"手册", "handbook manual"),
     (r"微调", "finetuning"), (r"负例|负样本", "negative random"), (r"高强度", "high intensity"),
     (r"最高|最大", "maximum higher"), (r"速率", "rate"), (r"核大小", "kernel size"),
     (r"投影|投射", "projection"), (r"顺序|交替", "alternate order"),
