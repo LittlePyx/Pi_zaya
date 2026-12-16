@@ -27,7 +27,7 @@ def signed_exponent_end(spans: list[dict], start: int) -> int | None:
     small = first.get("size") or 0
     if (size <= 0 or not .48 <= small / size <= .88 or not base.get("origin") or not first.get("origin")
             or not .16 <= (base["origin"][1] - first["origin"][1]) / size <= .75
-            or not _adjacent(base, first, size) or not re.search(r"[\w)]$", base.get("text", ""))):
+            or not _adjacent(base, first, size) or not re.search(r"[A-Za-z0-9α-ωΑ-Ω)]$", base.get("text", ""))):
         return None
     end = start + 1
     while end < len(spans) and (spans[end].get("size") or 0) < size * .9:

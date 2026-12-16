@@ -128,3 +128,29 @@ def test_shorter_source_with_merged_powers_still_needs_the_complete_glyph_stream
         assert not _complete_script_reading(raw.replace(old, new, 1), source)
     assert not _complete_script_reading("a_{i} = b_{i}", "a i = b i")
     assert not _complete_script_reading("x^{−2}", "x − 2")
+
+
+def _overprint():
+    return [
+        _span("(", 0, 4), {**_span("G", 4, 11), "font": "CMSY10"},
+        _span("ˆ", 6.5, 11.5, 27.5), _span("−", 12, 18, 26, 7),
+        _span("1", 18, 22, 26, 7), _span("f", 22.5, 28), _span(")", 29, 33),
+        _span("j", 33, 36, 31.5, 7), _span("(x) =", 37, 62),
+    ]
+
+
+def test_a_verified_overprint_belongs_to_the_variable_below_the_sign():
+    assert _fallback(_overprint()) == r"(\hat{\mathcal{G}}^{−1}f)_{j}(x) ="
+
+
+@pytest.mark.parametrize("i,change", [
+    (1, {"text": "GH"}), (2, {"origin": (6.5, 30)}), (2, {"origin": None}),
+    (2, {"size": 7}), (2, {"bbox": (10, 17, 15, 29)}),
+    (3, {"origin": (12, 31)}), (4, {"origin": (18, 24)}),
+])
+def test_a_modifier_alone_cannot_carry_a_merged_exponent(i, change):
+    runs = _overprint()
+    runs[i].update(change)
+    rendered = _fallback(runs)
+    assert r"\hat{" not in rendered
+    assert "ˆ^{−1}" not in rendered

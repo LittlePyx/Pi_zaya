@@ -337,7 +337,13 @@ def test_page_cache_invalidates_when_page_output_algorithm_version_changes(tmp_p
     assert changed.load_page(0, assets_dir=assets_dir) is None
 
 
-def test_page_cache_invalidates_when_direct_page_output_dependency_changes(tmp_path: Path, monkeypatch) -> None:
+@pytest.mark.parametrize("dependency", [
+    "llm_worker.py", "caption_mentions.py", "page_corner_numbers.py", "estimate_tables.py",
+    "table_grouped_rules.py", "printed_math_signs.py", "pdf_script_runs.py",
+])
+def test_page_cache_invalidates_when_direct_page_output_dependency_changes(
+    tmp_path: Path, monkeypatch, dependency: str,
+) -> None:
     source = _source(tmp_path)
     cfg = _config(tmp_path)
     save_dir = tmp_path / "out"
@@ -349,7 +355,7 @@ def test_page_cache_invalidates_when_direct_page_output_dependency_changes(tmp_p
     original_sha256_file = page_cache_module._sha256_file
 
     def changed_dependency_hash(path: Path) -> str:
-        if Path(path).name == "llm_worker.py":
+        if Path(path).name == dependency:
             return "f" * 64
         return original_sha256_file(path)
 

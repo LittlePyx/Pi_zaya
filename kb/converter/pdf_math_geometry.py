@@ -82,6 +82,8 @@ def _linear_script_math(spans: list[dict]) -> str:
             if not candidates:
                 return ""
             parent = candidates[-1]
+        if parent.get("text") == "ˆ":
+            return ""  # A separately drawn accent cannot establish a script base.
         delta = sp["origin"][1] - parent["origin"][1]
         if sp["bbox"][0] - parent["bbox"][2] > size * .7 or abs(delta) > size:
             return ""
@@ -153,6 +155,32 @@ def extract_math_raw(page, bbox: tuple[float, float, float, float]) -> str:
     return PageMathReader(page).read(bbox)
 
 
+def _accented_powers(line: list[_MathSpan]) -> list[_MathSpan]:
+    """An overprinted hat is part of its base, never itself the base of a power."""
+    if not any(run[5] == "ˆ" for run in line):
+        return line
+    result: list[_MathSpan] = []
+    for i, mark in enumerate(line):
+        if result and mark[5] == "ˆ" and i + 1 < len(line) and line[i + 1][5] in {"−", "-", "+"}:
+            x0, y0, x1, y1, size, text, base = result[-1]
+            # Require a single variable covered by the mark.
+            # Use the variable's original baseline.
+            center = (mark[0] + mark[2]) / 2
+            if (size > 0 and base.get("origin") and mark[6].get("origin")
+                    and re.fullmatch(r"[A-Za-z]", base["text"])
+                    and .95 <= mark[4] / size <= 1.05
+                    and .15 <= (base["origin"][1] - mark[6]["origin"][1]) / size <= .45
+                    and .25 * size <= mark[2] - mark[0] <= .8 * size
+                    and x0 + .15 * size <= center <= x1 - .1 * size and mark[2] <= x1 + .1 * size):
+                bounds = (x0, y0, max(x1, mark[2]), y1)
+                combined = dict(base, bbox=bounds)
+                if signed_exponent_end([combined, *(s[6] for s in line[i + 1:i + 11])], 1):
+                    result[-1] = (*bounds, size, r"\hat{" + text + "}", combined)
+                    continue
+        result.append(mark)
+    return result
+
+
 def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> str:
     spans: list[_MathSpan] = []
     selected: list[dict] = []
@@ -210,6 +238,7 @@ def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> st
     out_lines: list[str] = []
     for ln in lines:
         ln.sort(key=lambda x: x[0])
+        ln = _accented_powers(ln)
         centers = [((x[1] + x[3]) / 2.0) for x in ln]
         sizes = [float(x[4] or 0.0) for x in ln]
         base_c = _median(centers)

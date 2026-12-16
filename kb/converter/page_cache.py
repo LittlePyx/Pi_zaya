@@ -55,6 +55,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "pdf_math_geometry.py",
     "pdf_numeric_spans.py",
     "pdf_reference_text.py",
+    "pdf_script_runs.py",
     "printed_math_signs.py",
     "pipeline_render_markdown.py",
     "pipeline_vision_direct.py",
