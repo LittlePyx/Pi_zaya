@@ -11,11 +11,13 @@ import re
 
 _MATH = re.compile(r"\$([^$\n]{1,140})\$")
 _ATOM = re.compile(
-    r"(\\Omega|\\theta|\\mu|\\alpha|\\beta|[GMk]?pc|[kMG]?Hz|[kcm]?m|[A-Za-z]|\d{1,6})"
-    r"(?:\^\{([a-zA-Z]{1,5}|[+-]?\d{1,3})\})?"
-    r"(?:_\{(\\nu|[A-Za-z0-9]{1,8}(?:,[A-Za-z0-9]{1,4}(?:\.\d{1,5})?)?)\})?"
+    r"(\\(?:Omega|theta|mu|alpha|beta|omega|sigma|tau)|[GMk]?pc|[kMG]?Hz|[kcm]?m|[A-Za-z)]|[+-]?\d{1,6}(?:\.\d+)?)"
+    r"(?:\^\{([a-zA-Z]{1,5}|[+-]?(?:\(\d+\.\d+\))?\d{1,3}(?:\.\d+)?(?:\\tau)?)\})?"
+    r"(?:_\{(\\(?:nu|Lambda|ast)|[+-]?(?:\(\d+\.\d+\))?\d+\.\d+"
+    r"|[A-Za-z0-9]{1,8}(?:,[A-Za-z0-9]{1,4}(?:\.\d{1,5})?)?)\})?"
 )
-_SYMBOLS = {r"\Omega": "Ω", r"\theta": "θ", r"\mu": "μ", r"\alpha": "α", r"\beta": "β", r"\nu": "ν"}
+_SYMBOLS = {r"\Omega": "Ω", r"\theta": "θ", r"\mu": "μ", r"\alpha": "α", r"\beta": "β", r"\nu": "ν",
+            r"\sigma": "σ", r"\omega": "ω", r"\tau": "τ", r"\Lambda": "Λ", r"\ast": "∗"}
 
 
 @dataclass(frozen=True)
@@ -37,19 +39,21 @@ def project(quote: str) -> tuple[str, list[Script], list[int]]:
             result += ">∼" if token[1] == r"\gtrsim" else "<∼"
             continue
         if token[1] == r"\sum":
-            # The test font maps its summation operator to P. Verify the
-            # physical glyph independently before counting this character.
+            # P is only a comparison placeholder. Verify the actual embedded
+            # glyph at that origin for both text and display operators.
             sums.append(len(result))
             result += "P"
             continue
         atoms = []
-        text, i = "", 0
+        wrapped = token[1].startswith("(") and ")^{" in token[1]
+        text, i = ("(", 1) if wrapped else ("", 0)
         while i < len(token[1]):
             part = _ATOM.match(token[1], i)
-            if not part or not (part[2] or part[3]):
+            if not part or not (part[2] or part[3]) or (part[1] == ")" and not wrapped):
                 result += token[0]
                 break
             base, upper, lower = (_SYMBOLS.get(v, v) for v in part.groups(""))
+            upper = upper.replace(r"\tau", "τ")
             atoms.append(Script(len(result) + len(text), base, upper, lower))
             text += base + upper + lower
             i = part.end()
@@ -83,7 +87,9 @@ def summation_origins(page) -> set[tuple[str, tuple[float, float]]]:
             fonts[s["font"]] = fitz.Font(fontbuffer=payload)
         font = fonts[s["font"]]
         for gid, pt in unknown:
-            if gid < font.glyph_count and fitz.mupdf.fz_get_glyph_name2(font.this, gid) == "summationtext":
+            if gid < font.glyph_count and fitz.mupdf.fz_get_glyph_name2(font.this, gid) in {
+                "summationtext", "summationdisplay",
+            }:
                 operators.add((s["font"], pt))
     return operators
 

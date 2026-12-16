@@ -62,7 +62,11 @@ def _verify_scripts(quote: str, start: int, glyphs: list, boxes: list, *, operat
         last = first + len(_letters(expected)) - 1
         if last >= len(offsets):
             raise IncompleteSelection("Printed notation ends early")
-        selected = glyphs[offsets[first]:offsets[last] + 1]
+        # A signed base, a parenthesized exponent or a star index can
+        # begin or end outside the alphanumeric lookup interval.
+        lead = len(expected) - len(expected.lstrip("-+−)"))
+        trail = len(expected) - len(expected.rstrip("∗"))
+        selected = glyphs[offsets[first]-lead:offsets[last] + 1+trail]
         spelling = str.maketrans({"−": "-", "Ω": "Ω", "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl"})
         if "".join(g[0] for g in selected).translate(spelling) != expected:
             raise IncompleteSelection("Printed notation differs in case, sign, punctuation or spacing")
@@ -117,7 +121,9 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
                         starts.add(len(centers))
                 for span in printed_operators(page, line)["spans"]:
                     for char in span["chars"]:
-                        value = _letters(char["c"])
+                        is_sum = sums and (span["font"], char["origin"]) in origins
+                        literal = "P" if is_sum else char["c"]
+                        value = _letters(literal)
                         if not value and glyphs is None and not char.get("checked_operator"):
                             continue
                         x0, y0, x1, y1 = char["bbox"]
@@ -126,9 +132,9 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
                         if char.get("checked_operator"):
                             signs.append((len(centers), char["c"], center))
                         if glyphs is not None:
-                            if sums and (span["font"], char["origin"]) in origins:
+                            if is_sum:
                                 operators.add(len(glyphs))
-                            glyphs.append((char["c"], center, char["origin"][1], span["size"]))
+                            glyphs.append((literal, center, char["origin"][1], span["size"]))
                         letters.append(value)
                         centers.extend([center] * len(value))
 

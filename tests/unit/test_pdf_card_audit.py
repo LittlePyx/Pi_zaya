@@ -135,3 +135,18 @@ def test_reader_checks_the_physical_caption_abbreviation(tmp_path, spelling):
         assert audit.check_centers(path, 1, quote, [[b[c] for c in "xywh"] for b in boxes])["digits"] == 1
         assert passage_geometry(page, quote.replace("8", "9")) == ("none", [])
         assert passage_geometry(page, quote.replace("Figure", "Table")) == ("none", [])
+
+
+def test_audit_keeps_the_printed_parentheses_and_both_error_directions():
+    upper = "+(0.003)0.01"
+    lower = "−(0.002)0.02"
+    source = "7.12" + upper + lower
+    shifts = [0]*4 + [-4]*len(upper) + [3]*len(lower)
+    glyphs = [(c, ((i+.5)/len(source), .5), 30 + shift, 7 if shift else 10)
+              for i, (c, shift) in enumerate(zip(source, shifts))]
+    quote = "$7.12^{+(0.003)0.01}_{-(0.002)0.02}$"
+    report = audit._verify_scripts(quote, 0, glyphs, [[0, 0, 1, 1]])
+    assert report["script_glyphs"] == len(upper) + len(lower)
+    for wrong in (quote.replace("0.003", "0.004"), quote.replace("+", "-")):
+        with pytest.raises(audit.IncompleteSelection):
+            audit._verify_scripts(wrong, 0, glyphs, [[0, 0, 1, 1]])
