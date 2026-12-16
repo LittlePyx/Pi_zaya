@@ -269,3 +269,49 @@ def test_lowercase_phrase_near_end_of_pool_uses_only_the_spare_openings():
     assert [h["id"] for h in extra] == ["lab/8"]
     extra, _ = index.paper_candidates(parts, pool[:-1], order[:-1], 6)
     assert not extra
+
+
+@pytest.mark.parametrize("query,order", [
+    ("Compare the prism scanner and Indigo daylight photometers. What was the gain of the former? "
+     "How high was the resolution of the latter?", ("first", "second")),
+    ("对比 prism scanner 和 Indigo daylight photometers。后者的分辨率是多少？前者的增益是多少？",
+     ("second", "first")),
+    ("Compare Alba and Gannet. Which sensor did the former use? What was the resolution of the latter?",
+     ("first", "second")),
+])
+def test_two_clear_comparison_subjects_resolve_before_an_elliptical_reference(query, order):
+    pool = [_row("other", "The Indigo daylight spectra of marine algae"),
+            _row("first", "Alba, a prism scanner"),
+            _row("second", "Gannet, a new family of Indigo daylight photometers")]
+    parts = question_parts(query)
+    assert len(parts) == 3 and not parts[1].context and not parts[2].context
+    for rows in (pool, pool[::-1]):
+        _, hints = BM25Retriever(rows).paper_candidates(parts, rows, list(range(3)), 6)
+        for hint, expected in zip(hints[1:], order):
+            assert [k for k, v in hint.items() if v >= 6] == [expected + ".md"]
+
+
+@pytest.mark.parametrize("lead,follow,duplicate", [
+    ("Compare prism scanner and Indigo daylight", "What was the gain of the former?", True),
+    ("Compare prism scanner, cobalt arc and Indigo daylight", "What is the gain of the latter?", False),
+    ("Compare prism scanner and a missing device", "Which sensor did the former use?", False),
+    ("Compare prism scanner and Indigo daylight", "What about the former and the latter?", False),
+    ("Compare prism scanner and Indigo daylight", "How does the latter differ from Zelan?", False),
+    ("Compare prism scanner and Indigo daylight", "What was the gain in another study?", False),
+])
+def test_no_ordinal_binding_for_ambiguous_or_changed_comparisons(lead, follow, duplicate):
+    pool = [_row("first", "The prism scanner"), _row("second", "Indigo daylight above the ocean")]
+    if duplicate:
+        pool.append(_row("other", "Indigo daylight in forests"))
+    parts = question_parts(lead + ". " + follow)
+    assert len(parts) == 2 and not parts[1].context
+    _, hints = BM25Retriever(pool).paper_candidates(parts, pool, list(range(len(pool))), 6)
+    assert max(hints[1].values()) < 6
+
+
+def test_comparison_in_a_single_paper_does_not_claim_a_second_source():
+    pool = [_row("both", "A prism scanner versus a daylight photometer"),
+            _row("other", "We measured the exposure time.")]
+    parts = question_parts("Compare the prism scanner and daylight photometer. What gain was used by the latter?")
+    _, hints = BM25Retriever(pool).paper_candidates(parts, pool, [0, 1], 6)
+    assert not any(hints[1].values())

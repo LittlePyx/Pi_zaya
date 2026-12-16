@@ -75,6 +75,52 @@ def _compound_hint(name: str, opening: Opening) -> int:
     return 3 if paired else 0
 
 
+_COMPARISON = re.compile(r"^(?:compare\b|contrast\b|(?:请)?(?:比较|对比))", re.I)
+_JOIN = re.compile(r"\s+(?:and|versus|vs\.?|with)\s+|与|和|及", re.I)
+_ORDINAL = re.compile(r"\bthe (former|latter)\b|(前者|后者)", re.I)
+
+
+def _compared_sources(
+    parts: list[QuestionPart], heads: dict[str, Opening], beginnings: dict[str, list[str]],
+) -> dict[int, str]:
+    """Use both sides of an explicit comparison or neither. Never filter by this hint."""
+    if (len(heads) < 2 or not parts or not _COMPARISON.match(parts[0].text)
+            or not any(_ORDINAL.search(p.text) for p in parts[1:])):
+        return {}
+    prompt = _COMPARISON.sub("", parts[0].text)
+    sides = _JOIN.split(prompt)
+    if len(sides) != 2 or re.search(r"[,，、]|(?:\bor\b|或者)", prompt, re.I):
+        return {}
+    owners = []
+    for side in sides:
+        words = concepts(_words(side))
+        if not words:
+            return {}
+        pairs = set(zip(words, words[1:]))
+        candidates = {}
+        for k, first in beginnings.items():
+            head = heads[k]
+            named = " ".join(words) in head.defined
+            phrase = pairs.intersection(zip(first, first[1:]))
+            if named or phrase or (len(words) == 1 and words[0] in parts[0].names and words[0] in head.title):
+                candidates[k] = (named, len(phrase), len(set(words).intersection(first)))
+        if not candidates:
+            return {}
+        winner = max(candidates, key=candidates.get)
+        if winner in owners or list(candidates.values()).count(candidates[winner]) != 1:
+            return {}
+        owners.append(winner)
+    linked = {}
+    for j, part in enumerate(parts[1:], 1):
+        if part.names or _CHANGE.search(part.text):
+            break
+        refs = _ORDINAL.findall(part.text.casefold())
+        if len(refs) == 1:
+            en, zh = refs[0]
+            linked[j] = owners[0 if en == "former" or zh == "前者" else 1]
+    return linked
+
+
 def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list[dict[str, float]]:
     display = {m[0].casefold(): m[0] for part in parts for m in _NAME.finditer(part.text)}
     out = []
@@ -122,10 +168,14 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
                 if len(unique) == 1:
                     weights[unique[0]] += 1
         out.append(weights)
+    for j, source in _compared_sources(parts, heads, beginnings).items():
+        if max(out[j].values()) < 6:
+            out[j][source] = 6
     # A leading clause such as "in the ... paper, ..." supplies a soft
     # source prior for the following ellipsis. A comparison or a different
     # subject ends it. Never infer this from an incidental term in the body.
-    if (parts and out[0] and re.search(r"\b(?:paper|article|study)\b|论文|文中", parts[0].text, re.I)
+    if (parts and out[0] and not _COMPARISON.match(parts[0].text)
+            and re.search(r"\b(?:paper|article|study)\b|论文|文中", parts[0].text, re.I)
             and (peak := max(out[0].values())) >= 2 and list(out[0].values()).count(peak) == 1):
         source = max(out[0], key=out[0].get)
         for part, hints in zip(parts[1:], out[1:]):

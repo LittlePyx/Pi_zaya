@@ -211,9 +211,9 @@ def settings(text: str) -> frozenset[str]:
 
 
 _NEW_SUBJECT = re.compile(
-    r"\b(?:contrast|compare|compared|comparison|other|another|versus|vs|"
+    r"\b(?:contrast|compare|compared|comparison|other|another|versus|vs|the (?:former|latter)|"
     r"(?:separate|different) (?:study|paper|experiment|source))\b"
-    r"|对比|比较|另一|另篇|另外|(?:其他|不同)(?:实验|论文|文献)", re.I,
+    r"|对比|比较|前者|后者|另一|另篇|另外|(?:其他|不同)(?:实验|论文|文献)", re.I,
 )
 
 
