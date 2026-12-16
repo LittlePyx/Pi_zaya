@@ -8,6 +8,7 @@ from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.evidence_rank_slots import basket_slots
+from kb.equation_images import location_only
 from kb.numbered_estimates import requested_estimates, verified_estimate
 from kb.numbered_figures import requested_captions, verified_caption
 from kb.evidence_title import split_title
@@ -917,6 +918,13 @@ def _format_grounded_evidence_bullet(
     *,
     prefer_zh: bool = False,
 ) -> str:
+    if item := location_only(hit):
+        # A navigation row never gets a numbered text citation.
+        source = _sanitize_label_for_single_claim(_source_name(hit), max_chars=96)
+        label = f"**{source}** · " if source else ""
+        if prefer_zh:
+            return f"- {label}式（{item.tag}） · 第 {item.page} 页 · 原图"
+        return f"- {label}{item.label} · page {item.page} · source image"
     sentence = _extract_readable_evidence_sentence(hit)
     if not sentence:
         return ""
@@ -1030,9 +1038,14 @@ def _fallback_grounded_answer(
            for _, h in selected_hits):
         lines.extend(["", "多篇文献使用了相同的图号。请按文献和页码分别核对，或选定一篇再查看图注。" if prefer_zh else
                       "Several papers use this figure number. Check the paper and page of each caption or select one paper."])
-    if len({_source_path(h) for _, h in selected_hits if _hit_meta(h).get("local_numbered_estimate")}) > 1:
+    if len({_source_path(h) for _, h in selected_hits
+            if _hit_meta(h).get("local_numbered_estimate") or location_only(h)}) > 1:
         lines.extend(["", "不同文献使用了相同的式号。请分别核对变量和测量条件。" if prefer_zh else
                       "Several papers use this equation number. Check each paper’s variables and conditions."])
+    if any(location_only(h) for _, h in selected_hits):
+        lines.extend(["", "标注为原图的公式仅提供位置。请打开原式核对符号、上下标和适用条件。" if prefer_zh else
+                      "Source images provide locations only. Open each equation to check the notation and conditions."])
+        return "\n".join(lines).strip()
     notice = local_scope_notice(query, "\n".join(lines[2:]), zh=prefer_zh)
     if notice:
         lines.extend(["", notice])

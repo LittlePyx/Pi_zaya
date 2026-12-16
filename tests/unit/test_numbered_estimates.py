@@ -109,3 +109,96 @@ def test_ordinary_search_no_full_scan_no_implicit_scope_and_no_model_override(ru
         assert not run(chunks, q)["hits"]
     for args in (dict(aliases=["synonym"]), dict(exact=True), dict(model=True)):
         assert not run(chunks, "Equation (14b)", **args)["hits"]
+
+
+def _images(*tags, source="A.md"):
+    from kb.chunking import chunk_markdown
+    from kb.equation_images import PrintedEquation
+
+    pictures = [PrintedEquation(7, tag, f"page_7_eq_{i}.png").markdown() for i, tag in enumerate(tags, 1)]
+    return chunk_markdown("\n\n".join(["<!-- kb_page: 7 -->", *pictures]), source)
+
+
+def test_image_locations_have_no_citable_text_and_are_not_general_search_results(run, tmp_path):
+    chunks = _images("A.2", "2", "2a")
+    assert len(chunks) == 3
+    q = "Where is Equation (A.2)?"
+    hits = run(chunks, q)["hits"]
+    hit, = hits
+    assert hit["meta"]["equation_tag"] == "A.2" and hit["meta"]["asset_name"] == "page_7_eq_1.png"
+    assert hit["meta"]["cite_policy"] == "locate_only"
+    assert hit["meta"]["evidence_status"] == "image_only"
+    assert not hit["meta"].get("local_numbered_estimate")
+    assert not tools._extract_readable_evidence_sentence(hit)
+    _, confidence = _prepare_scoped_evidence(q, hits, {}, {"query_scope": "current_paper"}, tmp_path, None)
+    answer = tools._fallback_grounded_answer(q, confidence["usable_hits"])
+    assert "Equation (A.2)" in answer and "page 7" in answer and "source image" in answer
+    assert "[1]" not in answer and ".png" not in answer and "is preserved" not in answer
+    assert not run(chunks, "Equation (2b)")["hits"]
+    assert not run(chunks, "Equation (A.2) on page 8")["hits"]
+    assert not run(chunks, q, model=True)["hits"]
+    assert not run(chunks, q, aliases=["A.2"])["hits"]
+    assert not run(chunks, q, sources=["A.md"], selection=[
+        dict(sourcePath="A.md", excerpt=chunks[1]["text"], kind="reader_selection")
+    ])["hits"]
+
+
+def test_locator_is_never_concatenated_to_author_prose_or_added_to_overlapping_text():
+    from kb.chunking import chunk_markdown
+    from kb.equation_images import PrintedEquation
+
+    item = PrintedEquation(4, "23", "page_4_eq_2.png")
+    md = "\n\n".join(["<!-- kb_page: 4 -->", "Before the display.", item.markdown(), "After the display."])
+    chunks = chunk_markdown(md, "A.md")
+    assert [c["text"] for c in chunks] == ["Before the display.", item.locator(), "After the display."]
+    index = BM25Retriever(chunks)
+    assert list(index.numbered_estimates) == ["23"]
+    results = index.search("preserved as a source image on page 4", top_k=4)
+    assert not any(item.locator() in h["text"] for h in results)
+
+
+@pytest.mark.parametrize("field,value", [
+    ("page_start", 6), ("page_end", True), ("equation_assets", ["page_9_eq_1.png"]),
+    ("equation_assets", ["../page_7_eq_1.png"]), ("equation_numbers", [8]),
+    ("printed_equation_tag", "11"), ("conversion_fallback_kinds", []), ("evidence_ready", False),
+])
+def test_mismatched_locator_cannot_bind_an_equation(run, field, value):
+    chunks = _images("12")
+    chunks[0]["meta"][field] = value
+    assert not run(chunks, "Equation (12)")["hits"]
+
+
+def test_image_and_measurement_same_number_keep_separate_roles(run):
+    rows = [_row(_SECOND), *_images("14b", source="B.md")]
+    q = "公式（14b）的测量结果是什么？"
+    hits = run(rows, q)["hits"]
+    answer = tools._fallback_grounded_answer(q, hits)
+    assert "不同文献" in answer and "第 7 页" in answer and "原图" in answer and _SECOND in answer
+    assert "[1]" in answer and "[2]" not in answer
+    selected, = run(rows, q, sources=["B.md"])["hits"]
+    assert selected["meta"]["source_path"] == "B.md"
+
+
+def test_printed_locations_never_become_literal_or_semantic_evidence():
+    from kb.dense_retriever import DenseRetriever
+    from kb.evidence_precision import cited_passage
+    from kb.evidence_source_focus import PaperPostings
+    from kb.parent_collapsed_dense_retriever import ParentCollapsedDenseRetriever
+
+    image, = _images("14b")
+    image["id"] = "equation"
+    body = dict(id="paragraph", text="A measurement on the same page.", meta={"source_path": "A.md"})
+    rows = [image, body]
+    vectors = [(1.0, 0.0), (0.6, 0.8)]
+
+    def embed(_):
+        return 1.0, 0.0
+
+    for index in (DenseRetriever(rows, vectors, embed),
+                  ParentCollapsedDenseRetriever(rows, parent_embeddings=vectors,
+                                                child_embeddings={"equation": [(0, vectors[0])]}, embed_query=embed)):
+        assert [h["id"] for h in index.search("The measurement", top_k=2)] == ["paragraph"]
+    assert list(PaperPostings(rows).rows.values()) == [(1,)]
+    assert cited_passage(image) == ""
+    assert cited_passage({**image, "meta": {**image["meta"], "citation_plan_evidence_quote": "invented"}}) == ""
+    assert cited_passage(body) == body["text"]

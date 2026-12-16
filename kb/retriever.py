@@ -14,6 +14,7 @@ from .bm25_postings import BM25Postings, build_okapi, stable_top_indices
 from .evidence_questions import QuestionPart
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .scientific_symbols import add_symbol_scores, requested_symbols
+from .source_filters import text_candidate
 from .tokenize import tokenize
 
 
@@ -177,7 +178,7 @@ class BM25Retriever:
         self._tables = []
         for i, chunk in enumerate(self._chunks):
             meta = chunk.get("meta") or {}
-            if meta.get("evidence_ready") is False:
+            if not text_candidate(meta):
                 self._unready.append(i)
             elif str(meta.get("structured_kind") or "").strip().lower() in {"table_row", "table_metric"}:
                 self._tables.append(i)

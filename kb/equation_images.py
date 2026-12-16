@@ -57,3 +57,32 @@ def image_diagnostics(text: str) -> dict:
         elif printed_equation(line, page):
             pages.append(page)
     return {"printed_equation_images": len(pages), "printed_equation_pages": sorted(set(pages))} if pages else {}
+
+
+def indexed_image(hit: dict) -> PrintedEquation | None:
+    """Validate the tag, single page and asset together before a scoped lookup."""
+    meta = hit.get("meta") or {}
+    tag = meta.get("printed_equation_tag")
+    page = meta.get("page_start")
+    files = meta.get("equation_assets")
+    if (not isinstance(tag, str) or not tag or type(page) is not int
+            or type(meta.get("page_end")) is not int or meta.get("page_end") != page
+            or meta.get("cite_policy") != "locate_only" or meta.get("evidence_ready") is False
+            or meta.get("conversion_fallback_kinds") != ["equation_image"]
+            or not isinstance(files, list) or len(files) != 1 or not isinstance(files[0], str)):
+        return None
+    item = PrintedEquation(page, tag, files[0])
+    if (printed_equation(item.markdown(), page) != item or hit.get("text") != item.locator()
+            or meta.get("equation_numbers", []) != ([item.number] if item.number else [])):
+        return None
+    return item
+
+
+def location_only(hit: dict) -> PrintedEquation | None:
+    """An image lookup may authorize navigation, never a quotation or a formula claim."""
+    meta = hit.get("meta") or {}
+    if (meta.get("local_equation_image") is not True or meta.get("local_numbered_estimate")
+            or meta.get("evidence_status") != "image_only" or not (item := indexed_image(hit))
+            or item.tag != meta.get("equation_tag") or item.asset != meta.get("asset_name")):
+        return None
+    return item

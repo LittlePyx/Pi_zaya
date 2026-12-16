@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from kb.embedding_vectors import Embedding, normalize_embedding
 from kb.retrieval_source_scope import RetrievalSourceScope
+from kb.source_filters import text_candidate
 
 
 TokenOffsets = Callable[[str], Sequence[tuple[int, int]]]
@@ -135,7 +136,7 @@ class ParentCollapsedDenseRetriever:
             zip(self._parents, self._parent_embeddings)
         ):
             meta = parent.get("meta") if isinstance(parent.get("meta"), dict) else {}
-            if meta.get("evidence_ready") is False:
+            if not text_candidate(meta):
                 continue
             if scope is not None and not scope.contains(parent):
                 continue

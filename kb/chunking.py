@@ -8,7 +8,7 @@ from .equation_images import printed_equation
 from .table_index import table_chunks_from_markdown
 
 
-CHUNK_SCHEMA_VERSION = 13
+CHUNK_SCHEMA_VERSION = 14
 
 
 @dataclass
@@ -21,6 +21,7 @@ class Block:
     equation_number: int = 0
     asset_name: str = ""
     end_page: int | None = None
+    printed_tag: str | None = None
 
 
 def _parse_blocks(md: str, chunk_size: int = 1400) -> list[Block]:
@@ -95,6 +96,7 @@ def _parse_blocks(md: str, chunk_size: int = 1400) -> list[Block]:
             blocks.append(Block(
                 kind="text", text=printed.locator(), heading_path=current_heading_path(), page=cur_page,
                 conversion_fallback_kind="equation_image", equation_number=printed.number, asset_name=printed.asset,
+                printed_tag=printed.tag,
             ))
             continue
 
@@ -271,6 +273,21 @@ def _merge_blocks_into_chunks(
             cur_len = len(b.text)
             cur_page_start = b.page
             cur_page_end = b.page
+            continue
+
+        if b.printed_tag is not None:
+            # This generated locator is not a sentence from the paper. Keep
+            # the page, printed tag and filename together, outside overlap.
+            flush(force=True)
+            cur_heading_path = b.heading_path
+            cur_page_start = cur_page_end = b.page
+            cur = [b.text]
+            cur_fallback_kinds.add("equation_image")
+            cur_equation_assets.add(b.asset_name)
+            if b.equation_number:
+                cur_equation_numbers.add(b.equation_number)
+            flush(force=True)
+            chunks[-1]["meta"].update(printed_equation_tag=b.printed_tag, cite_policy="locate_only")
             continue
 
         if b.end_page:

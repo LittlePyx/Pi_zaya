@@ -58,6 +58,8 @@ def local_scope_notice(query: str, visible: str, *, zh: bool) -> str:
 def local_evidence_quote(hit: dict) -> str:
     """Use the same source window for sentence selection, storage and replay."""
     meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    if "printed_equation_tag" in meta or meta.get("local_equation_image"):
+        return ""
     excerpt = meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt")
     return str(excerpt or hit.get("text") or "")[:900]
 
@@ -168,6 +170,9 @@ def prepare_local_passages(
             hit = hit.copy()
             hit.pop("_page_span")
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+        if meta.get("local_equation_image"):
+            result.append(hit)
+            continue
         if meta.get("citation_plan_evidence_quote"):
             result.append(hit)
             if any(p.search(str(meta["citation_plan_evidence_quote"])) for t, p in phrases.items() if t in focus):

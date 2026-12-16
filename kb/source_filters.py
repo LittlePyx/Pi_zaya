@@ -25,6 +25,11 @@ _NON_PAPER_SOURCE_DIRS = {
 }
 
 
+def text_candidate(meta: dict) -> bool:
+    """A generated image locator can be opened by tag, never ranked as author prose."""
+    return meta.get("evidence_ready") is not False and "printed_equation_tag" not in meta
+
+
 def is_nonpaper_artifact_source(source_path: str) -> bool:
     raw = str(source_path or "").strip()
     if not raw:

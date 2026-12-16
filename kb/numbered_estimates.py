@@ -1,10 +1,11 @@
-"""Find literal, numbered measurement results in the already scoped BM25 snapshot."""
+"""Match exact measurement rows and image locations in the scoped BM25 snapshot."""
 from __future__ import annotations
 
 from copy import deepcopy
 from dataclasses import dataclass
 import re
 
+from .equation_images import indexed_image, location_only
 from .equation_tags import requested_equation_tags
 from .evidence_coverage import bibliography_heading
 from .evidence_tables import page_key
@@ -23,6 +24,7 @@ class Result:
     source: str
     page: str
     quote: str
+    image: bool = False
 
 
 def _eligible(chunk: dict):
@@ -39,6 +41,13 @@ def index_estimates(chunks: list[dict]) -> dict[str, tuple[Result, ...]]:
 
     by_tag = {}
     for i, chunk in enumerate(chunks):
+        if "printed_equation_tag" in (chunk.get("meta") or {}):
+            if (item := indexed_image(chunk)) and (key := _eligible(chunk)):
+                source, page = key
+                by_tag.setdefault(item.tag.casefold(), {}).setdefault(
+                    (source, page, item.asset), Result(i, 0, source, page, item.locator(), True)
+                )
+            continue
         text = str(chunk.get("text") or "")
         if " (" not in text or ")" not in text or "\x60\x60\x60" in text or "~~~" in text:
             continue
@@ -55,7 +64,7 @@ def index_estimates(chunks: list[dict]) -> dict[str, tuple[Result, ...]]:
 def verified_estimate(hit: dict, quote: str) -> bool:
     """On replay neither an arbitrary stored label nor a free-standing value grants support."""
     meta = hit.get("meta") or {}
-    if not meta.get("local_numbered_estimate") or not page_key(hit):
+    if not meta.get("local_numbered_estimate") or "printed_equation_tag" in meta or not page_key(hit):
         return False
     from .converter.measured_displays import estimate_tag
 
@@ -102,10 +111,17 @@ def requested_estimates(
             if _eligible(chunk) != (row.source, row.page) or len(row.quote) > MAX_PREVIEW:
                 return None
             meta = deepcopy(chunk["meta"])
-            meta.update(equation_tag=tag, local_numbered_estimate=True, anchor_match_score=4.0,
-                        citation_plan_evidence_quote=row.quote)
             hit = dict(text=chunk["text"], meta=meta, score=0.0, id=chunk.get("id", str(row.position)))
-            if not verified_estimate(hit, row.quote):
-                return None
+            if row.image:
+                meta.update(equation_tag=meta["printed_equation_tag"], local_equation_image=True,
+                            evidence_status="image_only", asset_name=meta["equation_assets"][0],
+                            anchor_match_score=4.0)
+                if not (item := location_only(hit)) or item.tag.casefold() != tag or row.quote != item.locator():
+                    return None
+            else:
+                meta.update(equation_tag=tag, local_numbered_estimate=True, anchor_match_score=4.0,
+                            citation_plan_evidence_quote=row.quote)
+                if not verified_estimate(hit, row.quote):
+                    return None
             selected.append(hit)
     return selected_quotes(selected, source_paths, selection) if selected else None

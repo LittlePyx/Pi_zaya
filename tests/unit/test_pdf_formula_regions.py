@@ -87,7 +87,9 @@ def test_image_remains_an_equation_in_both_indices_and_never_borrows_a_figure(ta
     assert printed_equation(image, 3) is None
     assert printed_equation(image.replace("./assets", "../assets"), 2) is None
     md = f"<!-- kb_page: 2 -->\n\nFigure 3. Reference plot\n\n{image}\n"
-    chunk, = chunk_markdown(md, source_path="source.md", overlap=0)
+    caption, chunk = chunk_markdown(md, source_path="source.md", overlap=0)
+    assert caption["text"] == "Figure 3. Reference plot" and "equation_assets" not in caption["meta"]
+    assert chunk["text"] == item.locator()
     assert item.locator() in chunk["text"] and "assets" not in chunk["text"]
     meta = chunk["meta"]
     assert meta["page_start"] == 2 and meta["equation_assets"] == [item.asset]

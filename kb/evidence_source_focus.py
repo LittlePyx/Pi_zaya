@@ -15,7 +15,7 @@ from kb.evidence_title import TITLE_FIELDS
 from kb.excerpt_boundaries import SENTENCE_SPLIT
 from kb.product_query_policy import candidate_identity
 from kb.retrieval_source_scope import source_path_key
-from kb.source_filters import is_temporary_source_path
+from kb.source_filters import is_temporary_source_path, text_candidate
 from kb.tokenize import tokenize
 
 _MAX_PER_SOURCE = 256
@@ -141,7 +141,7 @@ def linked_measurements(parts: list[QuestionPart], hits: list[dict], order: list
         sources = set()
         for index in order:
             hit = hits[index]
-            if (hit.get("meta") or {}).get("evidence_ready") is False:
+            if not text_candidate(hit.get("meta") or {}):
                 continue
             body = ranking_body(hit, previous.text)
             if not body or bibliography_fragment(body):
@@ -180,7 +180,7 @@ class PaperPostings:
         for i, row in enumerate(rows):
             meta = row.get("meta") or {}
             key = source_path_key(meta.get("source_path"))
-            if not key or meta.get("evidence_ready") is False:
+            if not key or not text_candidate(meta):
                 continue
             grouped.setdefault(key, []).append(i)
         self.rows = {k: tuple(indices) for k, indices in grouped.items() if not is_temporary_source_path(k)}

@@ -230,6 +230,8 @@ def supplement_hits(
 def cited_passage(hit: dict) -> str:
     """A selected quotation takes precedence over a nearby retrieval window."""
     meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
+    if "printed_equation_tag" in meta or meta.get("local_equation_image"):
+        return ""
     quote = str(meta.get("citation_plan_evidence_quote") or meta.get("local_evidence_excerpt") or "").strip()
     if quote:
         return quote
