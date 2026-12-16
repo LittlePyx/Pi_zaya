@@ -7,8 +7,11 @@ import stat
 import tempfile
 import threading
 import time
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import AbstractContextManager
 from errno import EACCES, EAGAIN
+from itertools import islice
 from pathlib import Path
 from typing import BinaryIO
 
@@ -270,33 +273,54 @@ def ready_document_ids(db_dir: Path) -> list[str]:
     return ready
 
 
+_CHUNK_READERS = 8
+_CHUNK_POOL = ThreadPoolExecutor(max_workers=_CHUNK_READERS, thread_name_prefix="kb-chunk")
+
+
+def _read_chunk_file(path: Path) -> list[dict]:
+    try:
+        with path.open("r", encoding="utf-8") as stream:
+            return [json.loads(line) for raw in stream if (line := raw.strip())]
+    except FileNotFoundError:
+        # A purge can remove a published filename after enumeration.
+        return []
+
+
+def _ordered_chunk_reads(files: list[Path]) -> list[dict]:
+    """Overlap slow opens while keeping the same file and row order as a serial load."""
+    chunks = []
+    paths = iter(files)
+    pending = deque()
+    try:
+        # Limit queued work even when several libraries are opened at once.
+        for path in islice(paths, 2 * _CHUNK_READERS):
+            pending.append(_CHUNK_POOL.submit(_read_chunk_file, path))
+        while pending:
+            chunks.extend(pending.popleft().result())
+            if (path := next(paths, None)) is not None:
+                pending.append(_CHUNK_POOL.submit(_read_chunk_file, path))
+    finally:
+        # Do not leave readers holding files after a malformed row or I/O error.
+        for task in pending:
+            task.cancel()
+        for task in pending:
+            if not task.cancelled():
+                task.exception()
+    return chunks
+
+
 def load_all_chunks(db_dir: Path, *, include_non_ready: bool = False) -> list[dict]:
-    chunks: list[dict] = []
     d = _chunks_dir(db_dir)
     if not d.exists():
-        return chunks
+        return []
     docs_index = load_docs_index(db_dir)
-    # The docs index is the commit point. A missing/empty index means no chunk
-    # has been published yet, even if a writer has already staged its JSONL.
-    enforce_index = not bool(include_non_ready)
-    for p in sorted(d.glob("*.jsonl")):
-        if enforce_index:
-            doc_id = p.stem
-            rec = docs_index.get(doc_id)
-            if not _doc_index_is_ready(rec):
-                continue
-        try:
-            with p.open("r", encoding="utf-8") as f:
-                for line in f:
-                    line = line.strip()
-                    if not line:
-                        continue
-                    chunks.append(json.loads(line))
-        except FileNotFoundError:
-            # A purge publishes the docs-index removal before deleting JSONL.
-            # Readers that enumerated the old filename should treat it as gone.
-            continue
-    return chunks
+    # Only filenames in the published manifest may reach a worker. Writers
+    # stage files first and purge the manifest before removing old JSONL.
+    files = [path for path in sorted(d.glob("*.jsonl"))
+             if include_non_ready or _doc_index_is_ready(docs_index.get(path.stem))]
+    if os.name == "nt" and len(files) >= 64:
+        return _ordered_chunk_reads(files)
+    return [row for path in files for row in _read_chunk_file(path)]
 
 
 def prune_missing_docs(db_dir: Path, docs_index: dict) -> int:
