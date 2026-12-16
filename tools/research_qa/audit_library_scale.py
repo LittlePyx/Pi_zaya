@@ -1,4 +1,4 @@
-"""Offline library-size sweep with the frozen mixed questions and QASPER training paragraphs.
+"""Offline library-size sweep with the frozen mixed questions and QASPER paragraphs.
 
 Run once per size in a fresh process. Times exclude PDF extraction, fixture setup
 and scoring. Memory is the process high-water mark, including fixture setup.
@@ -60,8 +60,9 @@ def _digest(rows: list[dict]) -> str:
     return hashlib.sha256(value.encode("utf-8")).hexdigest()
 
 
-def _distractors(records: dict, existing: set[str], digests: set[str]):
-    titles = set()
+def _distractors(records: dict, existing: set[str], digests: set[str], titles: set[str] | None = None):
+    if titles is None:
+        titles = set()
     for key in sorted(records):
         if key in existing:
             continue
@@ -80,7 +81,9 @@ def _distractors(records: dict, existing: set[str], digests: set[str]):
         yield key, rows
 
 
-def _prepare(db: Path, pdf_dir: Path, train: Path, size: int | None) -> tuple[list[dict], dict]:
+def _prepare(
+    db: Path, pdf_dir: Path, train: Path, size: int | None, *, alternate: tuple[Path, Path] | None = None,
+) -> tuple[list[dict], dict]:
     from tools.research_qa import audit_multi_evidence as qa
 
     plan, dirs = offline._fixture("mixed")
@@ -98,15 +101,25 @@ def _prepare(db: Path, pdf_dir: Path, train: Path, size: int | None) -> tuple[li
         rows = qa._chunks(pages, key)
         digests.add(_digest(rows))
         add(key, rows)
-    if size != len(manifest):
-        for key, rows in _distractors(load_records(train, "train"), set(manifest), digests):
+    splits = [("train", train)]
+    if alternate:
+        splits = [("test", alternate[0]), ("dev", alternate[1]), *splits]
+    titles: set[str] = set()
+    counts = {}
+    for split, path in splits:
+        if size == len(manifest):
+            break
+        start = len(manifest)
+        for key, rows in _distractors(load_records(path, split), set(manifest), digests, titles):
             add(key, rows)
             if size == len(manifest):
                 break
+        counts[split] = len(manifest) - start
     if size is not None and size != len(manifest):
         raise ValueError("Size exceeds the number of unique nonempty papers")
     qa.save_docs_index(db, manifest)
     return plan["cases"], {
+        "added_by_split": counts,
         "papers": len(manifest), "chunks": sum(r["num_chunks"] for r in manifest.values()),
         "corpus_digest": hashlib.sha256("".join(sorted(digests)).encode("ascii")).hexdigest(),
     }
@@ -166,15 +179,21 @@ def main() -> None:
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--pdf-dir", type=Path, required=True)
     p.add_argument("--train", type=Path, required=True)
+    p.add_argument("--alternate-test", type=Path, help="Use test, then dev, then train distractors")
+    p.add_argument("--alternate-dev", type=Path)
     p.add_argument("--size", default="all", help="Final number of papers, 25 or more, or all")
     p.add_argument("--repeats", type=int, default=2)
     args = p.parse_args()
+    if bool(args.alternate_test) != bool(args.alternate_dev):
+        p.error("Use --alternate-test and --alternate-dev together")
+    alternate = (args.alternate_test, args.alternate_dev) if args.alternate_test else None
     if not 1 <= args.repeats <= 20:
         p.error("Expected 1 to 20 repetitions")
     with TemporaryDirectory() as root:
         db = Path(root) / "db"
         with patch.dict(os.environ, offline._environment(Path(root)), clear=True), offline._local_network():
-            cases, corpus = _prepare(db, args.pdf_dir, args.train, None if args.size == "all" else int(args.size))
+            size = None if args.size == "all" else int(args.size)
+            cases, corpus = _prepare(db, args.pdf_dir, args.train, size, alternate=alternate)
             result = _measure(db, cases, corpus, args.repeats)
     print(json.dumps(result, sort_keys=True))
 

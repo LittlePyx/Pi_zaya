@@ -22,3 +22,18 @@ def test_distractors_are_unique_nonempty_and_do_not_use_annotations():
     assert [key for key, _ in papers] == ["2209.0102", "2209.0107"]
     assert all("page_start" not in row["meta"] for _, rows in papers for row in rows)
     assert scale._peak_mb() > 0
+
+
+def test_distractors_share_ids_titles_and_bodies_across_splits():
+    def doc(label, text):
+        return {"title": label, "full_text": [{"paragraphs": [text]}], "qas": object()}
+
+    digests, titles = set(), set()
+    rows = dict(scale._distractors({"2209.0102": doc("ONE  title", "First.")}, set(), digests, titles))
+    candidates = {
+        "2209.0101": doc("Another", "First."),
+        "2209.0102": doc("Old ID", "Other edition."),
+        "2209.0103": doc("One title", "Updated."),
+        "2209.0104": doc("New", "Distinct."),
+    }
+    assert list(dict(scale._distractors(candidates, set(rows), digests, titles))) == ["2209.0104"]

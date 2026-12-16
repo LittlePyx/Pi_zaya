@@ -16,10 +16,17 @@ class LocalTurn:
 
     @classmethod
     def read(cls, result: dict, source: str) -> LocalTurn:
+        turn = cls.read_library(result)
+        if any(h["meta"]["source_path"] != source for h in turn.hits):
+            raise ValueError("Source or candidate limit violated")
+        return turn
+
+    @classmethod
+    def read_library(cls, result: dict) -> LocalTurn:
         hits, trace = result["hits"], result["agent_trace"]
         if trace["status"] != "done" or any(r["calls"] for r in trace.get("phase_metrics", {}).values()):
             raise ValueError("Unexpected status or external call")
-        if any(h["meta"]["source_path"] != source for h in hits) or len(hits) > 6:
+        if len(hits) > 6:
             raise ValueError("Source or candidate limit violated")
         displayed = {}
         for line in result["answer"].splitlines():
