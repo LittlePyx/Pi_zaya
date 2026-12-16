@@ -1,11 +1,12 @@
 """Use a spare display position for stronger evidence in the same paper."""
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 from typing import Callable
 
 from kb.evidence_coverage import (
-    Excerpt, _CAPTION, _label_block, bibliography_fragment, covered_aspects, excerpt_cues,
+    Excerpt, _BROAD, _CAPTION, _NUMERIC, _label_block, bibliography_fragment, covered_aspects, excerpt_cues,
 )
 from kb.evidence_method_balance import distinctive_terms, study_voice
 from kb.evidence_method_statements import declared_roles, requested_role, sample_count
@@ -27,8 +28,65 @@ class _Support:
     topics: set[tuple[int, str]]
 
 
+_USE_REQUEST = re.compile(
+    r"\b(?:use[ds]?|employ(?:ed)?|cho(?:se|ose)|adopt(?:ed)?|select(?:ed)?|experiment(?:ed)? with)\b"
+    r"|采用|使用|选择", re.I,
+)
+_USE = re.compile(
+    r"\bwe (?:also |further )?(?:(?:focus|concentrate) on|use[ds]?|employ(?:ed)?|apply|applied|"
+    r"adopt(?:ed)?|chose|choose|experiment(?:ed)? with)\s|(?:我们|本研究|本文)(?:采用|使用|选择)", re.I,
+)
+_CLAUSE = re.compile(
+    r"[,;，；]|\b(?:but|while|whereas|though|because|except|instead of|rather than|versus|against|"
+    r"compared (?:with|to))\b|但是|而非|而不是", re.I,
+)
+_BACKGROUND = re.compile(
+    r"\b(?:(?:unrelated|earlier|past|prior|previous|other) (?:work|studies|research)|et al\.)|"
+    r"(?:以往|其他|已有|过去)(?:工作|研究)", re.I,
+)
+_NEGATIVE = re.compile(r"\b(?:no|not|without|none|never|unless|except|neither)\b|没有|不|未|并非|除非|仅限", re.I)
+_SETTING = re.compile(
+    r"(?:(?P<field>\b(?:dimension(?:ality)?|size|width|threshold))\s*(?:of|is|was|:|=)|"
+    r"(?P<zh>维度|大小|宽度|阈值)(?:是|为|=))\s*(?:(?:fixed|set) (?:to|at) |"
+    r"(?:equal to|given by) [^\d;:.,。]{1,64},\s*(?:which is|i\.e\.) )?\d+(?![\w%])", re.I,
+)
+
+
+def _declaration(part: QuestionPart, terms: set[str], quote: str) -> float:
+    """Match the object of the authors' choice or a specific setting within the same clause."""
+    if not terms or not is_method_statement(quote) or _BACKGROUND.search(quote):
+        return 0
+    if part.numeric:
+        for match in _SETTING.finditer(quote):
+            field = (match["field"] or match["zh"]).lower()
+            if field not in part.keywords:
+                continue
+            prefix = _CLAUSE.split(quote[:match.start()])[-1]
+            if ((terms - {field}) & distinctive_terms(prefix[-48:])
+                    and not _NEGATIVE.search(prefix) and matches_method_subject(part, prefix + match[0])):
+                return 4
+    elif _USE_REQUEST.search(part.text):
+        for clause in _CLAUSE.split(quote):
+            action = _USE.search(clause)
+            if not action or _NEGATIVE.search(clause) or not matches_method_subject(part, clause):
+                continue
+            shared = terms & distinctive_terms(clause[action.end():action.end()+64])
+            if any(not t.isascii() or (len(t) >= 3 and t.isalpha()) for t in shared - _BROAD):
+                return 2.5
+    return 0
+
+
+def _qualification(part: QuestionPart, common: set[str], context: str) -> bool:
+    """Adjacent context may protect a slot. It never supplies a new match."""
+    if not common or not context:
+        return False
+    return any((_NEGATIVE.search(s) or part.numeric and _NUMERIC.search(s)) and common & distinctive_terms(s)
+               for s in SENTENCE_SPLIT.split(context))
+
+
 def _support(
     parts: list[QuestionPart], requests: list[tuple[bool, ...]], quote: str, keywords: list[set[str]],
+    context: str = "",
 ) -> _Support:
     cues = excerpt_cues(parts, quote)
     aspects = covered_aspects(cues, requests)
@@ -40,8 +98,13 @@ def _support(
     reported = False
     strength, topics = [], set()
     for j, (part, cue, answer) in enumerate(zip(parts, cues, method_answers(parts, requests, quote))):
+        common = words & keywords[j]
+        if _qualification(part, common, context) or (common and _NEGATIVE.search(quote)):
+            protected = True
         if requested_role(part) in roles:
             answer = 4
+        elif not answer:
+            answer = _declaration(part, common, quote)
         if answer:
             aspects.add((j, "statement"))
         # "Topic present" alone cannot distinguish two requested conditions.
@@ -52,7 +115,6 @@ def _support(
             aspects.add((j, "technical"))
         if cue.value or (cue.terms and cue.number and part.numeric):
             protected = True
-        common = words & keywords[j]
         topics.update((j, term) for term in common)
         matches = matches_method_subject(part, quote)
         if matches and (part.names or part.context) and cue.terms:
@@ -114,10 +176,11 @@ def _replacement(items: list[_Support], *, partial: bool) -> tuple[int, int] | N
 
 def prefer_visible_statement(
     prompt: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
-    preview: Callable[[dict], str],
+    preview: Callable[[dict], str], *, rendered: list[dict] | None = None,
 ) -> None:
     """Only reconsider an untouched first four. Never change the hit set or citation numbers."""
     if (not 4 < len(hits) <= 6 or [i for i, _ in result] != [1, 2, 3, 4]
+            or rendered is not None and len(rendered) != len(hits)
             or len({source_path_key((h.get("meta") or {}).get("source_path")) for h in hits}) != 1
             or _EXPERIMENT_ID.search(prompt) or numbered_labels(prompt)):
         return
@@ -152,7 +215,11 @@ def prefer_visible_statement(
                 items.append(blank)
                 indices.append(i)
         else:
-            items.append(_support(parts, requests, sentence, keywords))
+            context = ""
+            if i in (3, 4) and rendered and rendered[i-1] is not hit:
+                raw = rendered[i-1]["meta"]["local_evidence_excerpt"]
+                context = raw.replace(meta["local_evidence_excerpt"], "\n\n")
+            items.append(_support(parts, requests, sentence, keywords, context))
             indices.append(i)
         seen.add(sentence)
     partial = len(items) < len(hits) or any(item is blank for item in items)

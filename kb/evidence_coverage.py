@@ -42,7 +42,7 @@ _REFERENCE = re.compile(
     r"|\b(?:19|20)\d{2}[a-z]?\b", re.I,
 )
 _BROAD = frozenset("experiment test evaluation result model data paper method study parameter example value change "
-                   "comparison more better against same different provide use how table figure show question "
+                   "comparison more better against any same different provide use how table figure show question "
                    "required require way over at when two three four".split())
 _ASSIGNMENT = re.compile(r"\b\w{1,9}\s*=\s*[-+−]?\s*\d|\b(?:used?|set to|employ\w*)\s+\d", re.I)
 _CAPTION = re.compile(r"\b(?:figure|fig\.|table)\s*\d+\s*[:.]|(?:表|图)\s*\d+\s*[:：.]", re.I)

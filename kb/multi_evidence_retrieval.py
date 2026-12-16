@@ -147,6 +147,7 @@ def _prefer_explicit_phrases(
 def complementary_excerpts(
     query: str, hits: list[dict], selected: list[tuple[int, dict]],
     *, full_library: bool = False, render_preview: Callable[[dict], str] | None = None,
+    rendered: list[dict] | None = None,
 ) -> list[tuple[int, dict]]:
     """Prefer complementary evidence and keep each excerpt's original citation number."""
     if not 1 < len(selected) < len(hits) <= 160:
@@ -262,7 +263,7 @@ def complementary_excerpts(
         _prefer_explicit_phrases(prompt, hits, result, candidates)
     prioritize_coverage(prompt, hits, result, candidates, original=selected, full_library=full_library)
     if render_preview and not full_library and result == selected:
-        prefer_visible_statement(prompt, hits, result, candidates, render_preview)
+        prefer_visible_statement(prompt, hits, result, candidates, render_preview, rendered=rendered)
     return result
 
 

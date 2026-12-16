@@ -1009,7 +1009,8 @@ def _fallback_grounded_answer(
         run = (agent_notes or {}).get("research_run")
         full_library = not named and isinstance(run, dict) and run.get("query_scope") == "library"
         selected_hits = complementary_excerpts(
-            query, hits, selected_hits, full_library=full_library, render_preview=_extract_readable_evidence_sentence,
+            query, hits, selected_hits, full_library=full_library, rendered=rendered,
+            render_preview=_extract_readable_evidence_sentence,
         )
         selected_hits = visible_companions(query, hits, selected_hits, full_library=full_library)
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)

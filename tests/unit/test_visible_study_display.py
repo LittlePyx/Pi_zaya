@@ -137,3 +137,78 @@ def test_clipped_text_on_both_sides_preserves_order_even_when_another_slot_could
     hits[first]["meta"]["excerpt_right_clipped"] = True
     hits[last]["meta"]["excerpt_left_clipped"] = True
     assert [slot for slot, _ in _display(hits)] == [1, 2, 3, 4]
+
+
+_USE_QUERY = "Did they apply any thresholds? Do they use the median variant of smoothing?"
+_DIMENSION_QUERY = "Which dimensionality is used for the descriptor? What dataset was used?"
+
+
+def test_a_repeated_indefinite_word_does_not_displace_the_authors_method():
+    rows = [
+        "Smoothing has been proposed for image processing.",
+        "The smoothing algorithm is applicable to any image.",
+        "Large blocks are less suitable for smoothing in general.",
+        "Resource usage at any given moment varies with the processor.",
+        "In this work we focus on the median filter with reflection padding.",
+        "Existing filters are explained in the literature.",
+    ]
+    hits = _hits(rows)
+    saved = deepcopy(hits)
+    answer = _fallback_grounded_answer(_USE_QUERY, hits)
+    assert "median filter with reflection padding [5]" in answer
+    assert "Resource usage" not in answer
+    assert hits == saved and answer.count("\n- ") == 4
+
+
+@pytest.mark.parametrize("neighbor, keep", [
+    ("We explored descriptors with dimensions between 16 and 384.", True),
+    ("These descriptors do not apply to small objects.", True),
+    ("We examined the descriptors in a separate experiment.", False),
+    ("We tested the camera with 200 sample frames.", False),
+])
+def test_method_replacement_checks_the_existing_qualifier_but_does_not_score_it(neighbor, keep):
+    from kb.agent.paragraph_context import retain_context
+    rows = [
+        "We evaluate the descriptor with several transformations.",
+        "All data are drawn from the Alpine survey.",
+        "The descriptor dimensionality depends on the number of categories.",
+        "The descriptor dimensionality varies across tasks.",
+        "The reference dataset is available to researchers.",
+        "The final descriptor dimensionality is set to 256.",
+    ]
+    hits = _hits(rows)
+    hits[3]["text"] += " " + neighbor
+    original = retain_context(_DIMENSION_QUERY, hits)
+    answer = _fallback_grounded_answer(_DIMENSION_QUERY, original)
+    assert ("[4]." in answer) == keep
+    assert ("[3]." in answer) != keep
+    assert "is set to 256 [6]" in answer and "Alpine survey [2]" in answer
+    if keep:
+        assert neighbor[:-1] in answer
+    assert answer.count("\n- ") == 4
+
+
+@pytest.mark.parametrize("question, sentence, matches", [
+    (_USE_QUERY, "We use a median smoother for alignment.", True),
+    (_USE_QUERY, "We focus on the median variant.", True),
+    (_USE_QUERY, "We use a moving average rather than the median.", False),
+    (_USE_QUERY, "We use a kernel compared with a median smoother.", False),
+    (_USE_QUERY, "We do not use the median variant.", False),
+    (_USE_QUERY, "We plan to use the median variant.", False),
+    (_USE_QUERY, "We use a filter, but the median is computed separately.", False),
+    (_DIMENSION_QUERY, "The descriptor dimensionality was fixed at 128.", True),
+    (_DIMENSION_QUERY, "The descriptor dimensionality is equal to the number of clusters, which is 72.", True),
+    (_DIMENSION_QUERY, "In past work the descriptor dimensionality was 512.", False),
+    (_DIMENSION_QUERY, "The descriptor is different, but output dimensionality is 32.", False),
+    (_DIMENSION_QUERY, "The descriptor dimensionality is measured with an input size of 8.", False),
+    (_DIMENSION_QUERY, "The descriptor dimensionality was not 25.", False),
+    ("本研究采用了哪种中值滤波方法？训练数据集是什么？", "我们采用中值滤波来稳定各个独立传感器的输出。", True),
+    ("描述向量的维度是多少？使用什么数据集？", "最终描述向量维度为256。", True),
+    ("描述向量的维度是多少？使用什么数据集？", "描述向量的维度与原始数据有关，实验一共做了256次。", False),
+])
+def test_direct_declaration_bonus_requires_a_subject_in_the_relevant_clause(question, sentence, matches):
+    from kb.evidence_method_display import _declaration, distinctive_terms, question_parts
+
+    part = question_parts(question)[int(question == _USE_QUERY)]
+    terms = distinctive_terms(part.text) & distinctive_terms(sentence)
+    assert bool(_declaration(part, terms, sentence)) == matches

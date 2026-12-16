@@ -128,8 +128,8 @@ _GENERIC = frozenset("compare contrast describe explain according given using gi
 _NAME_STOP = _GENERIC | _STOP
 _SETTING = re.compile(
     r"\b(?:steps?|epochs?|batch|size|weights?|ratio|count|delay|error|width|scale|values?|default|decay|"
-    r"momentum|warm[ -]?up|lr|limit|speed|resolution|dimension|heads?|channels?|gain|threshold|pairs?|how large)\b"
-    r"|取值|多远|设置|初始|频率|批量|衰减|几个|多少|阈值|比例|多大|步数|速率|迭代步|迭代次数", re.I,
+    r"momentum|warm[ -]?up|lr|limit|speed|resolution|dimension(?:s|ality)?|heads?|channels?|gain|threshold|pairs?|how large)\b"
+    r"|维度|取值|多远|设置|初始|频率|批量|衰减|几个|多少|阈值|比例|多大|步数|速率|迭代步|迭代次数", re.I,
 )
 # Additional local cues do not alter the literal query, prompt, or private glossary.
 _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
