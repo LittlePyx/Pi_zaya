@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from .shared_figure_captions import distinct_panel_links, has_plot_caption, order_printed_panels
+from .shared_figure_captions import _body, distinct_panel_links, has_plot_caption, order_printed_panels
 from .text_utils import _normalize_text
 
 
@@ -327,6 +327,21 @@ def normalize_page_image_caption_order(
         if caption_below_idx is not None:
             i += 1
             continue
+
+        # The paper may put a single explanatory line (or the last
+        # subcaption) between the graphic and its printed label. Move the
+        # original label beside the image instead of adding a second copy.
+        if (meta.get("caption_bbox") and j < len(lines) and 12 <= len(lines[j]) <= 300
+                and not re.match(r"^\s*(?:#|!\[|\||```|<!--|\$\$|\*?Table\s)", lines[j])
+                and not cap_re.match(lines[j])):
+            after = next((k for k in range(j+1, min(j+5, len(lines))) if lines[k].strip()), None)
+            label = _body(caption, fig_no)
+            if (after and len(label) >= 18 and lines[after].strip().startswith("*")
+                    and _body(lines[after].strip().strip("*"), fig_no) == label):
+                lines[j], lines[after] = lines[after], lines[j]
+                changed += 1
+                i += 1
+                continue
 
         prev_caption_idx = None
         prev_non_empty = 0

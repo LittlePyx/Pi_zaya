@@ -152,3 +152,10 @@ def test_different_review_and_reconversion_actions_do_not_hide_manual_checks():
     assert "重新转换" in view["message"] and "7、11" in view["message"]
     view = quality_center_summary({"repair_plan": {**plan, "action": "none"}})
     assert view["status"] == "review" and "占位符" in view["message"]
+
+
+@pytest.mark.parametrize("fault", ["", "ambiguous_font", "duplicate", "not_cid", "different_origin", "gid"])
+def test_a_text_style_sum_is_tied_to_one_real_cid_at_its_origin(monkeypatch, fault):
+    page = _page(monkeypatch, second="summationtext", fault=fault)
+    assert subject.inline_sums(page, [{"text": "\x01"}]) == (set() if fault else {("CMEX10", 105, 40)})
+    assert not subject.inline_sums(_page(monkeypatch, second="summationdisplay"), [{"text": "\x01"}])

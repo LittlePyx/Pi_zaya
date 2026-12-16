@@ -11,6 +11,12 @@ _REFERENCE_SENTENCE = re.compile(
 )
 
 
+_REFERENCE_CLAUSE = re.compile(
+    r"^\s*\*{0,2}\s*(?i:fig(?:ure)?\.?)\s*\d+[A-Za-z]?\*{0,2}[,;]\s+"
+    r"(?:[a-z]{3,}ing|where|which|when|while|we|the|note)\s+[a-zA-Z]"
+)
+
+
 def narrative_mention(text: str) -> bool:
-    """Only a direct, lower-case verb with no caption punctuation after the number."""
-    return bool(_REFERENCE_SENTENCE.match(text))
+    """A direct verb or lower-case clause following a figure reference."""
+    return bool(_REFERENCE_SENTENCE.match(text) or _REFERENCE_CLAUSE.match(text))

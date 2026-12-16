@@ -16,7 +16,7 @@ except ImportError:
 from .block_classifier import _looks_like_code_block, _looks_like_math_block
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _union_rect
 from .figure_assets import figure_asset_needs_refresh, resolve_figure_asset_dpi
-from .plot_panels import crop_plan, panel_captions
+from .plot_panels import crop_plan, match_panel_captions
 from .vector_figures import separate_tables
 from .heuristics import (
     _is_caption_like_text,
@@ -34,6 +34,7 @@ from .pdf_inline_measurements import inline_measurements
 from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
 from .pdf_script_runs import prose_relation
+from .printed_caption_flow import caption_flow, caption_offset, joined_comparisons, wraps_prose
 from .printed_titles import front_matter_line, printed_emphasis, printed_title
 from .table_source_lines import keep_table_captions
 from .text_utils import _normalize_text
@@ -115,6 +116,7 @@ def extract_text_blocks(
     line_boxes = converter._collect_page_text_line_boxes(page)
     panels, ordinary = crop_plan(converter, page, visual_rects, caption_candidates, line_boxes, page_dict=page_dict)
     tables, panels = separate_tables(page, page_dict, tables, panels)
+    printed_captions: dict[tuple[float, ...], str] = {}
 
     # MuPDF can return a single block for an entire grid and its caption.
     # Exclude table lines before coalescing, keeping any prose outside the grid.
@@ -218,7 +220,10 @@ def extract_text_blocks(
                 line_items.append((rect, text))
                 assignments.add(id(rect))
             max_size = max(s["size"] for line in raw_lines for s in line["spans"])
-        for l in ([] if title else coalesce_baseline_lines(raw_lines)):
+        source_lines = [] if title else coalesce_baseline_lines(raw_lines)
+        if not is_references_page and len(raw_lines) == len(b["lines"]):
+            source_lines = joined_comparisons(source_lines)
+        for l in source_lines:
             spans = l.get("spans") or []
             for s in spans:
                 t = (s.get("text") or "")
@@ -238,7 +243,7 @@ def extract_text_blocks(
                 if ("bold" in font) or ("dubai-bold" in font):
                     is_bold = True
             emphasized = printed_emphasis(l, H, spellings) if page_index == 0 else ""
-            line_text = emphasized or _source_line_text(spans)
+            line_text = emphasized or l.get("printed_comparison") or _source_line_text(spans)
             if not line_text:
                 continue
             try:
@@ -328,6 +333,10 @@ def extract_text_blocks(
         groups: list[tuple[bool, list[tuple["fitz.Rect", str]]]] = []
         cur_is_math = False
         cur: list[tuple["fitz.Rect", str]] = []
+        if (panels and not is_references_page and len(line_items) == len(source_lines) == len(raw_lines)):
+            for first, second in zip(line_items, line_items[1:]):
+                if wraps_prose(first, second):
+                    assignments.update((id(first[0]), id(second[0])))
         for lr, lt in line_items:
             m = id(lr) not in assignments and _is_math_line(lt)
             if not cur:
@@ -342,6 +351,18 @@ def extract_text_blocks(
             cur.append((lr, lt))
         if cur:
             groups.append((cur_is_math, cur))
+
+        offset = caption_offset(line_items, panels)
+        if (not is_references_page and groups and len(raw_lines) == len(b["lines"])
+                and len(line_items) == len(source_lines) and _is_caption_like_text(line_items[offset][1])):
+            flow = caption_flow(source_lines[offset:], caption_candidates, page=page)
+            if flow and (offset or len(groups) > 1 or len(panels) > 1 or any("$" in value for _, value in flow.rows)):
+                paragraph = [(fitz.Rect(rect), value) for rect, value in flow.rows]
+                words = set(re.findall(r"(?<![\w/-])[A-Za-z]{4,}(?![\w/-])", " ".join(v for _, v in paragraph)))
+                text = _join_attested_wraps(paragraph, words.union(spellings or ()))
+                printed_captions[flow.bbox] = text
+                groups = [(False, [item]) for item in line_items[:offset]]
+                groups.append((False, [(_union_rect([r for r, _ in paragraph]), text)]))
 
         start = len(text_blocks)
         for group_is_math_hint, group_lines in groups:
@@ -677,12 +698,10 @@ def extract_text_blocks(
             cap_candidates = caption_candidates
             if cap_candidates is None:
                 cap_candidates = converter._extract_page_figure_caption_candidates(page)
-            figure_entries = converter._match_figure_entries_with_captions(
-                page=page,
-                figure_entries=figure_entries,
-                caption_candidates=panel_captions(panels, cap_candidates),
-            )
+            figure_entries = match_panel_captions(converter, page, figure_entries, panels, cap_candidates)
             for ent in figure_entries:
+                if printed := printed_captions.get(tuple(ent.get("caption_bbox") or ())):
+                    ent["caption"] = printed
                 try:
                     block_idx = int(ent.get("_text_block_index"))
                 except Exception:

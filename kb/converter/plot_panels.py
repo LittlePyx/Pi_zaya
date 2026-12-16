@@ -6,7 +6,8 @@ import re
 from kb.pdf_page_access import get_pdf_text
 
 from .clipped_figures import Panel, clear_seam, clipped_panels
-from .plot_canvases import verified_canvases
+from .plot_canvases import appendix_label, appendix_panel, verified_canvases
+from .framed_graphics import paired_graphics
 from .vector_figures import vector_panels
 
 try:
@@ -140,14 +141,17 @@ def crop_plan(converter, page, detected, captions, lines, *, page_dict=None):
 
 def verified_plot_panels(page, detected, captions, *, page_dict=None, ordinary=None) -> list[Panel]:
     """Fail closed on ambiguous or unavailable drawing information."""
-    if fitz is None or not captions:
+    if fitz is None:
         return []
     try:
+        captions = captions or []
         numbers = [c.get("fig_no") for c in captions]
         if (page.rotation or max(page.rect.width, page.rect.height) > 2000 or len(captions) > 4
                 or not all(numbers) or len(detected) > 48
                 or any(r.is_empty or r.is_infinite for r in detected)):
             return []
+        if not captions:
+            return appendix_panel(page, page_dict, detected)
         if result := _panels(page, detected, captions, page_dict):
             return result
         paths = page.get_drawings(extended=True)
@@ -157,6 +161,7 @@ def verified_plot_panels(page, detected, captions, *, page_dict=None, ordinary=N
             page_dict = get_pdf_text(page, "dict", flags=0)
         return (clipped_panels(page, detected, captions, page_dict, paths)
                 or verified_canvases(page, page_dict, paths, detected, captions, ordinary=ordinary)
+                or paired_graphics(page, page_dict, paths, detected, captions)
                 or vector_panels(page, page_dict, paths, detected, captions))
     except (AttributeError, KeyError, IndexError, TypeError, RuntimeError, ValueError, OverflowError):
         return []
@@ -166,6 +171,21 @@ def panel_captions(panels, candidates):
     if not panels or any(p.caption is None for p in panels):
         return candidates
     return [c for c in candidates if any(c is p.caption for p in panels)]
+
+
+def match_panel_captions(converter, page, entries, panels, candidates):
+    """A side caption can fall outside the vertical-distance matcher's range."""
+    captions = panel_captions(panels, candidates)
+    results = converter._match_figure_entries_with_captions(
+        page=page, figure_entries=entries, caption_candidates=captions,
+    )
+    if (len(panels) == len(results) == 1 and not results[0].get("fig_no")
+            and panels[0].caption and captions == [panels[0].caption]
+            and list(panels[0].clip) == results[0].get("crop_bbox")):
+        cap = panels[0].caption
+        results[0].update(fig_no=cap["fig_no"], fig_ident=cap.get("fig_ident") or str(cap["fig_no"]),
+                          caption=cap["caption"], caption_bbox=cap["bbox"])
+    return results
 
 
 def _printed_figures(md):
@@ -182,6 +202,7 @@ def _printed_figures(md):
         if len(number) > 9 or not int(number):
             continue
         figures = {int(v) for v in re.findall(r"(?im)^\s*\*\*Figure\s+(\d{1,4})\.\*\*\s+\S", page)}
+        figures.update(re.findall(r"(?m)^\s*\*\*Figure\s+([A-Z]\.\d{1,3})\.\*\*\s+\S", page))
         items[int(number)] = set() if int(number) in items else figures
     return items
 
@@ -208,12 +229,14 @@ def incomplete_layouts(doc, rows: list[dict], *, md=None) -> dict[int, tuple[int
             data = get_pdf_text(page, "dict", flags=0)
             caps = extract_page_figure_caption_candidates(page, page_dict=data)
             numbers = {c["fig_no"] for c in caps}
+            if not numbers and len(group) <= 1 and (label := appendix_label(page, data)):
+                numbers.add(label[0])
             if not numbers.intersection(printed.get(number, set()) | {r.get("fig_no") for r in group}):
                 continue
             panels = verified_plot_panels(page, [fitz.Rect(r["bbox"]) for r in group], caps, page_dict=data)
             if not panels:
                 continue
-            if not group and any(p.caption is None or p.caption["fig_no"] not in printed[number] for p in panels):
+            if not group and caps and any(p.caption is None or p.caption["fig_no"] not in printed[number] for p in panels):
                 continue
             if len(panels) != len(group) or any(
                 not (fitz.Rect(r["crop_bbox"]) + (-2, -2, 2, 2)).contains(p.clip) for r, p in zip(group, panels)

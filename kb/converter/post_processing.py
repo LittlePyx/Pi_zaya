@@ -2126,8 +2126,9 @@ def _merge_figure_panel_continuations_into_captions(md: str) -> str:
     caption_re = re.compile(r"^\s*\*\*(Figure|Table)\s+([A-Za-z0-9]+)\.\*\*\s*(.*)$", re.IGNORECASE)
     heading_re = re.compile(r"^\s*#{1,6}\s+")
     table_re = re.compile(r"^\s*\|")
-    panel_marker_re = re.compile(r"(?<![A-Za-z0-9])([A-Ga-g])\s+(?=[A-Z])")
-    panel_prefix_re = re.compile(r"^(?:\(?\s*[A-Ga-g]\s*\)?|\*\*\s*[A-Ga-g]\s*\*\*)\s+(?=[A-Z])")
+    # A flattened variable such as "A L > 1" is not a panel label.
+    panel_marker_re = re.compile(r"(?<![A-Za-z0-9])([A-Ga-g])\s+(?=[A-Z][A-Za-z])")
+    panel_prefix_re = re.compile(r"^(?:\(?\s*[A-Ga-g]\s*\)?|\*\*\s*[A-Ga-g]\s*\*\*)\s+(?=[A-Z][A-Za-z])")
     suffix_re = re.compile(
         r"\b(?:the\s+following|following|these|such)\s+"
         r"(?:advantages|benefits|features|properties|steps|modules|equations?|operations|results)\b",

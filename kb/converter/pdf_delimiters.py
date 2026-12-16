@@ -21,7 +21,7 @@ def _key(font: str, origin: tuple) -> tuple:
     return font, round(origin[0], 2), round(origin[1], 2)
 
 
-def _glyphs(page, wanted: set[str]) -> Iterator[tuple[str, str]]:
+def _named_glyphs(page, wanted: set[str]) -> Iterator[tuple[str, tuple, str]]:
     """Join CID fallback text to the actual glyph index by font and origin.
 
     A code such as 0x02 alone does not mean "[". In particular, a CFF
@@ -59,12 +59,22 @@ def _glyphs(page, wanted: set[str]) -> Iterator[tuple[str, str]]:
                     if payload and len(payload) <= 2**20:
                         fonts[face] = fitz.Font(fontbuffer=payload)
         font = fonts[face]
-        glyph = ""
+        name = ""
         if font and len(ids[point]) == 1 and 0 < ids[point][0] < font.glyph_count:
-            name = fitz.mupdf.fz_get_glyph_name2(font.this, ids[point][0])
-            if match := _NAME.fullmatch(name or ""):
-                glyph = _PAIRS[match[1]][int(match[2] == "right")]
-        yield code, glyph
+            name = fitz.mupdf.fz_get_glyph_name2(font.this, ids[point][0]) or ""
+        yield code, point, name
+
+
+def _glyphs(page, wanted: set[str]) -> Iterator[tuple[str, str]]:
+    for code, _, name in _named_glyphs(page, wanted):
+        match = _NAME.fullmatch(name)
+        yield code, _PAIRS[match[1]][int(match[2] == "right")] if match else ""
+
+
+def inline_sums(page, spans) -> set[tuple]:
+    """Only the printed text-style operator, at its own origin in the embedded font."""
+    wanted = {s["text"] for s in spans if len(s["text"]) == 1}
+    return {point for code, point, name in _named_glyphs(page, wanted) if name == "summationtext"}
 
 
 def _changes(page, counts: Counter) -> dict[str, str]:

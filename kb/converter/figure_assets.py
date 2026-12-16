@@ -10,6 +10,7 @@ from typing import Any, Iterable, Mapping, Sequence
 
 from kb.pdf_page_access import get_pdf_text
 
+from .plot_columns import verified_legend
 from .plot_panels import incomplete_layouts
 
 try:
@@ -458,6 +459,7 @@ def _is_suspicious_crop(
     actual: tuple[int, int],
     content_stats: Mapping[str, float],
     page_rect: tuple[float, float, float, float] | None = None,
+    shared_legend: bool = False,
 ) -> tuple[bool, str, dict[str, Any]]:
     crop_w, crop_h = _rect_width_height(row.get("crop_bbox") or row.get("bbox"))
     bbox_w, bbox_h = _visible_bbox_width_height(row, page_rect=page_rect)
@@ -485,15 +487,15 @@ def _is_suspicious_crop(
         if bbox_area > 0.0 and crop_area < bbox_area * 0.70:
             return True, "saved crop is much smaller than the detected visual figure box", extra
 
-    if crop_w < 16.0 or crop_h < 16.0:
+    if crop_w < 16.0 or crop_h < (8.0 if shared_legend else 16.0):
         return True, "figure crop is too small to be a readable visual asset", extra
 
     aspect = crop_w / max(1.0, crop_h)
     extra["crop_aspect_ratio"] = round(aspect, 4)
-    if (aspect > 14.0 or aspect < 0.071) and max(crop_w, crop_h) >= 72.0:
+    if (aspect > (48.0 if shared_legend else 14.0) or aspect < 0.071) and max(crop_w, crop_h) >= 72.0:
         return True, "figure crop has an extreme aspect ratio", extra
 
-    if min(actual_w, actual_h) < 64 and max(actual_w, actual_h) >= 192:
+    if min(actual_w, actual_h) < (32 if shared_legend else 64) and max(actual_w, actual_h) >= 192:
         return True, "rendered figure image is a thin strip", extra
 
     non_white_ratio = float(content_stats.get("non_white_ratio") or 0.0)
@@ -759,11 +761,15 @@ def scan_figure_asset_quality(
             )
 
             content_stats = _image_content_stats(asset_path)
+            shared_legend = verified_legend(pdf_doc, rows, row, asset_path)
+            if shared_legend:
+                detail["verified_shared_legend"] = True
             suspicious, reason, extra = _is_suspicious_crop(
                 row,
                 actual=actual,
                 content_stats=content_stats,
                 page_rect=page_rect,
+                shared_legend=shared_legend,
             )
             if suspicious:
                 add_issue(

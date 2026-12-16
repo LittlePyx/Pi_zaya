@@ -11,6 +11,7 @@ try:
 except ImportError:
     fitz = None
 
+from .clipped_paths import visible_paths
 from .text_utils import _normalize_text
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _overlap_1d, _union_rect
 
@@ -317,7 +318,7 @@ def _collect_visual_rects(
 
     # Vector charts/diagrams may not appear in get_image_info().
     try:
-        for d in (page.get_drawings() or []):
+        for d in visible_paths(page):
             r0 = d.get("rect")
             if not r0:
                 continue

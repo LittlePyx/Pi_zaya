@@ -17,7 +17,7 @@ except ImportError:
 from .scan_preprocessing import prepare_scan_png, scan_render_dpi
 from .geometry_utils import _bbox_width, _overlap_1d, _rect_area
 from .figure_assets import figure_asset_needs_refresh, resolve_figure_asset_dpi
-from .plot_panels import crop_plan, panel_captions
+from .plot_panels import crop_plan, match_panel_captions
 from .heuristics import _page_is_predominantly_references
 from .layout_analysis import _collect_visual_rects, _detect_column_split_x, page_has_full_page_image_layer
 from .page_figure_metadata import infer_visual_rects_from_caption_candidates
@@ -200,11 +200,7 @@ def _extract_page_visual_assets(
 
     try:
         if figure_entries:
-            figure_entries = converter._match_figure_entries_with_captions(
-                page=page,
-                figure_entries=figure_entries,
-                caption_candidates=panel_captions(panels, cap_candidates),
-            )
+            figure_entries = match_panel_captions(converter, page, figure_entries, panels, cap_candidates)
         figure_meta_by_asset = converter._persist_page_figure_metadata(
             assets_dir=assets_dir,
             page_index=page_index,

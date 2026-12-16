@@ -26,6 +26,8 @@ def separate_tables(page, page_dict, tables, panels):
             return tables, []
         panel, = overlap
         labels = list(_lines(page, page_dict))
+        if _axis_grid(panel, table, markdown, labels):
+            continue
         if any(re.match(r"(?i)^table\s+\w", s) for _, s in labels):
             return tables, []
         # Ignore Markdown separators only. Every data row, including
@@ -33,10 +35,59 @@ def separate_tables(page, page_dict, tables, panels):
         words = {re.sub(r"\s+", "", s) for b, s in labels if panel.clip.contains(b)}
         lines = [line for line in markdown.splitlines() if line.strip() and not re.fullmatch(r"[\s:|\-]+", line)]
         values = {re.sub(r"[\s|]+", "", line) for line in lines}
-        if (len(values) < 2 or not values <= words or any(len(s) < 6 or re.search(r"\d", s) for s in values)
+        if (len(values) < 2 or not values <= words or any(len(s) < 6 for s in values)
+                or (any(re.search(r"\d", s) for s in values)
+                    and not _split_legend_words(lines, labels, table, panel))
                 or any(not line.strip().startswith("|") for line in lines)):
             return tables, []
     return kept, panels
+
+
+def _axis_grid(panel, table, markdown, labels):
+    """A pseudo-cell may consist of axis titles, ticks and the clipped legend."""
+    if (not panel.clip.contains(table) or table.width < .7 * panel.clip.width
+            or table.height < .7 * panel.clip.height or markdown.count("·") < 6):
+        return False
+    local = [(b, s) for b, s in labels if panel.clip.contains(b)]
+    if (any(re.match(r"(?i)^table\s+\w", s) for _, s in local)
+            or not any(b.height >= 3 * b.width and len(s) >= 5 for b, s in local)):
+        return False
+    cells = [v.strip() for v in markdown.split("|") if v.strip() and not re.fullmatch(r"[:\s-]+", v)]
+    printed = Counter(word for _, label in local for word in label.split())
+    merged = cells[0].replace("·", " ").split() if cells else []
+    if len(merged) < 10 or Counter(merged) - printed:
+        return False
+    if any(word not in printed for cell in cells for word in cell.replace("·", " ").split()):
+        return False
+    # The first pseudo-cell itself must contain a complete sequence of
+    # at least four horizontally aligned, evenly spaced tick values.
+    ticks = [b for b, s in local if s in merged and re.fullmatch(r"[-+−]?\d+(?:\.\d+)?", s)]
+    for r in ticks:
+        x = sorted((b.x0 + b.x1) / 2 for b in ticks if abs(b.y0 - r.y0) < 1)
+        if len(x) >= 4 and x[-1] - x[0] > .6 * table.width:
+            steps = [j-i for i, j in zip(x, x[1:])]
+            if max(steps) - min(steps) < 1:
+                return True
+    return False
+
+
+def _split_legend_words(lines, labels, table, panel):
+    """An inferred divider cuts the same word in two or more printed labels."""
+    if not panel.clip.contains(table) or len(lines) > 8:
+        return False
+    endings = set()
+    for line in lines:
+        cells = [s.strip() for s in line.strip().strip("|").split("|")]
+        if len(cells) != 2 or not re.fullmatch(r"[A-Za-z]{2,5}[.)\]]?", cells[1]):
+            return False
+        label = cells[0] + cells[1]
+        if not re.search(r"[A-Za-z]{3,}$", cells[0]) or len(label.split()) < 3:
+            return False
+        matches = [rect for rect, text in labels if text == label and table.contains(rect)]
+        if len(matches) != 1:
+            return False
+        endings.add(label.split()[-1])
+    return len(endings) == 1
 
 
 def _isolated(page, clip):
@@ -187,6 +238,34 @@ def _outlined(page, labels, boxes, caption):
     return results
 
 
+def _side_caption_plot(page, paths, frame, labels, caption):
+    """A narrow note alongside a single plot can hide both axis titles."""
+    cap = fitz.Rect(caption["bbox"])
+    if not (abs(frame.y0 - cap.y0) <= 4 and 6 <= cap.x0 - frame.x1 <= 24
+            and frame.width >= .25 * page.rect.width and .6 <= cap.height / frame.height <= 1.5
+            and cap.width < .8 * frame.width and len(caption["caption"]) > 80):
+        return []
+    if not any(p["type"] == "clip" and max(abs(a - b) for a, b in zip(p["scissor"], frame)) < 1
+               for p in paths):
+        return []
+    side = frame + (-50, -4, 3, 35)
+    local = [(r, t) for r, t in labels if side.intersects(r)]
+    if (not all(side.contains(r) and len(t) < 32 for r, t in local)
+            or not any(r.x1 < frame.x0 and r.height > 4 * r.width and len(t) > 4 for r, t in local)
+            or not any(r.y0 > frame.y1 and r.width > 3 * r.height and len(t) > 4 for r, t in local)):
+        return []
+    ticks = [r for r, t in local if re.fullmatch(r"[+−-]?\d+(?:\.\d+)?", t)]
+    if sum(r.x1 < frame.x0 for r in ticks) < 2 or sum(r.y0 > frame.y1 for r in ticks) < 3:
+        return []
+    clip = fitz.Rect(frame)
+    for r, _ in local:
+        clip |= r
+    clip += (-4, -4, 4, 4)
+    if clip.intersects(cap) or not _isolated(page, clip):
+        return []
+    return [Panel(frame, clip, caption=caption)]
+
+
 def vector_panels(page, data, paths, detected, captions):
     if len(detected) > 3 or len(captions) > 2 or len({c["fig_no"] for c in captions}) != len(captions):
         return []
@@ -195,6 +274,9 @@ def vector_panels(page, data, paths, detected, captions):
     labels = list(_lines(page, data))
     if not detected and len(captions) == 1 and (diagram := _diagram(page, labels, paths, captions[0])):
         return diagram
+    if len(detected) == len(captions) == 1:
+        if side := _side_caption_plot(page, paths, detected[0], labels, captions[0]):
+            return side
     boxes = _rectangles(paths)
     if len(boxes) < 3:
         return []
