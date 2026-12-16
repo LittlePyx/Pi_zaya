@@ -14,6 +14,7 @@ from kb.evidence_methods import (
 )
 from kb.evidence_questions import QuestionPart, _EXPERIMENT_ID, question_parts
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, SENTENCE_SPLIT, numbered_labels, single_page
+from kb.retrieval_source_scope import source_path_key
 
 
 @dataclass(frozen=True)
@@ -109,38 +110,41 @@ def prefer_visible_statement(
     preview: Callable[[dict], str],
 ) -> None:
     """Only reconsider an untouched first four. Never change the hit set or citation numbers."""
-    if (not 4 < len(hits) <= 6 or len(candidates) != len(hits) or [i for i, _ in result] != [1, 2, 3, 4]
-            or len({item.source for item in candidates.values()}) != 1
+    if (not 4 < len(hits) <= 6 or [i for i, _ in result] != [1, 2, 3, 4]
+            or len({source_path_key((h.get("meta") or {}).get("source_path")) for h in hits}) != 1
             or _EXPERIMENT_ID.search(prompt) or numbered_labels(prompt)):
         return
     requests = method_requests(prompt)
     if not requests:
         return
     parts = question_parts(prompt)
-    quotes = {}
+    # One clipped or unscored quotation need not stop comparisons among
+    # the other slots. It cannot vote, be displaced or be promoted.
+    keywords = [distinctive_terms(part.text) for part in parts]
+    blank = _Support([0.0] * len(parts), [0.0] * len(parts), set(), False, True)
+    items, indices, seen = [], [], set()
     for i, hit in enumerate(hits, 1):
-        meta, item = hit["meta"], candidates[i]
-        if (item.diagram or item.identifiers or meta.get("local_excerpt_joined") or meta.get("local_companion_of")
-                or meta.get("structured_kind") or meta.get("local_table_row")
-                or (meta.get("page_start") or meta.get("page_end")) and not single_page(meta)
-                or BLOCK_BOUNDARY.search(item.quote) or _CAPTION.search(item.quote) or _label_block(item.quote)
-                or bibliography_fragment(item.quote)):
+        meta, item = hit["meta"], candidates.get(i)
+        if (meta.get("local_excerpt_joined") or meta.get("local_companion_of") or meta.get("local_phrase_match")
+                or meta.get("structured_kind") or meta.get("local_table_row") or meta.get("citation_plan_evidence_quote")
+                or meta.get("evidence_ready") is False
+                or (meta.get("page_start") or meta.get("page_end")) and not single_page(meta)):
             return
-        # Reading cards can omit part of the excerpt. Use the exact same
-        # visible text as the final bullet, never the body behind it.
+        if item and (item.diagram or item.identifiers or BLOCK_BOUNDARY.search(item.quote)
+                     or _CAPTION.search(item.quote) or _label_block(item.quote) or bibliography_fragment(item.quote)):
+            return
         sentence = preview(hit)
-        if (not sentence or sentence in quotes or sentence not in item.quote
+        if (not item or not sentence or sentence in seen or sentence not in item.quote
                 or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped")
                 or len([s for s in SENTENCE_SPLIT.split(sentence) if s.strip()]) != 1):
             if i <= 4:
-                return
-            continue
-        quotes[sentence] = i
-    if len(quotes) <= 4:
-        return
-    keywords = [distinctive_terms(p.text) for p in parts]
-    items = [_support(parts, requests, quote, keywords) for quote in quotes]
-    if change := _replacement(items):
+                items.append(blank)
+                indices.append(i)
+        else:
+            items.append(_support(parts, requests, sentence, keywords))
+            indices.append(i)
+        seen.add(sentence)
+    if len(items) > 4 and (change := _replacement(items)):
         old, new = change
-        index = list(quotes.values())[new]
+        index = indices[new]
         result[old] = index, hits[index - 1]

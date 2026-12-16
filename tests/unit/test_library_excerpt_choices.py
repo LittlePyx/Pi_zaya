@@ -108,3 +108,32 @@ def test_corresponding_parameters_retain_values_with_each_experiment():
     assert "28 MHz" not in _answer(prompt, [*hits[:4], claimed])
     hits[4]["meta"]["local_evidence_excerpt"] = "No observation in this document."
     assert "28 MHz" not in _answer(prompt, hits)
+
+
+def test_unscored_lead_does_not_block_a_stronger_statement_in_a_different_slot():
+    from kb.evidence_coverage import Excerpt
+    from kb.evidence_method_display import prefer_visible_statement
+
+    prompt = "Which baseline models were tested? Which datasets were used in the comparison?"
+    texts = ["The setup was developed in the northern laboratory.",
+             "The first baseline is evaluated on small samples.",
+             "The survey datasets were divided into groups.",
+             "The same datasets were used for secondary analysis.",
+             "We use the nearest neighbor classifier as the baseline."]
+    hits = [_hit("study", text, n) for n, text in enumerate(texts, 1)]
+    hits[0]["meta"].pop("local_evidence_excerpt")
+    candidates = {i: Excerpt("study.md", t, set(), set(), 0.0, False, (), False, False, False, frozenset())
+                  for i, t in enumerate(texts, 1) if i != 1}
+
+    def slots():
+        selected = list(enumerate(hits[:4], 1))
+        prefer_visible_statement(prompt, hits, selected, candidates, lambda h: h["text"].rstrip("."))
+        assert all(hit is hits[i - 1] for i, hit in selected)
+        return [i for i, _ in selected]
+
+    assert slots() == [1, 2, 3, 5]
+    hits[0]["meta"]["source_path"] = "other.md"
+    assert slots() == [1, 2, 3, 4]
+    hits[0]["meta"]["source_path"] = "study.md"
+    hits[-1]["meta"]["excerpt_left_clipped"] = True
+    assert slots() == [1, 2, 3, 4]

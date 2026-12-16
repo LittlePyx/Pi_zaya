@@ -14,9 +14,12 @@ _STOP = re.compile(r"""[.?!。？！][”’"')）\]]*$""")
 _REFERENCE = re.compile(
     r"^(?:it|its|they|these|this|that|those|their|such|here|however|therefore|thus|instead|"
     r"consequently|furthermore|specifically|moreover|in particular|in contrast|for (?:this|example)|"
-    r"as a result|to this end|the (?:results?|former|latter|above|same|first one|second one|other)|"
-    r"we (?:also|then|further|next)|there (?:are|were) (?:a total of )?\d+|a full list of)\b|"
-    r"^(?:这|上述|该|其中|由此|因此|然而|相反|即使|但|例如|具体来说|前者|后者|其余|我们还|随后)", re.I,
+    r"as a result|to this end|the (?:results?|former|latter|above|same))\b|"
+    r"^(?:这|上述|该|其中|由此|因此|然而|相反|即使|但|例如|具体来说)", re.I,
+)
+_SEQUENCE = re.compile(
+    r"^(?:the (?:first one|second one|other)|we (?:also|then|further|next)|"
+    r"there (?:are|were) (?:a total of )?\d+|a full list of)\b|^(?:前者|后者|其余|我们还|随后)", re.I,
 )
 _SUPPORT = frozenset("data dataset sample observation participant training procedure experiment test".split())
 _COLLECTION = frozenset("data dataset response sample observation record measurement".split())
@@ -75,7 +78,7 @@ def selection_passage(hit: dict) -> dict:
 
 
 def _linked(before: str, after: str) -> bool:
-    if _REFERENCE.search(after):
+    if _REFERENCE.search(after) or _SEQUENCE.search(after):
         return True
     # Generic words such as "dataset" are deliberately weak in ranking.
     # A repeated, definite noun may still tie a result to its setup.
@@ -128,7 +131,10 @@ def _extend(hit: dict, wanted: set[str]) -> dict:
         overlap = len(terms & wanted)
         if not (linked or shared or overlap or qualification):
             continue
-        score = 4 * qualification + 3 * linked + min(3, len(shared)) + min(3, overlap)
+        # Simple sequencing ("we also ...") can fill spare space but
+        # must not outrank an explanation with actual terms in common.
+        reference = _REFERENCE.search(seed if j < current else neighbor)
+        score = 4 * qualification + 3 * bool(reference) + min(3, len(shared)) + min(3, overlap)
         options.append((score, left, right))
     if not options:
         return hit

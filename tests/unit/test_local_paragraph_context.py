@@ -127,3 +127,15 @@ def test_numbered_samples_and_hashtags_survive_an_exact_local_quote():
     assert "#12" in bullet and "#NorthSea" in bullet
     assert _bound_bullet(bullet, 1, numbered[0], plan["slots"][0], paths[0])
     assert not _bound_bullet(bullet.replace("#12", "#13"), 1, numbered[0], plan["slots"][0], paths[0])
+
+
+def test_a_sequence_marker_does_not_push_out_the_explanation():
+    first = ("The observed variation between independent recordings remained inconclusive "
+             "even after we repeated the calibration later that month.")
+    lead = "We also compared the sensor readings under the new field conditions."
+    explanation = ("Because of the lack of daylight under these conditions, all sensor readings "
+                   "were taken under artificial light and checked by two technicians.")
+    assert len(first + lead + explanation) > MAX_PREVIEW
+    row = _hit(lead, " ".join((first, lead, explanation)))
+    (hit,) = retain_context("How were the field recordings compared?", [row])
+    assert cited_passage(hit) == lead + " " + explanation
