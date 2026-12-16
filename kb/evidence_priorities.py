@@ -6,6 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 
 from kb.evidence_coverage import bibliography_fragment, ranking_body
+from kb.evidence_estimates import rank_estimates
 from kb.evidence_fields import detail_bonus, field_value, parameter_support, requested_fields, without_references
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
@@ -370,6 +371,7 @@ def focused_candidates(
         return hits, scores, order
     rows = [*hits, *extra]
     values = regional_scores(parts, rows, hints, features=retriever.passage_features)
+    estimates = rank_estimates(parts, rows, values)
     ranked = reorder(parts, rows, values, [*order, *range(len(hits), len(rows))], top_k, slots, hints=hints)
     comparisons = [p for p in parts if len(p.names) >= 2 and not _TABLE_INTENT.search(p.text)
                    and re.search(r"\b(?:compare|contrast)\b|比较|对比", p.text, re.I)]
@@ -377,6 +379,11 @@ def focused_candidates(
         _prefer_comparison_prose(comparisons, rows, ranked, values, top_k, retriever.passage_features)
     if not slots and len(hints[0]) == 1 and all(candidate_identity(row)[0] in hints[0] for row in rows):
         ranked = balance_methods(parts, method_requests(query), rows, ranked, top_k)
+    if estimates:
+        for i in ranked[:top_k]:
+            if i in estimates:
+                rows[i] = {**rows[i], "_estimate_span": estimates[i]}
+        hits = rows[:len(hits)]
     if not extra or all(i < len(hits) for i in ranked[:top_k]):
         return hits, scores, [i for i in ranked if i < len(hits)]
     # Never compare the raw score for a short field lookup to a full prompt.

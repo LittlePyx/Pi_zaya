@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from kb.evidence_estimates import EstimateSpan
 from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_questions import _words, concepts, local_concepts, question_parts
 from kb.evidence_term_mapping import evidence_alignment_tokens
@@ -137,6 +138,10 @@ def prepare_local_passages(
     matched = []
     result = []
     for index, hit in enumerate(hits):
+        estimate = hit.get("_estimate_span")
+        if estimate is not None:
+            hit = hit.copy()
+            hit.pop("_estimate_span")
         meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
         if meta.get("citation_plan_evidence_quote"):
             result.append(hit)
@@ -149,6 +154,9 @@ def prepare_local_passages(
         if questions or local_labels:
             text = str(hit.get("text") or "")
             window = statement_window(text, local_labels, meta) if local_labels else None
+            if (not labels and questions and isinstance(estimate, EstimateSpan) and single_page(meta)
+                    and 0 <= estimate.start < estimate.end <= len(text) and estimate.end - estimate.start <= MAX_PREVIEW):
+                window = {"local_evidence_excerpt": text[estimate.start:estimate.end]}
             if not window and questions:
                 window = questions.select(text, earlier or set(), same_page=single_page(meta))
             if window:
