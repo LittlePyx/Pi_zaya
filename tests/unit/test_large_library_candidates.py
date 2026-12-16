@@ -224,3 +224,48 @@ def test_an_implicit_numeric_question_follows_only_one_unambiguous_experiment(fi
     assert second > neutral > first
     for subject in (" by the other study", " by another paper", " in a separate study"):
         assert len(set(rank(subject))) == 1
+
+
+def test_diversified_source_gets_a_paper_lookup_outside_the_raw_opening_window():
+    query = "What frame size did the line scanner use? What was the acquisition rate?"
+    lead = [_row(f"mention-{i}", "We analyzed frame size while training the encoder.") for i in range(32)]
+    pool = [*lead, _row("camera", "A compact line scanner for microscopes")]
+    rows = pool + [_row("camera", "The frame size was 80 by 90 at an acquisition rate of 5 Hz.", 2)]
+    rows += [_row("camera", "The frame size was 4 by 9.", 3, evidence_ready=False)]
+    parts = question_parts(query)
+    index = BM25Retriever(rows)
+    order = [0, 1, 2, len(lead), *range(3, len(lead))]
+    extra, hints = index.paper_candidates(parts, pool, order, 6)
+    assert all(len(group) <= 24 and "camera.md" in group for group in hints)
+    assert hints[0]["camera.md"] > hints[0]["mention-1.md"]
+    assert [h["id"] for h in extra] == ["camera/2"]
+
+
+def test_origin_expansion_requires_a_complete_cue_in_mixed_queries():
+    from kb.product_query_policy import deterministic_query_variants
+
+    def expanded(query):
+        return any("prior work existing method" in v for v in deterministic_query_variants(query))
+
+    for query in ("Which resource limits were exceeded?", "Where was the original sample?",
+                  "What is a hyperprior?", "Which tasks get priority?", "Do we need SourceNet?"):
+        assert not expanded(query)
+    for query in ("What were the sources?", "Prior work on imaging", "What previously failed?",
+                  "该source用在哪里？", "这些数据的来源是什么？", "Where do the detectors come from?"):
+        assert expanded(query)
+
+
+def test_lowercase_phrase_near_end_of_pool_uses_only_the_spare_openings():
+    # A common background phrase in all openings cannot exhaust the
+    # lookup before reaching the particular instrument in the question.
+    pool = [_row(f"entry-{i}", "The frame size is often discussed here.") for i in range(39)]
+    pool.append(_row("lab", "New report\nDesign details of the prism scanner"))
+    rows = pool + [_row("lab", "We used a frame size of 42 and a frame rate of 81 Hz.", 8)]
+    index = BM25Retriever(rows)
+    parts = question_parts("What frame size did the prism scanner use? Which frame rate?")
+    order = list(range(len(pool)))
+    extra, hints = index.paper_candidates(parts, pool, order, 6)
+    assert all(len(group) <= 36 and "lab.md" in group for group in hints)
+    assert [h["id"] for h in extra] == ["lab/8"]
+    extra, _ = index.paper_candidates(parts, pool[:-1], order[:-1], 6)
+    assert not extra

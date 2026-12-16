@@ -78,6 +78,8 @@ def _compound_hint(name: str, opening: Opening) -> int:
 def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list[dict[str, float]]:
     display = {m[0].casefold(): m[0] for part in parts for m in _NAME.finditer(part.text)}
     out = []
+    beginnings = {key: concepts(head.tokens[:28]) for key, head in heads.items()}
+    pairs = {key: set(zip(words, words[1:])) for key, words in beginnings.items()}
     for part in parts:
         labels = [w for name in (part.names or part.context) for w in _words(name) if len(w) >= 3]
         phrase = set(zip(part.direct, part.direct[1:]))
@@ -86,6 +88,7 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
         subject = part.names or part.context
         joined = len(subject) > 1 and (part.context or " ".join(subject) in part.text.casefold())
         weights = {}
+        genre = part.keywords & _GENRES
         for path, head in heads.items():
             weight = 0
             complete = not joined or all(
@@ -102,14 +105,22 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
             # Longer matches outrank an isolated subject in a related-work discussion.
             if len(labels) > 1 and " ".join(labels) in head.defined:
                 weight += 4 if head.introduced and " ".join(labels) not in head.introduced else 10
-            first = concepts(list(head.tokens[:28]))
-            weight += 2 * min(2, len(phrase.intersection(zip(first, first[1:]))))
-            genre = part.keywords & _GENRES
+            overlap = phrase & pairs[path]
+            weight += 2 * min(2, len(overlap))
             if genre & head.title:
                 weight += 6
-            elif genre and phrase.intersection(zip(first, first[1:])):
+            elif genre and overlap:
                 weight = min(1, weight)
             weights[path] = weight
+        # Break a tie on an unnamed topic only when one opening matches
+        # a distinctive phrase and the other matches are all repetitions.
+        if not labels and not genre and max(weights.values(), default=0) == 2:
+            tied = [key for key, value in weights.items() if value == 2]
+            if len(tied) > 2:
+                matches = Counter(pair for key in tied for pair in phrase & pairs[key])
+                unique = [key for key in tied if any(matches[pair] == 1 for pair in phrase & pairs[key])]
+                if len(unique) == 1:
+                    weights[unique[0]] += 1
         out.append(weights)
     # A leading clause such as "in the ... paper, ..." supplies a soft
     # source prior for the following ellipsis. A comparison or a different
@@ -214,6 +225,31 @@ class PaperPostings:
                          if len(x) >= 3 and len(y) >= 3 and x in head.title}:
                 self.by_name.setdefault(code, []).append(key)
 
+    def _include_phrases(
+        self, parts: list[QuestionPart], tail: list[str], heads: dict[str, Opening],
+    ) -> None:
+        """Use spare opening slots for unrepresented phrases in first-pass papers."""
+        if not tail or len(heads) >= 36:
+            return
+        pairs = {(a, b) for part in parts for a, b in zip(part.direct, part.direct[1:])
+                 if min(len(a), len(b)) >= 4 and a.isalpha() and b.isalpha()}
+        # A common pair already represented (e.g. "learning rate") should
+        # not fill the remaining slots with similar papers.
+        for head in heads.values():
+            if not pairs:
+                return
+            words = concepts(head.tokens[:28])
+            pairs.difference_update(zip(words, words[1:]))
+        for key in tail:
+            if not pairs or len(heads) >= 36:
+                break
+            if key in heads or key not in self.openings:
+                continue
+            head = self.openings[key]
+            words = concepts(head.tokens[:28])
+            if not pairs.isdisjoint(zip(words, words[1:])):
+                heads[key] = head
+
     def _follow_subject(
         self, parts: list[QuestionPart], weights: list[dict[str, float]], frequencies: list[dict],
     ) -> None:
@@ -259,15 +295,18 @@ class PaperPostings:
         self, parts: list[QuestionPart], hits: list[dict], order: list[int], top_k: int, *,
         chunks: list[dict], frequencies: list[dict], idf: dict[str, float],
     ) -> tuple[list[dict], list[dict[str, float]]]:
-        paths = list(dict.fromkeys(candidate_identity(h)[0] for h in hits[:160]))
+        # A subquestion may first hit a paper well past the first 24 raw
+        # sources. Include the diversified leaders within the same cap.
+        sources = [candidate_identity(hits[i])[0] for i in order[:top_k]]
+        paths = list(dict.fromkeys([*sources, *(candidate_identity(h)[0] for h in hits[:160])]))
         heads = {k: self.openings[k] for k in paths[:24] if k in self.openings}
         # A widely cited name can fill the local pool with other papers.
         # Reserve lookup space for its definition, independently of mentions.
         for part in parts:
             for name in [*part.names[:4], " ".join(part.names), *sorted(part.keywords & _GENRES)]:
-                sources = self.by_definition.get(name, [])
-                if len(sources) <= 6:
-                    heads.update((k, self.openings[k]) for k in sources if len(heads) < 36)
+                matches = self.by_definition.get(name, [])
+                if len(matches) <= 6:
+                    heads.update((k, self.openings[k]) for k in matches if len(heads) < 36)
         for part in parts:
             for name in _NAME.findall(part.text):
                 stems = re.findall(r"[A-Z][a-z]{2,}", name)
@@ -278,9 +317,10 @@ class PaperPostings:
                             heads.setdefault(k, self.openings[k])
             for name in part.names[:4]:
                 for token in (name, name[:3]):
-                    sources = self.by_name.get(token, [])
-                    if len(sources) <= 6:
-                        heads.update((k, self.openings[k]) for k in sources if len(heads) < 36)
+                    matches = self.by_name.get(token, [])
+                    if len(matches) <= 6:
+                        heads.update((k, self.openings[k]) for k in matches if len(heads) < 36)
+        self._include_phrases(parts, paths[24:], heads)
         weights = _source_scores(parts, heads)
         if len(heads) > 1:
             self._follow_subject(parts, weights, frequencies)
@@ -292,7 +332,6 @@ class PaperPostings:
             return [], weights
         previews = [set(concepts(excerpt_words(str(hits[i].get("text") or "")[:1400]))) for i in order[:top_k]]
         seen = {candidate_identity(h) for h in hits}
-        sources = [candidate_identity(hits[i])[0] for i in order[:top_k]]
         counts = Counter(sources)
         first = {key: sources.index(key) for key in counts}
         # Break a tie on a repeated abbreviation only if the same paper

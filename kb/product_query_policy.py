@@ -674,7 +674,11 @@ def deterministic_query_variants(prompt_text: str) -> list[str]:
             "data-driven model-driven hybrid-driven single-pixel imaging deep learning "
             "taxonomy untrained network measurements physical model"
         )
-    if has_any("origin", "source", "comes from", "prior", "previous", "\u6765\u6e90", "\u51fa\u5904", "\u4e4b\u524d", "\u5df2\u6709"):
+    # Embedded strings in technical terms such as hyperprior and resource
+    # do not request earlier work. Allow CJK text next to an English cue.
+    if has_any("\u6765\u6e90", "\u51fa\u5904", "\u4e4b\u524d", "\u5df2\u6709") or re.search(
+        r"(?<![a-z0-9_])(?:origins?|sources?|comes? from|prior|previous(?:ly)?)(?![a-z0-9_])", low,
+    ):
         add("prior work existing method background reference citation source")
     wants_cassi = has_any("cassi")
     wants_sci_lineage = bool(
