@@ -25,8 +25,10 @@ _NON_PAPER_SOURCE_DIRS = {
 }
 
 
-def text_candidate(meta: dict) -> bool:
+def text_candidate(meta: object) -> bool:
     """A generated image locator can be opened by tag, never ranked as author prose."""
+    if not isinstance(meta, dict):
+        return True
     return meta.get("evidence_ready") is not False and "printed_equation_tag" not in meta
 
 

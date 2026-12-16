@@ -306,3 +306,34 @@ def test_mismatched_provider_and_corrupt_vector_are_unavailable(tmp_path: Path) 
     with pytest.raises(EmbeddingIndexError) as corrupt:
         store.load(provider)
     assert corrupt.value.code == "corrupt_vectors"
+
+
+def test_locators_keep_their_original_ids_but_are_never_embedded_or_returned(tmp_path: Path) -> None:
+    from kb.chunking import chunk_markdown
+    from kb.embedding_index import LoadedEmbeddingIndex
+    from kb.equation_images import PrintedEquation
+    from kb.store import load_all_chunks
+
+    db = tmp_path / "db"
+    label = PrintedEquation(3, "10", "page_3_eq_1.png")
+    rows = chunk_markdown("\n\n".join(["<!-- kb_page: 3 -->", "alpha", label.markdown(), "beta"]), "paper.md")
+    write_doc_chunks(db, "paper", rows)
+    save_docs_index(db, {"paper": {"doc_id": "paper", "num_chunks": 3, "index_status": "ready"}})
+    original = load_all_chunks(db)
+    provider = RecordingProvider()
+    store = EmbeddingIndexStore(db)
+    build = store.build(provider)
+    assert build.chunk_count == 2
+    assert provider.document_calls == [["alpha", "beta"]]
+    assert store.build(provider).no_op
+    loaded = store.load(provider)
+    assert [h["id"] for h in loaded.chunks] == ["paper:0", "paper:2"]
+    assert loaded.as_retriever(provider).search("beta", top_k=1)[0]["id"] == "paper:2"
+
+    # Older mixed rows can still be supplied to the adapter. Leave the
+    # original positions intact and check both high-score and exact ties.
+    mixed = LoadedEmbeddingIndex(original, [(0., 0., 1.), (1., 0., 0.), (0., 0., 1.)], loaded.manifest)
+    index = mixed.as_retriever(provider)
+    assert [h["id"] for h in index.search("alpha", top_k=3)] == ["paper:0", "paper:2"]
+    assert original == load_all_chunks(db)
+    assert original[1]["text"] == label.locator()

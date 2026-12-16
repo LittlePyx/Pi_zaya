@@ -180,7 +180,7 @@ def test_image_and_measurement_same_number_keep_separate_roles(run):
 
 
 def test_printed_locations_never_become_literal_or_semantic_evidence():
-    from kb.dense_retriever import DenseRetriever
+    from kb.source_scoped_dense_retriever import SourceScopedDenseRetriever, TextDenseRetriever
     from kb.evidence_precision import cited_passage
     from kb.evidence_source_focus import PaperPostings
     from kb.parent_collapsed_dense_retriever import ParentCollapsedDenseRetriever
@@ -194,10 +194,14 @@ def test_printed_locations_never_become_literal_or_semantic_evidence():
     def embed(_):
         return 1.0, 0.0
 
-    for index in (DenseRetriever(rows, vectors, embed),
+    scoped = SourceScopedDenseRetriever(rows, vectors, embed)
+    for index in (TextDenseRetriever(rows, vectors, embed), scoped,
                   ParentCollapsedDenseRetriever(rows, parent_embeddings=vectors,
                                                 child_embeddings={"equation": [(0, vectors[0])]}, embed_query=embed)):
         assert [h["id"] for h in index.search("The measurement", top_k=2)] == ["paragraph"]
+    for mode in ("The measurement", "Equation on page 7"):
+        result = scoped.search_scoped(mode, source_paths=["A.md"], top_k=2)
+        assert [h["id"] for h in result] == ["paragraph"]
     assert list(PaperPostings(rows).rows.values()) == [(1,)]
     assert cited_passage(image) == ""
     assert cited_passage({**image, "meta": {**image["meta"], "citation_plan_evidence_quote": "invented"}}) == ""

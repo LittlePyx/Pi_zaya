@@ -24,6 +24,7 @@ from .embedding_corpus_snapshot import (
 )
 from .embedding_provider import EmbeddingProvider, EmbeddingProviderDescriptor
 from .embedding_vectors import normalize_embedding_batch
+from .source_scoped_dense_retriever import TextDenseRetriever
 from .store import atomic_write_json, db_write_lock, load_all_chunks as _default_load_all_chunks
 
 load_all_chunks = _default_load_all_chunks
@@ -92,7 +93,7 @@ class LoadedEmbeddingIndex:
                 "provider_mismatch",
                 "embedding query provider does not match the committed index",
             )
-        return DenseRetriever(
+        return TextDenseRetriever(
             self.chunks,
             self.embeddings,
             provider.embed_query,

@@ -86,7 +86,8 @@ def build_corpus_snapshot(
 ) -> CorpusSnapshot:
     docs_path = db_dir / "docs.json"
     docs_bytes = docs_path.read_bytes() if docs_path.exists() else b""
-    chunks = load_chunks_fn(db_dir)
+    raw_chunks = load_chunks_fn(db_dir)
+    chunks: list[dict] = []
 
     # Pre-load per-document file signatures so unchanged document chunk hashes are reused O(1)
     doc_file_sigs: dict[str, tuple[str, int, int]] = {}
@@ -104,7 +105,7 @@ def build_corpus_snapshot(
     seen_chunk_ids: set[str] = set()
     grouped_positions: dict[str, list[int]] = defaultdict(list)
 
-    for position, chunk in enumerate(chunks):
+    for position, chunk in enumerate(raw_chunks):
         if not isinstance(chunk, dict):
             raise error_cls("invalid_chunk", f"chunk at position {position} is not an object")  # type: ignore[call-arg]
         chunk_id = str(chunk.get("id") or "").strip()
@@ -118,9 +119,15 @@ def build_corpus_snapshot(
         if chunk_id in seen_chunk_ids:
             raise error_cls("duplicate_chunk_id", f"duplicate chunk id: {chunk_id}")  # type: ignore[call-arg]
         seen_chunk_ids.add(chunk_id)
+        # Validate IDs for the entire manifest, but never embed a generated
+        # navigation hint. The caller's original BM25 rows remain in place.
+        if isinstance(meta := chunk.get("meta"), dict) and "printed_equation_tag" in meta:
+            continue
+        offset = len(chunks)
+        chunks.append(chunk)
         document_id = chunk_id.split(":", 1)[0]
-        grouped_positions[document_id].append(position)
-        chunks_by_doc[document_id].append((position, chunk))
+        grouped_positions[document_id].append(offset)
+        chunks_by_doc[document_id].append((offset, chunk))
 
     chunk_records: list[dict[str, str]] = [{} for _ in range(len(chunks))]
     for doc_id, indexed_doc_chunks in chunks_by_doc.items():

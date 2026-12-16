@@ -5,7 +5,6 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from .embedding_vectors import Embedding, normalize_embedding
-from .source_filters import text_candidate
 
 
 QueryEmbedder = Callable[[str], Embedding]
@@ -56,7 +55,10 @@ class DenseRetriever:
         self._eligible_indices = tuple(
             index
             for index, chunk in enumerate(self._chunks)
-            if text_candidate(chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {})
+            if (chunk.get("meta") if isinstance(chunk.get("meta"), dict) else {}).get(
+                "evidence_ready"
+            )
+            is not False
         )
         self._numpy = _optional_numpy()
         self._vector_matrix: Any | None = None

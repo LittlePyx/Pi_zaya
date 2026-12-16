@@ -3,12 +3,27 @@ from __future__ import annotations
 import copy
 from collections.abc import Sequence
 
-from .dense_retriever import DenseRetriever
-from .embedding_vectors import normalize_embedding
+from .dense_retriever import DenseRetriever, QueryEmbedder
+from .embedding_vectors import Embedding, normalize_embedding
 from .retrieval_source_scope import RetrievalSourceScope
+from .source_filters import text_candidate
 
 
-class SourceScopedDenseRetriever(DenseRetriever):
+class TextDenseRetriever(DenseRetriever):
+    """Use the frozen cosine kernel on eligible text even for an older mixed snapshot."""
+
+    def __init__(
+        self, chunks: list[dict], chunk_embeddings: Sequence[Embedding], embed_query: QueryEmbedder,
+        *, min_score: float = 0.0,
+    ) -> None:
+        super().__init__(chunks, chunk_embeddings, embed_query, min_score=min_score)
+        # Preserve all input positions and vectors for exact ties and scoped lookup.
+        self._eligible_indices = tuple(
+            i for i in self._eligible_indices if text_candidate(self._chunks[i].get("meta"))
+        )
+
+
+class SourceScopedDenseRetriever(TextDenseRetriever):
     """Keep the frozen full-index kernel; score only explicitly selected chunks."""
 
     def search_scoped(
