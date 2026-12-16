@@ -208,6 +208,12 @@ class BM25Retriever:
         return None
 
     @cached_property
+    def numbered_figures(self):
+        from .numbered_figures import index_figures
+
+        return index_figures(self._chunks)
+
+    @cached_property
     def numbered_estimates(self):
         from .numbered_estimates import index_estimates
 

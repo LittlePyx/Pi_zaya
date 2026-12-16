@@ -38,7 +38,12 @@ def asks_for_entries(query: str) -> bool:
 
 def body_positions(query: str, hits: list[dict]) -> list[int]:
     """Keep the original positions so a fallback answer can cite a saved list."""
-    positions = [i for i, hit in enumerate(hits) if not bibliography_heading(hit)]
+    from kb.numbered_figures import verified_caption
+
+    # Floats may be printed between bibliography entries. A validated
+    # caption is independent of any surrounding reference records.
+    positions = [i for i, hit in enumerate(hits) if not bibliography_heading(hit)
+                 or verified_caption(hit, (hit.get("meta") or {}).get("citation_plan_evidence_quote"))]
     if len(positions) != len(hits) and asks_for_entries(query):
         return list(range(len(hits)))
     return positions

@@ -9,6 +9,7 @@ from typing import Any
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.evidence_rank_slots import basket_slots
 from kb.numbered_estimates import requested_estimates, verified_estimate
+from kb.numbered_figures import requested_captions, verified_caption
 from kb.evidence_title import split_title
 from kb.evidence_tables import implicit_table_query, table_request
 from kb.grouped_table_evidence import bind_grouped_row
@@ -542,16 +543,18 @@ def _retrieve_evidence_impl(
     local = not getattr(settings, "text_api_key", None) and not aliases
     single_scope = len(requested_paths) <= 1 and len(groups) <= 1
     direct_row = None
-    estimates = None
+    estimates = captions = None
     if local and not exact_lookup and isinstance(retriever, BM25Retriever):
         estimates = requested_estimates(query, retriever, hits, limit, source_paths=requested_paths, selection=selection)
-    if estimates is None and local and not exact_lookup and single_scope:
+        if estimates is None:
+            captions = requested_captions(query, retriever, hits, limit, source_paths=requested_paths, selection=selection)
+    if estimates is None and captions is None and local and not exact_lookup and single_scope:
         direct_row = bind_grouped_row(query, hits, chunks)
         if direct_row is None:
             direct_row = bind_parameter_row(query, hits, chunks)
     joint = bool(local and (table_request(query) or implicit_table_query(query)))
-    if estimates is not None:
-        hits = estimates
+    if estimates is not None or captions is not None:
+        hits = estimates if estimates is not None else captions
         scores = [_score(hit) for hit in hits]
     elif direct_row is not None:
         hits = direct_row
@@ -561,7 +564,7 @@ def _retrieve_evidence_impl(
         scores = [_score(hit) for hit in hits]
     local_passages = not getattr(settings, "text_api_key", None)
     had_matches = bool(hits)
-    if estimates is None and requested_paths and (len(groups) > 1 or exact_lookup):
+    if estimates is None and captions is None and requested_paths and (len(groups) > 1 or exact_lookup):
         hits = _balanced_scoped_hits(
             groups, hits, query=query, db_dir=db_root,
             top_k=limit, lookup_terms=[query, *aliases] if exact_lookup else [], joint_table=joint,
@@ -584,6 +587,7 @@ def _retrieve_evidence_impl(
         **({"title_resolved": True} if title_resolved else {}),
         **({"grouped_row_unavailable": True} if direct_row == [] else {}),
         **({"estimate_outside_selection": True} if estimates == [] else {}),
+        **({"figure_outside_selection": True} if captions == [] else {}),
         **({"only_bibliography": True} if local_passages and had_matches and not hits else {}),
         "observation": f"Retrieved {len(hits)} evidence snippet(s).",
     }
@@ -829,6 +833,10 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
         # A legacy or unbound fallback can contain an asset path. Omitting
         # that text would silently join unrelated fragments in one quote.
         return ""
+    if meta.get("local_figure_tag"):
+        if max_chars is not None and len(raw_text) > max_chars:
+            return ""
+        return raw_text if verified_caption(hit, raw_text) else ""
     if meta.get("local_numbered_estimate"):
         return raw_text if len(raw_text) <= (max_chars or MAX_PREVIEW) and verified_estimate(hit, raw_text) else ""
     if meta.get("local_table_row") is True and len(raw_text) <= (max_chars or MAX_PREVIEW):
@@ -941,6 +949,10 @@ def _fallback_grounded_answer(
     prefer_zh = _has_cjk(query)
     if not hits:
         gate = (agent_notes or {}).get("evidence_gate")
+        if isinstance(gate, dict) and "figure_outside_selection" in (gate.get("reasons") or []):
+            if prefer_zh:
+                return "所选片段没有覆盖这幅图的图注。请选取包含图注的原文，或在论文中打开对应页核对。"
+            return "The selected passage does not cover this caption. Select the caption or check the original page."
         if isinstance(gate, dict) and "estimate_outside_selection" in (gate.get("reasons") or []):
             if prefer_zh:
                 return "所选片段没有覆盖该式的完整测量结果。请在原页核对式号，或选取包含数值和条件的片段。"
@@ -998,6 +1010,10 @@ def _fallback_grounded_answer(
         if bullet:
             lines.append(bullet)
     displayed = len(lines) - 2
+    if any(_hit_meta(h).get("local_figure_tag") and type(n := _hit_meta(h).get("local_figure_sources")) is int and n > 1
+           for _, h in selected_hits):
+        lines.extend(["", "多篇文献使用了相同的图号。请按文献和页码分别核对，或选定一篇再查看图注。" if prefer_zh else
+                      "Several papers use this figure number. Check the paper and page of each caption or select one paper."])
     if len({_source_path(h) for _, h in selected_hits if _hit_meta(h).get("local_numbered_estimate")}) > 1:
         lines.extend(["", "不同文献使用了相同的式号。请分别核对变量和测量条件。" if prefer_zh else
                       "Several papers use this equation number. Check each paper’s variables and conditions."])
