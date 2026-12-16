@@ -940,6 +940,11 @@ def _fallback_grounded_answer(
                 "No citable passage in the retrieved results contains the full term or a configured alias. "
                 "Check the glossary spelling and abbreviations, or broaden the search scope."
             )
+        if named:
+            if prefer_zh:
+                return "已按题名找到这篇论文，但在当前索引中未检索到可引用的正文。请用原文中的术语或缩写重试。"
+            return ("I found the paper by title, but the current index returned no citable passage. "
+                    "Try a term or abbreviation from the original text.")
         if prefer_zh:
             return "未检索到相关的本地知识库证据，暂无法生成基于论文原文的回答。"
         suffix = f" Reason: {reason}" if reason else ""

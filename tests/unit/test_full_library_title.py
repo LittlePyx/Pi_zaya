@@ -103,3 +103,22 @@ def test_resolved_title_does_not_compete_with_the_question_when_extracting_or_sh
     assert prepared == rendered == [_QUESTION]
     assert answer["agent_trace"]["status"] == "done" and "four minutes" in answer["answer"]
     assert "title_resolved" not in tools.retrieve_evidence(_PROMPT, db_dir=tmp_path, source_paths=["field.md"])
+
+
+@pytest.mark.parametrize("query, notice", [
+    (f'In the paper "{_TITLE}", density?', "found the paper by title"),
+    (f'根据论文《{_TITLE}》，密度如何？', "已按题名找到这篇论文"),
+])
+def test_title_match_without_passages_does_not_borrow_another_paper(tmp_path, monkeypatch, query, notice):
+    from kb.agent import runner
+
+    rows = [_row("coast", "Las mediciones se realizaron en cuatro minutos.", title=_TITLE),
+            _row("other", "We measured density. 密度如何？")]
+    monkeypatch.setattr(tools, "load_all_chunks", lambda _: rows)
+    result = runner.run_research_agent(query, db_dir=tmp_path, query_scope="library",
+                                       external_supplement_mode="disabled", settings=None)
+    assert not result["hits"] and notice in result["answer"]
+    assert notice not in tools._fallback_grounded_answer(query, [])
+    for reason in ("only_bibliography", "unverified_table_row", "no_glossary_passage"):
+        notes = {"title_resolved": True, "evidence_gate": {"reasons": [reason]}}
+        assert notice not in tools._fallback_grounded_answer(query, [], agent_notes=notes)
