@@ -123,6 +123,10 @@ def _line(spans, size, baseline):
                 value = value[:-1] + "$" + _symbol(value[-1]) + tex + "$"
             else:
                 return ""
+            if text.endswith(r"$\sum$") and value.startswith("$"):
+                # A math command next to a letter must not become a new
+                # command, e.g. a sum and m cannot be spelled as '\summ'.
+                text += " "
             if text.endswith("$") and value.startswith("$"):
                 text = text[:-1]
                 value = value[1:]

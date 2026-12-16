@@ -45,6 +45,11 @@ def printed_phrases(quote: str) -> Iterator[str]:
         yield cutoffs
         if references != quote:
             yield _LABELED_CUTOFF.sub(r":\1", references)
+    # The importer compacts isolated sigma levels. Do not split a
+    # decimal, alter the direction, or treat Latin s as a Greek sigma.
+    sigma = re.sub(r"(?<=\d)σ(?=[\s.,;)!\]]|$)", " σ", quote)
+    if sigma != quote:
+        yield sigma
     # Legacy caption cleanup split the panel suffix from a linked number
     # inside prose. Check both readings against the full page for ambiguity.
     panel = _SPLIT_PANEL.search(quote)
@@ -55,6 +60,8 @@ def printed_phrases(quote: str) -> Iterator[str]:
     if label := _CAPTION.match(quote):
         for punctuation in (":", ".", " |"):
             yield label[1] + punctuation + " " + quote[label.end():]
+        if label[1].startswith("Figure "):
+            yield label[1].replace("Figure ", "Fig. ", 1) + ". " + quote[label.end():]
     # Earlier conversions sometimes compacted a parenthesized figure reference
     # into a split scientific-notation token. Demand the whole printed token.
     match = _LINKED_EXPONENT.search(quote)
@@ -158,6 +165,7 @@ class PassageLayout:
         self.relations: dict[int, tuple[str, str]] = {}
         self.inline: list[tuple[int, int]] = []
         self.printed = None
+        self.plot: tuple[int, int] | None = None
 
     def has_note(self, pos: int) -> bool:
         marker = self.markers.get(pos)

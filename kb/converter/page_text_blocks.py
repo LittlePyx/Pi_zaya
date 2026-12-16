@@ -25,6 +25,7 @@ from .heuristics import (
     _looks_like_equation_text,
     detect_header_tag,
 )
+from .inline_math_prose import InlineProse
 from .page_footnotes import order_page_notes
 from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line, sort_blocks_reading_order
 from .models import TextBlock
@@ -72,6 +73,14 @@ def _join_attested_wraps(lines: list[tuple], spellings: frozenset[str]) -> str:
                 or not 0.5 * box.height < step < 1.8 * box.height):
             continue
         left = re.search(r"(?<![\w/-])([A-Za-z]{2,})-$", text)
+        compound = re.match(r"([a-z][a-zA-Z]+(?:-[A-Za-z]{2,}){1,2})(?![\w/-])", continuation)
+        if left and compound:
+            # A second physical hyphen is part of the following token.
+            # Keep the complete compound only if independently printed.
+            a, b = left[1], compound[1]
+            if a + "-" + b in spellings and a + b not in spellings:
+                endings[i] = text
+            continue
         right = re.match(r"([a-z][a-zA-Z]+)(?![\w/-])", continuation)
         if not left or not right:
             continue
@@ -126,6 +135,7 @@ def extract_text_blocks(
         rect = fitz.Rect(line["bbox"])
         return any(_rect_intersection_area(rect, box) > _rect_area(rect) * 0.5 for box, _ in tables)
 
+    inline_prose = InlineProse(page)
     if not is_references_page:
         raw_blocks = inline_measurements(page, raw_blocks)
     for b in raw_blocks:
@@ -222,7 +232,7 @@ def extract_text_blocks(
             max_size = max(s["size"] for line in raw_lines for s in line["spans"])
         source_lines = [] if title else coalesce_baseline_lines(raw_lines)
         if not is_references_page and len(raw_lines) == len(b["lines"]):
-            source_lines = joined_comparisons(source_lines)
+            source_lines = inline_prose.rows(joined_comparisons(source_lines))
         for l in source_lines:
             spans = l.get("spans") or []
             for s in spans:
@@ -333,7 +343,8 @@ def extract_text_blocks(
         groups: list[tuple[bool, list[tuple["fitz.Rect", str]]]] = []
         cur_is_math = False
         cur: list[tuple["fitz.Rect", str]] = []
-        if (panels and not is_references_page and len(line_items) == len(source_lines) == len(raw_lines)):
+        if (panels and not is_references_page and len(raw_lines) == len(b["lines"])
+                and len(line_items) == len(source_lines)):
             for first, second in zip(line_items, line_items[1:]):
                 if wraps_prose(first, second):
                     assignments.update((id(first[0]), id(second[0])))

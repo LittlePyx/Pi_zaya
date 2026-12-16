@@ -33,6 +33,9 @@ def test_header_scan_reuses_its_source_pages_and_never_combines_spelling_across_
     ("From x/Opti-", "calNet", {"OpticalNet"}, "From x/Opti- calNet"),
     ("Opti-", "calNet-v2", {"OpticalNet"}, "Opti- calNet-v2"),
     ("low-", "level", {"low-level"}, "low- level"),
+    ("The input-", "to-output ratio", {"input-to-output"}, "The input-to-output ratio"),
+    ("The input-", "to-output ratio", {"inputto-output", "input-to-output"}, "The input- to-output ratio"),
+    ("The input-", "to-output ratio", {"to-output"}, "The input- to-output ratio"),
     ("The limit is 50-", "100 ms", {"50100"}, "The limit is 50- 100 ms"),
 ])
 def test_rejoin_only_the_attested_same_column_wrap(first, last, forms, expected):
@@ -62,3 +65,16 @@ def test_a_term_printed_as_two_words_in_the_same_paragraph_keeps_its_physical_hy
         assert not list(PassageLayout().ranges(page.replace("\n", gap), quote, set()))
     for word in ("signal-densities", "signal density", "signal+ density"):
         assert not list(PassageLayout().ranges(page, quote.replace("signal-density", word), set()))
+
+
+def test_postprocessing_keeps_a_second_unbroken_compound_and_preserves_code():
+    from kb.converter.post_processing import _normalize_common_rendering_artifacts
+
+    sample = "Use scale-independent units.\n\nThese are scale- independent units."
+    fixed = _normalize_common_rendering_artifacts(sample)
+    assert fixed.count("scale-independent") == 2
+    assert "scaleindependent" not in fixed
+    ambiguous = sample + "\n\nAn earlier example spells this scaleindependent."
+    assert _normalize_common_rendering_artifacts(ambiguous).count("scale-independent") == 1
+    code = "\x60\x60\x60\nscale- independent\n\x60\x60\x60"
+    assert code in _normalize_common_rendering_artifacts(sample + "\n" + code)

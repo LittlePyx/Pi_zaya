@@ -1470,8 +1470,13 @@ def _normalize_caption_panel_ranges(text: str) -> str:
     return out
 
 
-def _join_wrapped_words(text: str) -> str:
-    return re.sub(r"\b([A-Za-z]{3,})-\s+(?!(?:and|or|nor)\b)([a-z]{2,})\b", r"\1\2", text)
+def _join_wrapped_words(text: str, compounds: set[str] | None = None) -> str:
+    def join(match):
+        left, right = match.groups()
+        intact = left + "-" + right
+        return intact if compounds and intact in compounds else left + right
+
+    return re.sub(r"\b([A-Za-z]{3,})-\s+(?!(?:and|or|nor)\b)([a-z]{2,})\b", join, text)
 
 
 def caption_repair_key(line: str) -> str:
@@ -1492,6 +1497,12 @@ def _normalize_common_rendering_artifacts(md: str) -> str:
     in_display_math = False
     caption_line_re = re.compile(r"^\s*\*\*(?:Figure|Table)\s+[A-Za-z0-9]+(?:\.[A-Za-z0-9]+)?\.\*\*", re.IGNORECASE)
     unit_letters = "mWlLsSA"
+    # A separately printed spelling resolves ambiguous wraps such as
+    # 'scale- independent'. Retain the previous behavior if both occur.
+    compounds = set(re.findall(r"(?<![\w/-])[A-Za-z]{3,}-[a-z]{2,}(?![\w/-])", md))
+    if compounds:
+        fused = set(re.findall(r"(?<![\w/-])[A-Za-z]{5,}(?![\w/-])", md))
+        compounds = {word for word in compounds if word.replace("-", "") not in fused}
     for ln in lines:
         if re.match(r"^\s*```", ln):
             in_fence = not in_fence
@@ -1552,7 +1563,7 @@ def _normalize_common_rendering_artifacts(md: str) -> str:
             t,
         )
         t = re.sub(r"\biISM-\s+APR\b", "iISM-APR", t)
-        t = _join_wrapped_words(t)
+        t = _join_wrapped_words(t, compounds)
         t = _repair_common_ocr_word_splits(t)
         t = re.sub(r"\bonflat-fielded\b", "on flat-fielded", t)
         t = re.sub(r"\b(Fig\.|Figure)\s+(\d+)\s+([a-z])\b", r"\1 \2\3", t)

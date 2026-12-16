@@ -68,6 +68,13 @@ class PrintedRuns:
             c = s["chars"][-1]
             if not c.get("origin"):
                 continue
+            if (value.endswith(("<", ">")) and i + 1 < len(values)
+                    and values[i + 1] == "∼" and raw[i+1].get("chars")):
+                from .converter.inline_math_prose import stacked_comparison
+
+                if op := stacked_comparison(c, raw[i+1]["chars"][0]):
+                    self._add(pos - 1, op, value[-1] + "∼")
+                    continue
             if self.operators and value.endswith("P") and _key(s.get("font"), c["origin"]) in self.operators:
                 self._add(pos - 1, r"\sum", "P")
                 continue

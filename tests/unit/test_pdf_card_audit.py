@@ -104,3 +104,33 @@ def test_audit_checks_ligatures_stacked_scripts_units_and_operator_ink():
                 text.replace("eff", "Eff"), text.replace("_{eff}", "^{eff}")):
         with pytest.raises(audit.IncompleteSelection):
             audit._verify_scripts(bad, 0, glyphs, boxes, operators={0})
+
+
+def test_stacked_comparison_needs_both_marks_in_the_right_order():
+    glyphs = [(v, ((i if i < 2 else i-1)/5, .5), y, 10)
+              for i, (v, y) in enumerate(zip("X>∼1", (30, 28, 32, 30)))]
+    boxes = [[0, 0, 1, 1]]
+    assert audit._verify_scripts(r"X $\gtrsim$ 1", 0, glyphs, boxes) == {"stacked_comparisons": 1}
+    with pytest.raises(audit.IncompleteSelection, match="direction"):
+        audit._verify_scripts(r"X $\lesssim$ 1", 0, glyphs, boxes)
+    glyphs[2] = ("∼", (.4, .5), 32, 10)
+    with pytest.raises(audit.IncompleteSelection, match="Side-by-side"):
+        audit._verify_scripts(r"X $\gtrsim$ 1", 0, glyphs, boxes)
+
+
+def test_reader_checks_the_physical_caption_abbreviation(tmp_path):
+    import fitz
+
+    from kb.pdf_passage_geometry import passage_geometry
+
+    path = tmp_path / "caption.pdf"
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.insert_text((20, 45), "Fig. 8. A result with a small uncertainty.")
+        doc.save(path)
+        quote = "**Figure 8.** A result with a small uncertainty."
+        kind, boxes = passage_geometry(page, quote)
+        assert kind == "passage"
+        assert audit.check_centers(path, 1, quote, [[b[c] for c in "xywh"] for b in boxes])["digits"] == 1
+        assert passage_geometry(page, quote.replace("8", "9")) == ("none", [])
+        assert passage_geometry(page, quote.replace("Figure", "Table")) == ("none", [])

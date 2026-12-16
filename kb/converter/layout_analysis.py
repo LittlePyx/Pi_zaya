@@ -58,7 +58,7 @@ def scan_document_lines(doc) -> tuple[set[str], frozenset[str]]:
             t = _normalize_text(line).strip()
             if len(t) < 4:
                 continue
-            spellings.update(re.findall(r"(?<![\w/-])[A-Za-z]{2,}(?:-[A-Za-z]{2,})?(?![\w/-])", t))
+            spellings.update(re.findall(r"(?<![\w/-])[A-Za-z]{2,}(?:-[A-Za-z]{2,}){0,3}(?![\w/-])", t))
             # Avoid aggressive filtering of short numbers (page numbers are handled by easy regex anyway)
             # but usually headers are longer.
             key = t

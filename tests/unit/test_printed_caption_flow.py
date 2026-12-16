@@ -171,3 +171,48 @@ def test_the_rest_of_a_line_after_a_stacked_subscript_stays_inside_the_caption()
     assert caption_flow(lines, caps).rows[1][1].endswith("$r^{ref}_{src}$ at three different sites.")
     tail["origin"] = 145, 52
     assert caption_flow(lines, caps) is None
+
+
+def test_paired_indices_and_equality_on_the_same_prose_baseline():
+    from kb.converter.inline_math_prose import InlineProse
+
+    lines, _ = _fixture()
+    lines[3]["spans"] = lines[3]["spans"][:1]
+    lines[3] = _line(*lines[3]["spans"])
+    lines[4] = _line(_span("= 0 is the expected limit.", 146, 41))
+    original = deepcopy(lines[2:])
+    joined = InlineProse(None).rows(lines[2:])
+    assert len(joined) == 1 and lines[2:] == original
+    assert joined[0]["printed_comparison"].endswith("$r^{ref}_{src}$ = 0 is the expected limit.")
+    lines[4] = _line(_span("= 0 in a different column.", 240, 41))
+    assert InlineProse(None).rows(lines[2:]) == lines[2:]
+
+
+def test_only_verified_operators_replace_a_literal_letter_and_overprinted_relation(monkeypatch):
+    from kb.converter.inline_math_prose import InlineProse
+
+    row = _line(_span("We observed a limit of ", 12, 50, width=96),
+                _span("P", 108, 43.2, width=8), _span("m", 117, 50, width=6), _span("ν", 123, 51.5, 7),
+                _span(">", 128, 48.4, width=6), _span("∼", 128, 51.6, width=6), _span("0.12 eV.", 137, 50))
+    for s in row["spans"]:
+        s["font"] = "txex" if s["text"] == "P" else "Other"
+    rows = [row, _line(_span("A later remark.", 12, 64))]
+    original = deepcopy(rows)
+    raw = deepcopy(row)
+    for s in raw["spans"]:
+        s["chars"] = [dict(c=c, origin=s["origin"], bbox=s["bbox"]) for c in s.pop("text")]
+    monkeypatch.setattr("kb.converter.inline_math_prose.get_pdf_text",
+                        lambda *a, **kw: {"blocks": [{"lines": [raw]}]})
+    proof = [("P", ("txex", 108, 43.2), "summationtext")]
+    monkeypatch.setattr("kb.converter.inline_math_prose._named_glyphs", lambda *a: proof)
+    fixed = InlineProse(None).rows(rows)
+    assert fixed[0]["printed_comparison"] == r"We observed a limit of $\sum$ $m_{\nu}$ $\gtrsim$ 0.12 eV."
+    assert rows == original
+    s = raw["spans"][5]["chars"][0]
+    s["origin"] = (128, 48.4)
+    assert InlineProse(None).rows(rows) == rows
+    s["origin"] = (128, 51.6)
+    proof[0] = ("P", ("txex", 108, 43.2), "P")
+    assert InlineProse(None).rows(rows) == rows
+    proof[0] = ("P", ("txex", 108, 53.2), "summationtext")
+    assert InlineProse(None).rows(rows) == rows

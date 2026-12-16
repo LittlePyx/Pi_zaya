@@ -33,6 +33,9 @@ def project(quote: str) -> tuple[str, list[Script], list[int]]:
     for token in _MATH.finditer(quote):
         result += quote[pos:token.start()]
         pos = token.end()
+        if token[1] in {r"\gtrsim", r"\lesssim"}:
+            result += ">∼" if token[1] == r"\gtrsim" else "<∼"
+            continue
         if token[1] == r"\sum":
             # The test font maps its summation operator to P. Verify the
             # physical glyph independently before counting this character.

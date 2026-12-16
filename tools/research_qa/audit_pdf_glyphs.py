@@ -41,6 +41,21 @@ def _verify_scripts(quote: str, start: int, glyphs: list, boxes: list, *, operat
         if pos not in operators or glyphs[pos][0] != "P":
             raise IncompleteSelection("A literal letter cannot prove the printed summation operator")
         visible(glyphs[pos][1])
+    comparisons = 0
+    for op in re.finditer("[><]∼", text):
+        right = start + len(_letters(text[:op.start()]))
+        if not 0 < right < len(offsets):
+            raise IncompleteSelection("A stacked inequality needs both operands")
+        between = [g for g in glyphs[offsets[right-1]+1:offsets[right]] if not g[0].isspace()]
+        if "".join(g[0] for g in between) != op[0]:
+            raise IncompleteSelection("Wrong comparison direction or missing tilde")
+        (_, top, y, size), (_, bottom, low, small) = between
+        if (abs(top[0] - bottom[0]) > .001 or abs(size - small) > .1 * size
+                or not .2 * size < low - y < .5 * size):
+            raise IncompleteSelection("Side-by-side signs are not a stacked comparison")
+        visible(top)
+        visible(bottom)
+        comparisons += 1
     for token in scripts:
         expected = token.base + token.upper + token.lower
         first = start + len(_letters(text[:token.at]))
@@ -69,6 +84,8 @@ def _verify_scripts(quote: str, start: int, glyphs: list, boxes: list, *, operat
         superscripts += bool(token.upper)
         subscripts += bool(token.lower)
     report = {"summations": len(sums)} if sums else {}
+    if comparisons:
+        report["stacked_comparisons"] = comparisons
     if displacements:
         report.update(superscripts=superscripts, subscripts=subscripts, script_glyphs=checked,
                       min_shift_mpt=round(1000 * min(displacements)), max_shift_mpt=round(1000 * max(displacements)))
@@ -80,8 +97,10 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
     import fitz
 
     letters, centers = [], []
+    caption = re.match(r"^\*\*Figure (S?\d{1,3}[a-z]?)\.\*\*\s+", quote)
+    starts = set()
     projected, tokens, sums = project(quote)
-    glyphs = [] if tokens or sums else None
+    glyphs = [] if tokens or sums or r"\gtrsim" in quote or r"\lesssim" in quote else None
     operators = set()
     with fitz.open(pdf) as document:
         page = document[number - 1]
@@ -91,6 +110,10 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
         blocks = page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)["blocks"]
         for block in blocks:
             for line in block.get("lines", ()):
+                if caption:
+                    row = "".join(c["c"] for span in line["spans"] for c in span["chars"])
+                    if re.match(r"^\s*Fig\.\s*" + re.escape(caption[1]) + r"\.\s*", row):
+                        starts.add(len(centers))
                 for span in line["spans"]:
                     for char in span["chars"]:
                         value = _letters(char["c"])
@@ -108,6 +131,18 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
 
     text, target = "".join(letters), _letters(projected)
     start = text.find(target)
+    if starts:
+        # Require the exact abbreviated label at the start of a physical
+        # row. A second possible full or abbreviated match fails the audit.
+        short = quote.replace("**Figure ", "Fig. ", 1)
+        label = _letters(project(short)[0])
+        matches = [i for i in starts if text.startswith(label, i)]
+        if len(matches) > 1 or (matches and start >= 0):
+            raise NoUniquePassage("Ambiguous full and abbreviated figure labels")
+        if matches:
+            start, target, quote = matches[0], label, short
+            if text.find(label) != start:
+                raise NoUniquePassage("An in-text label also matches the caption")
     if not target or start < 0 or text.find(target, start + 1) >= 0:
         raise NoUniquePassage("This fixture requires a unique alphanumeric passage on its physical page")
     expected = set(range(start, start + len(target)))
