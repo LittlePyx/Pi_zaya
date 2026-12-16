@@ -1,0 +1,116 @@
+from __future__ import annotations
+
+import pytest
+
+from kb.converter.pdf_math_geometry import _math_in_clip, _math_spans
+from kb.converter.pdf_numeric_spans import line_text
+from kb.converter.post_processing import postprocess_markdown
+from kb.pdf_passage_layout import PassageLayout
+
+
+def _span(text, left, right, y=30, size=10):
+    return {"text": text, "bbox": (left, y - size * .8, right, y + size * .2),
+            "origin": (left, y), "size": size, "font": "Roman"}
+
+
+def _runs():
+    return [
+        _span("The first measured signal (", 0, 120),
+        _span("P", 120, 126), _span("i", 126, 129, 31.5, 7),
+        _span("∝", 134, 140), _span("B", 145, 151), _span("n", 151, 154, 31.5, 7),
+        _span("e", 154.5, 159), _span("−", 159, 163, 26, 7),
+        _span("3", 163, 167, 26, 7), _span("β", 167, 171, 26, 7),
+        _span(") was observed again.", 171.5, 270),
+    ]
+
+
+def _fallback(spans):
+    import fitz
+
+    raw = {"blocks": [{"lines": [{"spans": spans}]}]}
+    return _math_in_clip(_math_spans(raw), fitz.Rect(-1, 5, 280, 40))
+
+
+def _locate(runs, quote):
+    layout = PassageLayout()
+    values = [a["text"] for a in runs]
+    layout.record(runs, values, 0)
+    return list(layout.ranges("".join(values), quote, set()))
+
+
+def test_fallback_keeps_adjacent_fonts_in_the_same_raised_script():
+    runs = _runs()
+    runs[7]["font"], runs[9]["font"] = "Symbols", "Greek"
+    assert "e^{−3β}" in _fallback(runs)
+    runs[7]["text"] = "+"
+    runs[8]["text"] = "2"
+    del runs[9]
+    assert "e^{+2}" in _fallback(runs)
+
+
+@pytest.mark.parametrize("i,change", [
+    (6, {"origin": None}), (7, {"origin": (159, 30)}), (7, {"size": 10}),
+    (8, {"origin": (163, 25)}), (8, {"bbox": (164, 20, 167, 27)}),
+    (8, {"size": 6}), (9, {"origin": (167, 31)}), (9, {"origin": (167, 24)}),
+    (9, {"size": 0}), (9, {"text": "β+"}), (7, {"text": "±"}),
+])
+def test_distant_or_nested_scripts_are_not_combined(i, change):
+    runs = _runs()
+    quote = line_text(runs, prose=True)
+    runs[i].update(change)
+    assert "e^{−3" not in _fallback(runs)
+    assert "e^{" not in line_text(runs, prose=True)
+    assert not _locate(runs, quote)
+
+
+def test_inline_formula_keeps_prose_and_exact_script_boundaries():
+    runs = _runs()
+    expected = r"The first measured signal ($P_{i} \propto B_{n}e^{-3\beta}$) was observed again."
+    assert line_text(runs, prose=True) == expected
+    assert postprocess_markdown(postprocess_markdown(expected)).strip() == expected
+    assert _locate(runs, expected) == [(0, sum(len(r["text"]) for r in runs))]
+    for old, new in (("-3", "+3"), ("3", "2"), ("_", "^"), ("beta", "tau"), ("propto", "approx"),
+                     ("_{n}", "n"), ("^{", "_{"), ("measured", "missing")):
+        assert not _locate(runs, expected.replace(old, new))
+
+
+@pytest.mark.parametrize("i,change", [
+    (0, {"text": "("}), (10, {"text": ")"}), (10, {"origin": (171.5, 34)}),
+    (2, {"origin": (126, 28)}), (2, {"size": 10}), (4, {"bbox": (150, 22, 151, 32)}),
+    (3, {"text": "±"}), (5, {"text": "\\alpha"}), (5, {"origin": (151, 30)}),
+])
+def test_another_location_on_the_page_cannot_supply_the_missing_proof(i, change):
+    good = _runs()
+    quote = line_text(good, prose=True)
+    bad = _runs()
+    bad[i].update(change)
+    assert "e^{" not in line_text(bad, prose=True)
+    good[0]["text"] = "A completely different context ("
+    page = ""
+    layout = PassageLayout()
+    for spans in [bad, good]:
+        values = [a["text"] for a in spans]
+        layout.record(spans, values, len(page))
+        page += "".join(values) + "\n"
+    assert not list(layout.ranges(page, quote, set()))
+
+
+def test_hyphenated_symbol_only_joins_across_an_attested_font_switch():
+    runs = _runs()
+    runs[:1] = [_span("The measured high-", 0, 80), _span("ℓ", 80, 83), _span("signal (", 87, 120)]
+    assert line_text(runs, prose=True).startswith("The measured high-ℓ signal ($")
+    runs[1]["bbox"] = (82, 22, 85, 32)
+    assert line_text(runs, prose=True).startswith("The measured high- ℓ signal ($")
+
+
+def test_controls_for_nested_and_incomplete_relations():
+    runs = _runs()
+    runs[1]["font"] = "CMSY10"
+    assert not _locate(runs, line_text(_runs(), prose=True))
+    runs = _runs()
+    runs.insert(9, _span(".", 167, 168, 26, 7))
+    assert "e^{" not in line_text(runs, prose=True)
+    runs[8]["text"] = "12"
+    runs[9]["text"] = ".5"
+    runs[9]["bbox"] = (167, 20, 167.3, 27)
+    assert r"e^{-12.5\beta}" in line_text(runs, prose=True)

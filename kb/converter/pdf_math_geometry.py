@@ -6,6 +6,11 @@ import fitz
 
 from kb.pdf_page_access import get_pdf_text
 
+from .pdf_script_runs import signed_exponent_end
+
+_MathSpan = tuple[float, float, float, float, float, str, dict]
+
+
 def styled_span_text(span: dict, *, inline: bool = False) -> str:
     """Preserve known TeX symbol alphabets; ordinary italic letters stay ordinary."""
     text = str(span.get("text") or "")
@@ -149,7 +154,7 @@ def extract_math_raw(page, bbox: tuple[float, float, float, float]) -> str:
 
 
 def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> str:
-    spans: list[tuple[float, float, float, float, float, str]] = []
+    spans: list[_MathSpan] = []
     selected: list[dict] = []
     for r, source in geometry:
         if r.x1 <= clip.x0 or r.x0 >= clip.x1 or r.y1 <= clip.y0 or r.y0 >= clip.y1:
@@ -160,7 +165,7 @@ def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> st
             continue
         selected.append(source)
         size = float(source.get("size") or 0)
-        spans.append((float(r.x0), float(r.y0), float(r.x1), float(r.y1), size, styled_span_text(source)))
+        spans.append((float(r.x0), float(r.y0), float(r.x1), float(r.y1), size, styled_span_text(source), source))
 
     if not spans:
         return ""
@@ -173,8 +178,8 @@ def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> st
     spans.sort(key=lambda x: (x[1], x[0]))
 
     # Group spans into lines by y proximity
-    lines: list[list[tuple[float, float, float, float, float, str]]] = []
-    cur: list[tuple[float, float, float, float, float, str]] = []
+    lines: list[list[_MathSpan]] = []
+    cur: list[_MathSpan] = []
     cur_y = None
     for sp in spans:
         y0, y1, size = sp[1], sp[3], sp[4]
@@ -215,7 +220,13 @@ def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> st
 
         parts: list[str] = []
         prev_x1 = None
-        for x0, y0, x1, y1, size, txt in ln:
+        # Keep the original line statistics. Join fonts only when both
+        # the fallback classifier and the actual origins say superscript.
+        runs = [item[6] for item in ln]
+        consumed = 0
+        for i, (x0, y0, x1, y1, size, txt, _) in enumerate(ln):
+            if i < consumed:
+                continue
             t = str(txt)
             # Normalize some common math glyphs early
             t = (
@@ -233,6 +244,11 @@ def _math_in_clip(geometry: list[tuple[fitz.Rect, dict]], clip: fitz.Rect) -> st
             super_th = base_c - (lh * 0.22)
             sub_th = base_c + (lh * 0.22)
             if is_small and c < super_th:
+                end = signed_exponent_end(runs, i)
+                if (end and sizes[i - 1] >= .9 * base_s
+                        and all(centers[j] < super_th and sizes[j] <= .88 * base_s for j in range(i + 1, end))):
+                    t += "".join(item[5] for item in ln[i + 1:end])
+                    x1, consumed = ln[end - 1][2], end
                 t = "^{" + t + "}"
             elif is_small and c > sub_th:
                 t = "_{" + t + "}"

@@ -31,6 +31,7 @@ from .page_corner_numbers import drop_corner_number
 from .page_line_classification import contains_prose_assignment, looks_like_mixed_math_prose_line
 from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
+from .pdf_script_runs import prose_relation
 from .table_source_lines import keep_table_captions
 from .text_utils import _normalize_text
 
@@ -231,7 +232,10 @@ def extract_text_blocks(
             if _line_overlaps_visual(lb, line_text):
                 continue
             line_items.append((lb, line_text))
-            if re.search(r"[\ufb00-\ufb06]", line_text) or ("=" in line_text and len(spans) >= 3):
+            if not is_references_page and prose_relation(spans):
+                prose_runs[id(lb)] = spans
+                assignments.add(id(lb))
+            elif re.search(r"[\ufb00-\ufb06]", line_text) or ("=" in line_text and len(spans) >= 3):
                 prose_runs[id(lb)] = spans
                 if not is_references_page and contains_prose_assignment(line_text, spans):
                     assignments.add(id(lb))

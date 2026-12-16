@@ -6,6 +6,7 @@ import re
 from bisect import bisect_left, bisect_right
 
 from .pdf_math_geometry import styled_span_text
+from .pdf_script_runs import prose_relation
 
 
 _NUMBER = re.compile(
@@ -199,6 +200,16 @@ def line_text(spans: list[dict], *, table: bool = False, prose: bool = False) ->
     parts = [s["text"] if table else styled_span_text(s, inline=True) for s in spans]
     if len(parts) <= 1:
         return "".join(parts).strip()
+    if prose and not table and (relation := prose_relation(spans)):
+        before = spans[:relation.start]
+        # A font switch inside a hyphenated term is not a word break.
+        for i in reversed(range(1, len(before))):
+            if (re.search(r"[A-Za-z]-$", before[i - 1]["text"]) and len(before[i]["text"]) == 1
+                    and before[i]["text"].isalpha() and _level(before[i - 1], before[i])):
+                before[i - 1:i + 1] = [dict(before[i - 1], text=before[i - 1]["text"] + before[i]["text"])]
+        prefix = line_text(before, prose=True)
+        suffix = line_text(spans[relation.end:], prose=True)
+        return prefix + relation.tex + suffix
     joins = set() if table else _numeric_joins(spans, parts)
     if prose and not table:
         joins.update(_ligature_joins(spans, parts))

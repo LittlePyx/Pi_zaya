@@ -151,6 +151,7 @@ class PassageLayout:
         self.subscripts: dict[int, str] = {}
         self.markers: dict[int, tuple[str, float]] = {}
         self.notes: dict[str, float] = {}
+        self.relations: dict[int, tuple[str, str]] = {}
 
     def has_note(self, pos: int) -> bool:
         marker = self.markers.get(pos)
@@ -180,6 +181,16 @@ class PassageLayout:
         if len(values) < 2:
             return
         self._record_notes(spans, values, start)
+        if len(values) >= 7 and any(v in {"∝", "≈", "="} for v in values):
+            from .converter.pdf_script_runs import prose_relation
+
+            # Use the original symbols (in particular ℓ versus l) to verify
+            # TeX, but keep offsets in the folded text used for PDF boxes.
+            raw = [dict(s, text="".join(c["c"] for c in s.get("chars", [])) or v)
+                   for s, v in zip(spans, values)]
+            if relation := prose_relation(raw):
+                offset = start + sum(map(len, values[:relation.start]))
+                self.relations[offset] = relation.tex, "".join(values[relation.start:relation.end])
         from .converter.pdf_numeric_spans import assigned_powers, assigned_subscripts
 
         assignments = assigned_subscripts(spans, values)
@@ -214,13 +225,30 @@ class PassageLayout:
 
     def ranges(self, text: str, quote: str, skip: set[int]) -> Iterator[tuple[int, int]]:
         """Locate every character, then verify every gap before accepting an interval."""
-        phrase, wanted, subscripts = _flatten_notation(quote.translate(_QUOTES))
+        quote = quote.translate(_QUOTES)
+        required = None
+        if self.relations and "($" in quote:
+            # Reinstate one complete printed run, then require its geometry
+            # at the matched offset. The same formula elsewhere cannot prove it.
+            for tex, physical in self.relations.values():
+                token = "(" + tex + ")"
+                if token in quote:
+                    prefix, _, suffix = quote.partition(token)
+                    required = len(_flatten_notation(prefix)[0]) + 1, (tex, physical)
+                    quote = prefix + "(" + physical + ")" + suffix
+                    break
+        phrase, wanted, subscripts = _flatten_notation(quote)
         if (wanted and not self.powers) or (subscripts and not self.subscripts):
             return
         # The converter can rejoin one word and leave another split. Remove
         # a quoted wrap only if its physical counterpart is checked below.
         kept = {m.start() for m in _KEPT_WRAP.finditer(phrase)} if skip else set()
         indices = [i for i, c in enumerate(phrase) if not c.isspace() and i not in kept]
+        if required:
+            at, relation = required
+            if at not in indices:
+                return
+            relation_start = indices.index(at)
         needle = "".join(phrase[i] for i in indices)
         if len(needle) < _MIN_LAYOUT_CHARACTERS:
             return
@@ -240,6 +268,8 @@ class PassageLayout:
                 raise TooManyLayoutMatches
             cursor = pos + 1
             stop = pos + len(needle)
+            if required and self.relations.get(offsets[pos + relation_start]) != relation:
+                continue
             if (wanted or self.powers) and any(
                 self.powers.get(offsets[pos + j]) != wanted.get(i) for j, i in enumerate(indices)
             ):
