@@ -19,6 +19,10 @@ _OBJECT = re.compile(
     r"(?im)^[ \t]*(?:[•●◆]|[-*+]\s|\d+[.)]\s|(?:fig(?:ure)?\.?|table)\s*\w?\d|[表图]\s*\d)"
     r"|[|<>\x60\t]|\[\s*\d+[\d, –-]*\]|…|\.{3}|\.\d+\s+(?=[A-Z][a-z]+\b[,:])"
     r"|\b(?:\d+(?:\.\d+)?[ \t]+){3,}\d"
+    r"|\b(?:fig(?:ure)?\.?|table)\s*[A-Z]?\d+[a-z]?\s*[:：]|[表图]\s*\d+\s*[:：]"
+    # Superscript notes can follow either a word or a closing quote.
+    # The following capitalized clause is a different sentence.
+    r"""|(?<=[^\W\d_])\.[”’"']?[1-9]\d?\s+(?=[A-Z][a-z]+\b|[\u3400-\u9fff])"""
 )
 _OTHER = ("structured_kind", "local_excerpt_joined", "local_excerpt_gaps", "citation_plan_evidence_quote",
           "local_figure_tag", "local_equation_image", "local_numbered_estimate", "local_table_row",

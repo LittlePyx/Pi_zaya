@@ -177,3 +177,23 @@ def test_context_of_a_new_prose_only_preview_excludes_the_standalone_header(tmp_
     assert item["sentence"] == _SENTENCE
     path.write_text(_MARKER + text.replace("significant", "uncertain"), encoding="utf-8")
     assert not _render(user, answer, refs)["meta"].get("local_sentence_contexts")
+
+
+@pytest.mark.parametrize("tail", [
+    "a.1 Because these results differ from previous trials, we repeated the study.",
+    "parameters.”2\nIn the new test, the results changed.",
+    "to A.3\nWe also measured latency.",
+    "Minimum 5 Maximum 21 Table 6: Results for the last model.",
+    "Condition Value Setup 12 Fig. S4: The dataset.",
+    "统计量 示例 图 4：条件与评估结果。",
+])
+def test_flattened_captions_and_footnotes_cannot_extend_a_sentence(tmp_path, monkeypatch, tail):
+    sentence = _SENTENCE[:373] + " " + tail
+    user, answer, refs, _ = _conversation(tmp_path, monkeypatch, sentence)
+    assert not _render(user, answer, refs)["meta"].get("local_sentence_contexts")
+
+
+def test_a_decimal_measurement_or_reference_in_normal_prose_is_not_a_footnote(tmp_path, monkeypatch):
+    text = _SENTENCE.replace("same rate", "same rate of 2.4 Hz as in Table 9")
+    user, answer, refs, _ = _conversation(tmp_path, monkeypatch, text)
+    assert _render(user, answer, refs)["meta"]["local_sentence_contexts"][0]["sentence"] == text
