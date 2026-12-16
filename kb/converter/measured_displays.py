@@ -1,4 +1,4 @@
-"""Keep a measured quantity, its confidence condition and its printed number together."""
+"""Keep a measured quantity, its measurement conditions and its printed number together."""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -35,11 +35,38 @@ def _quantity(text: str) -> bool:
     return bool(_SCALE.fullmatch(tail) or (len(tail.split()) <= 3 and all(_UNIT.fullmatch(t) for t in tail.split())))
 
 
+_ARGUMENT = r"\(\d{1,4}, *\d{1,4}\)"
+_CONDITION = re.compile(rf" \(([^()$]+(?:{_ARGUMENT}[^()$]*)?)\)[.,;]?$")
+
+
+def _model_result(text: str) -> bool:
+    """A named model or prior may take the place of a confidence percentage."""
+    # Collapse balanced math only inside the condition. An offset into
+    # the original expression is needed for the strict quantity grammar.
+    for m in re.finditer(r" \(", text):
+        suffix = text[m.start():]
+        label = _CONDITION.fullmatch(re.sub(r"\$[^$\n]{1,24}\$", "X", suffix))
+        if not label or not 4 <= len(label[1]) <= 120:
+            continue
+        settings = re.split(r"[,;]\s*", re.sub(_ARGUMENT, "", label[1]))
+        varying = "$" in suffix and label[1].endswith(" varying")
+        if (not varying and len(settings) < 2) or not all(
+            re.search(r"[a-zA-Zα-ωΑ-Ω]", token) and re.fullmatch(r"[\w .+-]+", token) for token in settings
+        ):
+            continue
+        value = re.sub(rf"^([a-zA-Zα-ωΑ-Ω]){_ARGUMENT}(?= )", r"\1", text[:m.start()])
+        if _quantity(value):
+            return True
+    return False
+
+
 def estimate_tag(text: str) -> str:
     """Return only the final display number, never a year in the condition."""
-    if (not 14 <= len(text) <= 320 or text.count("%") != 1 or "\n" in text
+    if (not 14 <= len(text) <= 320 or text.count("%") > 1 or "\n" in text
             or not (tag := _NUMBERED.search(text)) or text[tag.start()-1] != " "):
         return ""
+    if "%" not in text:
+        return tag[1] + tag[2] if _model_result(text[:tag.start()-1]) else ""
     if start := _PERCENT.search(text):
         label = text[start.start():tag.start()-1]
         if (text[start.start()-1] == " " and _LABEL.fullmatch(re.sub(r"\$[^$\n]{1,24}\$", "A", label))
@@ -82,12 +109,19 @@ class PrintedEstimates:
         return (span["text"], _key(span["font"], span["origin"])) in self.sums
 
     def _render(self, parts, strings):
-        if not 1 <= len(parts) <= 7 or sum(t.count("%") for t in strings) != 1:
+        if not 1 <= len(parts) <= 7:
             return ""
         stop = len(parts) - int(bool(_NUMBERED.fullmatch(strings[-1])))
-        index = next(i for i, s in enumerate(strings) if "%" in s)
-        tail = index if _PERCENT.match(strings[index]) else index + 1
-        if not 1 <= tail <= 4 or not 0 <= stop - tail <= 2 or (tail != index and tail != stop):
+        index = next((i for i, s in enumerate(strings) if "%" in s), None)
+        if index is not None:
+            tail = index if _PERCENT.match(strings[index]) else index + 1
+            if tail != index and tail != stop:
+                return ""
+        elif stop and stop < len(parts):
+            tail = stop - int(strings[stop - 1].startswith("("))
+        else:
+            return ""
+        if not 1 <= tail <= 4 or not 0 <= stop - tail <= 2:
             return ""
 
         has_sum = tail > 1 and len(parts[0]) == 1 and strings[0] in {"X", "P"}
@@ -198,8 +232,9 @@ class PrintedEstimates:
         if not 1 <= len(lines) <= 16 or getattr(self.page, "rotation", 0):
             return []
         try:
-            if any("%" in s.get("text", "") or any(c["c"] == "%" for c in s.get("chars", ()))
-                   for line in lines for s in line["spans"]):
+            end = lines[-1]["spans"][-1]
+            last = end["text"] if "text" in end else "".join(c["c"] for c in end["chars"])
+            if last.rstrip().endswith(")"):
                 return self._rows(lines)
         except (AttributeError, IndexError, KeyError, OSError, RuntimeError, TypeError, ValueError, ArithmeticError):
             pass

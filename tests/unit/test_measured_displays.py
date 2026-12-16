@@ -196,3 +196,42 @@ def test_exact_subnumbers_are_never_substituted_for_one_another(tmp_path, monkey
     for q in ["Compare equations (18a) and (18b).", "对照公式（18a）和（18b）"]:
         assert [h["text"] for h in direct_question_evidence_hits(path, q)] == [a, b]
         assert not guide._resolve_exact_equation_support_from_source("paper.pdf", prompt=q, db_dir=tmp_path)
+
+
+@pytest.mark.parametrize("value", [
+    "ζ(10, 42) < 0.31 (run A, flat ζ(10, 42), restricted);",
+    "τ = $0.213^{+0.013}_{-0.008}$ (low power; flat τ prior; model B).",
+    "$H_{0}$ = (62.1 ± 0.2) km $s^{-1}$ $Mpc^{-1}$, ($w_{0}$, $w_{a}$ varying),",
+])
+def test_explicit_model_conditions_without_a_confidence_percentage(value, tmp_path):
+    text = value + " (14a)"
+    assert estimate_tag(text) == "14a"
+    md = postprocess_markdown("<!-- kb_page: 8 -->\n\n" + text)
+    assert text in md
+    blocks = build_source_blocks(md, doc_id="test")
+    row, = _build_equation_index_payload(tmp_path/"test.md", blocks, md)["equations"]
+    assert (row["page_start"], row["equation_number"], row["equation_tag"]) == (8, 0, "14a")
+    assert row["equation_markdown"] == text
+
+
+@pytest.mark.parametrize("text", [
+    "x < 0.44 (see data on page 5). (1)", "The model gives x < 4 (low power, control). (4)",
+    "x < 0.55 (low power, control", "2 < 3 (A, B). (4)", "x < 0.55 (95 %, test) (run I, model II). (3)",
+    "x < 0.44 (low power, control) (1999). (12)", "x < 4 ((low power, A). (2)",
+    "τ(1, 2) < 0.4 (trial A, model B). (3) (4)", "x < 0.44 (Smith, 1999). (4)",
+])
+def test_citation_numbers_or_comments_are_not_experimental_settings(text):
+    assert not estimate_tag(text)
+
+
+def test_separate_bounds_keep_argument_condition_and_subnumber_on_one_baseline():
+    a = "q(2, 9) < 0.31 (run A, flat q(2, 9), model B);"
+    b = "q(2, 9) < 0.27 (run A, flat prior, model C)."
+    lines = [_line(_span(x, y, w, s)) for y, value, mark in ((71, a, "(44a)"), (85, b, "(44b)"))
+             for x, w, s in ((10, 205, value), (236, 22, mark))]
+    reader = PrintedEstimates(SimpleNamespace())
+    assert [r.text for r in reader.rows(lines)] == [a+" (44a)", b+" (44b)"]
+    for k, v in (("text", "(44c)"), ("origin", (236, 89))):
+        changed = deepcopy(lines)
+        changed[-1]["spans"][0][k] = v
+        assert not reader.rows(changed)

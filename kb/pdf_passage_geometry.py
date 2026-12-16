@@ -327,7 +327,7 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
         text, glyphs = _page_text(page, table)
         return _table_geometry(page, text, glyphs, phrase.strip(), table)
     layout = PassageLayout()
-    if "%" in phrase and re.search("[<=>≤≥±]", phrase):
+    if ("%" in phrase or " (" in phrase) and re.search("[<=>≤≥±]", phrase):
         layout.estimates = []
     if "$" in phrase:
         from .pdf_printed_runs import PrintedRuns

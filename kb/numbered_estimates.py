@@ -1,4 +1,4 @@
-"""Find literal, numbered confidence results in the already scoped BM25 snapshot."""
+"""Find literal, numbered measurement results in the already scoped BM25 snapshot."""
 from __future__ import annotations
 
 from copy import deepcopy
@@ -40,17 +40,15 @@ def index_estimates(chunks: list[dict]) -> dict[str, tuple[Result, ...]]:
     by_tag = {}
     for i, chunk in enumerate(chunks):
         text = str(chunk.get("text") or "")
-        if "%" not in text or ")" not in text or "\x60\x60\x60" in text or "~~~" in text:
+        if " (" not in text or ")" not in text or "\x60\x60\x60" in text or "~~~" in text:
             continue
         for number, line in enumerate(text.splitlines()):
-            if "%" not in line or not (tag := estimate_tag(line.strip())):
+            if not line.endswith(")") or not (tag := estimate_tag(line)):
                 continue
             if not (key := _eligible(chunk)):
                 break
             source, page = key
-            quote = line.strip()
-            if quote == line:
-                by_tag.setdefault(tag, {}).setdefault((source, page, quote), Result(i, number, source, page, quote))
+            by_tag.setdefault(tag, {}).setdefault((source, page, line), Result(i, number, source, page, line))
     return {tag: tuple(rows.values()) for tag, rows in by_tag.items()}
 
 

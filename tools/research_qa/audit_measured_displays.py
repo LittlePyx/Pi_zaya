@@ -26,9 +26,10 @@ from tools.research_qa.printed_script_audit import project, summation_origins
 _KEY = "1807.06209"
 _TAGS = {
     11: "4", 13: "5", 14: "7 8a 8b 9 11 12", 16: "14", 17: "15 16 17 18 19 20", 18: "21",
-    19: "22 23 24", 31: "34", 35: "36a 36b", 36: "37a 37b", 38: "39", 39: "42", 40: "43 44",
+    19: "22 23 24", 27: "31a 31b", 31: "34", 35: "36a 36b", 36: "37a 37b", 38: "39", 39: "42", 40: "43 44",
     41: "46a 46b 47a", 42: "47b", 43: "50", 44: "51", 48: "58a 58b 59a 59b 60a 60b 61 62a 62b 63a 63b",
-    49: "66a 66b", 50: "67a 67b", 52: "71 72a 72b", 54: "76a 76b 80a 80b", 55: "84a 84b", 60: "89a 89b 89c",
+    49: "66a 66b", 50: "67a 67b", 52: "71 72a 72b", 54: "76a 76b 80a 80b", 55: "84a 84b", 59: "86a 86b 86c 87a 87b",
+    60: "89a 89b 89c",
 }
 
 
@@ -55,6 +56,9 @@ def _changes(text):
     yield re.sub(r"\([1-9]\d*[a-z]?\)$", "(9999)", text)
     yield re.sub(r"\d+(?= ?%)", "87", text)
     yield re.sub(r"(?<=[=<])([^0-9]*)(\d+)", r"\g<1>9876", text, count=1)
+    if "%" not in text:
+        yield re.sub(r"\b[a-zA-Z]{3,}\b(?=[^$]*\)\D+\(\d+[a-z]?\)$)", "changed", text, count=1)
+        yield re.sub(r"(?<=\()\d+(?=,)", "987", text, count=1)
     yield text.replace("±", "+").replace("<", ">")
     yield text.replace("^{+", "^{-", 1)
     yield text.replace("_{", "^{", 1)

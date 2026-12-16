@@ -163,7 +163,7 @@ def is_display_equation_block(text: str) -> bool:
     if "\\[" in src and "\\]" in src:
         return True
 
-    if "%" in src and src.endswith(")"):
+    if src.endswith(")") and " (" in src:
         from .converter.measured_displays import estimate_tag
 
         if estimate_tag(src):
@@ -206,7 +206,7 @@ def extract_equation_number(text: str) -> int:
     src = str(text or "")
     if not src:
         return 0
-    if "%" in src:
+    if " (" in src:
         from .converter.measured_displays import estimate_tag
 
         if tag := estimate_tag(src.strip()):
@@ -743,7 +743,7 @@ def build_source_blocks(
                 next_caption_follow_context["remaining"] = remaining - 1
         else:
             caption_follow_context = None
-        if is_equation and "%" in raw:
+        if is_equation and " (" in raw:
             from .converter.measured_displays import estimate_tag
 
             if tag := estimate_tag(raw):
