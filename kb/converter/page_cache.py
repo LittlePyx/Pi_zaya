@@ -52,6 +52,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "page_corner_numbers.py",
     "page_vision_direct_page.py",
     "page_vision_guardrails.py",
+    "pdf_inline_measurements.py",
     "pdf_math_geometry.py",
     "pdf_numeric_spans.py",
     "pdf_reference_text.py",

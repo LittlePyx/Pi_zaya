@@ -31,6 +31,10 @@ _MAX_COMPARISONS = 500_000
 def printed_phrases(quote: str) -> Iterator[str]:
     """Reverse only documented converter spellings. Verify every variant on the physical page."""
     yield quote
+    # The converter normalizes a dash only inside a numbered citation range.
+    ranges = re.sub(r"\[([1-9]\d{0,2})-([1-9]\d{0,2})\]", r"[\1–\2]", quote)
+    if ranges != quote:
+        yield ranges
     # Inline references and labeled year cutoffs can be respaced during
     # conversion. Never strip arbitrary whitespace inside a number or sign.
     references = _REFERENCE_RUN.sub(lambda m: m[0].replace(",", ", "), quote)
@@ -152,6 +156,7 @@ class PassageLayout:
         self.markers: dict[int, tuple[str, float]] = {}
         self.notes: dict[str, float] = {}
         self.relations: dict[int, tuple[str, str]] = {}
+        self.inline: list[tuple[int, int]] = []
 
     def has_note(self, pos: int) -> bool:
         marker = self.markers.get(pos)

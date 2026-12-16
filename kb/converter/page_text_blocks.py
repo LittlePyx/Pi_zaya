@@ -29,6 +29,7 @@ from .models import TextBlock
 from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
 from .page_corner_numbers import drop_corner_number
 from .page_line_classification import contains_prose_assignment, looks_like_mixed_math_prose_line
+from .pdf_inline_measurements import inline_measurements
 from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
 from .pdf_script_runs import prose_relation
@@ -117,6 +118,8 @@ def extract_text_blocks(
         rect = fitz.Rect(line["bbox"])
         return any(_rect_intersection_area(rect, box) > _rect_area(rect) * 0.5 for box, _ in tables)
 
+    if not is_references_page:
+        raw_blocks = inline_measurements(page, raw_blocks)
     for b in raw_blocks:
         bbox = fitz.Rect(b["bbox"])
 
@@ -232,7 +235,9 @@ def extract_text_blocks(
             if _line_overlaps_visual(lb, line_text):
                 continue
             line_items.append((lb, line_text))
-            if not is_references_page and prose_relation(spans):
+            if l.get("verified_prose"):
+                assignments.add(id(lb))
+            elif not is_references_page and prose_relation(spans):
                 prose_runs[id(lb)] = spans
                 assignments.add(id(lb))
             elif re.search(r"[\ufb00-\ufb06]", line_text) or ("=" in line_text and len(spans) >= 3):

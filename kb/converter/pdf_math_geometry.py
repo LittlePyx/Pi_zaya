@@ -32,7 +32,7 @@ def coalesce_baseline_lines(lines: list[dict]) -> list[dict]:
     for line in lines:
         spans = line.get("spans") or []
         origins = [s["origin"][1] for s in spans if s.get("origin") and s.get("text", "").strip()]
-        if result and origins:
+        if result and origins and not (line.get("verified_prose") or result[-1].get("verified_prose")):
             prev = result[-1]
             previous = [s["origin"][1] for s in prev.get("spans", [])
                         if s.get("origin") and s.get("text", "").strip()]

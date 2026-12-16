@@ -32,7 +32,12 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
     data = get_pdf_text(page, "rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)
     text, glyphs = [], []
     line_no = 0
-    for block in data["blocks"]:
+    blocks = data["blocks"]
+    if isinstance(layout, PassageLayout):
+        from .converter.pdf_inline_measurements import inline_measurements
+
+        blocks = inline_measurements(page, blocks, raw=True)
+    for block in blocks:
         for line in block.get("lines", ()):
             line_no += 1
             dx, dy = line.get("dir", (1, 0))
@@ -61,6 +66,10 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
                     values.append("".join(text[first:]))
             if layout is not None and values:
                 layout.record(line["spans"], values, line_start)
+                if line.get("verified_prose") and isinstance(layout, PassageLayout):
+                    tokens = r"\$[^$]+\$|[−-]?\d+(?:\.\d+)?\s*±\s*\d+(?:\.\d+)?"
+                    layout.inline.extend((line_start + m.start(), line_start + m.end())
+                                         for m in re.finditer(tokens, "".join(values)))
             text.append("\n")
             glyphs.append(None)
         text.append("\n")
@@ -281,6 +290,8 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
     try:
         for printed in printed_phrases(phrase):
             for start, end in _occurrences(text, printed, layout):
+                if any(a < start < b or a < end < b for a, b in layout.inline):
+                    continue
                 if found is not None and found != (start, end):
                     return "ambiguous", []
                 found = (start, end)
