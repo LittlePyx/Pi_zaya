@@ -13,6 +13,7 @@ from kb.evidence_tables import (
     implicit_table_query, link_table_questions, page_key, prose_mentions, table_request, verified_table_row,
 )
 from kb.grouped_table_evidence import grouped_request, requested_group
+from kb.parameter_table_evidence import requested_parameter
 from kb.markdown_rendering import _md_to_plain_text, _normalize_copy_citation_links
 from kb.paper_guide_contracts import _build_paper_guide_render_packet_model, _paper_guide_model_dump
 from kb.retrieval_source_scope import source_path_key
@@ -193,6 +194,12 @@ def _table_links(prompt: str, visible: list[VisibleExcerpt], bound: dict[str, di
     label = table_request(prompt)
     if not label and any(h["meta"].get("local_grouped_row") for h in bound.values()):
         label = grouped_request(prompt)
+    if not label and len(bound) == 1:
+        meta = next(iter(bound.values()))["meta"]
+        if meta.get("local_parameter_row"):
+            label = requested_parameter(prompt, meta)
+            if not label or label != meta["local_parameter_row"]:
+                return []
     if not label and not implicit_table_query(prompt):
         return []
     prose = {}
@@ -208,7 +215,8 @@ def _table_links(prompt: str, visible: list[VisibleExcerpt], bound: dict[str, di
         hit = bound[item.anchor]
         meta = hit["meta"]
         row = verified_table_row(hit, str(meta.get("citation_plan_evidence_quote") or ""))
-        if not row or (label and row.label != label):
+        if (not row or (label and row.label != label)
+                or (meta.get("local_parameter_row") and len(bound) != 1)):
             continue
         table = {**row.display(), "anchor": item.anchor, "prose_anchor": prose.get(page_key(hit), "")}
         if meta.get("local_grouped_row"):
@@ -216,6 +224,8 @@ def _table_links(prompt: str, visible: list[VisibleExcerpt], bound: dict[str, di
             if not group or group != meta.get("local_grouped_column"):
                 continue
             table["column_group"] = group
+        elif meta.get("local_parameter_row"):
+            table["parameter_row"] = True
         result.append(table)
     return result
 

@@ -12,7 +12,8 @@ from kb.table_index import _is_separator_row, _split_markdown_row
 
 _TABLE = re.compile(r"(?<![A-Za-z])(?:table|tab\.?)\s*(S?\d{1,3})(?![A-Za-z0-9]|\.\d)"
                     r"|表\s*(S?\d{1,3})(?![A-Za-z0-9]|\.\d)", re.I)
-_CAPTION_LABEL = r"(?:table|tab\.?|表)\s*S?\d{1,3}\s*[.:：。–—-]"
+_ROMAN = re.compile(r"(?:(?i:\b(?:table|tab\.?))\s+|表\s*)([IVX]{1,7})(?![A-Za-z0-9])")
+_CAPTION_LABEL = r"(?:table|tab\.?|表)\s*(?:S?\d{1,3}|(?-i:[IVX]{1,7}))\s*[.:：。–—-]"
 _CAPTION = re.compile(r"^\s*(?:\*{1,2})?" + _CAPTION_LABEL, re.I)
 _EMPHASIZED_LABEL = re.compile(r"^(\*{1,2})(" + _CAPTION_LABEL + r")\1(?=\s|$)", re.I)
 _JOINT = re.compile(r"正文|文中|表注|原文|说明|解释|解读|核对|对照|讨论|"
@@ -24,6 +25,10 @@ _NUMBER = re.compile(r"(?<![A-Za-z])[-+−]?\d+(?:[.,]\d+)*%?")
 
 def _labels(text: str) -> set[str]:
     return {(m[1] or m[2]).upper() for m in _TABLE.finditer(text)}
+
+
+def roman_table_labels(text: str) -> set[str]:
+    return {token for token in _ROMAN.findall(text) if re.fullmatch(r"X{0,3}(?:IX|IV|V?I{0,3})", token)}
 
 
 def joint_table_request(query: str) -> str:
@@ -93,10 +98,14 @@ class TableRow:
         values = _split_markdown_row(self.row)
         # A structured row can have several subject fields. Never fill in a
         # missing cell from another row, or infer order from metric summaries.
-        names = str(meta.get("table_row_label") or "").split(" / ")
+        label = str(meta.get("table_row_label") or "")
+        # In a two-cell row the first cell cannot be two subject fields.
+        # A spaced slash can be a literal ratio in the parameter name.
+        names = [label] if len(values) == 2 else label.split(" / ")
+        number = "0" if self.label in roman_table_labels(self.caption) else self.label.lstrip("S")
         return (
             meta.get("structured_kind") == "table_row" and bool(meta.get("table_block_id"))
-            and str(meta.get("table_number")) == self.label.lstrip("S")
+            and str(meta.get("table_number")) == number
             and meta.get("table_row_index") == self.index and meta.get("table_caption") == self.caption
             and meta.get("table_headers") == _split_markdown_row(self.header)
             and all(names) and len(names) < len(values) and names == values[:len(names)]
@@ -122,11 +131,14 @@ def table_rows(text: str, label: str) -> list[TableRow]:
         while end < len(lines) and lines[end].startswith("|") and lines[end].endswith("|"):
             end += 1
         captions = [j for j in (i - 1, end) if 0 <= j < len(lines) and _CAPTION.match(lines[j])]
-        if len(captions) != 1 or _labels(lines[captions[0]]) != {label}:
+        if len(captions) != 1:
+            continue
+        raw_caption = lines[captions[0]]
+        if (_labels(raw_caption) | roman_table_labels(raw_caption)) != {label}:
             continue
         # The converter emphasizes the label, while source blocks store it
         # as plain text. Leave the rest of the caption and every cell intact.
-        caption = _EMPHASIZED_LABEL.sub(r"\2", lines[captions[0]])
+        caption = _EMPHASIZED_LABEL.sub(r"\2", raw_caption)
         rows = lines[i + 2:end]
         if found or len(caption) > 420 or not rows or any(
             len(_split_markdown_row(r)) != count or re.search(r"<br\b|<!--|<table\b", r, re.I) for r in rows
@@ -149,6 +161,10 @@ def verified_table_row(hit: dict, quote: str) -> TableRow | None:
         from kb.grouped_table_evidence import verified_grouped_row
 
         return verified_grouped_row(hit, quote)
+    if meta.get("local_parameter_row"):
+        from kb.parameter_table_evidence import verified_parameter_row
+
+        return verified_parameter_row(hit, quote)
     labels = _labels(str(meta.get("table_caption") or ""))
     if len(labels) != 1:
         return None
