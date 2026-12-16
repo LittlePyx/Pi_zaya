@@ -44,9 +44,9 @@ export function mixedProseText(text: string): string {
 
 export function mixedEquationProseMatches(
   node: unknown, item: { kind: string; token: { text?: string }; rawSource?: string; lineStart: number; lineEnd: number },
+  range = readerNodeLineRange(node),
 ): boolean {
   if (item.kind !== 'equation') return false
-  const range = readerNodeLineRange(node)
   if (!range || range.start < item.lineStart || range.end > item.lineEnd) return false
   const source = String(item.rawSource || item.token.text || '')
   const prefix = mixedEquationProse(source)

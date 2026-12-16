@@ -25,6 +25,87 @@ test('reader block matcher distinguishes moved text, duplicate paragraphs and ne
   expect(resolver.pick(node('', 40), ['figure'])?.blockId).toBe('image')
 })
 
+test('reader overlap resolves text ties by source extent and rejects unrelated longer matches', () => {
+  const value = 'time interval between successive observations'
+  const block = (id: string, text: string, start: number, end: number, kind = 'paragraph') => ({
+    doc_id: 'paper', anchor_id: id, block_id: id, kind, line_start: start, line_end: end, text,
+  })
+  const node = { value, position: { start: { line: 10 }, end: { line: 13 } } }
+  const narrow = block('narrow', value, 10, 11)
+  const moved = block('moved', value, 20, 23)
+  const full = block('full', 'time interval between repeated observations', 10, 13)
+  const unrelated = block('other', 'variance of the sample mean', 10, 13)
+  const tied = block('tied', value, 10, 11, 'heading')
+  const pick = (items: typeof full[]) =>
+    createReaderBlockResolver(items)!.pick(node, ['h2', 'p'])?.blockId
+  expect(pick([narrow, full])).toBe('narrow')
+  expect(pick([narrow, full, moved])).toBe('full')
+  expect(pick([unrelated, narrow, moved])).toBe('narrow')
+  expect(pick([narrow, tied])).toBe('narrow')
+  expect(pick([tied, narrow])).toBe('tied')
+})
+
+test('reader word frequencies match a full comparison including repeats, ties and unmatched requests', () => {
+  const block = (text: string, i: number) => ({
+    doc_id: 'paper', anchor_id: 'a' + i, block_id: 'b' + i, kind: 'paragraph', line_start: i + 1, text,
+  })
+  // The fixtures use plain lowercase words only. Consume occurrences one by
+  // one so this oracle does not share the resolver's representation.
+  const score = (a: string, b: string) => {
+    if (!a || !b) return 0
+    if (a === b) return 1
+    if (Math.min(a.length, b.length) >= 12 && (a.includes(b) || b.includes(a))) return 0.92
+    const words = a.split(' ')
+    const remaining = b.split(' ')
+    if (Math.min(words.length, remaining.length) < 4) return 0
+    const length = words.length + remaining.length
+    let count = 0
+    for (const word of words) {
+      const j = remaining.indexOf(word)
+      if (j < 0) continue
+      remaining.splice(j, 1)
+      count++
+    }
+    return 2 * count / length
+  }
+  const vocabulary = ['depth', 'depth', 'corpus', 'round', 'average', 'epoch', 'epoch', 'sample', 'length', 'series']
+  let state = 537
+  const sample = (n: number) => Array.from({ length: n }, () => {
+    state = (state * 16807) % 2147483647
+    return vocabulary[state % vocabulary.length]
+  }).join(' ')
+  const blocks = Array.from({ length: 81 }, (_, i) => block(sample(4 + i % 13), i))
+  const queries = blocks.flatMap(({ text }) => [text, text.slice(2), text.split(' ').reverse().join(' '), sample(7)])
+  const expected = queries.map(q => {
+    const rows = blocks.map(b => ({ id: b.block_id, value: score(q, b.text) })).sort((a, b) => b.value - a.value)
+    return rows[0].value >= 0.58 && rows[0].value - rows[1].value >= 0.08 ? rows[0].id : null
+  })
+  const resolver = createReaderBlockResolver([{ ...block('invalid', -1), line_start: 0 }, ...blocks])!
+  expect(expected).toContain(null)
+  expect(expected.filter(Boolean).length).toBeGreaterThan(50)
+  expect(queries.map(value => resolver.pick({ value }, ['p'])?.blockId ?? null)).toEqual(expected)
+  expect(queries.slice().reverse().map(value => resolver.pick({ value }, [])?.blockId ?? null)).toEqual(expected.reverse())
+})
+
+test('reader substring matching remains literal for short, non-tokenized and repeated text', () => {
+  const block = (text: string, i: number, kind = 'paragraph') => ({
+    doc_id: 'paper', anchor_id: 'a' + i, block_id: 'b' + i, kind, line_start: i, text,
+  })
+  const phrase = '训练时间和采样间隔之间的关系'
+  const resolver = createReaderBlockResolver([
+    block('前言' + phrase + '附录', 1), block('isolatedabcdefghijklword', 2),
+    block('abcdefghijklmno', 3, 'heading'), block('obs obs obs obs', 4),
+  ])!
+  expect(resolver.pick({ value: phrase }, ['paragraph'])?.blockId).toBe('b1')
+  expect(resolver.pick({ value: 'abcdefghijkl' }, ['p'])?.blockId).toBe('b2')
+  expect(resolver.pick({ value: 'abcdefghijk' }, ['p'])).toBeNull()
+  expect(resolver.pick({ value: 'abcdefghijkl' }, ['p', 'heading'])).toBeNull()
+  expect(resolver.pick({ value: 'prefix abcdefghijklmno suffix' }, ['h1'])?.blockId).toBe('b3')
+  expect(resolver.pick({ value: 'obs obs length epoch' }, ['p'])).toBeNull()
+  expect(resolver.pick({ value: 'obs depth obs obs' }, ['p'])?.blockId).toBe('b4')
+  expect(resolver.pick({ value: 'unrelated text entirely different' }, ['p'])).toBeNull()
+})
+
 test('mixed equation source identity requires its complete prose and actual source line range', () => {
   const prose = 'Proposition 9. Assume independent observations with zero mean noise.'
   const item = { kind: 'equation', token: { text: `**Proposition 9.** Assume independent observations with zero mean noise.\n$$R(f)=Q(f)+V$$` }, lineStart: 7, lineEnd: 10 }

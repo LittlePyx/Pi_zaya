@@ -39,26 +39,45 @@ function textFeatures(value: string) {
   return { normal, counts, total: words.length }
 }
 
-type TextFeatures = ReturnType<typeof textFeatures>
+type TextFeatures = Pick<ReturnType<typeof textFeatures>, 'normal' | 'total'>
 
-function matchScore(left: TextFeatures, right: TextFeatures): number {
-  const a = left.normal
-  const b = right.normal
-  if (!a || !b) return 0
-  if (a === b) return 1
-  if (Math.min(a.length, b.length) >= 12 && (a.length < b.length ? b.includes(a) : a.includes(b))) return 0.92
-  if (Math.min(left.total, right.total) < 4) return 0
-  const [smaller, larger] = left.counts.size < right.counts.size ? [left, right] : [right, left]
-  let shared = 0
-  for (const [token, count] of smaller.counts) shared += Math.min(count, larger.counts.get(token) || 0)
-  return (2 * shared) / (left.total + right.total)
+// Count the same multiset overlap as a pairwise comparison. A posting stores
+// alternating block slots and frequencies. Repeated words contribute at most
+// min(query frequency, block frequency), even across identical paragraphs.
+function createWordIndex(size: number) {
+  const postings = new Map<string, number[]>()
+  return {
+    add(text: string, slot: number): TextFeatures {
+      const { normal, counts, total } = textFeatures(text)
+      if (normal && total >= 4) {
+        for (const [word, count] of counts) {
+          const hits = postings.get(word)
+          if (hits) hits.push(slot, count)
+          else postings.set(word, [slot, count])
+        }
+      }
+      return { normal, total }
+    },
+    overlap(query: ReturnType<typeof textFeatures>) {
+      const shared = new Uint32Array(size)
+      if (query.normal && query.total >= 4) {
+        for (const [word, count] of query.counts) {
+          const hits = postings.get(word)
+          if (!hits) continue
+          for (let i = 0; i < hits.length; i += 2) shared[hits[i]] += Math.min(count, hits[i + 1])
+        }
+      }
+      return shared
+    },
+  }
 }
 
 export function createReaderBlockResolver(readerBlocks: ReaderDocBlock[] | undefined): ReaderBlockResolver | null {
   const rows = Array.isArray(readerBlocks) ? readerBlocks : []
   if (rows.length <= 0) return null
+  const index = createWordIndex(rows.length)
   const list = rows
-    .map((row) => {
+    .map((row, slot) => {
       const anchorId = String(row?.anchor_id || '').trim()
       const blockId = String(row?.block_id || '').trim()
       const kind = normalizeReaderAnchorKind(String(row?.kind || 'paragraph'))
@@ -68,7 +87,8 @@ export function createReaderBlockResolver(readerBlocks: ReaderDocBlock[] | undef
       if ((!anchorId && !blockId) || !Number.isFinite(lineStart) || lineStart <= 0) return null
       const text = String(row?.text || row?.raw_text || '').replace(/\s+/g, ' ').trim() || undefined
       return {
-        features: text ? textFeatures(text) : undefined,
+        slot,
+        features: text ? index.add(text, slot) : undefined,
         token: {
           anchorId,
           blockId: blockId || undefined,
@@ -87,48 +107,78 @@ export function createReaderBlockResolver(readerBlocks: ReaderDocBlock[] | undef
     .filter((item): item is NonNullable<typeof item> => Boolean(item))
   if (list.length <= 0) return null
 
-  const equations = list.filter(item => item.kind === 'equation')
+  const byKind = new Map<string, typeof list>()
+  for (const item of list) {
+    const group = byKind.get(item.kind)
+    if (group) group.push(item)
+    else byKind.set(item.kind, [item])
+  }
+  const equations = byKind.get('equation') || []
   return {
     pick: (node, kinds) => {
-      const preferred = new Set((kinds || []).map(normalizeReaderAnchorKind))
-      const mixed = preferred.has('paragraph') ? equations.filter(item => mixedEquationProseMatches(node, item)) : []
+      const normalized = (kinds || []).map(normalizeReaderAnchorKind)
+      const preferred = new Set(normalized)
+      const range = readerNodeLineRange(node)
+      const mixed = range && preferred.has('paragraph')
+        ? equations.filter(item => mixedEquationProseMatches(node, item, range))
+        : []
       if (mixed.length === 1) return { ...mixed[0].token, kind: 'paragraph', mixedEquationProse: true }
 
-      const range = readerNodeLineRange(node)
+      // Preserve source order, including ties between different block kinds.
+      const options = preferred.size === 1
+        ? byKind.get(normalized[0]) || []
+        : preferred.size ? list.filter(item => preferred.has(item.kind)) : list
       const visible = readerNodeText(node)
       const query = visible ? textFeatures(visible) : null
+      let shared: Uint32Array | undefined
+      function score(item: (typeof list)[number]) {
+        if (!query || !item.features) return null
+        const a = query.normal
+        const b = item.features.normal
+        if (!a || !b) return 0
+        if (a === b) return 1
+        if (Math.min(a.length, b.length) >= 12 && (a.length < b.length ? b.includes(a) : a.includes(b))) return 0.92
+        if (Math.min(query.total, item.features.total) < 4) return 0
+        shared ??= index.overlap(query)
+        return (2 * shared[item.slot]) / (query.total + item.features.total)
+      }
+
+      let bestLine: (typeof list)[number] | null = null
+      let lineScore = Number.NEGATIVE_INFINITY
+      if (range) {
+        for (const item of options) {
+          const overlap = Math.min(range.end, item.lineEnd) - Math.max(range.start, item.lineStart) + 1
+          if (overlap <= 0) continue
+          let weight = (3.2 * overlap) - (0.02 * item.span)
+          if (preferred.has(item.kind)) weight += 2.8
+          if (item.kind === 'equation' && preferred.has('equation')) weight += 0.6
+          if (weight <= lineScore) continue
+          const similarity = score(item)
+          if (similarity !== null && similarity < 0.12) continue
+          bestLine = item
+          lineScore = weight
+        }
+      }
+      // An exact line winner has the maximum text score. A unique match
+      // would choose this block, and an ambiguous one falls back to it too.
+      if (!query || (query.normal && query.normal === bestLine?.features?.normal)) return bestLine?.token ?? null
+
       let bestText: ReaderAnchorToken | null = null
       let first = -1
       let second = -1
-      let bestLine: ReaderAnchorToken | null = null
-      let lineScore = Number.NEGATIVE_INFINITY
-      for (const item of list) {
-        if (preferred.size && !preferred.has(item.kind)) continue
-        if (query && item.features) {
-          const score = matchScore(query, item.features)
-          if (score > first) {
-            second = first
-            first = score
-            bestText = item.token
-          } else if (score > second) {
-            second = score
-          }
-          if (score < 0.12) continue
-        }
-        if (!range) continue
-        const overlap = Math.min(range.end, item.lineEnd) - Math.max(range.start, item.lineStart) + 1
-        if (overlap <= 0) continue
-        let score = (3.2 * overlap) - (0.02 * item.span)
-        if (preferred.has(item.kind)) score += 2.8
-        if (item.kind === 'equation' && preferred.has('equation')) score += 0.6
-        if (score > lineScore) {
-          bestLine = item.token
-          lineScore = score
+      for (const item of options) {
+        const similarity = score(item)
+        if (similarity === null) continue
+        if (similarity > first) {
+          second = first
+          first = similarity
+          bestText = item.token
+        } else if (similarity > second) {
+          second = similarity
         }
       }
-      // Reader-only formatting can move lines. Prefer a unique text match.
-      // Ties require real source-line overlap, never a nearby block.
-      return first >= 0.58 && first - second >= 0.08 ? bestText : bestLine
+      // Reader-only formatting can move lines. Ties still require actual overlap.
+      return first >= 0.58 && first - second >= 0.08 ? bestText : bestLine?.token ?? null
     },
   }
 }
