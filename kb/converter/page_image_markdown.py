@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
-from .shared_figure_captions import distinct_panel_links
+from .shared_figure_captions import distinct_panel_links, has_plot_caption
 from .text_utils import _normalize_text
 
 
@@ -148,7 +148,7 @@ def inject_page_image_captions_from_meta(
     page_index: int,
     figure_meta_by_asset: Optional[dict[str, dict]] = None,
 ) -> str:
-    if not md or not figure_meta_by_asset:
+    if not md or not figure_meta_by_asset or has_plot_caption(figure_meta_by_asset, md, page_index + 1):
         return md
 
     page_no = int(page_index) + 1
@@ -246,7 +246,7 @@ def normalize_page_image_caption_order(
     page_index: int,
     figure_meta_by_asset: Optional[dict[str, dict]] = None,
 ) -> str:
-    if not md or not figure_meta_by_asset:
+    if not md or not figure_meta_by_asset or has_plot_caption(figure_meta_by_asset, md, page_index + 1):
         return md
 
     page_no = int(page_index) + 1

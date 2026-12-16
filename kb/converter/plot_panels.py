@@ -1,0 +1,136 @@
+"""Recover complete, individually labelled plots from a shared PDF drawing."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+import re
+
+from kb.pdf_page_access import get_pdf_text
+
+try:
+    import fitz
+except ImportError:
+    fitz = None
+
+
+@dataclass(frozen=True)
+class Panel:
+    frame: fitz.Rect
+    clip: fitz.Rect
+    label: str
+
+
+def _frames(drawings: list[dict], detected: list[fitz.Rect]):
+    # Curve fragments need not reach either axis. Require nested rectangular
+    # plot backgrounds and the actual left and bottom axes at their edges.
+    boxes = []
+    lines = set()
+    for drawing in drawings:
+        if len(drawing["items"]) != 1:
+            continue
+        kind = drawing["items"][0][0]
+        rect = drawing["rect"]
+        if kind == "re" and drawing["type"] == "f" and min(rect.width, rect.height) >= 32:
+            if min(drawing.get("fill") or (0,)) >= .99 and drawing.get("fill_opacity") == 1:
+                boxes.append(rect)
+        if kind == "l" and drawing["type"] == "s":
+            lines.add(tuple(round(x, 1) for x in rect))
+    canvases = [b for b in boxes if all(b.contains(r) for r in detected)]
+    if len(canvases) != 1:
+        return None
+    canvas, = canvases
+    axes = sorted([b for b in boxes if b != canvas and canvas.contains(b)], key=lambda b: b.x0)
+    if not len(detected) <= len(axes) <= 3:
+        return None
+    for b in axes:
+        x, y, right, bottom = (round(v, 1) for v in b)
+        if ((x, y, x, bottom) not in lines or (x, bottom, right, bottom) not in lines
+                or abs(b.y0 - axes[0].y0) > 1 or abs(b.y1 - axes[0].y1) > 1
+                or b.height < .5 * canvas.height):
+            return None
+    if any(a.x1 + 5 > b.x0 for a, b in zip(axes, axes[1:])):
+        return None
+    return canvas, axes
+
+
+def _seam(page, canvas, a, b, labels):
+    """A unique clear gap between both plots, including ticks, titles and vertical labels."""
+    ends = [(r.x0, r.x1) for r, _ in labels if r.x1 > a.x1 and r.x0 < b.x0]
+    left = a.x1
+    gaps = []
+    for x, right in sorted(ends) + [(b.x0, b.x0)]:
+        if x > left:
+            gaps.append((x - left, (x + left) / 2))
+        left = max(right, left)
+    gaps.sort(reverse=True)
+    if not gaps or gaps[0][0] < 5 or (len(gaps) > 1 and gaps[1][0] > gaps[0][0] * .8):
+        return None
+    x = gaps[0][1]
+    # A line or symbol may be drawn as a vector without any text box.
+    strip = fitz.Rect(x - 1.5, canvas.y0 - 2, x + 1.5, canvas.y1 + 2)
+    pix = page.get_pixmap(clip=strip, dpi=144, colorspace=fitz.csGRAY, alpha=False)
+    return x if pix.width >= 6 and pix.height and min(pix.samples) >= 250 else None
+
+
+def _panels(page, detected, captions, data):
+    if (len(detected) not in (2, 3) or page.rotation or len(captions) != 1
+            or not captions[0].get("fig_no") or any(r.is_empty or r.is_infinite for r in detected)):
+        return []
+    if not (found := _frames(page.get_drawings(), detected)):
+        return []
+    canvas, axes = found
+    caption = fitz.Rect(captions[0]["bbox"])
+    letters = "abc"[:len(axes)]
+    if (not 3 <= caption.y0 - canvas.y1 <= 32 or caption.x0 > axes[0].x0 or caption.x1 < axes[-1].x1
+            or not page.rect.contains(canvas + (-2, -2, 2, 2))
+            or re.findall(r"(?<!\w)\(?([a-z])\)", captions[0]["caption"].lower()) != list(letters)):
+        return []
+    order = []
+    for rect in detected:
+        owners = [i for i, frame in enumerate(axes) if frame.contains(rect)]
+        if len(owners) != 1 or owners[0] in order:
+            return []
+        order.append(owners[0])
+
+    labels = []
+    outer = canvas + (-2, -2, 2, 2)
+    for block in (data or get_pdf_text(page, "dict", flags=0))["blocks"]:
+        for line in block.get("lines", []):
+            rect = fitz.Rect(line["bbox"])
+            if not outer.intersects(rect):
+                continue
+            text = "".join(str(s.get("text") or "") for s in line["spans"]).strip()
+            if not outer.contains(rect) or len(text) > 72 or re.match(r"(?i)^(?:fig(?:ure)?|table)\.?\s*\d", text):
+                return []
+            if text:
+                labels.append((rect, text))
+    cuts = [outer.x0]
+    for a, b in zip(axes, axes[1:]):
+        x = _seam(page, canvas, a, b, labels)
+        if x is None:
+            return []
+        cuts.append(x)
+    cuts.append(outer.x1)
+    panels = []
+    for i, frame in enumerate(axes):
+        clip = fitz.Rect(cuts[i] + (1 if i else 0), outer.y0,
+                         cuts[i+1] - (1 if i + 1 < len(axes) else 0), outer.y1)
+        local = [(r, s) for r, s in labels if clip.contains(r)]
+        titles = [m[1] for r, s in local if r.y0 < frame.y0 and (m := re.match(r"^\(?([a-z])\)", s.lower()))]
+        if titles != [letters[i]] or not any(r.y0 >= frame.y1 for r, _ in local):
+            return []
+        panels.append(Panel(frame, clip, letters[i]))
+    if not all(sum(p.clip.contains(r) for p in panels) == 1 for r, _ in labels):
+        return []
+    # Existing asset names retain their physical meaning. Append a missed
+    # frame even when it is to the left of the original detections.
+    return [panels[i] for i in order + [i for i in range(len(panels)) if i not in order]]
+
+
+def verified_plot_panels(page, detected, captions, *, page_dict=None) -> list[Panel]:
+    """Fail closed on ambiguous or unavailable drawing information."""
+    if fitz is None or not captions:
+        return []
+    try:
+        return _panels(page, detected, captions, page_dict)
+    except (AttributeError, KeyError, IndexError, TypeError, RuntimeError, ValueError, OverflowError):
+        return []

@@ -535,6 +535,7 @@ def persist_page_figure_metadata(
             "bbox": item.get("bbox"),
             "crop_bbox": item.get("crop_bbox"),
             "caption_bbox": item.get("caption_bbox"),
+            **({"panel_label": item["panel_label"]} if item.get("panel_label") else {}),
         }
         rows.append(row)
 
@@ -842,7 +843,7 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
     row_by_asset_key: dict[str, int] = {}
     printed = {}
     for idx, row in enumerate(rows):
-        if row.pop("shared_caption_from", None):
+        if row.pop("shared_caption_from", None) or (row.get("panel_label") and not row.get("caption_bbox")):
             row.update(fig_no=None, fig_ident=None, caption=None)
         if row.get("caption_bbox"):
             printed[row["asset_name"]] = str(row.get("caption") or "")
@@ -862,6 +863,10 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
         asset_ref = Path(str(match.group(1) or "").strip()).name.lower()
         row_idx = row_by_asset_key.get(asset_ref)
         if row_idx is None:
+            continue
+        # Nearest Markdown adjacency does not make the final panel the
+        # source of the printed caption. Verify the whole group below.
+        if rows[row_idx].get("panel_label") and not rows[row_idx].get("caption_bbox"):
             continue
         parsed = _find_markdown_caption_for_image(lines, line_index)
         if not parsed:

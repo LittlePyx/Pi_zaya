@@ -16,6 +16,7 @@ except ImportError:
 from .block_classifier import _looks_like_code_block, _looks_like_math_block
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _union_rect
 from .figure_assets import figure_asset_needs_refresh, resolve_figure_asset_dpi
+from .plot_panels import verified_plot_panels
 from .heuristics import (
     _is_caption_like_text,
     _is_noise_line,
@@ -549,6 +550,11 @@ def extract_text_blocks(
     spanning_threshold = W * 0.55  # Full-width images span both columns
     line_boxes = converter._collect_page_text_line_boxes(page)
 
+    panels = verified_plot_panels(page, visual_rects, caption_candidates, page_dict=page_dict)
+    if panels and not any(panel.clip.intersects(box) for box, _ in tables for panel in panels):
+        visual_rects = [panel.frame for panel in panels]
+    else:
+        panels = []
     img_count = 0
     figure_entries: list[dict] = []
     for rect_idx, rect in enumerate(visual_rects):
@@ -592,6 +598,8 @@ def extract_text_blocks(
             page_h=H,
         )
 
+        if panels:
+            cropped_rect = panels[rect_idx].clip
         if cropped_rect.width <= 0 or cropped_rect.height <= 0:
             continue
 
@@ -614,6 +622,7 @@ def extract_text_blocks(
                     "asset_name": img_name,
                     "bbox": [float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1)],
                     "crop_bbox": [float(saved_clip.x0), float(saved_clip.y0), float(saved_clip.x1), float(saved_clip.y1)],
+                    **({"panel_label": panels[rect_idx].label} if panels and saved_clip == panels[rect_idx].clip else {}),
                     "_text_block_index": len(text_blocks) - 1,
                 }
             )
@@ -623,7 +632,7 @@ def extract_text_blocks(
         dpi = resolve_figure_asset_dpi(converter, base_dpi=getattr(converter, "dpi", 200))
 
         try:
-            if not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=dpi):
+            if not panels and not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=dpi):
                 _record_saved_asset(used_clip)
                 continue
         except Exception:
@@ -643,7 +652,7 @@ def extract_text_blocks(
             # Fallback to original rect if crop fails
             try:
                 used_clip = rect
-                if not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=dpi):
+                if not panels and not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=dpi):
                     _record_saved_asset(used_clip)
                     continue
                 pix = page.get_pixmap(clip=rect, dpi=dpi)
@@ -697,6 +706,16 @@ def extract_text_blocks(
         )
     except Exception as e:
         print(f"    [Page {page_index+1}] Figure metadata persist skipped: {e}", flush=True)
+
+    if panels and len(figure_entries) == len(panels) and all(
+        list(panel.clip) == entry["crop_bbox"] for panel, entry in zip(panels, figure_entries)
+    ):
+        # Remove only labels already inside successfully saved panels. A
+        # vector minus sign may otherwise become a positive "measurement".
+        assets = {entry["_text_block_index"] for entry in figure_entries}
+        text_blocks = [block for i, block in enumerate(text_blocks)
+                       if i in assets or block.is_caption or block.is_table
+                       or not any(p.clip.contains(fitz.Rect(block.bbox)) for p in panels)]
 
     # Sort reading order
     sort_start = time.time()

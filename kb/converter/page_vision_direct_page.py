@@ -17,6 +17,7 @@ except ImportError:
 from .scan_preprocessing import prepare_scan_png, scan_render_dpi
 from .geometry_utils import _bbox_width, _overlap_1d, _rect_area
 from .figure_assets import figure_asset_needs_refresh, resolve_figure_asset_dpi
+from .plot_panels import verified_plot_panels
 from .heuristics import _page_is_predominantly_references
 from .layout_analysis import _collect_visual_rects, _detect_column_split_x, page_has_full_page_image_layer
 from .page_figure_metadata import (
@@ -129,6 +130,9 @@ def _extract_page_visual_assets(
         else:
             line_boxes = []
 
+        panels = verified_plot_panels(page, visual_rects, cap_candidates)
+        if panels:
+            visual_rects = [panel.frame for panel in panels]
         img_count = 0
         for rect_idx, rect in enumerate(visual_rects):
             is_full_width = _rect_area(rect) >= (W * H * 0.40) or _bbox_width(tuple(rect)) >= spanning_threshold
@@ -158,6 +162,8 @@ def _extract_page_visual_assets(
                 page_h=H,
             )
 
+            if panels:
+                cropped_rect = panels[rect_idx].clip
             if cropped_rect.width <= 0 or cropped_rect.height <= 0:
                 continue
 
@@ -175,13 +181,14 @@ def _extract_page_visual_assets(
                         "asset_name": img_name,
                         "bbox": [float(rect.x0), float(rect.y0), float(rect.x1), float(rect.y1)],
                         "crop_bbox": [float(saved_clip.x0), float(saved_clip.y0), float(saved_clip.x1), float(saved_clip.y1)],
+                        **({"panel_label": panels[rect_idx].label} if panels and saved_clip == panels[rect_idx].clip else {}),
                     }
                 )
 
             asset_dpi = resolve_figure_asset_dpi(converter, base_dpi=dpi)
 
             try:
-                if not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=asset_dpi):
+                if not panels and not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=asset_dpi):
                     _record_saved_asset(used_clip)
                     continue
             except Exception:
@@ -195,7 +202,7 @@ def _extract_page_visual_assets(
             except Exception:
                 try:
                     used_clip = rect
-                    if not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=asset_dpi):
+                    if not panels and not figure_asset_needs_refresh(img_path, clip_rect=used_clip, dpi=asset_dpi):
                         _record_saved_asset(used_clip)
                         continue
                     pix_img = page.get_pixmap(clip=rect, dpi=asset_dpi)

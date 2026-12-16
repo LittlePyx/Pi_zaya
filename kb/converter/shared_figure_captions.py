@@ -211,6 +211,21 @@ def distinct_panel_links(metadata: dict[str, dict], md: str, page: int) -> bool:
     return sorted(names) == sorted(metadata)
 
 
+def has_plot_caption(metadata: dict[str, dict], md: str, page: int) -> bool:
+    """Preserve a complete run of verified plots followed by their printed caption."""
+    if not all(isinstance(r, dict) and r.get("panel_label") and r.get("page") == page for r in metadata.values()):
+        return False
+    anchor = _anchor(list(metadata.values()))
+    if not anchor:
+        return False
+    number = anchor["fig_no"]
+    lines = [s.strip() for s in md.splitlines() if s.strip()]
+    images = [i for i, line in enumerate(lines) if _IMAGE.fullmatch(line)]
+    return bool(len(images) == len(metadata) and images[-1] - images[0] + 1 == len(images)
+                and images[-1] + 1 < len(lines) and distinct_panel_links(metadata, md, page)
+                and _body(lines[images[-1] + 1].strip("*"), number) == _body(anchor["caption"], number))
+
+
 def recover_lower_caption(entries: list[dict], candidates: list[dict], assigned: dict[int, dict]) -> None:
     """An oversized second plot can include its own caption inside the bottom edge."""
     if len(entries) != 2 or len(candidates) != 2 or len(assigned) != 1:
