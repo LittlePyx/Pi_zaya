@@ -898,6 +898,33 @@ test('reader outline displays citation heat badges and toolbar syncs physical PD
   await expect.poll(async () => reader.evaluate((node) => (node as HTMLDivElement).scrollTop)).toBeGreaterThan(120)
 })
 
+test('a citation at the foot of a page keeps its page until the reader scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 940 })
+  const doc = buildReaderRegressionDocResponse('strict-quote')
+  const filler = Array.from({ length: 30 }, (_, i) => `Context paragraph ${i}.`).join('\n\n')
+  const markdown = [
+    '<!-- kb_page: 1 -->', filler, '<!-- kb_page: 2 -->', filler,
+    '> SCI compresses a short video into one coded measurement.',
+    '<!-- kb_page: 3 -->', filler,
+  ].join('\n\n')
+  const line = markdown.split('\n').findIndex(s => s.startsWith('> SCI')) + 1
+  const quote = doc.blocks.find(block => block.block_id === 'quote-1')
+  const blocks = [{ ...quote, line_start: line, line_end: line, page_start: 2, page_end: 2 }]
+  await page.route('**/api/references/reader/doc', route => route.fulfill({
+    json: { ...doc, markdown, blocks, anchors: blocks },
+  }))
+  await page.goto('/__reader_test__?scenario=strict-quote&useApiDoc=1')
+  const root = page.getByTestId('reader-content')
+  const indicator = page.getByTestId('reader-page-indicator')
+  await expect(root.locator('.kb-reader-inline-hit')).toBeInViewport()
+  await expect(root.locator('[data-kb-page-marker="3"]')).toBeInViewport()
+  await root.evaluate(() => new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done()))))
+  await expect(indicator).toHaveText('P2 / 3')
+  await root.hover()
+  await page.mouse.wheel(0, 90)
+  await expect(indicator).toHaveText('P3 / 3')
+})
+
 test('physical page markers keep quote, toolbar and PDF in sync when block pages drift', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 })
   const doc = buildReaderRegressionDocResponse('strict-quote')

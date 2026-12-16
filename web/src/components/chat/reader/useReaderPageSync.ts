@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
-import { readerPageMarker, readerScrollPage } from './readerPageMarkers'
+import { readerFocusPage, readerPageMarker, readerScrollPage } from './readerPageMarkers'
 import { resolveDirectTargetNode } from './readerDomUtils'
 
 export interface UseReaderPageSyncArgs {
@@ -72,6 +72,7 @@ export function useReaderPageSync({
   contentRef,
 }: UseReaderPageSyncArgs): UseReaderPageSyncResult {
   const sessionKey = `${sourcePath}::${String(locateRequestId ?? '')}::${activeAltIndex}`
+  const interruptedJump = useRef('')
   const deferredJump = useRef<{ key: string; page: number } | null>(null)
   const [scrollState, setScrollState] = useState<{ key: string; page: number }>({
     key: sessionKey,
@@ -152,11 +153,16 @@ export function useReaderPageSync({
   const hasMultiPage = maxPage > 1 && (hasMarkers || orderedBlockPages.length > 0)
 
   useEffect(() => {
+    interruptedJump.current = ''
+  }, [open, sessionKey])
+
+  useEffect(() => {
     if (!open || !hasMultiPage || !markdownVisible) return
     const root = contentRef.current
     if (!root) return
 
     let rafId = 0
+    const releaseFocus = () => { interruptedJump.current = sessionKey }
     const syncCurrentPageFromScroll = () => {
       rafId = 0
       const lock = manualJumpLockRef.current
@@ -176,7 +182,9 @@ export function useReaderPageSync({
 
       const bottomReached = root.scrollTop + root.clientHeight >= root.scrollHeight - 20
       const probeOffset = Math.min(148, Math.max(52, root.clientHeight * 0.28))
-      const markerPage = hasMarkers ? readerScrollPage(root, bottomReached ? root.clientHeight + 20 : probeOffset, maxPage) : 0
+      const focusPage = hasMarkers && interruptedJump.current !== sessionKey ? readerFocusPage(root) : 0
+      const markerPage = focusPage || (hasMarkers
+        ? readerScrollPage(root, bottomReached ? root.clientHeight + 20 : probeOffset, maxPage) : 0)
       if (markerPage) {
         setScrollState(prev => prev.key === sessionKey && prev.page === markerPage ? prev : { key: sessionKey, page: markerPage })
         return
@@ -225,8 +233,11 @@ export function useReaderPageSync({
       rafId = window.requestAnimationFrame(syncCurrentPageFromScroll)
     }
 
+    const intents = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+    for (const intent of intents) root.addEventListener(intent, releaseFocus, { passive: true })
     root.addEventListener('scroll', handleScroll, { passive: true })
     return () => {
+      for (const intent of intents) root.removeEventListener(intent, releaseFocus)
       if (rafId) window.cancelAnimationFrame(rafId)
       root.removeEventListener('scroll', handleScroll)
     }

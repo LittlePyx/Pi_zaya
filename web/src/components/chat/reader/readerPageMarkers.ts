@@ -34,6 +34,18 @@ export function readerTargetPage(root: HTMLElement | null, target: HTMLElement |
   ), blockPage)
 }
 
+// During an automatic jump the next page can start inside the normal
+// scroll probe. Follow the visible target until the reader takes over.
+export function readerFocusPage(root: HTMLElement): number {
+  const block = root.querySelector<HTMLElement>('.kb-reader-focus')
+  if (!block) return 0
+  const target = block.querySelector<HTMLElement>('mark.kb-reader-inline-hit') || block
+  const viewport = root.getBoundingClientRect()
+  const rect = target.getBoundingClientRect()
+  if (!rect.height || rect.bottom <= viewport.top || rect.top >= viewport.bottom) return 0
+  return readerTargetPage(root, target, 0)
+}
+
 export function readerScrollPage(root: HTMLElement, probeOffset: number, maxPage: number): number {
   const probeY = root.getBoundingClientRect().top + probeOffset
   return pageBefore(root, marker => marker.getBoundingClientRect().top <= probeY, maxPage)
