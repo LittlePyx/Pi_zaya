@@ -10,6 +10,7 @@ from typing import List, Dict, Tuple
 from dataclasses import dataclass
 from pathlib import Path
 
+from .figure_caption_check import verified_caption_lines
 from .pdf_delimiters import UNREADABLE
 from .tables import split_markdown_table_cells
 from .text_utils import _looks_like_body_figure_reference_sentence
@@ -119,7 +120,7 @@ class MarkdownAnalyzer:
         self._analyze_structure(lines)
         
         # Analyze captions
-        self._analyze_captions(lines)
+        self._analyze_captions(lines, md_path)
         
         return self.issues
     
@@ -420,7 +421,7 @@ class MarkdownAnalyzer:
                         suggestion='Consider removing this line'
                     ))
     
-    def _analyze_captions(self, lines: List[str]) -> None:
+    def _analyze_captions(self, lines: List[str], md_path: Path | None = None) -> None:
         """Analyze figure and table captions."""
         captions_found = []
         images_found = []
@@ -456,6 +457,7 @@ class MarkdownAnalyzer:
                     captions_found.append(i)
         
         # Check if images have nearby captions
+        verified = None
         for img_line in images_found:
             if img_line in images_with_caption_alt:
                 continue
@@ -469,6 +471,10 @@ class MarkdownAnalyzer:
                     has_caption = True
                     break
             if not has_caption:
+                if verified is None:
+                    verified = verified_caption_lines(md_path, lines)
+                if img_line in verified:
+                    continue
                 self.issues.append(QualityIssue(
                     category='caption',
                     severity='warning',
