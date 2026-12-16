@@ -29,12 +29,18 @@ def replay_verified_cards(reader, conv: str, hits: list[dict], cards: list[dict]
 @contextmanager
 def reader_session(work: Path):
     """Reuse one loopback service per isolated library, with a fresh browser per question."""
+    script = Path(__file__).with_name("check_local_reader.mjs").resolve()
+    with reader_server() as port:
+        yield partial(check_reader, work=work, script=script, port=port)
+
+
+@contextmanager
+def reader_server():
     import uvicorn
 
     from server import app
 
-    script = Path(__file__).with_name("check_local_reader.mjs").resolve()
-    if not (script.parents[2] / "web" / "dist" / "index.html").is_file():
+    if not (Path(__file__).resolve().parents[2] / "web" / "dist" / "index.html").is_file():
         raise RuntimeError("Build the web frontend before checking a reader journey")
     # Bind first, so no other process can take the port between discovery
     # and startup. Skip unrelated startup and background jobs in this profile.
@@ -49,7 +55,7 @@ def reader_session(work: Path):
                 if not thread.is_alive() or time.monotonic() > deadline:
                     raise RuntimeError("Local reader server did not start")
                 time.sleep(0.05)
-            yield partial(check_reader, work=work, script=script, port=sock.getsockname()[1])
+            yield sock.getsockname()[1]
         finally:
             server.should_exit = True
             thread.join(timeout=15)
@@ -58,21 +64,22 @@ def reader_session(work: Path):
 
 
 def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port: int, table: bool = False,
-                 other: bool = False, grouped: bool = False, parameter: bool = False) -> dict:
+                 other: bool = False, grouped: bool = False, parameter: bool = False,
+                 measurement: bool = False) -> dict:
     from kb.evidence_precision import cited_passage
     from tools.research_qa.audit_pdf_glyphs import check_centers, glyph_verdict
 
-    if sum((table, other, grouped, parameter)) > 1:
+    if sum((table, other, grouped, parameter, measurement)) > 1:
         raise ValueError("Choose one reader journey at a time")
     run = subprocess.run(
         ["node", str(script)], cwd=work, check=True, timeout=210,
         input=json.dumps({"port": port, "conv": conv, "table": table, "other": other,
-                          "grouped": grouped, "parameter": parameter}),
+                          "grouped": grouped, "parameter": parameter, "measurement": measurement}),
         text=True, encoding="utf-8", stdout=subprocess.PIPE,
     )
     result = json.loads(run.stdout)
     pages = result["pages"]
-    expected = 1 if grouped or parameter else 2 if table else 4
+    expected = 1 if grouped or parameter or measurement else 2 if table else 4
     valid_count = 1 <= len(pages) <= 2 and not result["cards"] if other else len(pages) == expected
     if len({p["rank"] for p in pages}) != len(pages) or not valid_count:
         raise ValueError("Reader must show all requested distinct candidates")
@@ -81,6 +88,8 @@ def check_reader(conv: str, hits: list[dict], *, work: Path, script: Path, port:
         if not 1 <= rank <= len(hits):
             raise ValueError("Unknown reader candidate")
         hit = hits[rank - 1]
+        if measurement and not hit["meta"].get("local_numbered_estimate"):
+            raise ValueError("Expected a verified measurement in the selected slot")
         source = Path(hit["meta"]["source_path"])
         # Whole-paper runs keep a private assets directory next to each paper.
         # Accept only the two exact layouts created by the fixture.

@@ -14,7 +14,8 @@ import re
 import sys
 import unicodedata
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.research_qa.audit_multi_evidence import COLLECTIONS, load_plan
 from tools.research_qa.audit_pdf_glyphs import check_centers

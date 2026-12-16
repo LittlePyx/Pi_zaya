@@ -10,7 +10,8 @@ import sys
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.research_qa import audit_default_local_turns as turns
 from tools.research_qa.audit_grouped_table_turns import _prepare

@@ -5,7 +5,7 @@ import { win32 as paths } from 'node:path'
 
 const require = createRequire(new URL('../../web/package.json', import.meta.url))
 const { chromium, expect } = require('@playwright/test')
-const { port, conv, table, other, grouped, parameter } = JSON.parse(readFileSync(0, 'utf8'))
+const { port, conv, table, other, grouped, parameter, measurement } = JSON.parse(readFileSync(0, 'utf8'))
 if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error('Invalid test port')
 const base = `http://127.0.0.1:${port}`
 const url = `${base}/?conversation=${encodeURIComponent(conv)}`
@@ -49,7 +49,7 @@ try {
   expect(response.status()).toBe(200)
   const reply = (await response.json()).messages.at(-1)
   const cards = reply.meta.paper_guide_contracts.render_packet.cite_details
-  expect(cards.length).toBe(grouped || parameter ? 1 : 4)
+  expect(cards.length).toBe(grouped || parameter || measurement ? 1 : 4)
   const pair = reply.meta.local_evidence_tables?.[0]
   if (grouped) {
     expect(reply.meta.local_evidence_tables).toHaveLength(1)

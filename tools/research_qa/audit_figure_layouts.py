@@ -15,7 +15,8 @@ from pathlib import Path
 import re
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from tools.research_qa.audit_figure_panels import _caption_start
 from tools.research_qa.audit_multi_evidence import COLLECTIONS, _pages, load_plan
