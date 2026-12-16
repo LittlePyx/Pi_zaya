@@ -186,3 +186,31 @@ def test_operating_values_get_credit_for_the_correct_condition_and_same_device_o
     paired, mixed, units, rated, running = regional_scores(parts, rows, [{}, {}])
     assert paired[0] > max(mixed[0], units[0], rated[0], running[0])
     assert running[1] > rated[1]
+
+
+def test_repeated_experiment_date_can_yield_to_its_measurement_without_losing_identity():
+    query = ("In the observation of RX785, how far away was the station? "
+             "What frequency interval was covered during the calibration? "
+             "What was the bound across detector classes?")
+
+    def answer(*, label="RX785", measurement="The station lies at a distance of 630 km.",
+               observation="The observation of RX785 was made on August 14.", whole=True):
+        hits = _hits([("A", sentence) for sentence in [
+            f"Statistics of the detector class for {label} were calculated.",
+            observation,
+            f"The frequency rose from 22 Hz to 71 Hz during the calibration of {label}.",
+            f"The bound across detector classes for {label} is 1 in 280 hours.",
+            measurement,
+            "The frequency of the station measured last summer was 35 Hz.",
+        ]])
+        if whole:
+            hits[1]["text"] = observation
+        return _answer(query, hits)
+
+    result = answer()
+    assert all(s in result for s in ["630 km", "RX785", "22 Hz", "71 Hz", "1 in 280 hours"])
+    assert "[2]" not in result
+    assert "[2]" in answer(label="this installation")
+    assert "[2]" in answer(observation="The observation of RX785 was made at a distance of 770 km.")
+    for whole in (True, False):
+        assert "[5]" not in answer(measurement="For TX490, the source lies at a distance of 630 km.", whole=whole)

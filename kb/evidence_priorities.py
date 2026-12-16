@@ -34,6 +34,10 @@ _ACTION = re.compile(
     r"\b(?:we (?:use|train|introduce|set|employ|apply|follow|replace|choose|obtain)|"
     r"our (?:approach|experiment|model)|used|obtained|measured|chosen|achieve[sd]?|proposed)\b", re.I,
 )
+_BOUND_TERMS = frozenset({"bound", "limit", "上限", "下限", "上界", "下界"})
+_BOUND_VALUE = re.compile(
+    r"(?:\b(bound|limit)\s+(?:is|was|of)\s+|(上限|下限|上界|下界)\s*(?:为|是|=)\s*)[-+−]?\d", re.I,
+)
 _ACTION_ZH = re.compile(r"我们|采用|测得|使用|选择")
 _ASCII_ACTION = re.compile(_ACTION.pattern, re.ASCII)
 _LIST = re.compile(r"(?<!\w)(?:[A-Z][a-z]+[A-Z][A-Za-z0-9]*|[A-Z]{2,}\d*)\b")
@@ -156,6 +160,12 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
                 value += 4
         elif part.numeric:
             value *= 0.75
+    # A bound stated for this subject is stronger than the number of
+    # trials, a citation or a value in a neighbouring sentence.
+    if (len(specific) >= 2 and not specific.isdisjoint(_BOUND_TERMS)
+            and not SENTENCE_SPLIT.search(region) and (bound := _BOUND_VALUE.search(region))
+            and (bound[1] or bound[2]).casefold() in specific):
+        value += 3
     if "dataset" in common and "benchmark" in common:
         value += 4
     if "corpus" in common or "dataset" in common:

@@ -159,3 +159,27 @@ def test_a_named_winner_can_displace_a_fully_covered_high_scoring_repeat_only():
     labeled = question_parts("How is Prism calibrated on EXP426? What is the Comet receiver sampling frequency?")
     assert reorder(labeled, rows, values, order, 3, {}, hints=hints) == order
     assert order == [0, 1, 2, 3]
+
+
+def test_a_limit_must_be_stated_for_the_subject_before_beating_a_reference_or_other_number():
+    from kb.evidence_questions import concepts, excerpt_words
+
+    assert concepts(excerpt_words("class classes")) == ["class", "class"]
+    queries = [
+        ("What was the bound across detector classes?", [
+            "Across detector classes this bound is 1 in 800 hours.",
+            "Across detector classes the bound is [27].",
+            "The bound across detector classes was not measured at 80 Hz.",
+            "We studied detector classes. The bound is 2.",
+        ]),
+        ("探测器误差的上限是多少？", [
+            "探测器误差上限为 7%。",
+            "探测器误差上限见文献 [27]。",
+            "探测器误差上限待核实，采用 50 组试验。",
+        ]),
+    ]
+    for question, sentences in queries:
+        parts = question_parts("Which system was tested? " + question)
+        rows = [_row("site", s, i) for i, s in enumerate(sentences, 1)]
+        scores = regional_scores(parts, rows, [{}, {}])
+        assert scores[0][1] >= 7 and all(scores[0][1] > s[1] for s in scores[1:])

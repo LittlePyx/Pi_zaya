@@ -14,7 +14,7 @@ from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, excerpt_words, concepts, question_parts, settings,
 )
 from kb.evidence_visible_details import restore_detail
-from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, numbered_labels
+from kb.excerpt_boundaries import ELLIPSIS, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT, numbered_labels
 from kb.table_index import table_value_text
 
 
@@ -412,9 +412,20 @@ def _restore_statement(
             options = []
             for pos, (index, _) in enumerate(result):
                 current = candidates[index]
-                if not pos or current.identifiers or cue.score < 3 or current.diagram:
+                if not pos or cue.score < 3 or current.diagram:
                     continue
                 others = visible - {index}
+                if current.identifiers:
+                    # A repeated experiment label in a date or introduction
+                    # can hide the requested measurement from that same work.
+                    # Keep the last label, actual readings and ambiguous cases.
+                    if (current.measured or current.specific or not alt.measured
+                            or current.identifiers != set(parts[j].names)
+                            or not any(current.identifiers <= candidates[k].identifiers for k in others)
+                            or any(v.source != alt.source for v in candidates.values())
+                            or any(m[0].casefold() not in current.identifiers for v in candidates.values()
+                                   for m in EXPLICIT_IDENTIFIER.finditer(v.quote))):
+                        continue
                 if not direct[index] <= set().union(*(direct[k] for k in others)):
                     continue
                 if any(v.value and not any(cues[k][col].value for k in others | {i})
@@ -425,7 +436,7 @@ def _restore_statement(
                 redundant = all(v.score < 4 or any(row[col].score >= v.score for row in retained)
                                 for col, v in enumerate(cues[index]) if col != j)
                 shared = cue.terms.intersection(cues[index][j].terms)
-                if not redundant or not (shared or direct[index]):
+                if not redundant or not (shared or direct[index] or current.identifiers):
                     continue
                 if not same and (len(shared) < 2 or not _COUNT_SETTING.search(cue.sentence)):
                     continue

@@ -158,6 +158,12 @@ def complementary_excerpts(
     prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0]
     labels = [re.escape(m[0]) for m in EXPLICIT_IDENTIFIER.finditer(prompt)]
     identifier = re.compile(r"(?<![a-z0-9])(?:" + "|".join(labels) + r")(?![a-z0-9])", re.I) if labels else None
+    # For a single named experiment, an unshown measurement that explicitly
+    # names another one must not enter via any of the replacement passes.
+    # Keep the original ranking, visible citations and comparisons intact.
+    single_experiment = (identifier and len(set(labels)) == 1 and _EXPERIMENT_ID.search(prompt)
+                         and not re.search(r"\b(?:compare|contrast|other|another|versus|vs)\b|对比|比较|另", prompt, re.I))
+    initial = {i for i, _ in selected}
     relevance = [_score_facets([part]) for part in facets]
     wanted = {word for words, _ in facets for word in words}
     phrases = {p for words, _ in facets for p in zip(words, words[1:])}
@@ -176,6 +182,9 @@ def complementary_excerpts(
         if not source or not quote or raw not in body:
             continue
         if len(quote) > MAX_PREVIEW and not meta.get("local_excerpt_joined"):
+            continue
+        if (single_experiment and index not in initial and _EXPERIMENT_ID.search(quote)
+                and not identifier.search(quote) and _MEASUREMENT.search(quote)):
             continue
         # Match terms and units in the same visible sentence. Neither a
         # hidden sentence nor the other side of an omission can supply them.

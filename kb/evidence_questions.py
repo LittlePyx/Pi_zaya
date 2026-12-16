@@ -92,7 +92,7 @@ def _words(text: str) -> list[str]:
     units = _split_mixed_tokens(tokens) if not value.isascii() and _CJK.search(value) else tokens
     return [
         t[:-1] if t[-1] == "s" and len(t) >= 5 and t[-2] not in "sui"
-        and t not in {"minibatches", "matrices", "approaches"} else t
+        and t not in {"minibatches", "matrices", "approaches", "classes"} else t
         for t in units if t not in _WORD_DROP
     ]
 
