@@ -10,7 +10,7 @@ import numpy as np
 from rank_bm25 import BM25Okapi
 
 from .acronym_glossary import build_corpus_acronym_glossary, expand_query_with_acronym_glossary
-from .bm25_postings import BM25Postings
+from .bm25_postings import BM25Postings, build_okapi, stable_top_indices
 from .evidence_questions import QuestionPart
 from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
 from .tokenize import tokenize
@@ -157,9 +157,8 @@ class BM25Retriever:
         # New users may run the app before ingesting any Markdown into the DB.
         # BM25Okapi cannot be initialized with an empty corpus, so we treat empty DB as "no hits".
         self._chunks = list(chunks or [])
-        tokens = [tokenize(c.get("text", "")) for c in self._chunks]
-        self._bm25 = BM25Okapi(tokens) if any(tokens) else None
-        del tokens  # The Okapi index already holds per-document frequencies.
+        large = len(self._chunks) >= 512
+        self._bm25 = build_okapi((tokenize(c.get("text", "")) for c in self._chunks), large=large)
         self._acronym_glossary: dict | None = None
         if self._bm25 is not None and float(getattr(self._bm25, "average_idf", 0.0) or 0.0) <= 0.0:
             corpus_size = len(self._chunks)
@@ -172,7 +171,7 @@ class BM25Retriever:
                 term: math.log(1.0 + (corpus_size + 0.5) / (df + 0.5))
                 for term, df in df_by_term.items()
             }
-        self._postings = BM25Postings(self._bm25) if self._bm25 is not None and len(self._chunks) >= 512 else None
+        self._postings = BM25Postings(self._bm25) if self._bm25 is not None and large else None
         self._unready = []
         self._tables = []
         for i, chunk in enumerate(self._chunks):
@@ -364,8 +363,7 @@ class BM25Retriever:
         # If nothing matches (common for cross-lingual queries), don't return arbitrary documents.
         if np.max(adjusted_scores) <= 0.0:
             return []
-        # Stable sorting keeps the previous ordering of ties and zero-score tails.
-        idxs = np.argsort(-adjusted_scores, kind="stable")[:max(1, top_k)].tolist()
+        idxs = stable_top_indices(adjusted_scores, top_k)
         hits: list[dict] = []
         for i in idxs:
             if not math.isfinite(adjusted_scores[i]) or (recovered is not None and adjusted_scores[i] <= 0.0):

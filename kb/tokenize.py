@@ -14,13 +14,11 @@ def tokenize(text: str, *, bigram_cjk: bool = False) -> list[str]:
     if raw and not raw.isascii():
         # Expand LaTeX ligatures (ﬁ -> fi, ﬂ -> fl, ﬀ -> ff) before word splitting.
         raw = unicodedata.normalize("NFKC", raw)
-    # Lowercase only for latin tokens.
-    out: list[str] = []
-    for t in _RE_WORD.findall(raw):
-        if len(t) == 1 and "\u4e00" <= t <= "\u9fff":
-            out.append(t)
-        else:
-            out.append(t.lower())
+    # Lowercasing the entire string is equivalent only for ASCII.
+    # For example, lowercasing İ before splitting would introduce an i.
+    if raw.isascii():
+        return _RE_WORD.findall(raw.lower())
+    out = [t.lower() for t in _RE_WORD.findall(raw)]
     # Optionally append CJK bigrams for better phrase-level matching.
     if bigram_cjk:
         cjk_region: list[str] = []
