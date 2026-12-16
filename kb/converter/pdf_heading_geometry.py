@@ -13,12 +13,13 @@ _CAPTION = re.compile(r"^(?:Fig\.|Figure)\s+(\d{1,4})\s*[.|:]")
 _PAIR = re.compile(r"\d{1,3} *[,·] *\d{1,3}")
 _LIMIT = re.compile(r"Z +[a-zA-Z] +[a-zA-Z]{1,10}")
 _BRACE = re.compile(r"\d+ *\.{3} *[A-Za-z] +.{4,68}")
+_INLINE = re.compile(r"[A-Z] +(?:\. +[A-Z]|\d+ +\d+ .*?\) +[a-z]).{18,135}")
 _EXTENSION = re.compile(r"(?:cmex|txex)\w*", re.I)
 
 
 def geometry_hint(text: str, figures: bool) -> bool:
     return bool(_PAIR.fullmatch(text) or _BRACE.fullmatch(text) or _LIMIT.fullmatch(text)
-                or (figures and len(text) <= 64 and _LABEL.fullmatch(text)))
+                or _INLINE.fullmatch(text) or (figures and len(text) <= 64 and _LABEL.fullmatch(text)))
 
 
 def _key(text: str) -> str:
@@ -166,10 +167,40 @@ def _extension(span: dict) -> bool:
     return bool(_EXTENSION.fullmatch(span.get("font", "")))
 
 
-def _math(rows: list[_Row], a: int, b: int, label: str, bars: list, prev: str, following: str) -> bool:
-    if (not a or b >= len(rows) or any(r.direction != (1, 0) for r in rows[a-1:b+1])
-            or any(not s.get("origin") or not s.get("bbox") for r in rows[a-1:b+1] for s in r.spans)):
+def _inline(rows: list[_Row], a: int, b: int, after: str) -> bool:
+    """Prose that starts inside a printed superscript or radical."""
+    lead, line, end = rows[a-1], rows[a], rows[b-1]
+    if line.block != end.block or not -.01 <= line.left - lead.right < .25 * line.size:
         return False
+    first, last = line.spans[0], end.spans[-1]
+    x, y = first["origin"]
+    if (b == a + 2 and lead.block == line.block and after == "$$" and len(line.spans) == 2
+            and re.fullmatch(r"[A-Z]", first["text"]) and re.match(r"\. +[A-Z]", line.spans[1]["text"])):
+        body = line.spans[1]
+        size = body["size"]
+        return (any(c in lead.text for c in "∂∇") and .5 * size < first["size"] < .8 * size
+                and .3 * size < body["origin"][1] - y < .8 * size
+                and 0 < end.left < x - size and bool(body.get("font")) and body.get("font") == last.get("font")
+                and abs(last["size"] - size) < .25 and .8 * size < last["origin"][1] - body["origin"][1] < 1.5 * size)
+    if (b != a + 3 or len(lead.spans) != 1 or not _extension(lead.spans[0]) or lead.text != "p"
+            or not re.match(r"\) +[a-z]", last["text"]) or abs(last["origin"][1] - y) > .3):
+        return False
+    size = first["size"]
+    high, low = line.spans[-1], rows[a+1].spans[0]
+    return (0 < size and abs(last["size"] - size) < .25 and .6 * size < y - lead.spans[0]["origin"][1] < size
+            and high["text"].strip().isdigit() and low["text"].strip().isdigit()
+            and .5 * size < high["size"] < .85 * size and abs(high["size"] - low["size"]) < .15
+            and high["origin"][1] < y < low["origin"][1] and abs(high["origin"][0] - low["origin"][0]) < .2 * size)
+
+
+def _math(rows: list[_Row], a: int, b: int, label: str, bars: list, prev: str, following: str) -> bool:
+    inline = _INLINE.fullmatch(label)
+    nearby = rows[a-1:b if inline else b+1]
+    if (not a or (not inline and b >= len(rows)) or any(r.direction != (1, 0) for r in nearby)
+            or any(not s.get("origin") or not s.get("bbox") for r in nearby for s in r.spans)):
+        return False
+    if inline:
+        return _inline(rows, a, b, following)
     lead, line, tail = rows[a-1], rows[a], rows[b]
     if _PAIR.fullmatch(label):
         return bool(bars) and _fractions(rows, a, b, bars)
@@ -212,9 +243,12 @@ def geometry_fragments(page, blocks: list[dict], lines: list[str], titles: dict[
         offsets[pos] = n
     edits = {}
     bars = []
-    if any(_PAIR.fullmatch(s) for s in candidates.values()) and hasattr(page, "get_drawings"):
-        bars = [d["rect"] for d in page.get_drawings()
-                if d["type"] == "s" and d["rect"].height < .1 and d["rect"].width > 2]
+    if any(_PAIR.fullmatch(s) for s in candidates.values()):
+        try:
+            bars = [d["rect"] for d in page.get_drawings()
+                    if d["type"] == "s" and d["rect"].height < .1 and d["rect"].width > 2]
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError):
+            bars = []
         if len(bars) > 512:
             bars = []
     for i, label in candidates.items():
@@ -227,7 +261,7 @@ def geometry_fragments(page, blocks: list[dict], lines: list[str], titles: dict[
         hits = [(offsets[m.start()], offsets[m.end()]) for m in found]
         if captions and _plot(rows, hits, captions):
             edits[i] = "chart"
-        elif _LIMIT.fullmatch(label) or _BRACE.fullmatch(label) or _PAIR.fullmatch(label):
+        elif geometry_hint(label, False):
             prev = next((s for s in reversed(lines[max(0, i-4):i]) if s.strip()), "")
             after = next((s for s in lines[i+1:i+5] if s.strip()), "")
             if all(_math(rows, a, b, label, bars, prev, after) for a, b in hits):

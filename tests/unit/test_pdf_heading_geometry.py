@@ -132,3 +132,72 @@ def test_centered_underbrace_checks_placement_and_closing_delimiter():
     assert _reason([lines], "2 ...N terms", intro="| {z }") == ["equation"]
     assert not _reason([lines], "2 ...N terms", intro="text")
     assert not _reason([lines[:-1]], "2 ...N terms", intro="| {z }")
+
+
+def test_body_continuation_needs_matching_following_line_and_type():
+    title = "A late change in the training set was observed, but is"
+    following = "unlikely to affect the result."
+    rows = [_line(title, 60, 60), _line(following, 60, 72)]
+    assert _reason([rows], title, after=following) == ["continuation"]
+    assert not _reason([rows], title, after="unlikely to have the same result.")
+    assert not _reason([rows[:1], rows[1:]], title, after=following)
+    rows[1]["spans"][0]["font"] = "SmallCaps"
+    assert not _reason([rows], title, after=following)
+
+
+def test_mention_of_next_table_needs_exact_physical_caption_number():
+    title = "A summary was given in Table 7."
+    rows = [_line(title, 60, 60), _line("Table 7: Summary", 60, 88)]
+    assert _reason([rows], title, after="**Table 7.** Summary") == ["continuation"]
+    assert not _reason([rows], title, after="**Table 8.** Summary")
+    assert not _reason([rows[:1]], title, after="**Table 7.** Summary")
+
+
+def test_formula_range_requires_an_aligned_equation_and_own_number():
+    title = "3 ≤ i < L, where"
+    rows = [_line("r = x", 40, 210), _line(title, 135, 210), _line("(35)", 290, 210)]
+    assert _reason([rows], title, after="(35)") == ["equation_tail"]
+    assert not _reason([rows], title, after="(36)")
+    assert not _reason([rows[1:]], title, after="(35)")
+    assert not _reason([rows[:-1], rows[-1:]], title, after="(35)")
+
+
+def test_numbered_definitions_need_a_second_item_in_the_source_and_both_equation_tags():
+    title = r"1. α(x): an implicit definition of \Omega"
+    printed = title.replace(r"\Omega", "Ω")
+    rows = [_line("as follows:", 40, 100), _line(printed + ",", 41, 121),
+            _line("(12)", 220, 150), _line("2. β(x): a second quantity", 41, 171), _line("(13)", 220, 200)]
+    after = "$$\nx = y \\tag{12}\n$$\n2. beta(x): a second quantity\n$$\nx = z \\tag{13}\n$$"
+    assert _reason([rows], title, after=after) == ["list_step"]
+    assert not _reason([rows], title, after=after.replace("13", "14"))
+    assert not _reason([rows], title, after=after.replace("beta", "rho"))
+    assert not _reason([rows], title, after=after, bookmark=True)
+    assert not _reason([rows[1:]], title, after=after)
+    assert not _reason([rows], title.replace(r"\Omega", r"\Unknown"), after=after)
+    rows[-1] = _line("(15)", 220, 200)
+    assert not _reason([rows], title, after=after)
+
+
+def test_initial_superscript_needs_both_the_derivative_and_following_body():
+    title = "T . We compute the value from the original parameter."
+    rows = [_line("∂x", 142, 135, size=7),
+            _row(_span("T", 150, 125, size=7), _span(". We compute the value from the", 155, 130)),
+            _line("original parameter.", 42, 141)]
+    assert _reason([rows], title, after="$$\ny=x\n$$") == ["equation"]
+    assert not _reason([rows], title)
+    rows[0] = _line("bx", 142, 135, size=7)
+    assert not _reason([rows], title, after="$$\ny=x\n$$")
+
+
+def test_radical_must_touch_a_variable_with_stacked_indices():
+    title = "C 2 8 + D 2 8 ) observed during the evaluation."
+    root = _line("p", 80, 91, font="CMEX10", length=10.001)
+    rows = [_row(_span("C", 90, 100), _span("2", 95, 97, size=7)),
+            _row(_span("8", 95, 103, size=7), _span("+ D", 100, 100), _span("2", 115, 97, size=7)),
+            _row(_span("8", 115, 103, size=7), _span(") observed during the evaluation.", 120, 100))]
+    tail = [_line("15", 320, 148)]
+    assert _reason([[root], rows, tail], title) == ["equation"]
+    assert not _reason([[_line("p", 80, 91, length=10)], rows, tail], title)
+    assert not _reason([[_line("p", 60, 91, font="CMEX10", length=10)], rows, tail], title)
+    rows[1]["spans"][0]["origin"] = (95, 97)
+    assert not _reason([[root], rows, tail], title)

@@ -10,7 +10,7 @@ from pathlib import Path
 from kb.pdf_page_access import get_pdf_text
 
 from .page_footnotes import _raised_number
-from .pdf_body_fragments import body_fragments, body_hint
+from .pdf_body_fragments import body_fragments, body_hint, body_math_title
 from .pdf_heading_geometry import geometry_fragments, geometry_hint
 from .pdf_section_titles import section_levels, section_titles
 
@@ -36,6 +36,15 @@ def _section_key(label: str) -> str:
 
 def _labels(value: str) -> set[str]:
     return {_section_key(value), _fold(_NUMBER.sub("", value))} - {""}
+
+
+def _title(line: str, outline: set[str]) -> str:
+    if m := _HEADING.fullmatch(line):
+        return m[1]
+    if (m := re.fullmatch(r"#{2,6} +(.{1,160})", line)) and (equivalent := body_math_title(m[1])):
+        if not _labels(equivalent) & outline:
+            return m[1]
+    return ""
 
 
 def _entry(title: str, tail: str) -> tuple[str, int] | None:
@@ -271,8 +280,8 @@ def heading_repairs(text: str, document) -> HeadingRepairs:
     for pos, (start, number) in enumerate(starts):
         end = starts[pos + 1][0] if pos + 1 < len(starts) else len(lines)
         part = context[start:end]
-        titles = {i: m[1] for i, s in enumerate(visible[start:end])
-                  if (m := _HEADING.fullmatch(s)) and not _labels(m[1]) & outline[number]}
+        titles = {i: t for i, s in enumerate(visible[start:end])
+                  if (t := _title(s, outline[number])) and not _labels(t) & outline[number]}
         has_figures = any(_FIGURE.match(s) for s in part)
         if any(_CANDIDATE.match(s) or _NUMBER.match(s) or body_hint(s) or geometry_hint(s, has_figures)
                for s in titles.values()):
@@ -296,7 +305,8 @@ def repair_pdf_headings(text: str, document) -> str:
 
 def heading_diagnostics(text: str, source_pdf: Path | None) -> dict[str, int]:
     """Expose counts only when the same repair can verify the source."""
-    if not source_pdf or not re.search(r"(?m)^(?:#{2,6} +(?:\d|[A-Za-z]\w* |.{0,270}©)|(?:[A-Z]|\d+)\.\d)", text):
+    if not source_pdf or not (re.search(r"(?m)^(?:#{2,6} +(?:\d|[A-Za-z] |.{0,270}©)|(?:[A-Z]|\d+)\.\d)", text)
+                              or ("**Figure " in text and re.search(r"(?m)^#{2,6} +[A-Z]\w+ ", text))):
         return {}
     try:
         import fitz

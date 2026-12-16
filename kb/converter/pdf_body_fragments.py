@@ -5,15 +5,33 @@ from dataclasses import dataclass
 import re
 import unicodedata
 
+from .formula_markdown import GREEK_TO_LATEX
+
 _CODE = re.compile(r"(?:[A-Za-z] +){4}")
 _STEP = re.compile(r"1\. .{40,}:")
 _YEAR = re.compile(r"\d{4} *\)\. +[A-Z]")
 _TAIL = re.compile(r"(\d{1,3}) +\((\d{1,4})\) +[a-z].{20,} +\((\d{1,4})\)")
 
+_PROSE = re.compile(r"A +[a-z].{24,150}, +(?:and|but) +(?:is|was|are|were)")
+_MENTION = re.compile(r"A +[a-z][\w -]{4,70} +(?:is|was) +(?:given|shown|listed) +in +Table +(\d{1,3})\.")
+_RANGE = re.compile(r"\d{1,3} +[≤≥] +\w{1,5} +[<>] +\w{1,5}, +[a-z]{2,12}")
+_DEFINITION = re.compile(r"1\. +[α-ω]\([\w, ]{1,20}\): +[\w ,.-]{12,96} +(\\[A-Za-z]{2,8})")
+_SYMBOLS = {command: symbol for symbol, command in GREEK_TO_LATEX.items() if command.startswith("\\")}
+
+
+def body_math_title(value: str) -> str:
+    """Admit a comparison or known math token without admitting arbitrary markup."""
+    if _RANGE.fullmatch(value):
+        return value
+    if (m := _DEFINITION.fullmatch(value)) and m[1] in _SYMBOLS:
+        return value[:m.start(1)] + _SYMBOLS[m[1]]
+    return ""
+
 
 def body_hint(title: str) -> bool:
     return bool("©" in title or _CODE.match(title) or _STEP.fullmatch(title)
-                or _YEAR.match(title) or _TAIL.fullmatch(title))
+                or _YEAR.match(title) or _TAIL.fullmatch(title) or _PROSE.fullmatch(title)
+                or _MENTION.fullmatch(title) or body_math_title(title))
 
 
 def _key(text: str) -> str:
@@ -140,6 +158,59 @@ def _masthead(rows: list[_Line], key: str, lines: list[str], i: int, height: flo
             and max(p.size for p in banner) < heading.size * .8 and _key(title[2:]) == _key(heading.text))
 
 
+def _sentence(rows: list[_Line], j: int, label: str, following: str) -> str:
+    if j + 1 >= len(rows):
+        return ""
+    row, tail = rows[j:j + 2]
+    if not _like(row, tail) and not (_RANGE.fullmatch(label) and 0 < row.size == tail.size):
+        return ""
+    gap = (tail.y - row.y) / row.size
+    if _PROSE.fullmatch(label):
+        if (row.block == tail.block and abs(row.x - tail.x) < .3 * row.size and .85 < gap < 1.45
+                and len(_key(tail.text)) >= 16 and re.match("[a-z]", tail.text)
+                and _key(following).startswith(_key(tail.text)[:16])):
+            return "continuation"
+    elif m := _MENTION.fullmatch(label):
+        if (1 < gap < 4 and re.match(rf"Table +{m[1]}[.:] +\S", tail.text)
+                and following.startswith(f"**Table {m[1]}.** ")):
+            return "continuation"
+    elif _RANGE.fullmatch(label) and _key(following) == tail.text and re.fullmatch(r"\(\d{1,4}\)", tail.text):
+        if (row.block == tail.block and abs(gap) < .1 and tail.x - row.x > 5 * row.size
+                and any(r.block == row.block and "=" in r.text and r.x < row.x
+                        for r in rows[max(0, j-8):j])):
+            return "equation_tail"
+    return ""
+
+
+def _definitions(rows: list[_Line], j: int, following: list[str]) -> bool:
+    """Two aligned definitions in body type followed by consecutive numbered equations."""
+    if not j or not following or following[0] != "$$":
+        return False
+    lead, first = rows[j-1:j+1]
+    if (not _like(lead, first) or not _key(lead.text).endswith(("asfollows.", "asfollows:"))
+            or abs(first.x - lead.x) > first.size or not first.size < first.y - lead.y < 3 * first.size):
+        return False
+    second = next((n for n in range(j+1, min(j+13, len(rows)))
+                   if re.match(r"2\. +[α-ω]\([\w, ]+\):", unicodedata.normalize("NFKC", rows[n].text))), None)
+    if second is None or not _like(first, rows[second]) or abs(first.x - rows[second].x) > .2 * first.size:
+        return False
+    symbol = _key(rows[second].text)[2]
+    name = GREEK_TO_LATEX.get(symbol, "").lstrip("\\")
+    printed = [r for r in rows[j+1:second+7] if re.fullmatch(r"\(\d{1,4}\)", r.text)]
+    if len(printed) < 2:
+        return False
+    one, two = printed[:2]
+    n = int(one.text[1:-1])
+    return (first.y < one.y < rows[second].y < two.y < first.y + 18 * first.size
+            and 5 * first.size < one.x - first.x and abs(one.x - two.x) < .25 * first.size
+            and int(two.text[1:-1]) == n + 1 and _like(first, one) and _like(first, two)
+            and name != "" and any(
+                re.match(rf"2\. +(?:{symbol}|{name})\(", line)
+                and any(rf"\tag{{{n}}}" in s for s in following[:pos])
+                and any(rf"\tag{{{n+1}}}" in s for s in following[pos+1:])
+                for pos, line in enumerate(following)))
+
+
 def body_fragments(blocks: list[dict], lines: list[str], titles: dict[int, str], height: float) -> dict[int, str]:
     """Only the Markdown prefix may be removed. Require one unambiguous source match."""
     candidates = {i: s for i, s in titles.items() if body_hint(s)}
@@ -151,8 +222,8 @@ def body_fragments(blocks: list[dict], lines: list[str], titles: dict[int, str],
     joined = _key(re.sub(r"(?<=[a-z])-\n(?=[a-z])", "", printed))
     reasons = {}
     for i, title in candidates.items():
-        key = _key(title)
-        if (sum(_key(t) == key for t in titles.values()) != 1
+        key = _key(body_math_title(title) or title)
+        if (sum(_key(body_math_title(t) or t) == key for t in titles.values()) != 1
                 or max(exact.count(key), joined.count(key)) != 1):
             continue
         if "©" in title and _masthead(rows, key, lines, i, height):
@@ -160,7 +231,9 @@ def body_fragments(blocks: list[dict], lines: list[str], titles: dict[int, str],
             continue
         tail = _TAIL.fullmatch(title)
         year, step, code = _YEAR.match(title), _STEP.fullmatch(title), _CODE.match(title)
+        definition = _DEFINITION.fullmatch(title)
         hits = []
+        following = [s for s in lines[i + 1:i + 22] if s.strip()]
         for j, row in enumerate(rows):
             if year and _YEAR.match(row.text) and _continuation(rows, j, key):
                 hits.append("continuation")
@@ -170,6 +243,10 @@ def body_fragments(blocks: list[dict], lines: list[str], titles: dict[int, str],
                 hits.append("code_comment")
             elif tail and _tail(rows, j, tail):
                 hits.append("equation_tail")
+            elif definition and _key(row.text.rstrip(",")) == key and _definitions(rows, j, following):
+                hits.append("list_step")
+            elif _key(row.text) == key and following and (reason := _sentence(rows, j, title, following[0])):
+                hits.append(reason)
         if len(hits) == 1:
             reasons[i] = hits[0]
     return reasons
