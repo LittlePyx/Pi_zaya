@@ -307,6 +307,15 @@ def recover_lower_caption(entries: list[dict], candidates: list[dict], assigned:
         assigned[1 - index] = caption
 
 
+def unresolved_lower_panels(rows: list[dict]) -> set[str]:
+    """The upper caption must not attach to a lower panel by proximity."""
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row["page"]].append(row)
+    return {r["asset_name"] for entries in groups.values() if _labelled_pair(entries)
+            for r in entries if not r.get("caption_bbox")}
+
+
 def associate_panels(rows: list[dict], md: str, printed: dict[str, str]) -> None:
     """Only use one physical caption, corroborated by its text and the surviving crops."""
     groups = defaultdict(list)
@@ -319,6 +328,21 @@ def associate_panels(rows: list[dict], md: str, printed: dict[str, str]) -> None
         entries = groups.get(key, [])
         if not key or counts[key] != 1 or all(r.get("fig_no") for r in entries):
             continue
+        if _labelled_pair(entries):
+            # Two independent figures can occupy one page. Require the
+            # upper figure and its printed caption to be intact, then check
+            # the lower pair as a separate group in the original order.
+            upper = min((r for r in entries if r.get("caption_bbox")), key=lambda r: float(r["caption_bbox"][1]))
+            images = list(_IMAGE.finditer(page))
+            if len(images) != 3 or images[0][2] != upper["asset_name"]:
+                continue
+            start = images[1].start()
+            number = upper["fig_no"]
+            body = _body(printed.get(upper["asset_name"], ""), number)
+            if not body or not _matches_page(page[:start], [upper], number, body):
+                continue
+            entries = [r for r in entries if r is not upper]
+            page = page[start:]
         anchor = _anchor(entries, retained=True)
         if not anchor:
             continue

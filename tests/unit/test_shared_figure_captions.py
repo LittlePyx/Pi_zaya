@@ -156,3 +156,24 @@ def test_identical_saved_crops_are_not_separate_panels(tmp_path):
     assert not distinct_panel_links({r["asset_name"]: r for r in entries}, _MD, 4)
     first, _ = _publish(tmp_path, entries, _MD)
     assert not first.get("fig_no")
+
+
+def test_separate_upper_figure_and_lower_left_right_pair_need_both_printed_captions(tmp_path):
+    left, right = _entries()
+    left.update(index=3, asset_name="page_4_fig_3.png", bbox=[20, 212, 160, 312])
+    label = "Figure 8. Left: temperature at noon. Right: temperature at midnight."
+    right.update(bbox=[175, 221, 345, 312], caption=label, caption_bbox=[18, 342, 345, 378])
+    prior = "Figure 7. Summary of the site survey."
+    upper = dict(page=4, index=1, asset_name="page_4_fig_1.png", bbox=[26, 18, 335, 98], fig_no=7,
+                 fig_ident="7", caption=prior, caption_bbox=[18, 112, 344, 138])
+    before = _FIRST.replace("[Figure]", "[Figure 7]")
+    after = _FIRST.replace("_1.png", "_3.png")
+    md = "\n\n".join((_PAGE, before, prior, after, _LAST, label))
+    entries = [upper, right, left]
+    rows = _publish(tmp_path, entries, md)
+    assert [r.get("fig_no") for r in rows] == [7, 8, 8]
+    assert rows[2]["shared_caption_from"] == right["asset_name"]
+    assert list(reconcile_figure_metadata_from_markdown(md=md, assets_dir=tmp_path).values()) == rows
+    for damaged in (md.replace(prior, ""), md.replace(before, ""), md.replace(after, after + "\n" + after),
+                    md.replace(label, label.replace("noon", "dawn")), md.replace(_LAST, "## Later\n" + _LAST)):
+        assert not _publish(tmp_path, entries, damaged)[2].get("shared_caption_from")

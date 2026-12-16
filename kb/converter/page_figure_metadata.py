@@ -14,7 +14,7 @@ except ImportError:
     fitz = None
 
 from .geometry_utils import _overlap_1d
-from .shared_figure_captions import PAGE_MARKER, associate_panels, recover_lower_caption
+from .shared_figure_captions import PAGE_MARKER, associate_panels, recover_lower_caption, unresolved_lower_panels
 from .text_utils import _looks_like_body_figure_reference_sentence, _normalize_text
 
 
@@ -855,6 +855,7 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
             if key:
                 row_by_asset_key[key.lower()] = idx
 
+    lower = unresolved_lower_panels(rows)
     lines = md.splitlines()
     for line_index, raw in enumerate(lines):
         match = _MD_IMG_RE.match(raw or "")
@@ -866,7 +867,8 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
             continue
         # Nearest Markdown adjacency does not make the final panel the
         # source of the printed caption. Verify the whole group below.
-        if rows[row_idx].get("panel_label") and not rows[row_idx].get("caption_bbox"):
+        row = rows[row_idx]
+        if not row.get("caption_bbox") and (row.get("panel_label") or row["asset_name"] in lower):
             continue
         parsed = _find_markdown_caption_for_image(lines, line_index)
         if not parsed:
