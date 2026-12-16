@@ -172,7 +172,7 @@ class PrintedEstimates:
         parts = [[dict(s, text=s["text"] if "text" in s else "".join(c["c"] for c in s["chars"]))
                   for s in line["spans"]] for line in lines]
         strings = ["".join(s["text"] for s in spans).strip() for spans in parts]
-        if not _NUMBERED.search(strings[-1]) or any(not t or re.search(r"[\x00-\x1f$\\#{}_^|�]", t) for t in strings):
+        if not _NUMBERED.search(strings[-1]) or any(not t or re.search(r"[\x00-\x1f$\\#{}_^|\ufffd]", t) for t in strings):
             return []
 
         results, start, prev = [], 0, None

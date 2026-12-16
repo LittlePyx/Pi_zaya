@@ -91,3 +91,39 @@ def test_two_fragments_of_one_drawing_require_identical_legacy_crops_before_comb
         one, = verified_plot_panels(page, detections, caps, ordinary=lambda r: fitz.Rect(48, 50, 272, 175))
         assert all(one.clip.contains(r) for r in detections) and one.caption["fig_no"] == 5
         assert one.clip.y0 < 40
+
+
+def test_vision_direct_checks_strokes_but_skips_caption_analysis_on_plain_text(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+
+    from kb.converter import page_vision_direct_page as vision
+
+    calls = []
+
+    def captions(page):
+        calls.append(page.number)
+        return extract_page_figure_caption_candidates(page)
+
+    converter = SimpleNamespace(
+        _extract_page_figure_caption_candidates=captions,
+        _split_visual_rects_by_internal_captions=lambda **kw: kw["visual_rects"],
+        _match_figure_entries_with_captions=match_figure_entries_with_captions,
+        _persist_page_figure_metadata=lambda **kw: {r["asset_name"]: r for r in kw["figure_entries"]},
+    )
+    monkeypatch.setattr(vision, "_collect_visual_rects", lambda page: [])
+    with fitz.open() as doc:
+        page = doc.new_page(width=330, height=580)
+        page.insert_text((45, 48), "This page contains text only.")
+        options = dict(page_index=0, assets_dir=tmp_path, dpi=144)
+        assert vision._extract_page_visual_assets(converter, page=page, **options) == ([], {}, [])
+        assert calls == []
+
+        page = doc.new_page(width=330, height=580)
+        _plot(page, fitz.Rect(45, 98, 274, 228))
+        _caption(page, 45, 249)
+        names, metadata, rects = vision._extract_page_visual_assets(
+            converter, page=page, page_index=1, assets_dir=tmp_path, dpi=144,
+        )
+        assert calls == [1]
+        assert len(names) == len(rects) == 1 and (tmp_path / names[0]).is_file()
+        assert metadata[names[0]]["fig_no"] == 5

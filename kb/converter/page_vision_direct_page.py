@@ -55,6 +55,17 @@ def _collect_metadata_rects(converter, *, page, page_index: int, is_references_p
     return metadata_rects
 
 
+def _has_vector_paths(page) -> bool:
+    """Very small strokes can form a plot even when no rectangle survived filtering."""
+    try:
+        return any(item[0] in {"stroke-path", "fill-path"} for item in page.get_bboxlog())
+    except (AttributeError, IndexError, TypeError, ValueError, RuntimeError, NotImplementedError):
+        try:
+            return bool(page.get_drawings())
+        except (AttributeError, TypeError, ValueError, RuntimeError, NotImplementedError):
+            return False
+
+
 def _extract_page_visual_assets(
     converter,
     *,
@@ -74,9 +85,9 @@ def _extract_page_visual_assets(
         page_h = float(page.rect.height)
         scan_backed_page = page_has_full_page_image_layer(page)
         visual_rects = _collect_visual_rects(page)
-        if not visual_rects:
-            visual_rects = []
-        cap_candidates = converter._extract_page_figure_caption_candidates(page)
+        inspect_page = bool(visual_rects or scan_backed_page or _has_vector_paths(page))
+        if inspect_page:
+            cap_candidates = converter._extract_page_figure_caption_candidates(page)
         W = page_w
         H = page_h
         header_threshold = H * 0.12
@@ -126,7 +137,8 @@ def _extract_page_visual_assets(
         else:
             line_boxes = []
 
-        panels, ordinary = crop_plan(converter, page, visual_rects, cap_candidates, line_boxes)
+        panels, ordinary = (crop_plan(converter, page, visual_rects, cap_candidates, line_boxes)
+                            if inspect_page else ([], None))
         if panels:
             visual_rects = [panel.frame for panel in panels]
         img_count = 0

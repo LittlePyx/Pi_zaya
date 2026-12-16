@@ -25,7 +25,7 @@ def _inline_exponential(source, spans):
     if "=" not in text or not (m := _EXPONENTIAL.search(text)):
         return None
     if (len(_WORDS.findall(text[:m.start()])) < 3 or len(_WORDS.findall(text[m.end():])) < 2
-            or re.search(r"[\x00-\x1f\\_$^{}=�]|\(\d+[a-z]?\)\s*$", text[:m.start()] + text[m.end():])):
+            or re.search(r"[\x00-\x1f\\_$^{}=\ufffd]|\(\d+[a-z]?\)\s*$", text[:m.start()] + text[m.end():])):
         return None
     size = spans[0]["size"]
     if not 6 <= size <= 18 or any(abs(s["size"] - size) > size * .1 for s in spans):
@@ -128,7 +128,7 @@ class InlineProse:
             aside = True
 
         text = "".join(s["text"] for s in spans)
-        if (len(_WORDS.findall(text)) < 4 or re.search(r"[\x00-\x1f\\_$^{}�]|\(\d{1,3}[a-z]?\)\s*$",
+        if (len(_WORDS.findall(text)) < 4 or re.search(r"[\x00-\x1f\\_$^{}\ufffd]|\(\d{1,3}[a-z]?\)\s*$",
                                                       text.replace(r"$\gtrsim$", "").replace(r"$\lesssim$", ""))):
             return None
         size = max(s["size"] for s in spans)
