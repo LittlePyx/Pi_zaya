@@ -12,6 +12,7 @@ from kb.candidate_retriever import CandidateRetriever
 from kb.evidence_coverage import Excerpt as _Excerpt, prioritize_coverage, ranking_body
 from kb.evidence_method_display import prefer_visible_statement
 from kb.evidence_methods import method_requests, prioritize_methods
+from kb.evidence_page_repeats import replace_page_repeat
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
     _ESTIMATE, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _RANGE, _ROLES, _facets, _parts, _roles, _words,
@@ -151,7 +152,7 @@ def complementary_excerpts(
         return selected
     facets = _facets(query)
     if not facets:
-        return selected
+        return replace_page_repeat(query, hits, selected, render_preview)
     prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0]
     labels = [re.escape(m[0]) for m in EXPLICIT_IDENTIFIER.finditer(prompt)]
     identifier = re.compile(r"(?<![a-z0-9])(?:" + "|".join(labels) + r")(?![a-z0-9])", re.I) if labels else None
