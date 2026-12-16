@@ -17,7 +17,6 @@ from pathlib import Path
 from typing import Any
 
 from .chunking import CHUNK_SCHEMA_VERSION
-from .dense_retriever import DenseRetriever
 from .embedding_corpus_snapshot import (
     CorpusSnapshot as _CorpusSnapshot,
     build_corpus_snapshot,
@@ -85,7 +84,7 @@ class LoadedEmbeddingIndex:
         provider: EmbeddingProvider,
         *,
         min_score: float = 0.0,
-    ) -> DenseRetriever:
+    ) -> TextDenseRetriever:
         descriptor = _provider_descriptor(provider)
         expected = str(self.manifest.get("provider_identity") or "")
         if descriptor.identity != expected:
