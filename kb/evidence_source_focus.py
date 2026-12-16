@@ -7,7 +7,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import PurePosixPath
 
-from kb.evidence_coverage import bibliography_fragment, excerpt_cues, ranking_body
+from kb.evidence_coverage import _counted_terms, bibliography_fragment, excerpt_cues, ranking_body
 from kb.evidence_fields import group_list, requested_fields, requests_groups
 from kb.evidence_phase_assignments import comparison_field, section_assignment
 from kb.evidence_questions import QuestionPart, _FORMS, _words, concepts, excerpt_words
@@ -168,6 +168,15 @@ def _local_terms(part: QuestionPart) -> set[str]:
             terms.update(group)
     terms.update(w + "s" for w in list(terms) if len(w) >= 4 and w.isascii() and w.isalpha())
     return {word for word in tokenize(" ".join(sorted(terms))) if not word.isdecimal()}
+
+
+def _observed_count(part: QuestionPart, row: dict) -> bool:
+    """Require a requested noun next to the count in the same sentence."""
+    body = ranking_body(row, part.text)
+    if not body or bibliography_fragment(body):
+        return False
+    cue = excerpt_cues([part], body)[0]
+    return cue.value and _counted_terms(cue.sentence, cue.terms)
 
 
 def _missing(part: QuestionPart, previews: list[set[str]]) -> bool:
@@ -355,7 +364,14 @@ class PaperPostings:
                             if any(group_list(s) for s in SENTENCE_SPLIT.split(str(chunks[i].get("text") or "")[:6000])):
                                 value *= 2
                         positives.append((-value, i))
-                by_paper.append([i for _, i in sorted(positives)[:width]])
+                shortlist = [i for _, i in sorted(positives)[:width]]
+                # Round-robin can leave only two slots per paper. Protect
+                # observed counts from repeated background terms without
+                # changing which papers participate or expanding the search.
+                if (part.quantity and not any(hints.values()) and len(papers) > 1
+                        and counts[path] * 2 > len(sources) and re.search(r"\bhow many\b|多少个|几个", part.text, re.I)):
+                    shortlist.sort(key=lambda i: not _observed_count(part, chunks[i]))
+                by_paper.append(shortlist)
             if not any(hints.values()) and len(papers) > 1:
                 # No title or subject resolves this part. Try alternatives
                 # before exhausting a paper's second-tier candidates.

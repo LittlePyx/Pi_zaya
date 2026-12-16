@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from copy import deepcopy
 
+import pytest
+
 from kb.evidence_priorities import focused_candidates, regional_scores, reorder
 from kb.evidence_questions import question_parts
 from kb.product_query_policy import candidate_identity
@@ -183,3 +185,42 @@ def test_a_limit_must_be_stated_for_the_subject_before_beating_a_reference_or_ot
         rows = [_row("site", s, i) for i, s in enumerate(sentences, 1)]
         scores = regional_scores(parts, rows, [{}, {}])
         assert scores[0][1] >= 7 and all(scores[0][1] > s[1] for s in scores[1:])
+
+
+def test_supplemental_rounds_keep_an_explicit_count_and_all_three_papers():
+    pool = [_row("camera", "A survey of image capture."),
+            _row("camera", "This part discusses imaging.", 2),
+            _row("optics", "Other experiments are also considered."),
+            _row("review", "An interim report.")]
+    rows = pool + [_row(paper, "The stencil pairs refer to the sampling rate and complementary pattern design. " * 2, n)
+                   for paper in ("camera", "optics", "review") for n in range(3, 7)]
+    target = _row("camera", "We recorded 45 complementary stencil pairs over the exposure.", 8)
+    rows += [target] + [_row(f"noise-{i}", "An unrelated discussion.") for i in range(36)]
+    parts = question_parts("How large is the aperture? How many complementary stencil pairs were used at the sampling rate?")
+    original = deepcopy(rows)
+    extra, hints = BM25Retriever(rows).paper_candidates(parts, pool, [0, 1, 2, 3], 3)
+    assert not any(hints[1].values())
+    assert [h["id"] for h in extra[:3]] == ["camera/8", "optics/3", "review/3"]
+    assert len(extra) == 9 and rows == original
+    for text in ("We identified complementary stencil pairs in 45 photos.",
+                 "The complementary stencil pairs were investigated in [45]."):
+        target["text"] = text
+        extra, _ = BM25Retriever(rows).paper_candidates(parts, pool, [0, 1, 2, 3], 3)
+        assert all(h["id"] != "camera/8" for h in extra)
+
+
+@pytest.mark.parametrize("field", ["sampling rate", "sampling frequency"])
+def test_an_implicit_numeric_question_follows_only_one_unambiguous_experiment(field):
+    rows = [_row("case-" + str(i), f"{label} measured a {field} of 87 Hz.")
+            for i, label in enumerate(("RX875", "RX815", "We"))]
+
+    def rank(subject=""):
+        query = f"What did the experiment RX875 measure? What {field} was used{subject}?"
+        return [r[1] for r in regional_scores(question_parts(query), rows, [{}, {}])]
+
+    first, second, neutral = rank()
+    assert first > neutral > second
+    first, second, neutral = rank(" for RX815")
+    assert second > neutral > first
+    for subject in (" by the other study", " by another paper", " in a separate study"):
+        assert len(set(rank(subject))) == 1

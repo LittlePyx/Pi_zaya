@@ -210,6 +210,13 @@ def settings(text: str) -> frozenset[str]:
     return frozenset(found)
 
 
+_NEW_SUBJECT = re.compile(
+    r"\b(?:contrast|compare|compared|comparison|other|another|versus|vs|"
+    r"(?:separate|different) (?:study|paper|experiment|source))\b"
+    r"|对比|比较|另一|另篇|另外|(?:其他|不同)(?:实验|论文|文献)", re.I,
+)
+
+
 def _names(text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(
         m[0].casefold() for m in _NAME.finditer(text)
@@ -281,7 +288,7 @@ def _analyze(query: str) -> tuple[QuestionPart, ...]:
         names = _names(part)
         # Carry an unambiguous subject over an ellipsis. A new name or
         # comparison ends that hint. It never becomes a mandatory paper filter.
-        context = () if names or re.search(r"\b(?:contrast|compare|other)\b|对比|另一", part, re.I) else previous
+        context = () if names or _NEW_SUBJECT.search(part) else previous
         previous = names if names and " ".join(names) in part.casefold() else context
         cues = [w for pattern, phrase in _CUES if pattern.search(part) for w in phrase.split()]
         result.append(QuestionPart(

@@ -207,7 +207,13 @@ def regional_scores(
     prompt = " ".join(p.text for p in parts)
     wanted = set().union(*(g.terms for g in objectives))
     scores = []
-    identifiers = [set(EXPLICIT_IDENTIFIER.findall(p.text)) for p in parts]
+    # Use the same experiment in an unambiguous follow-up, including
+    # the existing discount for measurements of a different one.
+    named_ids = {s.casefold(): s for s in EXPLICIT_IDENTIFIER.findall(prompt)}
+    identifiers = [
+        set(EXPLICIT_IDENTIFIER.findall(p.text)) or {named_ids[name] for name in p.context if name in named_ids}
+        for p in parts
+    ]
     allow_refs = any(re.search(r"\b(?:references?|bibliography|cit(?:es?|ed|ations?))\b|参考文献|引用", p.text, re.I) for p in parts)
     tied = {i for i, hints in enumerate(weights) if hints and len(parts[i].names) == 1
             and list(hints.values()).count(max(hints.values())) > 1}
@@ -250,9 +256,9 @@ def regional_scores(
             # An already strong local match can refer to an identifier
             # introduced by the section heading instead of repeating it.
             if (identifiers[i] and observed and not identifiers[i] & observed
-                    and parts[i].numeric and not allow_refs):
+                    and parts[i].asks_for_value and not allow_refs):
                 best[i] *= 0.75
-            if best[i] >= 7 and parts[i].numeric and identifiers[i] & observed:
+            if best[i] >= 7 and parts[i].asks_for_value and identifiers[i] & observed:
                 best[i] *= 1.45
             if (best[i] >= 6 and len(parts[i].names) == 1 and not identifiers[i]
                     and not parts[i].numeric and parts[i].names[0] in body[:6000].casefold().split()):
