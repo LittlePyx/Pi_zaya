@@ -2366,6 +2366,13 @@ def _strip_frontmatter_metadata_lines(md: str) -> str:
         if re.match(r"^#{1,6}\s+", st) and _looks_like_real_section_heading(st):
             out.append(line)
             continue
+        # The opening document heading may contain three pairs of
+        # capitalized words, just like an unpunctuated list of authors.
+        if (re.fullmatch(r"# [A-Z][A-Za-z :\-]{14,239}", st)
+                and re.search(r"\b(?:for|by|at|from|in|on|of|with|using|via|to)\b", st, re.I)
+                and not any(s.strip() and not s.lstrip().startswith("<!--") for s in out)):
+            out.append(line)
+            continue
         if _looks_like_frontmatter_metadata_line(st) and not _looks_like_substantial_body_paragraph(st):
             continue
         if st == "---":

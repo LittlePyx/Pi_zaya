@@ -64,6 +64,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "plot_canvases.py",
     "plot_panels.py",
     "printed_math_signs.py",
+    "printed_titles.py",
     "pipeline_render_markdown.py",
     "pipeline_vision_direct.py",
     "post_heading_rules.py",

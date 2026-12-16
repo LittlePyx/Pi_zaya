@@ -534,7 +534,11 @@ def render_blocks_to_markdown(
                 out.append(heading_text)
                 continue
 
-            math_symbol_count = len(re.findall(r'[+\-*/=^_{}\[\]()]', heading_text))
+            symbols = heading_text
+            if page_index == 0 and lvl == 1 and len(re.findall(r"[A-Za-z]{3,}", symbols)) >= 4:
+                # Hyphenated words in a document title are not subtractions.
+                symbols = re.sub(r"(?<=[a-z])-(?=[A-Za-z])|(?<=[A-Z])-(?=[A-Z][a-z])", "", symbols)
+            math_symbol_count = len(re.findall(r'[+\-*/=^_{}\[\]()]', symbols))
             if math_symbol_count > 2:
                 out.append(heading_text)
                 continue

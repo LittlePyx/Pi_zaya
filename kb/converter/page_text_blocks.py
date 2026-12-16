@@ -34,6 +34,7 @@ from .pdf_inline_measurements import inline_measurements
 from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
 from .pdf_script_runs import prose_relation
+from .printed_titles import front_matter_line, printed_emphasis, printed_title
 from .table_source_lines import keep_table_captions
 from .text_utils import _normalize_text
 
@@ -207,7 +208,17 @@ def extract_text_blocks(
                 return False
             return float(line_rect.width) <= W * 0.10
 
-        for l in coalesce_baseline_lines([line for line in b["lines"] if not inside_table(line)]):
+        raw_lines = [line for line in b["lines"] if not inside_table(line)]
+        spellings = getattr(converter, "_source_spellings", None)
+        title = printed_title(raw_lines, H, body_size) if page_index == 0 and not is_references_page else []
+        if title:
+            # Keep explicit word gaps between separate runs of the same row.
+            for line, text in zip(raw_lines, title):
+                rect = fitz.Rect(line["bbox"])
+                line_items.append((rect, text))
+                assignments.add(id(rect))
+            max_size = max(s["size"] for line in raw_lines for s in line["spans"])
+        for l in ([] if title else coalesce_baseline_lines(raw_lines)):
             spans = l.get("spans") or []
             for s in spans:
                 t = (s.get("text") or "")
@@ -226,7 +237,8 @@ def extract_text_blocks(
                     max_size = size
                 if ("bold" in font) or ("dubai-bold" in font):
                     is_bold = True
-            line_text = _source_line_text(spans)
+            emphasized = printed_emphasis(l, H, spellings) if page_index == 0 else ""
+            line_text = emphasized or _source_line_text(spans)
             if not line_text:
                 continue
             try:
@@ -240,7 +252,9 @@ def extract_text_blocks(
             if _line_overlaps_visual(lb, line_text):
                 continue
             line_items.append((lb, line_text))
-            if l.get("verified_prose"):
+            if page_index == 0 and front_matter_line(line_text):
+                assignments.add(id(lb))
+            elif l.get("verified_prose"):
                 assignments.add(id(lb))
             elif not is_references_page and prose_relation(spans):
                 prose_runs[id(lb)] = spans
@@ -342,6 +356,7 @@ def extract_text_blocks(
             if not full_text_space:
                 continue
             pre_is_caption = _is_caption_like_text(full_text_space)
+            is_label = page_index == 0 and front_matter_line(full_text_space)
 
             def _looks_like_figure_internal_label() -> bool:
                 if pre_is_caption or (not visual_rects):
@@ -395,7 +410,7 @@ def extract_text_blocks(
             if not pre_is_caption:
                 if _looks_like_figure_internal_label():
                     continue
-                if _is_non_body_metadata_text(
+                if not title and _is_non_body_metadata_text(
                     full_text_space,
                     page_index=page_index,
                     y0=float(group_bbox.y0),
@@ -467,7 +482,9 @@ def extract_text_blocks(
             # Detect heading (heuristic-based, LLM will refine later if available)
             # Skip heading detection if this is already classified as math, code, or caption
             heading_level = None
-            if not is_math and not is_code and not is_caption:
+            if title and not (is_math or is_code or is_caption):
+                heading_level = "[H1]"
+            elif not (is_math or is_code or is_caption or is_label):
                 # Additional check: very short text with numbers is likely formula, not heading
                 text_stripped = full_text_space.strip()
                 if len(text_stripped) <= 25 and not narrative_mention(text_stripped):
@@ -507,7 +524,6 @@ def extract_text_blocks(
                     prose = [(r, _source_line_text(prose_runs[id(r)], prose=True) if id(r) in prose_runs else t)
                              for r, t in group_lines]
                     full_text = " ".join(t for _, t in prose).strip()
-                spellings = getattr(converter, "_source_spellings", None)
                 if spellings and "- " in full_text:
                     full_text = _join_attested_wraps(prose, spellings)
 
