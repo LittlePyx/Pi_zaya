@@ -1,10 +1,13 @@
 from __future__ import annotations
 
-import os
-from collections.abc import Iterator, Sequence
+from array import array
+from collections.abc import Sequence
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
+from heapq import merge
+import os
 from pathlib import Path
+import stat
 
 
 def source_path_key(value: object) -> str:
@@ -33,7 +36,15 @@ def explicit_source_path(value: str) -> bool:
 
 def _canonical_source(value: str) -> str:
     try:
-        return source_path_key(Path(value.replace("\\", "/")).expanduser().resolve(strict=False))
+        path = Path(value.replace("\\", "/")).expanduser()
+        if os.name == "nt":
+            # Existing paths need no second stat to disambiguate a possible
+            # symlink loop. Keep non-strict behavior for missing components.
+            try:
+                return source_path_key(path.resolve(strict=True))
+            except OSError:
+                pass
+        return source_path_key(path.resolve(strict=False))
     except (OSError, ValueError, RuntimeError):
         return source_path_key(value)
 
@@ -49,11 +60,47 @@ def _resolve_batch(paths: list[str]) -> dict[str, str]:
     return {path: _canonical_source(path) for path in paths}
 
 
+def _ordinary_siblings(paths: list[str]) -> dict[str, str]:
+    """Resolve a shared parent once, only for exact, ordinary Windows filenames."""
+    by_parent: dict[str, dict[str, str]] = {}
+    for value in paths:
+        path = Path(value)
+        if (path.is_absolute() and len(path.drive) == 2 and path.name and ".." not in path.parts
+                and not path.name.endswith((" ", ".")) and ":" not in path.name):
+            by_parent.setdefault(str(path.parent), {})[path.name] = value
+
+    targets = {}
+    for parent, names in by_parent.items():
+        if len(names) < 24:
+            continue
+        try:
+            root = Path(parent).resolve(strict=True)
+            with os.scandir(parent) as entries:
+                for count, entry in enumerate(entries):
+                    if not names or count > max(4096, len(paths) * 4):
+                        break
+                    raw = names.pop(entry.name, None)
+                    if not raw:
+                        continue
+                    info = entry.stat(follow_symlinks=False)
+                    if (stat.S_ISREG(info.st_mode)
+                            and not info.st_file_attributes & stat.FILE_ATTRIBUTE_REPARSE_POINT):
+                        targets[raw] = source_path_key(root / entry.name)
+        except (OSError, RuntimeError, ValueError):
+            # Missing, renamed and inaccessible files take the normal path.
+            continue
+    return targets
+
+
 def _source_targets(paths: list[str]) -> dict[str, str]:
     if os.name != "nt" or len(paths) < 64:
         return _resolve_batch(paths)
-    batches = [paths[i::_PATH_WORKERS] for i in range(_PATH_WORKERS)]
-    targets = {}
+    targets = _ordinary_siblings(paths)
+    remaining = [path for path in paths if path not in targets]
+    if len(remaining) < 64:
+        targets.update(_resolve_batch(remaining))
+        return targets
+    batches = [remaining[i::_PATH_WORKERS] for i in range(_PATH_WORKERS)]
     for batch in _PATH_POOL.map(_resolve_batch, batches):
         targets.update(batch)
     return targets
@@ -100,33 +147,43 @@ def selected_anchor_matches(hit: dict, item: dict) -> bool | None:
     return len(excerpt) >= 8 and (excerpt in body or (len(body) >= 24 and body in excerpt))
 
 
-def _rows_with_paths(chunks: list[dict]) -> Iterator[tuple[str, dict]]:
-    for row in chunks:
+def source_positions(chunks: list[dict]) -> dict[str, array]:
+    """Index only the stored spellings and row numbers. Filesystem targets can change."""
+    positions: dict[str, array] = {}
+    for index, row in enumerate(chunks):
         meta = row.get("meta") if isinstance(row, dict) else None
         if isinstance(meta, dict) and (path := str(meta.get("source_path") or "").strip()):
-            yield path, row
+            if path not in positions:
+                positions[path] = array("I")
+            positions[path].append(index)
+    return positions
 
 
 def scoped_source_groups(
     chunks: list[dict], requested: Sequence[str], selection: Sequence[dict] | None = None,
+    *, positions: dict[str, array] | None = None,
 ) -> list[list[dict]]:
     """Resolve full paths exactly; a bare label may match just one distinct source."""
     if not requested:
         return []
-    groups: dict[str, list[dict]] = {}
+    if positions is None:
+        positions = source_positions(chunks)
+    groups: dict[str, list[array]] = {}
     aliases: dict[str, set[str]] = {}
-    canonical = _source_targets(list(dict.fromkeys(path for path, _ in _rows_with_paths(chunks))))
+    canonical = _source_targets(list(positions))
     needs_aliases = any(not explicit_source_path(s) for s in requested) or any(
         not explicit_source_path(basket_source(item)) for item in selection or []
     )
-    for path, row in _rows_with_paths(chunks):
+    for path, indices in positions.items():
         key = canonical[path]
-        groups.setdefault(key, []).append(row)
+        groups.setdefault(key, []).append(indices)
         if needs_aliases:
-            meta = row["meta"]
-            for label in (key.rsplit("/", 1)[-1], meta.get("source_name"), meta.get("title"), meta.get("doi")):
-                if label:
-                    aliases.setdefault(source_path_key(label), set()).add(key)
+            aliases.setdefault(source_path_key(key.rsplit("/", 1)[-1]), set()).add(key)
+            for i in indices:
+                meta = chunks[i]["meta"]
+                for label in (meta.get("source_name"), meta.get("title"), meta.get("doi")):
+                    if label:
+                        aliases.setdefault(source_path_key(label), set()).add(key)
 
     def resolve(raw: str) -> str:
         if explicit_source_path(raw):
@@ -139,7 +196,12 @@ def scoped_source_groups(
         constraints.setdefault(resolve(basket_source(item)), []).append(item)
     selected = []
     for key in dict.fromkeys(resolve(raw) for raw in requested):
-        rows = groups.get(key, [])
+        indices_by_path = groups.get(key)
+        if not indices_by_path:
+            continue
+        # Links and their targets can have interleaved rows in the original index.
+        order = indices_by_path[0] if len(indices_by_path) == 1 else merge(*indices_by_path)
+        rows = [chunks[i] for i in order]
         if selection:
             items = constraints.get(key, [])
             rows = [row for row in rows if any(selected_anchor_matches(row, item) is not False for item in items)]

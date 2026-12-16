@@ -2,6 +2,9 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
+import os
+
+import pytest
 
 from kb import retrieval_source_scope as scope
 from kb import retriever_cache as cache
@@ -100,3 +103,101 @@ def test_selected_rows_are_isolated_and_other_chunk_payloads_are_never_copied(mo
     assert hit["meta"]["chunk_id"] == 2
     hit["meta"]["block_ids"].clear()
     assert rows[1]["meta"]["block_ids"] == ["2"]
+
+
+def test_retriever_reuses_only_lexical_positions_and_rechecks_current_aliases(monkeypatch):
+    from kb.retriever import BM25Retriever
+
+    a, b, link = "first/x.md", "second/x.md", "through/alias.md"
+    rows = [_row(link, 1), _row(a, 2, title="Original"), _row(link, 3, doi="10.88/alias"),
+            _row(b, 4, title="Another"), _row(a, 5, source_name="Study")]
+    index = BM25Retriever(rows)
+    monkeypatch.setattr(cache, "get_cached_retriever", lambda _: (index, len(rows), True))
+    target = a
+    monkeypatch.setattr(scope, "_canonical_source", lambda s: target if s == link else s)
+    positions = index.source_positions
+    monkeypatch.setattr(scope, "source_positions", lambda _: pytest.fail("Re-indexed the same snapshot"))
+
+    def labels(name, selection=None):
+        groups = cache.get_cached_source_groups("library", [name], selection)
+        return [[r["meta"]["chunk_id"] for r in g] for g in groups]
+
+    assert labels(a) == labels("Original") == labels("10.88/alias") == [[1, 2, 3, 5]]
+    assert not labels("x.md")
+    assert labels("Study", [{"sourcePath": link, "blockId": "3"}]) == [[3]]
+    target = b
+    assert labels(a) == labels("Study") == [[2, 5]]
+    assert labels(b) == labels(link) == labels("10.88/alias") == [[1, 3, 4]]
+    assert not labels(a, [{"sourcePath": link}])
+    assert index.source_positions is positions
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows directory entry attributes")
+def test_exact_ordinary_siblings_are_batched_but_missing_and_reparse_entries_are_resolved(tmp_path, monkeypatch):
+    import stat
+    from types import SimpleNamespace
+
+    sources = [tmp_path / f"p{i:03}.md" for i in range(80)]
+    for f in sources[:-1]:
+        f.write_text(f.name, encoding="utf-8")
+    names = [str(f) for f in sources]
+    extra = [str(tmp_path / "P003.md"), str(tmp_path / "alias"), str(tmp_path / "X" / ".." / "p002.md")]
+    with os.scandir(tmp_path) as scan:
+        entries = list(scan)
+    special = sources[1].name
+
+    class Scan:
+        def __enter__(self):
+            redirect = SimpleNamespace(name=special, stat=lambda **kw: SimpleNamespace(
+                st_mode=stat.S_IFREG, st_file_attributes=stat.FILE_ATTRIBUTE_REPARSE_POINT))
+            return iter(redirect if e.name == special else e for e in entries)
+
+        def __exit__(self, *args):
+            pass
+
+    calls = []
+    resolve = scope._canonical_source
+    expected = {v: resolve(v) for v in names + extra}
+    target = names[4]
+
+    def canonical(value):
+        calls.append(value)
+        return resolve(target if value == names[1] else value)
+
+    monkeypatch.setattr(scope, "os", SimpleNamespace(name="nt", scandir=lambda folder: Scan()))
+    monkeypatch.setattr(scope, "_canonical_source", canonical)
+    for target in (names[4], names[5]):
+        calls.clear()
+        expected[names[1]] = resolve(target)
+        assert scope._source_targets(names + extra) == expected
+        assert set(calls) == {names[1], names[-1], *extra}
+
+    def deny(parent):
+        raise PermissionError("protected folder")
+
+    monkeypatch.setattr(scope.os, "scandir", deny)
+    calls.clear()
+    assert scope._source_targets(names + extra) == expected
+    assert set(calls) == set(names + extra)
+
+
+def test_cached_row_positions_follow_link_redirection_between_queries(tmp_path):
+    paths = [tmp_path / f"paper{i}.md" for i in range(75)]
+    for path in paths:
+        path.write_text(path.name, encoding="utf-8")
+    link = tmp_path / "redirect.md"
+    try:
+        link.symlink_to(paths[1])
+    except (OSError, NotImplementedError):
+        pytest.skip("Cannot create a file symlink in this profile")
+    rows = [_row(p, i) for i, p in enumerate([*paths, link])]
+    index = scope.source_positions(rows)
+
+    def resolve():
+        groups = scope.scoped_source_groups(rows, [str(paths[1]), str(paths[2])], positions=index)
+        return [[r["meta"]["chunk_id"] for r in g] for g in groups]
+
+    assert resolve() == [[1, len(paths)], [2]]
+    link.unlink()
+    link.symlink_to(paths[2])
+    assert resolve() == [[1], [2, len(paths)]]

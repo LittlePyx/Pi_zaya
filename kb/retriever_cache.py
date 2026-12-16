@@ -82,7 +82,9 @@ def get_cached_source_groups(
 ) -> list[list[dict]]:
     """Read the shared index, copying only selected rows including nested metadata."""
     retriever, _, _ = get_cached_retriever(db_dir)
-    return deepcopy(scoped_source_groups(retriever._chunks, requested, selection))
+    return deepcopy(scoped_source_groups(
+        retriever._chunks, requested, selection, positions=getattr(retriever, "source_positions", None),
+    ))
 
 
 def warm_retriever_async(db_dir: Path) -> threading.Thread | None:

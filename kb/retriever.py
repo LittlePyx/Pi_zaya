@@ -188,6 +188,12 @@ class BM25Retriever:
         return self._bm25 is None
 
     @cached_property
+    def source_positions(self):
+        from .retrieval_source_scope import source_positions
+
+        return source_positions(self._chunks)
+
+    @cached_property
     def _papers(self):
         from .evidence_source_focus import PaperPostings
 
