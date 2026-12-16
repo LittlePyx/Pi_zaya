@@ -239,3 +239,33 @@ def test_only_an_incidental_contrast_can_give_way_to_the_reported_score():
         assert "[5]" in answer(line, "对比" + query)
     assert "[5]" in answer("Unlike test systems, we use next pulse prediction with Orion.")
     assert "[5]" in answer("Unlike next pulse prediction for Orion, we use a score of 90%.")
+
+
+def test_a_device_mention_in_a_third_paper_cannot_hide_the_other_count():
+    question = ("How many Y52 sensors and what inference batch size were used for Carina satellite measurements? "
+                "By contrast, how many CCD arrays were used for Draco particle tracking?")
+    rows = [
+        ("A", "We used 3 Y52 sensors for inference at a batch size of 12."),
+        ("B", "Draco uses CCD arrays for particle tracking within its calibration experiment."),
+        ("C", "We also benchmark Y52 sensors here. Their speed improved by 62%."),
+        ("A", "Carina includes satellite measurements in the inference scheme."),
+        ("B", "For particle tracking we distribute the observations across 31 CCD arrays."),
+        ("A", "Details about calibration."),
+    ]
+    answer = _answer(question, _hits(rows))
+    assert "31 CCD arrays [5]" in answer and "[3]" not in answer
+    assert all(f"[{i}]" in answer for i in (1, 2, 4))
+    assert "[3]" in _answer(question, _hits(rows), "basket")
+    assert "[3]" in _answer(question.replace("By contrast, ", ""), _hits(rows))
+    for index, text in [
+        (0, "We used Y52 sensors for inference at a batch size of 12."),
+        (0, "We used 3 Y53 sensors for inference at a batch size of 12."),
+        (1, "We use CCD arrays for particle tracking."),
+        (2, "We benchmark 8 Y52 sensors here."),
+        (4, "For particle tracking we use CCD arrays only across 31 pairs."),
+        (4, "We distribute data to 31 CCD arrays."),
+        (4, "For particle tracking we will use 31 CCD arrays."),
+    ]:
+        changed = rows.copy()
+        changed[index] = changed[index][0], text
+        assert "[3]" in _answer(question, _hits(changed)), text

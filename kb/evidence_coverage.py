@@ -447,7 +447,7 @@ def _restore_statement(
 
 
 _PLANNED = re.compile(
-    r"\b(?:future work|we (?:plan|intend|hope) to|we will (?:test|evaluate|explore))\b"
+    r"\b(?:future work|we (?:plan|intend|hope) to|we will (?:test|evaluate|explore|use|measure|employ))\b"
     r"|未来工作|后续(?:将|计划)|我们(?:将|计划)(?:测试|评估|验证|探索)", re.I,
 )
 
@@ -495,6 +495,33 @@ def _contrast_only(quote: str, labels: set[str], parts: list[QuestionPart]) -> b
             and labels.isdisjoint(concepts(excerpt_words(quote[intro.end():]))))
 
 
+def _repeated_count_label(
+    item: Excerpt, row: list[Cue], parts: list[QuestionPart], peers: list[tuple[Excerpt, list[Cue]]],
+) -> bool:
+    """The requested device and every matched term must survive together with its count."""
+    if item.whole or item.specific or any(c.value for c in row):
+        return False
+    for other, values in peers:
+        if not item.identifiers <= other.identifiers or not item.terms <= other.terms:
+            continue
+        if any(part.quantity and cue.value and item.identifiers <= cue.terms
+               and _counted_terms(cue.sentence, cue.terms) for part, cue in zip(parts, values)):
+            return True
+    return False
+
+
+def _paired_count(
+    parts: list[QuestionPart], row: list[Cue], peers: list[Excerpt],
+) -> bool:
+    """An explicit count for the other named experiment, confirmed by a visible passage in that paper."""
+    return any(
+        part.quantity and part.names and cue.value and cue.technical_phrase
+        and _counted_terms(cue.sentence, cue.terms)
+        and any((cue.terms | set(part.names)) <= peer.terms for peer in peers)
+        for part, cue in zip(parts, row)
+    )
+
+
 def _library_follow_up(
     parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
     candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter, settings_rows: set[int],
@@ -509,9 +536,14 @@ def _library_follow_up(
     quotes = {candidates[i].quote for i in shown}
     for pos, (index, _) in sorted(enumerate(result), key=lambda pair: -pair[1][0]):
         item = candidates[index]
-        if not pos or item.identifiers or item.diagram or seen[item.source] != 1 or index in settings_rows:
+        if not pos or item.diagram or seen[item.source] != 1 or index in settings_rows:
             continue
         others = shown - {index}
+        if item.identifiers and (
+            len(seen) < 3 or not any(_CONTRAST_PROMPT.search(p.text) for p in parts)
+            or not _repeated_count_label(item, cues[index], parts, [(candidates[k], cues[k]) for k in others])
+        ):
+            continue
         sole = named[index].difference(*(named[i] for i in others))
         if sole and (item.measured or not _contrast_only(item.quote, sole, parts)):
             continue
@@ -561,6 +593,13 @@ def _library_follow_up(
             # Prefer an earlier, displaced answer. Later alternatives need
             # much stronger source agreement or an especially weak preview.
             strength = max(c.score for c in cues[i])
+            if item.identifiers:
+                # A third paper can repeat the device code without giving
+                # the requested count. Keep both directly compared papers.
+                peers = [candidates[k] for k in others if candidates[k].source == alt.source]
+                if repeated and strength > peak and _paired_count(parts, cues[i], peers):
+                    options[i] = strength, -i
+                continue
             if counts[item.source] > 1 and not (i < index and strength >= max(8, peak * 1.5)
                                                  and any(c.value for c in cues[i])):
                 continue
