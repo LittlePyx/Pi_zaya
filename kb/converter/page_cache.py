@@ -46,6 +46,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "llm_worker.py",
     "models.py",
     "measured_displays.py",
+    "numbered_displays.py",
     "page_figure_metadata.py",
     "page_footnotes.py",
     "page_image_markdown.py",

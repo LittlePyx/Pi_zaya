@@ -29,6 +29,7 @@ from .inline_math_prose import InlineProse
 from .page_footnotes import order_page_notes
 from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line, sort_blocks_reading_order
 from .models import TextBlock
+from .numbered_displays import separate_displays
 from .measured_displays import PrintedEstimates
 from .page_corner_numbers import drop_corner_number
 from .page_line_classification import contains_prose_assignment, looks_like_mixed_math_prose_line
@@ -145,6 +146,7 @@ def extract_text_blocks(
             return inside_table(line) or any(fitz.Rect(line["bbox"]).intersects(r) for r in visual_rects)
 
         raw_blocks = measurements.blocks(raw_blocks, excluded)
+        raw_blocks = separate_displays(raw_blocks, excluded)
     for b in raw_blocks:
         bbox = fitz.Rect(b["bbox"])
 

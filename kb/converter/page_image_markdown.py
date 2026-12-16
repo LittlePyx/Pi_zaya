@@ -9,6 +9,13 @@ from .shared_figure_captions import _body, distinct_panel_links, has_plot_captio
 from .text_utils import _normalize_text
 
 
+_EQUATION_ASSET = re.compile(r"(?:^|[/\\])page_\d+_eq_\d+\.[a-z0-9]+$", re.I)
+
+
+def _equation_ref(alt: str, path: str) -> bool:
+    return bool(_EQUATION_ASSET.search(path) or re.match(r"\s*Equation\b", alt, re.I))
+
+
 def inject_missing_page_image_links(
     md: str,
     *,
@@ -412,7 +419,8 @@ def repair_broken_image_links(md: str, *, save_dir: Path, assets_dir: Path) -> s
                 continue
             if p.suffix.lower() not in {".png", ".jpg", ".jpeg", ".webp", ".gif"}:
                 continue
-            cand_files.append(p)
+            if not _EQUATION_ASSET.fullmatch(p.name):
+                cand_files.append(p)
     except Exception:
         cand_files = []
     if not cand_files:
@@ -490,6 +498,9 @@ def repair_broken_image_links(md: str, *, save_dir: Path, assets_dir: Path) -> s
     for m in matches:
         alt = m.group(1) or ""
         raw_path = (m.group(2) or "").strip().strip('"').strip("'")
+        # Unreferenced plots and source equations are not interchangeable.
+        if _equation_ref(alt, raw_path):
+            continue
         resolved_name = None
         if not (raw_path.startswith("http://") or raw_path.startswith("https://")):
             p_local = (save_dir / raw_path).resolve()
@@ -633,13 +644,13 @@ def cleanup_page_local_image_markdown(md: str, *, page_index: int) -> str:
 
     lines = md.splitlines()
 
-    img_re = re.compile(r"!\[([^\]]*)\]\((\.?/)?assets/[^)]+\)", flags=re.IGNORECASE)
+    img_re = re.compile(r"!\[([^\]]*)\]\(((?:\.?/)?assets/[^)]+)\)", flags=re.IGNORECASE)
     for idx, raw in enumerate(lines):
         m = img_re.search(raw or "")
         if not m:
             continue
         alt = (m.group(1) or "").strip()
-        if not alt:
+        if not alt or _equation_ref(alt, m.group(2)):
             continue
         fig_no = None
         for probe in range(idx, min(len(lines), idx + 4)):
