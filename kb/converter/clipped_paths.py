@@ -19,7 +19,8 @@ def _prose_rows(page):
                 text = "".join(s["text"] for s in line["spans"])
                 if (tuple(line.get("dir", (1, 0))) == (1, 0)
                         and (len(re.findall(r"[a-zA-Z]{2,}", text)) >= 5
-                             or len(re.findall(r"[\u3400-\u9fff]", text)) >= 12)):
+                             or len(re.findall(r"[\u3400-\u9fff]", text)) >= 12
+                             or re.search(r"[<>=±≤≥]\s*[+-]?\d+\.\d+\s+\([^()]{3,}", text))):
                     yield fitz.Rect(line["bbox"])
     except (AttributeError, TypeError, KeyError, ValueError, RuntimeError):
         return
@@ -48,12 +49,17 @@ def visible_paths(page):
         if (limits and rect and item.get("type") in ("s", "fs", "f")
                 and rect.width >= .12 * page.rect.width and rect.height >= .05 * page.rect.height):
             visible = rect & limits[-1][1]
-            if (rect.height - visible.height > .10 * page.rect.height
+            # A clipped curve can extend slightly into the opposite
+            # column. The text extractor masks rows at 40% overlap.
+            middle = page.rect.width / 2
+            across = (not visible.is_empty and rect.x0 < middle < rect.x1
+                      and (visible.x1 < middle or middle < visible.x0))
+            if (across or rect.height - visible.height > .10 * page.rect.height
                     or rect.width - visible.width > .20 * page.rect.width):
                 if prose is None:
                     prose = list(_prose_rows(page))
                 if sum(not visible.intersects(r) and rect.intersects(r)
-                       and (r & rect).width > .5 * r.width for r in prose) >= 2:
+                       and (r & rect).width >= (.40 if across else .50) * r.width for r in prose) >= 2:
                     if not visible.is_empty:
                         yield {**item, "rect": visible}
                     continue

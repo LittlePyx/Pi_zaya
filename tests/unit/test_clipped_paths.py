@@ -63,3 +63,20 @@ def test_only_a_fully_accounted_for_axis_grid_can_be_a_spurious_table():
     assert not _axis_grid(panel, table, md, labels[1:])
     labels[-1][0].x0 += 4
     assert not _axis_grid(panel, table, md, labels)
+
+
+@pytest.mark.parametrize("crossed,hide,expected", [(True, 2, True), (True, 1, False), (False, 2, False)])
+def test_clip_an_invisible_stroke_hiding_a_pair_of_measurements_in_the_other_column(monkeypatch, crossed, hide, expected):
+    page = fitz.Rect(0, 0, 600, 840)
+    frame = fitz.Rect(41, 68, 291 if crossed else 330, 238)
+    upper = fitz.Rect(81, 72, 403, 207)
+    items = [dict(type="clip", scissor=frame, level=1), dict(type="fs", level=2, rect=upper),
+             dict(type="fs", level=1, rect=upper)]
+    lines = [dict(bbox=(309, 84 + i*14, 513, 95 + i*14), spans=[dict(text=t)]) for i, t in enumerate((
+        "η(4, 25) < 0.16 (prior I);", "η(4, 25) < 0.20 (prior II).",
+    )[:hide])]
+    monkeypatch.setattr("kb.converter.clipped_paths.get_pdf_text", lambda *_a, **_k: dict(blocks=[dict(lines=lines)]))
+    mock = SimpleNamespace(rect=page, get_drawings=lambda *, extended: items)
+    boxes = [row["rect"] for row in visible_paths(mock)]
+    assert boxes == [upper & frame if expected else upper, upper]
+    assert items[1]["rect"] == upper
