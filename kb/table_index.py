@@ -533,7 +533,7 @@ def _build_table_record(block: dict[str, Any], *, table_index: int) -> dict[str,
 
 
 _ADJACENT_TABLE_CAPTION_RE = re.compile(
-    r"^\s*\*{0,2}\s*(?:table|tab\.?|表)\s*(?:s?\d+|[ivx]+)\b[:.\s\-—]*",
+    r"^\s*\*{0,2}\s*(?:table|tab\.?|表)\s*(?:s?(\d+)|[ivx]+)\b[:.\s\-—]*",
     flags=re.I,
 )
 _CONTINUED_CAPTION_RE = re.compile(
@@ -577,10 +577,10 @@ def _infer_adjacent_table_caption(blocks: list[dict[str, Any]], idx: int) -> tup
         txt = normalize_inline_markdown(str(nb.get("raw_text") or nb.get("text") or "")).strip()
         if not txt or len(txt) > 420:
             continue
-        if _ADJACENT_TABLE_CAPTION_RE.match(txt) and not narrative_mention(txt):
-            m_num = re.search(r"(?i)\b(?:table|tab\.?|表)\s*s?(\d+)\b", txt)
-            t_num = int(m_num.group(1)) if m_num else 0
-            return txt, t_num
+        if (label := _ADJACENT_TABLE_CAPTION_RE.match(txt)) and not narrative_mention(txt):
+            # A Roman caption may cite another table. Only the leading
+            # label can supply this table's numeric ID.
+            return txt, int(label.group(1) or 0)
     return "", 0
 
 

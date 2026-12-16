@@ -13,6 +13,7 @@ except ImportError:
     fitz = None
 
 from .geometry_utils import _rect_area, _rect_intersection_area, _overlap_1d
+from .estimate_tables import estimate_frames
 from .interval_table_geometry import regions
 from .tables import _page_maybe_has_table_from_dict
 from .text_utils import _normalize_text
@@ -211,7 +212,9 @@ def inject_table_image_fallbacks(
     if missing_caps or len(caption_rows) > 1:
         try:
             data = get_pdf_text(page, "dict", flags=fitz.TEXTFLAGS_TEXT)
-            boxes = {r.number: fitz.Rect(r.box) for r in regions(page, data)}
+            frames = [*regions(page, data), *estimate_frames(page, data)]
+            if len({r.number for r in frames}) == len(frames):
+                boxes = {r.number: fitz.Rect(r.box) for r in frames}
         except (AttributeError, TypeError, ValueError, KeyError, IndexError, RuntimeError):
             pass
     if boxes and len(boxes) == len(caption_rows) and set(boxes) == {c["number"] for c in caption_rows}:

@@ -29,6 +29,7 @@ PAGE_CACHE_DIR_NAME = ".conversion_cache"
 _PAGE_OUTPUT_COMPONENTS = (
     "block_classifier.py",
     "config.py",
+    "estimate_tables.py",
     "figure_assets.py",
     "formula_markdown.py",
     "geometry_utils.py",
@@ -54,6 +55,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "pdf_math_geometry.py",
     "pdf_numeric_spans.py",
     "pdf_reference_text.py",
+    "printed_math_signs.py",
     "pipeline_render_markdown.py",
     "pipeline_vision_direct.py",
     "post_heading_rules.py",

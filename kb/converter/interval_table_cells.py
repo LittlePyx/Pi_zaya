@@ -135,7 +135,7 @@ def _measurement(items: list[Glyph], base: float, size: float) -> str:
     return value + (" " + sigma if sigma else "")
 
 
-def _label(items: list[Glyph], base: float, size: float) -> str:
+def _label(items: list[Glyph], base: float, size: float, *, allow_relation: bool = False) -> str:
     # Remove the dot leader, never a decimal point inside the label.
     while items and items[-1].value == ".":
         items.pop()
@@ -143,7 +143,9 @@ def _label(items: list[Glyph], base: float, size: float) -> str:
         raise ValueError("Missing parameter label")
     parts = []
     for i, g in enumerate(items):
-        if g.value in "<>|$\\{}_\x00":
+        relation = (allow_relation and g.value in "<>" and 0 < i < len(items) - 1
+                    and g.space_before and items[i + 1].space_before and items[i + 1].value.isdigit())
+        if g.value in "<>|$\\{}_\x00" and not relation:
             raise ValueError("Unsafe label")
         kind = _level(g, base, size)
         if not parts or kind != parts[-1][0]:

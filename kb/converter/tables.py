@@ -24,6 +24,7 @@ from .table_horizontal_headers import horizontal_header_grids
 from .table_source_lines import simple_ruled_tables, swallows_prose
 from .text_utils import _normalize_text
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _overlap_1d
+from .estimate_tables import estimate_tables
 from .interval_table_cells import interval_tables
 
 
@@ -78,7 +79,7 @@ def _escape_md_table_cell(value: str) -> str:
     return cell.strip()
 
 
-def _table_rows_to_markdown(rows_raw) -> Optional[str]:
+def _table_rows_to_markdown(rows_raw, *, confirmed_stub: bool = False) -> Optional[str]:
     if not rows_raw or not isinstance(rows_raw, list):
         return None
 
@@ -107,7 +108,7 @@ def _table_rows_to_markdown(rows_raw) -> Optional[str]:
     width = len(rows[0])
 
     # Some detectors prepend an almost-empty row; skip it if it looks like noise.
-    if len(rows) >= 3:
+    if len(rows) >= 3 and not confirmed_stub:
         first_non_empty = sum(1 for c in rows[0] if c.strip())
         second_non_empty = sum(1 for c in rows[1] if c.strip())
         if first_non_empty <= 1 and second_non_empty >= 2:
@@ -1503,6 +1504,14 @@ def _extract_tables_by_layout(
             md = _table_rows_to_markdown(cells)
             if md:
                 ruled.append((bounded[-1], md, _markdown_table_quality_score(md)))
+        for frame, cells in estimate_tables(page, d or {}):
+            rect = fitz.Rect(frame.box)
+            if any(rect.intersects(r) for r in bounded):
+                continue
+            bounded.append(rect)
+            md = _table_rows_to_markdown(cells, confirmed_stub=True)
+            if md:
+                ruled.append((rect, md, _markdown_table_quality_score(md)))
         if bounded and len(bounded) == len(caption_rects):
             return [(rect, table) for rect, table, _ in ruled]
         for box, cells in simple_ruled_tables(page, d or {}, include_groups=True):

@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.research_qa import audit_default_local_turns as offline
+from tools.research_qa import audit_estimate_table as estimates
 from tools.research_qa import audit_interval_table_cells as intervals
 from tools.research_qa.audit_multi_evidence import COLLECTIONS, load_plan
 from tools.research_qa.audit_ruled_table_cells import _printed_rows, _verify
@@ -29,6 +30,9 @@ def check_cells(source: Path, number: int, text: str) -> int:
 
     with fitz.open(source) as doc:
         page = doc[number-1]
+        if source.stem == estimates.PAPER:
+            estimates.compare(text, page.get_texttrace())
+            return 1
         if source.stem == intervals.PAPER:
             trace = page.get_texttrace()
             count = 0
@@ -75,7 +79,8 @@ def _convert(source: Path, page: int, out: Path) -> dict:
 
 def audit(root: Path, folder: Path, workers: int) -> dict:
     sources = load_plan(COLLECTIONS["heldout"])["sources"]
-    papers = {"1806.07366": [3], intervals.PAPER: sorted({v[0] for v in intervals.CELLS.values()})}
+    papers = {"1806.07366": [3], intervals.PAPER: sorted({v[0] for v in intervals.CELLS.values()}),
+              estimates.PAPER: [estimates.PAGE]}
     tasks = []
     for paper, numbers in papers.items():
         source = folder / (paper + ".pdf")
