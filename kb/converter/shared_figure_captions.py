@@ -126,7 +126,33 @@ def _matches_page(page: str, entries: list[dict], number: int, body: str) -> boo
             and not any(positions[0] < i < positions[-1] for i in boundaries))
 
 
-def _anchor(entries: list[dict]) -> dict | None:
+def _retained_pair(boxes: list[_Box], crops: list[_Box], caption: _Box, text: str, owner: int) -> bool:
+    """Check two surviving crops only. Never reactivate discarded colour scales."""
+    if len(boxes) != 2 or len(crops) != 2:
+        return False
+    plot, peer = boxes[owner], boxes[1 - owner]
+    full, detail = crops[owner], crops[1 - owner]
+    width, height = plot[2] - plot[0], plot[3] - plot[1]
+    w, h = peer[2] - peer[0], peer[3] - peer[1]
+    if (not all(c[0] <= b[0] < b[2] <= c[2] and c[1] <= b[1] < b[3] <= c[3] for b, c in zip(boxes, crops))
+            or min(width, height, h) < 30 or not plot[2] < peer[0]
+            or abs(plot[1] + plot[3] - peer[1] - peer[3]) > .2 * min(height, h)
+            or not (caption[0] <= plot[0] and peer[2] <= caption[2])
+            or not (0 <= caption[1] - max(plot[3], peer[3]) <= height * .5)):
+        return False
+    gap = peer[0] - plot[2]
+    if w < .1 * h:
+        # A vertical scale inside the parent crop, next to a larger plot.
+        return (.2 * height <= h <= .8 * height and gap <= .1 * width
+                and full[0] <= detail[0] < detail[2] <= full[2]
+                and full[1] <= detail[1] < detail[3] <= full[3])
+    return bool(re.search(r"\(a\).*\(b\)", text, re.I) and not re.search(r"\(c\)", text, re.I)
+                and .5 * width <= w <= width and .5 * height <= h <= height
+                and gap <= 1.25 * w and full[2] < detail[0]
+                and abs(full[3] - detail[3]) <= .1 * h and full[3] <= caption[1])
+
+
+def _anchor(entries: list[dict], *, retained: bool = False) -> dict | None:
     if not 2 <= len(entries) <= 6:
         return None
     anchors = [r for r in entries if r.get("caption_bbox")]
@@ -148,7 +174,8 @@ def _anchor(entries: list[dict]) -> dict | None:
     caption = _box(anchor["caption_bbox"])
     boxes = [box for r in entries if (box := _box(r.get("bbox")))]
     if (caption and len(boxes) == len(entries) and len(_body(text, number)) >= 20
-            and _aligned(boxes, crops, caption, text)):
+            and (_aligned(boxes, crops, caption, text)
+                 or (retained and _retained_pair(boxes, crops, caption, text, entries.index(anchor))))):
         return anchor
     return None
 
@@ -222,7 +249,7 @@ def associate_panels(rows: list[dict], md: str, printed: dict[str, str]) -> None
         entries = groups.get(key, [])
         if not key or counts[key] != 1 or all(r.get("fig_no") for r in entries):
             continue
-        anchor = _anchor(entries)
+        anchor = _anchor(entries, retained=True)
         if not anchor:
             continue
         name, number = anchor["asset_name"], anchor["fig_no"]

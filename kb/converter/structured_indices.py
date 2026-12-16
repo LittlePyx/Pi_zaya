@@ -675,10 +675,15 @@ def _detached_caption(
     target = body(row.get("caption"))
     if not target:
         return None
+    # A word split across two PDF lines may already be joined in Markdown.
+    # Only the coordinate-backed metadata side may contain the break.
+    variants = {target}
+    if row.get("caption_bbox") or row.get("shared_caption_from"):
+        variants.add(re.sub(r"(?<=[a-z]{3})- (?!and\b|nor\b)(?=[a-z]{3})", "", target))
     found = None
     for block in blocks:
         if (not isinstance(block, dict) or block.get("kind") != "paragraph" or _block_page(block) != page
-                or body(block.get("raw_text")) != target):
+                or body(block.get("raw_text")) not in variants):
             continue
         if (found or block.get("figure_role") or block.get("linked_figure_block_id")
                 or block.get("page_end") != page or block.get("figure_scope") not in (None, "", "main")):

@@ -142,3 +142,60 @@ def test_caption_remap_may_preserve_a_pair_below_an_independent_plot_only_if_its
         rows[0]["caption_bbox"] = [41, 207, 245, 309]
     index = {r["asset_name"]: r for r in rows}
     assert distinct_panel_links(index, _document(rows, caption), 4) is (not conflict)
+
+
+def _retained(scale):
+    if scale:
+        boxes = [[80, 110, 440, 610], [460, 289, 468, 438]]
+        crops = [[65, 95, 539, 672], [454, 275, 515, 460]]
+        label = "**Figure 8.** Forecast at the three times."
+        caption = [62, 631, 535, 660]
+    else:
+        boxes = [[80, 80, 260, 188], [390, 105, 508, 162]]
+        crops = [[60, 60, 265, 220], [386, 97, 515, 220]]
+        label = "**Figure 8.** Predictions. (a) Baseline. (b) Final skill."
+        caption = [55, 234, 533, 265]
+    rows = _figures(boxes)
+    rows[0].update(caption_bbox=caption, fig_no=8, caption=label)
+    for row, crop in zip(rows, crops):
+        row["crop_bbox"] = crop
+    return rows, label
+
+
+@pytest.mark.parametrize("scale", [False, True])
+def test_already_retained_details_can_use_the_confirmed_label_of_their_own_plot(scale):
+    rows, label = _retained(scale)
+    doc = _document(rows, label)
+    # This is a post-cleanup association. Do not reinsert a colour bar
+    # removed during the initial remap.
+    assert not distinct_panel_links({r["asset_name"]: r for r in rows}, doc, 4)
+    associate_panels(rows, doc, {rows[0]["asset_name"]: label})
+    assert rows[1]["shared_caption_from"] == rows[0]["asset_name"]
+    assert rows[1]["fig_no"] == rows[0]["fig_no"] == 8
+
+
+@pytest.mark.parametrize("change", ["detached_scale", "wrong_center", "too_wide", "no_crops",
+                                     "bad_axis", "not_labelled", "intervening", "mismatch"])
+def test_do_not_propagate_from_similar_but_unconfirmed_details(change):
+    rows, label = _retained(change in {"detached_scale", "wrong_center", "too_wide", "no_crops"})
+    if change == "detached_scale":
+        rows[0]["crop_bbox"][2] = 450
+    if change == "wrong_center":
+        rows[1].update(bbox=[460, 160, 468, 309], crop_bbox=[454, 128, 515, 329])
+    if change == "too_wide":
+        rows[1]["bbox"][2] = 505
+    if change == "no_crops":
+        for row in rows:
+            row.pop("crop_bbox")
+    if change == "bad_axis":
+        rows[1]["crop_bbox"][-1] -= 25
+    if change == "not_labelled":
+        label = label.replace("(b)", "(d)")
+        rows[0]["caption"] = label
+    doc = _document(rows, label)
+    if change == "intervening":
+        doc = doc.replace(label, "## Another plot\n\n" + label)
+    if change == "mismatch":
+        doc = doc.replace("Baseline", "Control")
+    associate_panels(rows, doc, {rows[0]["asset_name"]: label})
+    assert not rows[1].get("fig_no")

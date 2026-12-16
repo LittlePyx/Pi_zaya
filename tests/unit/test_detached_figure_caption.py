@@ -85,3 +85,18 @@ def test_repeated_figure_numbers_on_other_pages_cannot_supply_captions_or_panel_
         other = out["figure_index"]["figures"][1]
         assert other["caption_block_id"]
         assert "Second region" in other["caption_continuation"]
+
+
+@pytest.mark.parametrize("split,joined,link", [
+    ("corre- sponding", "corresponding", True),
+    ("shar- ing", "sharing", True),
+    ("low- and", "lowand", False),
+    ("0.9- 10", "0.910", False),
+    ("accuracy − 12", "accuracy 12", False),
+    ("lower- bound", "lower-bound", False),
+])
+def test_only_confirm_an_internal_word_break_in_a_physical_caption(tmp_path, split, joined, link):
+    label = "Figure 8. Results " + split + " to our observations."
+    doc = _TEXT.replace(_LABEL, "**Figure 8.** Results " + joined + " to our observations.")
+    row, = _rebuild(tmp_path, doc, caption=label, caption_bbox=[22, 131, 515, 160])["figure_index"]["figures"]
+    assert bool(row.get("caption_block_id")) == link
