@@ -9,12 +9,11 @@ from .equation_tags import requested_equation_tags
 from .evidence_coverage import bibliography_heading
 from .evidence_tables import page_key
 from .evidence_title import split_title
-from .retrieval_source_scope import scoped_source_groups
+from .numbered_evidence import requested_pages, selected_quotes
 from .excerpt_boundaries import MAX_PREVIEW, numbered_labels
 
 
 _OTHER_OBJECT = re.compile(r"\b(?:fig(?:ure)?s?\.?|tables?)\s*[sS]?\d|[图表]\s*[sS]?\d", re.I)
-_PAGE = re.compile(r"第\s*(\d+)\s*页|\bpage\s+(\d+)\b", re.I)
 
 
 @dataclass(frozen=True)
@@ -78,7 +77,7 @@ def requested_estimates(
     if (not tags or len(tags) > min(limit, 4) or split_title(prompt) or numbered_labels(prompt)
             or _OTHER_OBJECT.search(prompt) or re.search(r"[?？]\s*\S", prompt)):
         return None
-    pages = {a or b for a, b in _PAGE.findall(prompt)}
+    pages = requested_pages(prompt)
     if len(pages) > 1:
         return None
     index = retriever.numbered_estimates
@@ -111,11 +110,4 @@ def requested_estimates(
             if not verified_estimate(hit, row.quote):
                 return None
             selected.append(hit)
-    if selection and source_paths and selected:
-        # A chunk can contain several displays. Match the actual quotation
-        # against the basket item as well as checking the parent chunk.
-        quotes = [dict(hit, text=hit["meta"]["citation_plan_evidence_quote"]) for hit in selected]
-        allowed = {page_key(h) + (h["text"],) for group in scoped_source_groups(quotes, source_paths, selection)
-                   for h in group}
-        return [h for h in selected if page_key(h) + (h["meta"]["citation_plan_evidence_quote"],) in allowed]
-    return selected or None
+    return selected_quotes(selected, source_paths, selection) if selected else None
