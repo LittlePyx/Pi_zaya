@@ -522,6 +522,12 @@ def _retrieve_evidence_impl(
                         "observation": "No unambiguous selected sources."}
         retriever = BM25Retriever(chunks)
     aliases, exact_lookup = local_term_expansion(db_root, query)
+    if (source_paths is None and not aliases and not exact_lookup and isinstance(retriever, BM25Retriever)
+            and (named := retriever.named_paper(query))):
+        # Keep the user's full prompt in the conversation. A unique title
+        # selects the work; only the remaining question competes for passages.
+        chunks, query = named
+        retriever = BM25Retriever(chunks)
     limit = max(1, min(20, int(top_k or 6)))
     hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
         query, retriever, limit, settings,

@@ -10,6 +10,7 @@ from pathlib import PurePosixPath
 from kb.evidence_coverage import bibliography_fragment, excerpt_cues, ranking_body
 from kb.evidence_fields import requested_fields
 from kb.evidence_questions import QuestionPart, _FORMS, _words, concepts
+from kb.evidence_title import TITLE_FIELDS
 from kb.product_query_policy import candidate_identity
 from kb.retrieval_source_scope import source_path_key
 from kb.source_filters import is_temporary_source_path
@@ -18,7 +19,6 @@ from kb.tokenize import tokenize
 _MAX_PER_SOURCE = 256
 _GENRES = frozenset("review tutorial survey handbook manual guideline".split())
 _CHANGE = re.compile(r"\b(?:compare|contrast|versus|vs|other|another|different)\b|相比|对比|比较|另一", re.I)
-_TITLE_FIELDS = ("title", "paper_title", "doc_title", "source_title")
 _NAME = re.compile(r"(?<![a-zA-Z0-9])[A-Z][A-Za-z0-9]+")
 _CLAIM = re.compile(
     r"\b(?i:called|dubbed|named|we (?:call|name)|we (?:propose|introduce|present)[^.!?\n]{0,70}?, the)"
@@ -40,7 +40,7 @@ def _opening(path: str, rows: list[dict]) -> Opening:
     meta = rows[0]["meta"]
     leading = " ".join(str(row.get("text") or "")[:1800] for row in rows[:3]
                        if str(row["meta"].get("page_start") or "1") in {"1", "2"})[:3400]
-    title = " ".join([PurePosixPath(path).stem, *(str(meta.get(k) or "")[:240] for k in _TITLE_FIELDS),
+    title = " ".join([PurePosixPath(path).stem, *(str(meta.get(k) or "")[:240] for k in TITLE_FIELDS),
                       leading.partition("\n")[0][:160]])
     introduced = frozenset(clause.casefold() for clause in _CLAIM.findall(leading))
     defined = set(introduced)

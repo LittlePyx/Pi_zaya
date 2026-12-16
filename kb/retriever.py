@@ -193,6 +193,22 @@ class BM25Retriever:
         return PaperPostings(self._chunks)
 
     @cached_property
+    def _paper_titles(self) -> dict[str, str]:
+        from .evidence_title import paper_titles
+
+        return paper_titles(self._chunks, self._papers.rows)
+
+    def named_paper(self, question: str) -> tuple[list[dict], str] | None:
+        """Resolve only explicit, unique titles in the current index."""
+        from .evidence_title import split_title
+
+        if parsed := split_title(question):
+            title, prompt = parsed
+            if source := self._paper_titles.get(title):
+                return [copy.deepcopy(self._chunks[i]) for i in self._papers.rows[source]], prompt
+        return None
+
+    @cached_property
     def passage_features(self):
         from .evidence_priorities import passage_features
 

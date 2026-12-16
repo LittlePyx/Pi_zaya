@@ -1,0 +1,67 @@
+from __future__ import annotations
+
+from copy import deepcopy
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+
+from kb.agent import tools
+from kb.retriever import BM25Retriever
+
+_TITLE = "Polar Currents in a Narrow Channel"
+_QUESTION = "Where was the station located? What was the sampling interval?"
+_PROMPT = f'In the paper "{_TITLE}", {_QUESTION}'
+
+
+def _row(source, text, n=1, **metadata):
+    return {"id": str(n), "text": text,
+            "meta": {"source_path": source + ".md", "chunk_id": str(n), **metadata}}
+
+
+@pytest.mark.parametrize("title", [f'In the paper "{_TITLE}", ', f'From “{_TITLE}”: ',
+                                   f"在《{_TITLE}》中，", f"根据论文《{_TITLE}》，"])
+def test_explicit_title_separates_the_topic_from_the_paper(title):
+    source = [_row("field", "We measured the interval at several stations.", title=_TITLE),
+              _row("field", "Our sampling interval was four minutes.", 2)]
+    refs = [_row(f"receiver{i}", f"Our sampling interval was shorter than in {_TITLE}.") for i in range(20)]
+    index = BM25Retriever([*refs, *source, _row("field", "Sampling was daily.", 3, evidence_ready=False),
+                           _row("_tmp_upload", f"# {_TITLE}\nOur interval was 1 ms.")])
+    assert index.named_paper(title + _QUESTION) == (source, _QUESTION)
+    assert index.named_paper(title.lower().replace("narrow", "narrow   ") + _QUESTION) == (source, _QUESTION)
+
+
+@pytest.mark.parametrize("query", [
+    _QUESTION, "What does the term " + _TITLE + " mean?", f'In the paper "{_TITLE}"',
+    _PROMPT + " Compare with another study.", _PROMPT + " Compare with 《南极数据汇编》.",
+    _PROMPT + " Compare this study with the earlier surveys.",
+    'In the paper "Polar Currents", what happened?', _PROMPT + " " * 1600,
+])
+def test_do_not_infer_a_filter_from_a_mention_another_requested_source_or_incomplete_title(query):
+    index = BM25Retriever([_row("a", f"# {_TITLE}\nSampling at sea.")])
+    assert index.named_paper(query) is None
+
+
+def test_ambiguous_titles_are_local_to_each_index_and_never_accumulate_per_query_state():
+    a = _row("coast/site", f"# {_TITLE}\nField observations.")
+    b = _row("inland/site", "Different observations.", paper_title=_TITLE)
+    c = _row("plain/other", "References to " + _TITLE)
+    duplicate, single = BM25Retriever([a, b, c]), BM25Retriever([a, c])
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        assert list(pool.map(lambda db: db.named_paper(_PROMPT), [duplicate, single] * 8)) == [
+            None, ([a], _QUESTION),
+        ] * 8
+    assert single.named_paper(_QUESTION) is None
+    rows, _ = single.named_paper(_PROMPT)
+    rows[0]["meta"]["edited"] = True
+    assert "edited" not in single.named_paper(_PROMPT)[0][0]["meta"]
+
+
+def test_the_agent_uses_the_named_source_without_mutating_or_overriding_a_basket(tmp_path, monkeypatch):
+    rows = [_row("coast", "The sampling interval was four minutes.", doc_title=_TITLE),
+            _row("inland", "The sampling interval was two days.")]
+    before = deepcopy(rows)
+    monkeypatch.setattr(tools, "load_all_chunks", lambda _: rows)
+    for selected, expected in ((None, "coast.md"), (["inland.md"], "inland.md")):
+        result = tools.retrieve_evidence(_PROMPT, db_dir=tmp_path, source_paths=selected)
+        assert {hit["meta"]["source_path"] for hit in result["hits"]} == {expected}
+    assert rows == before
