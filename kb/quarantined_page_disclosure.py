@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from typing import Any
 
-from kb.retrieval_source_scope import basket_source, scoped_source_groups
+from kb.retrieval_source_scope import basket_source, explicit_source_path, scoped_source_groups
 from kb.store import doc_chunks_path, load_docs_index
 
 
@@ -164,11 +164,6 @@ def collect_excluded_page_sources(
     """Identify active scoped or cited documents that have conversion-quarantined pages."""
     if not db_dir:
         return []
-    db_path = Path(db_dir).expanduser()
-    docs_index = load_docs_index(db_path)
-    if not isinstance(docs_index, dict) or not docs_index:
-        return []
-
     sources: list[str] = []
     ctx = scope_context if isinstance(scope_context, dict) else {}
     scope = str(ctx.get("query_scope") or "").strip().lower()
@@ -194,28 +189,39 @@ def collect_excluded_page_sources(
     if not sources:
         return []
 
-    # Resolve ambiguity against *all* documents before selecting degraded
-    # ones. Otherwise a healthy paper can inherit a namesake's warning.
+    db_path = Path(db_dir).expanduser()
+    docs_index = load_docs_index(db_path)
+    if not isinstance(docs_index, dict) or not docs_index:
+        return []
+    candidates = {}
+    for doc_id, rec in docs_index.items():
+        if not isinstance(rec, dict) or not rec.get("path"):
+            continue
+        gate = rec.get("quality_gate")
+        pages = _normalize_positive_pages(gate.get("evidence_unreliable_pages")) if isinstance(gate, dict) else []
+        if pages or str(rec.get("index_status") or "").strip().lower() == "quality_degraded":
+            candidates[doc_id] = pages
+    if not candidates:
+        return []
+
+    # Full paths resolve independently. Bare names, titles and DOI labels
+    # must still compete with healthy namesakes before we disclose anything.
+    labels = [_clean_source_display_name(s) if "/" not in s.replace("\\", "/") and s.lower().endswith(".pdf")
+              else s for s in sources]
+    paths_only = all(explicit_source_path(s) for s in labels)
     rows = [
         {"doc_id": doc_id, "meta": {"source_path": str(rec["path"]),
          "source_name": _clean_source_display_name(str(rec["path"]).replace("\\", "/")),
          "doi": rec.get("doi"), "title": rec.get("title")}}
-        for doc_id, rec in docs_index.items() if isinstance(rec, dict) and rec.get("path")
+        for doc_id, rec in docs_index.items() if (doc_id in candidates or not paths_only)
+        and isinstance(rec, dict) and rec.get("path")
     ]
-    labels = [_clean_source_display_name(s) if "/" not in s.replace("\\", "/") and s.lower().endswith(".pdf")
-              else s for s in sources]
     matched = {row["doc_id"] for group in scoped_source_groups(rows, labels) for row in group}
     disclosures: list[dict[str, Any]] = []
-    for doc_id, rec in docs_index.items():
+    for doc_id, gate_pages in candidates.items():
         if doc_id not in matched:
             continue
-        doc_path = str(rec["path"]).strip()
-        index_status = str(rec.get("index_status") or "").strip().lower()
-        gate = rec.get("quality_gate") if isinstance(rec.get("quality_gate"), dict) else {}
-        gate_pages = _normalize_positive_pages(gate.get("evidence_unreliable_pages"))
-        if index_status != "quality_degraded" and not gate_pages:
-            continue
-
+        doc_path = str(docs_index[doc_id]["path"]).strip()
         chunk_pages, excluded_chunks = _extract_excluded_pages_from_chunks(db_path, str(doc_id))
         pages = sorted(set(gate_pages) | set(chunk_pages))[:120]
         if not pages and excluded_chunks <= 0:

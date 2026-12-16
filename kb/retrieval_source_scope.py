@@ -1,6 +1,8 @@
 from __future__ import annotations
 
-from collections.abc import Sequence
+import os
+from collections.abc import Iterator, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -24,11 +26,37 @@ class RetrievalSourceScope:
         return source_path_key(meta.get("source_path")) in self.paths
 
 
+def explicit_source_path(value: str) -> bool:
+    label = source_path_key(value)
+    return "/" in label and not label.startswith("10.")
+
+
 def _canonical_source(value: str) -> str:
     try:
         return source_path_key(Path(value.replace("\\", "/")).expanduser().resolve(strict=False))
     except (OSError, ValueError, RuntimeError):
         return source_path_key(value)
+
+
+# Path.resolve() performs filesystem I/O on Windows, including junctions.
+# Bound the total workers and submit at most one batch per worker per call.
+# Only the pool is shared. Targets must be resolved again on every request.
+_PATH_WORKERS = 6
+_PATH_POOL = ThreadPoolExecutor(max_workers=_PATH_WORKERS, thread_name_prefix="kb-source")
+
+
+def _resolve_batch(paths: list[str]) -> dict[str, str]:
+    return {path: _canonical_source(path) for path in paths}
+
+
+def _source_targets(paths: list[str]) -> dict[str, str]:
+    if os.name != "nt" or len(paths) < 64:
+        return _resolve_batch(paths)
+    batches = [paths[i::_PATH_WORKERS] for i in range(_PATH_WORKERS)]
+    targets = {}
+    for batch in _PATH_POOL.map(_resolve_batch, batches):
+        targets.update(batch)
+    return targets
 
 
 def _matched_path(item: dict) -> str:
@@ -72,6 +100,13 @@ def selected_anchor_matches(hit: dict, item: dict) -> bool | None:
     return len(excerpt) >= 8 and (excerpt in body or (len(body) >= 24 and body in excerpt))
 
 
+def _rows_with_paths(chunks: list[dict]) -> Iterator[tuple[str, dict]]:
+    for row in chunks:
+        meta = row.get("meta") if isinstance(row, dict) else None
+        if isinstance(meta, dict) and (path := str(meta.get("source_path") or "").strip()):
+            yield path, row
+
+
 def scoped_source_groups(
     chunks: list[dict], requested: Sequence[str], selection: Sequence[dict] | None = None,
 ) -> list[list[dict]]:
@@ -80,25 +115,23 @@ def scoped_source_groups(
         return []
     groups: dict[str, list[dict]] = {}
     aliases: dict[str, set[str]] = {}
-    canonical: dict[str, str] = {}
-    for row in chunks:
-        meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
-        path = str(meta.get("source_path") or "").strip()
-        if not path:
-            continue
-        if path not in canonical:
-            canonical[path] = _canonical_source(path)
+    canonical = _source_targets(list(dict.fromkeys(path for path, _ in _rows_with_paths(chunks))))
+    needs_aliases = any(not explicit_source_path(s) for s in requested) or any(
+        not explicit_source_path(basket_source(item)) for item in selection or []
+    )
+    for path, row in _rows_with_paths(chunks):
         key = canonical[path]
         groups.setdefault(key, []).append(row)
-        for label in (key.rsplit("/", 1)[-1], meta.get("source_name"), meta.get("title"), meta.get("doi")):
-            if label:
-                aliases.setdefault(source_path_key(label), set()).add(key)
+        if needs_aliases:
+            meta = row["meta"]
+            for label in (key.rsplit("/", 1)[-1], meta.get("source_name"), meta.get("title"), meta.get("doi")):
+                if label:
+                    aliases.setdefault(source_path_key(label), set()).add(key)
 
     def resolve(raw: str) -> str:
-        label = source_path_key(raw)
-        if "/" in label and not label.startswith("10."):
-            return _canonical_source(raw)
-        matches = aliases.get(label, set())
+        if explicit_source_path(raw):
+            return canonical[raw] if raw in canonical else _canonical_source(raw)
+        matches = aliases.get(source_path_key(raw), set())
         return next(iter(matches)) if len(matches) == 1 else ""
 
     constraints: dict[str, list[dict]] = {}

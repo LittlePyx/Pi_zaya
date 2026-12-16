@@ -29,7 +29,7 @@ from kb.retrieval_engine import _group_hits_by_doc_for_refs
 from kb.retrieval_observability import record_retrieval_observation
 from kb.retriever import BM25Retriever
 from kb.source_filters import is_temporary_source_path
-from kb.retriever_cache import get_cached_corpus_chunks, get_cached_retriever
+from kb.retriever_cache import get_cached_retriever, get_cached_source_groups
 from kb.store import load_all_chunks as _store_load_all_chunks
 from kb.visible_evidence_review import named_measurements
 
@@ -506,9 +506,10 @@ def _retrieve_evidence_impl(
         retriever, _, _ = get_cached_retriever(db_root)
         chunks = retriever._chunks
     else:
-        chunks = load_all_chunks(db_root) if use_monkeypatched_loader else get_cached_corpus_chunks(db_root)
+        chunks = load_all_chunks(db_root) if use_monkeypatched_loader else []
         if requested_paths:
-            groups = scoped_source_groups(chunks, requested_paths, selection)
+            groups = (scoped_source_groups(chunks, requested_paths, selection) if use_monkeypatched_loader
+                      else get_cached_source_groups(db_root, requested_paths, selection))
             # Resolve ambiguous names first. The subsequent per-paper BM25
             # pass must not put a filtered upload or conversion cache back.
             paths = {str(row["meta"]["source_path"]) for group in groups for row in group}

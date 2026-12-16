@@ -1,9 +1,11 @@
 from __future__ import annotations
 
 import threading
+from copy import deepcopy
 from pathlib import Path
 
 from kb.retriever import BM25Retriever
+from kb.retrieval_source_scope import scoped_source_groups
 from kb.store import load_all_chunks
 
 
@@ -73,6 +75,14 @@ def get_cached_corpus_chunks(db_dir: Path) -> list[dict]:
         meta = chunk.get("meta")
         out.append({**chunk, "meta": dict(meta)} if isinstance(meta, dict) else dict(chunk))
     return out
+
+
+def get_cached_source_groups(
+    db_dir: Path, requested: list[str], selection: list[dict] | None = None,
+) -> list[list[dict]]:
+    """Read the shared index, copying only selected rows including nested metadata."""
+    retriever, _, _ = get_cached_retriever(db_dir)
+    return deepcopy(scoped_source_groups(retriever._chunks, requested, selection))
 
 
 def warm_retriever_async(db_dir: Path) -> threading.Thread | None:
