@@ -24,6 +24,7 @@ class _Support:
     aspects: set[tuple[int, str]]
     reported: bool
     protected: bool
+    topics: set[tuple[int, str]]
 
 
 def _support(
@@ -37,7 +38,7 @@ def _support(
     roles = declared_roles(quote)
     protected = sample_count(quote)
     reported = False
-    strength = []
+    strength, topics = [], set()
     for j, (part, cue, answer) in enumerate(zip(parts, cues, method_answers(parts, requests, quote))):
         if requested_role(part) in roles:
             answer = 4
@@ -52,6 +53,7 @@ def _support(
         if cue.value or (cue.terms and cue.number and part.numeric):
             protected = True
         common = words & keywords[j]
+        topics.update((j, term) for term in common)
         matches = matches_method_subject(part, quote)
         if matches and (part.names or part.context) and cue.terms:
             aspects.add((j, "subject"))
@@ -59,10 +61,10 @@ def _support(
             reported = True
         voice = action + report if matches and (cue.score or answer) else 0
         strength.append(max(0.0, cue.score + answer + voice + 0.5 * len(common)))
-    return _Support(strength, [cue.score for cue in cues], aspects, reported, protected)
+    return _Support(strength, [cue.score for cue in cues], aspects, reported, protected, topics)
 
 
-def _replacement(items: list[_Support]) -> tuple[int, int] | None:
+def _replacement(items: list[_Support], *, partial: bool) -> tuple[int, int] | None:
     """Protect the lead, the best visible match for every part and all previous roles."""
     columns = list(zip(*(row.strength for row in items)))
     scaled = [[value / max(1.0, max(col)) for value in col] for col in columns]
@@ -90,6 +92,11 @@ def _replacement(items: list[_Support]) -> tuple[int, int] | None:
             continue
         for old in (3, 2):
             if items[old].protected:
+                continue
+            # When some slots cannot be scored we cannot assume the same
+            # subject is covered elsewhere. Require the incoming sentence
+            # itself to preserve those terms on the same subquestion.
+            if partial and not items[old].topics <= items[new].topics:
                 continue
             group = [i for i in range(4) if i != old] + [new]
             if not before <= set.union(*(items[i].aspects for i in group)):
@@ -121,7 +128,7 @@ def prefer_visible_statement(
     # One clipped or unscored quotation need not stop comparisons among
     # the other slots. It cannot vote, be displaced or be promoted.
     keywords = [distinctive_terms(part.text) for part in parts]
-    blank = _Support([0.0] * len(parts), [0.0] * len(parts), set(), False, True)
+    blank = _Support([0.0] * len(parts), [0.0] * len(parts), set(), False, True, set())
     items, indices, seen = [], [], set()
     for i, hit in enumerate(hits, 1):
         meta, item = hit["meta"], candidates.get(i)
@@ -144,7 +151,8 @@ def prefer_visible_statement(
             items.append(_support(parts, requests, sentence, keywords))
             indices.append(i)
         seen.add(sentence)
-    if len(items) > 4 and (change := _replacement(items)):
+    partial = len(items) < len(hits) or any(item is blank for item in items)
+    if len(items) > 4 and (change := _replacement(items, partial=partial)):
         old, new = change
         index = indices[new]
         result[old] = index, hits[index - 1]

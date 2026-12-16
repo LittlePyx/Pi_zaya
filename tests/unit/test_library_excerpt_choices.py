@@ -110,15 +110,16 @@ def test_corresponding_parameters_retain_values_with_each_experiment():
     assert "28 MHz" not in _answer(prompt, hits)
 
 
-def test_unscored_lead_does_not_block_a_stronger_statement_in_a_different_slot():
+@pytest.mark.parametrize("topic, last", [("datasets", 5), ("coastal datasets", 4), ("tidal observations", 4)])
+def test_unscored_lead_allows_generic_replacements_but_preserves_specific_subjects(topic, last):
     from kb.evidence_coverage import Excerpt
     from kb.evidence_method_display import prefer_visible_statement
 
-    prompt = "Which baseline models were tested? Which datasets were used in the comparison?"
+    prompt = f"Which baseline models were tested? Which {topic} were used in the comparison?"
     texts = ["The setup was developed in the northern laboratory.",
              "The first baseline is evaluated on small samples.",
-             "The survey datasets were divided into groups.",
-             "The same datasets were used for secondary analysis.",
+             f"The survey {topic} were divided into groups.",
+             f"The same {topic} were used for secondary analysis.",
              "We use the nearest neighbor classifier as the baseline."]
     hits = [_hit("study", text, n) for n, text in enumerate(texts, 1)]
     hits[0]["meta"].pop("local_evidence_excerpt")
@@ -131,7 +132,7 @@ def test_unscored_lead_does_not_block_a_stronger_statement_in_a_different_slot()
         assert all(hit is hits[i - 1] for i, hit in selected)
         return [i for i, _ in selected]
 
-    assert slots() == [1, 2, 3, 5]
+    assert slots() == [1, 2, 3, last]
     hits[0]["meta"]["source_path"] = "other.md"
     assert slots() == [1, 2, 3, 4]
     hits[0]["meta"]["source_path"] = "study.md"
