@@ -24,7 +24,7 @@ class Region:
 
 
 _START = re.compile(r"(?m)^[ \t]*\[1\][ \t]+\S")
-_BRACKET = re.compile(r"(?m)^[ \t]*\[\d{1,4}\][ \t]+\S")
+_BRACKET = re.compile(r"(?m)^[ \t]*\[(\d{1,4})\][ \t]+\S")
 _AFTER = re.compile(r"(?im)^#{1,6}[ \t]+(?!references\b)|^(?=(?:[A-Z]\.\s*){1,3}\w+,\d)")
 _OBJECT = re.compile(r"^(?:figure|fig\.|table)\s+\d+\s*[.:]", re.I)
 
@@ -36,20 +36,42 @@ def _end(page: str, start: int) -> int:
     return len(page)
 
 
+def _numbered_lead(pages: dict[int, str], first: int, head: re.Match) -> tuple[int, int]:
+    """A late inferred heading can fall several columns into one printed list."""
+    unchanged = first, head.start()
+    after = _BRACKET.match(pages[first][head.end():].lstrip())
+    if not after or int(after[1]) <= 1:
+        return unchanged
+    following = int(after[1])
+    count = 0
+    # This only extends the candidate window. The PDF must independently
+    # supply a complete numbered run starting at one, including every page.
+    for number in range(first, max(first - 48, 0), -1):
+        text = pages[number][:head.start()] if number == first else pages[number]
+        if number == first and not text.strip():
+            continue
+        lead = _START.search(text)
+        start = lead.start() if lead else 0
+        fragment = text[start:]
+        labels = [int(m[1]) for m in _BRACKET.finditer(fragment)]
+        if (not labels or labels[-1] >= following or any(a >= b for a, b in zip(labels, labels[1:]))
+                or HEADING.search(text) or _AFTER.search(fragment) or has_body_object(fragment.splitlines())):
+            break
+        count += len(labels)
+        if lead:
+            if count >= 3:
+                return number, start
+            break
+        following = labels[0]
+    return unchanged
+
+
 def _regions(pages: dict[int, str], first: int) -> list[Region]:
     """Bound changes by the same page markers and the first non-bibliography heading."""
     head = HEADING.search(pages[first])
     if not head:
         return []
-    start = head.start()
-    # Some older conversions inserted the heading part-way through a
-    # numbered list. Require a sequence starting on the previous page.
-    prior = pages.get(first - 1, "")
-    lead = _START.search(prior)
-    if (lead and len(_BRACKET.findall(prior[lead.start():])) >= 3 and _BRACKET.search(pages[first][:start])
-            and not HEADING.search(prior) and not _AFTER.search(prior[lead.start():])):
-        first -= 1
-        start = lead.start()
+    first, start = _numbered_lead(pages, first, head)
     result = []
     for page in range(first, first + 48):
         if page not in pages:
@@ -243,6 +265,13 @@ def restore_reference_layout(markdown: str, doc, *, min_entries: int = 3) -> tup
         entries = locate_entries(rows, numbered=numbered)
         if len(entries) < min_entries:
             continue
+        if _START.match(regions[0].text):
+            # Ascending numbers alone do not prove that both editions
+            # contain those entries on the same pages.
+            printed = {(e.lines[0].page, e.number) for e in entries}
+            if not numbered or any((s.page, int(m[1])) not in printed for s in regions
+                                   for m in _BRACKET.finditer(s.text)):
+                continue
         # A blank segment has no retained words to cross-check. Accept only
         # a bounded interior page with multiple independently dated entries.
         if any(sum(e.lines[0].page == p and bool(_YEAR.search(e.text)) for e in entries) < 2 for p in gaps):

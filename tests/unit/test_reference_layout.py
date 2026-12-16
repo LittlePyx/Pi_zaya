@@ -275,3 +275,50 @@ def test_never_remove_unverified_material_at_the_next_page_boundary(case):
         elif case == "number":
             before = before.replace("P REPRINT", "P REPRINT 2023")
         assert restore_reference_layout(before, doc) == (before, [])
+
+
+def _late_heading(doc, *, boundary=False):
+    chunks = []
+    for p in range(1, 4):
+        page = doc.new_page()
+        chunks.append(f"<!-- kb_page: {p} -->")
+        if p == 1:
+            page.insert_text((65, 74), "All observations are archived.")
+            chunks.append("All observations are archived.")
+        for j in range(3):
+            n = (p - 1) * 3 + j + 1
+            if n == (7 if boundary else 8):
+                chunks.append("## References")
+            entry = f"[{n}] A. Editor. Pilot measurements in season {n}. Test Letters (200{n})."
+            chunks.append(entry)
+            page.insert_text((65, 100 + j * 15), entry, fontsize=10)
+    page.insert_text((65, 165), "Appendix A", fontsize=10)
+    chunks.append(TAIL)
+    return "\n\n".join(chunks)
+
+
+@pytest.mark.parametrize("boundary", [False, True])
+def test_heading_in_third_page_of_pdf_list_returns_to_first_printed_entry(boundary):
+    with fitz.open() as doc:
+        before = _late_heading(doc, boundary=boundary)
+        actual, changes = restore_reference_layout(before, doc)
+        assert changes == [dict(start_page=1, end_page=3, entry_count=9, style="numbered")]
+        assert "All observations are archived.\n\n## References\n\n[1]" in actual
+        assert actual.endswith(TAIL) and actual.count("## References") == 1
+        assert restore_reference_layout(actual, doc) == (actual, [])
+        refs = build_reference_catalog_from_md(actual)["refs"]
+        assert [r["page_start"] for r in refs] == [1] * 3 + [2] * 3 + [3] * 3
+
+
+@pytest.mark.parametrize("change", [
+    ("[8]", "[1]"), ("[7]", "[6]"), ("[9]", "[10]"),
+    ("[4]", "## Supplementary material\n\n[4]"),
+    ("[4]", "An unrelated private annotation is here.\n\n[4]"),
+    ("[4]", "![Figure 2](./assets/extra.png)\n\n[4]"),
+    ("[4]", "<!-- keep this note -->\n\n[4]"),
+    ("2004", "1978"),
+])
+def test_late_heading_never_crosses_number_restarts_or_unverified_content(change):
+    with fitz.open() as doc:
+        before = _late_heading(doc).replace(*change)
+        assert restore_reference_layout(before, doc) == (before, [])
