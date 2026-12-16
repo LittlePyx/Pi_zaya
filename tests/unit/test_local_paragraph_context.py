@@ -170,3 +170,53 @@ def test_longer_adjacent_bound_and_its_interpretation_use_one_literal_paired_win
     ]:
         row = _hit(second, first+" "+second, page_start=9, page_end=page)
         assert retain_context(q, [row])[0] is row
+
+
+def test_short_four_sentence_setup_and_result_retain_the_selected_sentence():
+    setup = "We fit the detector with an optical bandpass filter."
+    link = "The detector was tested at night."
+    detail = "This detector uses a cooled camera."
+    result = "The detector was stable to within 0.8 percent."
+    quote = " ".join((setup, link, detail, result))
+    text = "The detector requires an external power supply. " + quote
+    original = _hit(result, text, page_start=13, page_end=13)
+    hit, = retain_context("How stable was the detector?", [original])
+    assert cited_passage(hit) == quote and quote in text
+    assert selection_passage(hit) == original
+    assert hit["meta"]["local_excerpt_sentence"] == 4
+    numbered, plan, paths = build_local_evidence_system_a_plan([hit])
+    row = numbered[0]
+    bullet = _format_grounded_evidence_bullet(1, row, prefer_zh=False)
+    assert _bound_bullet(bullet, 1, row, plan["slots"][0], paths[0])
+    assert "bandpass filter" in bullet and "0.8 percent" in bullet
+    assert "power supply" not in bullet
+    assert not focus_sentence(_hit(text, text, local_excerpt_sentence=5), text)
+
+
+@pytest.mark.parametrize("extra", [
+    "However, a separate study monitored the classroom.",
+    "We thus used another instrument for this experiment.",
+    "The detector was calibrated outdoors.",
+    "\n\nWe measured the detector in June.",
+    "\n<!-- kb_page: 4 -->\nWe measured the detector in June.",
+    "We tested the detector " + "with new filters " * 16 + "on a rooftop.",
+])
+def test_fourth_sentence_needs_a_shared_topic_and_a_continuous_short_source(extra):
+    lead = "We measured the detector response indoors."
+    first = "The detector was calibrated outdoors."
+    second = "This was done to avoid artificial interference."
+    kept = " ".join((lead, first, second))
+    hit, = retain_context("How did detector response vary?", [_hit(lead, kept + " " + extra)])
+    assert cited_passage(hit) == kept
+
+
+def test_fourth_sentence_can_finish_a_series_in_the_middle_of_a_paragraph():
+    setup = "We observed eight receivers."
+    seed = "These receivers detected the pulses at fixed times."
+    explanation = "They were calibrated using clock signals."
+    conclusion = "We thus tested every receiver twice."
+    quote = " ".join((setup, seed, explanation, conclusion))
+    hit, = retain_context("How were the pulses detected?", [_hit(seed, quote)])
+    assert cited_passage(hit) == quote
+    assert focus_sentence(hit, quote) == seed
+    assert not focus_sentence(_hit(seed, quote), quote)

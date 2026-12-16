@@ -20,7 +20,7 @@ _REFERENCE = re.compile(
     r"^(?:这|上述|该|其中|由此|因此|然而|相反|即使|但|例如|具体来说)", re.I,
 )
 _SEQUENCE = re.compile(
-    r"^(?:the (?:first one|second one|other)|we (?:also|then|further|next)|"
+    r"^(?:the (?:first one|second one|other)|we (?:have also|also|then|further|next|thus)|in addition|additionally|"
     r"there (?:are|were) (?:a total of )?\d+|a full list of)\b|^(?:前者|后者|其余|我们还|随后)", re.I,
 )
 _SUPPORT = frozenset("data dataset sample observation participant training procedure experiment test".split())
@@ -77,7 +77,7 @@ def focus_sentence(hit: dict, raw: str) -> str:
     parts = [p.strip() for p in SENTENCE_SPLIT.split(raw) if p.strip()]
     if paired and len(parts) != 2:
         return ""
-    if 2 <= len(parts) <= 3 and 1 <= n <= len(parts) and all(_STOP.search(p.strip()) for p in parts):
+    if 2 <= len(parts) <= 4 and 1 <= n <= len(parts) and all(_STOP.search(p.strip()) for p in parts):
         return parts[n - 1]
     return ""
 
@@ -105,6 +105,50 @@ def _linked(before: str, after: str) -> bool:
         return False
     left, right = set(_words(before)), set(_words(after))
     return bool(_SUPPORT & left & right or "data" in right and _COLLECTION & left)
+
+
+def _short_chain(
+    text: str, bounds: list[tuple[int, int]], current: int, left: int, right: int,
+    main: set[str], wanted: set[str],
+) -> tuple[int, int, int]:
+    first = current - int(left < bounds[current][0])
+    last = current + int(right > bounds[current][1])
+    # A setup can introduce a short explanation and its count or exception.
+    # Keep the third sentence on the same side. For a fourth, insist on a
+    # topic repeated in the seed and a direct link to the question or series.
+    while last - first < 3:
+        if last - first == 1:
+            neighbors = [last + 1 if first == current else first - 1]
+        else:
+            neighbors = [first - 1, last + 1]
+        for j in neighbors:
+            if not 0 <= j < len(bounds):
+                continue
+            a, b = bounds[j]
+            lo, hi = min(a, left), max(b, right)
+            if hi - lo > MAX_PREVIEW:
+                continue
+            neighbor = text[a:b].strip()
+            if (len(neighbor) < 15 or not _STOP.search(neighbor) or neighbor in text[left:right]
+                    or not _safe(text[lo:hi])):
+                continue
+            terms = distinctive_terms(neighbor)
+            if last - first == 1:
+                x, y = bounds[last if j > last else first]
+                adjacent = text[x:y].strip()
+                linked = _linked(adjacent, neighbor) if j > last else _linked(neighbor, adjacent)
+                if not (linked or (main | wanted) & terms):
+                    continue
+            else:
+                shared = {t for t in main & terms if not t.isascii() or len(t) >= 3 and t.isalpha()}
+                if not (shared & wanted or shared and _SEQUENCE.search(neighbor)):
+                    continue
+            left, right = lo, hi
+            first, last = min(first, j), max(last, j)
+            break
+        else:
+            break
+    return left, right, current - first + 1
 
 
 def _extend(hit: dict, wanted: set[str]) -> dict:
@@ -174,23 +218,7 @@ def _extend(hit: dict, wanted: set[str]) -> dict:
     for _, a, b in sorted(options, reverse=True):
         if max(right, b) - min(left, a) <= MAX_PREVIEW:
             left, right = min(left, a), max(right, b)
-    position = 2 if left < start else 1
-    if left == start or right == start + len(seed):
-        # A short clarification may itself introduce a following count or
-        # exception. Look only one sentence farther, never across a gap.
-        direction = 1 if left == start else -1
-        j = current + 2 * direction
-        if 0 <= j < len(bounds):
-            a, b = bounds[j]
-            neighbor = text[a:b].strip()
-            lo, hi = min(a, left), max(b, right)
-            if hi - lo <= MAX_PREVIEW and len(neighbor) >= 15 and _STOP.search(neighbor) and _safe(text[lo:hi]):
-                near_start, near_end = bounds[j - direction]
-                adjacent = text[near_start:near_end].strip()
-                linked = _linked(adjacent, neighbor) if direction > 0 else _linked(neighbor, adjacent)
-                if neighbor not in (seed, adjacent) and (linked or (main | wanted) & distinctive_terms(neighbor)):
-                    left, right = lo, hi
-                    position += int(direction < 0)
+    left, right, position = _short_chain(text, bounds, current, left, right, main, wanted)
     excerpt = text[left:right].strip()
     expanded = {**hit, "meta": {**meta, "local_evidence_excerpt": excerpt, "local_excerpt_sentence": position}}
     return expanded if focus_sentence(expanded, excerpt) == seed else hit
