@@ -7,6 +7,12 @@ export function literalExcerptPage(detail: CiteDetail): number | undefined {
     ? detail.pageStart : undefined
 }
 
+export function literalExcerptTarget(detail: CiteDetail) {
+  return detail.routingReason === 'local_evidence_paragraph'
+    ? { paragraphSha256: hasLiteralEvidence(detail) ? detail.evidenceFingerprint || '' : '' }
+    : { excerptPage: literalExcerptPage(detail) }
+}
+
 export function hasLiteralEvidence(detail: CiteDetail): boolean {
   if (detail.isInpaper || detail.citationRoute !== 'system_a') return false
   if (detail.evidenceSource === 'verified_source_excerpt') return true
@@ -43,6 +49,7 @@ export function preserveOccurrenceEvidence(current: CiteDetail, enriched: CiteDe
     pageEnd: current.pageEnd,
     evidenceSource: current.evidenceSource,
     evidenceFingerprint: current.evidenceFingerprint,
+    routingReason: current.routingReason,
     evidenceQuote: current.evidenceQuote,
     readerEvidenceQuote: current.readerEvidenceQuote,
     answerClaim: current.answerClaim,

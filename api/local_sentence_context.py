@@ -2,15 +2,12 @@
 from __future__ import annotations
 
 from collections import Counter
-from pathlib import Path
 import re
 
-from api import deps
+from api.local_excerpt_source import live_markdown, unique_excerpt
 from kb.agent.excerpt_context import detached_cells, title_or_ticks
 from kb.evidence_coverage import bibliography_fragment, bibliography_heading
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_BINDING, MAX_PREVIEW, SENTENCE_SPLIT
-from kb.library_paths import resolve_library_paths
-from kb.path_safety import resolve_existing_file_under_roots
 from kb.retrieval_source_scope import source_path_key
 from kb.source_blocks import build_source_blocks
 from kb.visible_evidence_review import VisibleExcerpt
@@ -28,10 +25,6 @@ _OTHER = ("structured_kind", "local_excerpt_joined", "local_excerpt_gaps", "cita
           "local_companion_of", "local_page_context_of", "conversion_fallback_kind", "conversion_fallback_kinds")
 
 
-def _unique(text: str, quote: str) -> bool:
-    return (start := text.find(quote)) >= 0 and text.rfind(quote) == start
-
-
 def _sentence(hit: dict, quote: str) -> str:
     meta = hit["meta"]
     left = meta.get("excerpt_left_clipped", False)
@@ -41,7 +34,7 @@ def _sentence(hit: dict, quote: str) -> str:
             or any(meta.get(key) for key in _OTHER) or bibliography_heading(hit)):
         return ""
     text = str(hit.get("text") or "")
-    if len(text) > 32000 or not _unique(text, quote):
+    if len(text) > 32000 or not unique_excerpt(text, quote):
         return ""
     full = next((s.strip() for s in SENTENCE_SPLIT.split(text) if quote in s), "")
     if (not MAX_PREVIEW < len(full) <= MAX_BINDING or not _END.search(full) or not full[0].isalpha()
@@ -54,10 +47,7 @@ def _sentence(hit: dict, quote: str) -> str:
     return full
 
 
-def _page_text(path: Path, page: int) -> str:
-    if path.suffix.lower() != ".md" or not 0 < path.stat().st_size <= 16 * 1024 * 1024:
-        return ""
-    text = path.read_text(encoding="utf-8-sig")
+def _page_text(text: str, page: int) -> str:
     markers = list(_PAGE.finditer(text))
     hits = [i for i, m in enumerate(markers) if int(m[1]) == page]
     if len(hits) != 1:
@@ -71,14 +61,13 @@ def _page_text(path: Path, page: int) -> str:
 def _matches(source, page, sentence, quote, cache):
     key = (source, page)
     if key not in cache:
-        root = resolve_library_paths(deps.get_settings(), deps.load_prefs()).md_dir
-        path = resolve_existing_file_under_roots(source, [root])
-        body = _page_text(path, page) if path else ""
+        live = live_markdown(source, 16 * 1024 * 1024)
+        body = _page_text(live[1], page) if live else ""
         if not body or len(body) > 256000:
             return False
         cache[key] = body, build_source_blocks(body, doc_id="local")
     body, blocks = cache[key]
-    if not _unique(body, quote) or sentence not in body:
+    if not unique_excerpt(body, quote) or sentence not in body:
         return False
     return any(b["kind"] == "paragraph" and b.get("page_start") == b.get("page_end") == page
                and not bibliography_heading({"meta": b})

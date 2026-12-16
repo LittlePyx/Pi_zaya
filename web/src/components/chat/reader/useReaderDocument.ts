@@ -18,6 +18,7 @@ interface UseReaderDocumentOptions {
   sourceName: string
   documentOverride?: ReaderDocResponse | null
   locator?: ReaderDocLocatorRequest
+  verifyRequestId?: number
   onBeforeLoad?: () => void
 }
 
@@ -72,6 +73,7 @@ export function useReaderDocument({
   sourceName,
   documentOverride,
   locator,
+  verifyRequestId,
   onBeforeLoad,
 }: UseReaderDocumentOptions): ReaderDocumentState {
   const [loading, setLoading] = useState(false)
@@ -122,7 +124,8 @@ export function useReaderDocument({
       }
     }
 
-    const warmDoc = CLIENT_READER_DOC_CACHE.get(sourceKey)
+    // A previous visit is not evidence that the saved passage still exists.
+    const warmDoc = verifyRequestId === undefined ? CLIENT_READER_DOC_CACHE.get(sourceKey) : undefined
     if (warmDoc) {
       activeSourceKeyRef.current = sourceKey
       if (!isSameLoadedSource) {
@@ -196,7 +199,7 @@ export function useReaderDocument({
       cancelled = true
       ctrl.abort()
     }
-  }, [documentOverride, locator, open, sourceName, sourcePath])
+  }, [documentOverride, locator, open, sourceName, sourcePath, verifyRequestId])
 
   return {
     loading,

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { expect, test, type Page } from '@playwright/test'
 import { installAppShellMocks, installEmptyCitationShelfMock, installIdleReferenceMocks } from './mockAppShell'
 
@@ -671,5 +672,98 @@ test('a single excerpt can reveal both ends of its source sentence and open only
 for (const mode of ['anchor', 'owner', 'paper', 'page', 'selection', 'duplicate', 'excerpt', 'changed', 'repeated']) {
   test('a clipped sentence rejects inconsistent ' + mode + ' data', async ({ page }) => {
     await expect(await openSentence(page, mode)).toHaveCount(0)
+  })
+}
+
+async function openUnpaginated(page: Page, change: 'valid' | 'edited' | 'moved' | 'duplicate') {
+  const id = 'unpaginated'
+  const quote = 'Sensitivity improved at the second checkpoint.'
+  const full = 'We repeated the test. ' + quote + ' This only held at low power.'
+  const fingerprint = createHash('sha256').update(full).digest('hex')
+  const block = { block_id: 'blk_abc_00002', anchor_id: 'p_00002', kind: 'paragraph', doc_id: 'abc' }
+  const card = {
+    num: 1, anchor: 'kb-cite-local-2-0-1', citation_route: 'system_a', binding_status: 'grounded',
+    source_name: 'Detector', source_path: 'Detector.md', evidence_source: 'local_evidence_excerpt',
+    routing_reason: 'local_evidence_paragraph', evidence_fingerprint: fingerprint,
+    reader_evidence_quote: quote, evidence_quote: quote, card_evidence: quote,
+    anchor_id: block.anchor_id, block_id: block.block_id, anchor_kind: 'paragraph',
+  }
+  const body = '- ' + quote + ' [1](#' + card.anchor + ').'
+  const packet = { version: 1, answer_markdown: body, rendered_body: body, rendered_content: body, cite_details: [card] }
+  await installAppShellMocks(page, { rootConversations: [{ id, title: 'Detector', project_id: null, created_at: 1, updated_at: 2 }] })
+  await installIdleReferenceMocks(page)
+  await installEmptyCitationShelfMock(page)
+  await page.route('**/api/conversations/unpaginated/messages**', route => route.fulfill({
+    json: { messages: [
+      { id: 1, role: 'user', content: 'Where did the sensitivity improve?', created_at: 1 },
+      { id: 2, role: 'assistant', content: body, created_at: 2, refs_user_msg_id: 1, meta: {
+        local_evidence_only: true, paper_guide_contracts: { render_packet: packet },
+      } },
+    ], has_more_before: false },
+  }))
+  const other = 'The sensors were calibrated before the first test.'
+  const paragraphs = [other, change === 'edited' ? full.replace('low', 'high') : full]
+  if (change === 'moved') paragraphs.reverse()
+  if (change === 'duplicate') paragraphs.push(full)
+  const blocks = paragraphs.map((raw_text, i) => ({
+    ...block, raw_text, text: raw_text, block_id: 'blk_abc_0000' + (i + 1), anchor_id: 'p_0000' + (i + 1),
+    line_start: i * 2 + 1, line_end: i * 2 + 1, order_index: i + 1,
+  }))
+  await page.route('**/api/references/reader/doc', route => route.fulfill({
+    json: { ok: true, source_path: 'Detector.md', source_name: 'Detector',
+      markdown: paragraphs.join('\n\n'), anchors: blocks, blocks },
+  }))
+  await page.goto('/?conversation=' + id)
+  await page.locator('a.kb-cite-chip').first().press('Enter')
+  const popover = page.getByTestId('citation-popover')
+  await expect(popover.locator('.kb-cite-pop-quote blockquote')).toHaveText(quote)
+  await popover.locator('.kb-cite-pop-action-primary').click()
+  const reader = page.getByTestId('reader-content')
+  await expect(reader).toContainText(quote)
+  await expect(reader.locator('[data-kb-page-marker]')).toHaveCount(0)
+  return { reader, quote }
+}
+
+test('an unpaginated paper opens a verified paragraph without inventing a physical page', async ({ page }) => {
+  const { reader, quote } = await openUnpaginated(page, 'valid')
+  await expect(reader.locator('.kb-reader-inline-hit')).toHaveText(quote, { timeout: 12000 })
+  await expect(reader.locator('.kb-reader-focus')).toHaveAttribute('data-kb-anchor-id', 'p_00002')
+})
+
+test('an unpaginated paragraph waits for the new source before showing cached text on reopen', async ({ page }) => {
+  const { reader, quote } = await openUnpaginated(page, 'valid')
+  await expect(reader.locator('.kb-reader-inline-hit')).toHaveText(quote, { timeout: 12000 })
+  const panel = page.locator('.kb-reader-shell, .ant-drawer-content').filter({ has: reader })
+  await panel.getByRole('button', { name: /^(close|关闭)$/i }).last().click()
+  await expect(reader).not.toBeVisible()
+  let release!: () => void
+  const pause = new Promise<void>(resolve => { release = resolve })
+  let waiting = false
+  await page.route('**/api/references/reader/doc', async route => {
+    waiting = true
+    await pause
+    await route.fulfill({ json: {
+      ok: true, source_path: 'Detector.md', source_name: 'Detector', markdown: 'Updated source without the quote.',
+      anchors: [], blocks: [],
+    } })
+  })
+  await page.locator('a.kb-cite-chip').first().press('Enter')
+  await page.getByTestId('citation-popover').locator('.kb-cite-pop-action-primary').click()
+  try {
+    await expect.poll(() => waiting).toBe(true)
+    await expect(reader.getByText(quote, { exact: false })).toHaveCount(0)
+    await expect(reader.locator('.kb-reader-inline-hit, .kb-reader-focus')).toHaveCount(0)
+  } finally {
+    release()
+  }
+  await expect(reader).toContainText('Updated source')
+  await expect(reader.locator('.kb-reader-inline-hit, .kb-reader-focus')).toHaveCount(0)
+})
+
+for (const change of ['edited', 'moved', 'duplicate'] as const) {
+  test('an unpaginated paragraph rejects a source change on open (' + change + ')', async ({ page }) => {
+    const { reader } = await openUnpaginated(page, change)
+    await expect(page.getByText(/无法核对原段落|could not verify the original paragraph/i).first()).toBeVisible({ timeout: 12000 })
+    await expect(reader.locator('.kb-reader-inline-hit, .kb-reader-focus')).toHaveCount(0)
   })
 }

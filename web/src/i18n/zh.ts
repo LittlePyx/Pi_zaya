@@ -2580,6 +2580,7 @@ export const S = {
   local_sentence_count: '{n} 条摘录',
   local_sentence_hint: '高亮处是摘录省略的原文。请结合原页核对条件和结论。',
   local_equation_locations: '公式原图',
+  reader_paragraph_changed: '无法核对原段落，已停止定位。请重新检索并检查文献是否有改动。',
   reader_equation_changed: '无法核对原式图片，已停止定位。请核对 PDF 原页和式号。',
   local_equation_open: '打开原式（{tag}） · 第 {page} 页',
   local_review_open_page: '打开第 {page} 页',

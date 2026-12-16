@@ -206,7 +206,10 @@ export function PaperGuideReaderDrawer({
     highlightSnippet: primaryHighlightSnippet,
     snippet: primaryFocusSnippet,
   } = primaryCandidate
+  const pinnedParagraph = effectivePayload?.paragraphSha256 !== undefined
   const readerLocatorRequest = useMemo(() => {
+    // Relocating by similar text would change the identity saved with this excerpt.
+    if (pinnedParagraph) return undefined
     const evidenceQuote = String(primaryHighlightSnippet || primaryFocusSnippet || '').trim()
     if (!(blockId || anchorId || evidenceQuote)) return undefined
     return {
@@ -220,6 +223,7 @@ export function PaperGuideReaderDrawer({
   }, [
     anchorId,
     blockId,
+    pinnedParagraph,
     primaryAnchorKind,
     primaryFocusSnippet,
     primaryHeadingPath,
@@ -260,6 +264,7 @@ export function PaperGuideReaderDrawer({
     sourceName,
     documentOverride: effectiveDocumentOverride,
     locator: readerLocatorRequest,
+    verifyRequestId: pinnedParagraph || effectivePayload?.excerptPage ? locateRequestId : undefined,
   })
 
   const validatedLocateCandidates = useMemo(() => applyReaderDocLocatorResolution({
@@ -327,6 +332,7 @@ export function PaperGuideReaderDrawer({
     imageSha256: activeAltIndex === 0 ? effectivePayload?.locateTarget?.imageSha256 : undefined,
     equationTag: activeAltIndex === 0 ? effectivePayload?.locateTarget?.equationTag : undefined,
     excerptPage: activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined,
+    paragraphSha256: activeAltIndex === 0 ? effectivePayload?.paragraphSha256 : undefined,
     historyScrollTop: activeAltIndex === (initialAltIndex ?? 0) ? effectivePayload?.historyScrollTop : undefined,
     open,
     drawerReady,
@@ -517,9 +523,11 @@ export function PaperGuideReaderDrawer({
   })
 
   const excerptPage = activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined
-  const currentExcerpt = excerptPage && locateResult?.locateRequestId === locateRequestId
+  const unpaginated = activeAltIndex === 0 && pinnedParagraph
+  const currentExcerpt = (excerptPage || unpaginated) && locateResult?.locateRequestId === locateRequestId
     && locateResult.sourcePath === sourcePath && locateResult.activeAltIndex === activeAltIndex ? locateResult : null
-  const failedNotice = effectivePayload?.locateTarget?.imageSha256 ? S.reader_equation_changed : S.reader_excerpt_missing_page
+  const failedNotice = unpaginated ? S.reader_paragraph_changed
+    : effectivePayload?.locateTarget?.imageSha256 ? S.reader_equation_changed : S.reader_excerpt_missing_page
   const pageNotice = currentExcerpt?.status === 'failed' ? failedNotice
     : currentExcerpt?.status === 'source_only' ? S.reader_excerpt_missing_text : ''
 

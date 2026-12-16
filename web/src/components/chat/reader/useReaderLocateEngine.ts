@@ -5,7 +5,7 @@ import type { ReaderDocBlock } from '../../../api/references'
 import { verifyEquationImage } from '../../../api/verifyEquationImage'
 import { useT } from '../../../i18n'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
-import { findPagePassage, findTablePassage, markPagePassage } from './readerPagePassage'
+import { findPagePassage, findParagraphPassage, findTablePassage, markPagePassage, verifiedParagraph } from './readerPagePassage'
 import { readerScrollPage, readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
@@ -45,6 +45,7 @@ import {
 } from './readerDomUtils'
 
 interface StickyLocateHighlight {
+  paragraph?: ReaderDocBlock
   excerptPage?: number
   blockId: string
   anchorId: string
@@ -60,6 +61,7 @@ interface StickyLocateHighlight {
 interface UseReaderLocateEngineArgs {
   imageSha256?: string
   equationTag?: string
+  paragraphSha256?: string
   excerptPage?: number
   historyScrollTop?: number
   open: boolean
@@ -104,6 +106,7 @@ function highlightReaderQueries(root: HTMLElement, block: HTMLElement, queries: 
 export function useReaderLocateEngine({
   imageSha256,
   equationTag,
+  paragraphSha256,
   excerptPage,
   historyScrollTop,
   open,
@@ -128,7 +131,8 @@ export function useReaderLocateEngine({
   activeHitLevel,
   expectsEquationBinding,
 }: UseReaderLocateEngineArgs) {
-  const { reader_excerpt_missing_page: missingPageHint, reader_equation_changed: changedImageHint } = useT()
+  const { reader_excerpt_missing_page: missingPageHint, reader_equation_changed: changedImageHint,
+    reader_paragraph_changed: changedParagraphHint } = useT()
   const stickyLocateHighlightRef = useRef<StickyLocateHighlight | null>(null)
   const lastAutoScrollKeyRef = useRef('')
   // An outline choice owns the viewport until the next citation or document.
@@ -162,8 +166,10 @@ export function useReaderLocateEngine({
     const restoreStickyFocus = (scroll = false) => {
       const sticky = stickyLocateHighlightRef.current
       if (manualFocusRef.current || !sticky || !root.isConnected) return
-      const pageHit = findPagePassage(root, sticky.excerptPage, sticky.highlightSeed, readerBlocks)
-      if (sticky.excerptPage && !pageHit) return
+      const pageHit = sticky.paragraph
+        ? findParagraphPassage(root, sticky.paragraph, sticky.highlightSeed)
+        : findPagePassage(root, sticky.excerptPage, sticky.highlightSeed, readerBlocks)
+      if ((sticky.paragraph || sticky.excerptPage) && !pageHit) return
       const target = pageHit?.target || resolveStickyHighlightTarget(root, readerBlocks, sticky)
       if (!target) return
       const focusedBlock = pageHit?.target || closestReadableBlock(target) || target
@@ -492,9 +498,20 @@ export function useReaderLocateEngine({
       }
       // A non-strict block may be inferred from only one sentence. Give
       // the complete page-bound literal priority over that inferred hint.
-      const pageHit = !strictLocate
-        ? findPagePassage(root, excerptPage, activeHighlightSnippet || activeFocusSnippet, readerBlocks)
+      const literal = activeHighlightSnippet || activeFocusSnippet
+      const paragraph = strictLocate && paragraphSha256 !== undefined
+        ? await verifiedParagraph(readerBlocks, activeBlockId, activeAnchorId, literal, paragraphSha256)
         : null
+      if (cancelled) return
+      const pageHit = paragraph ? findParagraphPassage(root, paragraph, literal)
+        : !strictLocate ? findPagePassage(root, excerptPage, literal, readerBlocks) : null
+      if (paragraphSha256 !== undefined && (!paragraph || !pageHit)) {
+        if ((paragraph || !readerBlocks.length) && retryLocate()) return
+        setLocateHint(changedParagraphHint)
+        publishLocateResult('failed', 'failed', changedParagraphHint, { repairable: true })
+        finishLocate()
+        return
+      }
       // A page-bound passage must not silently jump to a different page
       // with similar text when the saved edition or its markers changed.
       if (!strictLocate && excerptPage && !pageHit) {
@@ -860,6 +877,7 @@ export function useReaderLocateEngine({
       const focusNode = exactHit || inlineFormulaHit || focusedBlock
       stickyLocateHighlightRef.current = {
         excerptPage: pageHit ? excerptPage : undefined,
+        paragraph: paragraph || undefined,
         blockId: String(focusedBlock.getAttribute('data-kb-block-id') || target.getAttribute('data-kb-block-id') || activeBlockId || readerBlockHint?.block_id || '').trim(),
         anchorId: String(focusedBlock.getAttribute('data-kb-anchor-id') || target.getAttribute('data-kb-anchor-id') || activeAnchorId || readerBlockHint?.anchor_id || '').trim(),
         anchorKind: anchorKindForLocate,
@@ -986,6 +1004,8 @@ export function useReaderLocateEngine({
     missingPageHint,
     imageSha256,
     equationTag,
+    paragraphSha256,
+    changedParagraphHint,
     changedImageHint,
     open,
     drawerReady,

@@ -7,6 +7,7 @@ from typing import Any
 
 from api.citation_marker_integrity import reconcile_render_packet
 from api.local_equation_locations import bind_location, reader_locations
+from api.local_paragraph_locations import bind_paragraph
 from api.local_sentence_context import complete_sentences
 from api.message_render_contract import project_render_packet_to_record
 from api.source_card_contract import card_with_literal_excerpt
@@ -32,6 +33,7 @@ def build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list
     numbered_hits: list[dict[str, Any]] = []
     slots: list[dict[str, Any]] = []
     canonical_paths: list[str] = []
+    unpaginated = {}
     for idx, raw_hit in enumerate(hits, start=1):
         hit = dict(raw_hit)
         meta = dict(hit.get("meta") or {}) if isinstance(hit.get("meta"), dict) else {}
@@ -57,6 +59,7 @@ def build_local_evidence_system_a_plan(hits: list[dict[str, Any]]) -> tuple[list
             "page_end": meta.get("page_end"),
         })
         bind_location(slots[-1], hit)
+        bind_paragraph(slots[-1], hit, unpaginated)
         if row := verified_table_row(hit, slots[-1]["evidence_quote"]):
             slots[-1]["table_context"] = row.display()
     budget_n = max(4, len(numbered_hits))
@@ -184,6 +187,8 @@ def _direct_card(slot: dict, hit: dict, n: int, number: int, anchor: str, locale
     }, locale=locale)
     # The shared card formatter can shorten prose. For a direct excerpt the
     # copy shown in the card and the one searched by the reader must agree.
+    if digest := slot.get("paragraph_sha256"):
+        card.update(routing_reason="local_evidence_paragraph", evidence_fingerprint=digest)
     return card_with_literal_excerpt(card, quote)
 
 
@@ -283,6 +288,12 @@ def render_local_excerpts(
         and isinstance(slots, list) and isinstance(paths, list) and len(slots) == len(paths) == len(hits)
     )
     expected = build_local_evidence_system_a_plan(hits)[1]["slots"] if ready else []
+    prompt = _review_prompt(refs, owner, previous) if ready else ""
+    owned = (
+        prompt and refs and refs.get("prompt_sig") and meta.get("refs_user_msg_id") == owner
+        and prompt == str(refs.get("prompt") or "").strip()
+        and (not previous or previous.get("role") != "user" or previous.get("id") == owner)
+    )
     answer = str(rec.get("content") or "")
     numbers, cards, lines, visible = {}, [], [], []
     bound = {}
@@ -291,6 +302,10 @@ def render_local_excerpts(
         if marker:
             n = int(marker[1])
             if (n <= len(expected) and slots[n - 1] == expected[n - 1]
+                    and (not expected[n - 1].get("paragraph_sha256")
+                         or (owned and type(meta.get("refs_user_msg_id")) is int
+                             and type(slots[n - 1]["candidate_hits"][0]) is int
+                             and type(hits[n - 1]["meta"].get("ref_answer_citation_num")) is int))
                     and paths[n - 1] == expected[n - 1]["source_path"]
                     and _bound_bullet(line, n, hits[n - 1], expected[n - 1], paths[n - 1])):
                 # Number papers by first appearance. Repeated papers still get
@@ -314,12 +329,6 @@ def render_local_excerpts(
     packet = reconcile_render_packet(_paper_guide_model_dump(model), local_answer=True)
     anchors = {d.get("anchor") for d in packet.get("cite_details", []) if isinstance(d, dict)}
     verified = [v for v in visible if v.anchor in anchors and f"](#{v.anchor})" in packet["rendered_body"]]
-    prompt = _review_prompt(refs, owner, previous) if ready else ""
-    owned = (
-        prompt and refs and refs.get("prompt_sig") and meta.get("refs_user_msg_id") == owner
-        and prompt == str(refs.get("prompt") or "").strip()
-        and (not previous or previous.get("role") != "user" or previous.get("id") == owner)
-    )
     if owned and verified and (sentences := complete_sentences(meta, verified, bound, slots)):
         meta["local_sentence_contexts"] = sentences
     if owned and any(s.get("image_sha256") for s in expected):

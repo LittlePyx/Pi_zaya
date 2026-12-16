@@ -230,6 +230,42 @@ export function findTablePassage(root: HTMLElement, quote: string, marker?: HTML
   return result
 }
 
+export async function verifiedParagraph(
+  blocks: ReaderDocBlock[], blockId: string, anchorId: string, quote: string, digest: string,
+): Promise<ReaderDocBlock | null> {
+  if (!blockId || !anchorId || !/^[0-9a-f]{64}$/.test(digest) || quote.length < 16 || quote.length > 900) return null
+  const matches = blocks.filter(b => b.block_id === blockId || b.anchor_id === anchorId)
+  const block = matches[0]
+  if (matches.length !== 1 || block.block_id !== blockId || block.anchor_id !== anchorId
+      || block.kind !== 'paragraph' || block.page_start || block.page_end || block.heading_path) return null
+  const raw = block.raw_text || ''
+  if (!raw.includes(quote) || raw.indexOf(quote) !== raw.lastIndexOf(quote)
+      || blocks.some(b => b !== block && b.raw_text?.includes(quote))) return null
+  try {
+    const bytes = new TextEncoder().encode(raw)
+    const actual = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+    return Array.from(actual, n => n.toString(16).padStart(2, '0')).join('') === digest ? block : null
+  } catch {
+    return null
+  }
+}
+
+export function findParagraphPassage(root: HTMLElement, block: ReaderDocBlock, quote: string): PagePassage | null {
+  if (root.querySelector('[data-kb-page-marker]')) return null
+  const matches = Array.from(root.querySelectorAll<HTMLElement>('p[data-kb-block-id][data-kb-anchor-id]'))
+    .filter(p => p.dataset.kbBlockId === block.block_id || p.dataset.kbAnchorId === block.anchor_id)
+  const target = matches[0]
+  if (matches.length !== 1 || target.dataset.kbBlockId !== block.block_id
+      || target.dataset.kbAnchorId !== block.anchor_id || !readable(target)) return null
+  const source = passageText(target)
+  const text = normalize(source)
+  const needle = normalize(quote)
+  const start = text.indexOf(needle)
+  if (text !== normalize(block.raw_text || '') || start < 0 || start !== text.lastIndexOf(needle)) return null
+  const ranges = rangesFor([{ block: target, source, start: 0, text }], start, start + needle.length, needle)
+  return ranges.length === 1 ? { target, ranges, matched: true } : null
+}
+
 export function findPagePassage(root: HTMLElement, page: number | undefined, quote: string, blocks: ReaderDocBlock[] = []): PagePassage | null {
   if (!page || !Number.isSafeInteger(page) || page < 1) return null
   const markers = Array.from(root.querySelectorAll<HTMLElement>('[data-kb-page-marker]'))

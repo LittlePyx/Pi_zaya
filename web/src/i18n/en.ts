@@ -2579,6 +2579,7 @@ export const S = {
   local_sentence_count: 'Excerpts · {n}',
   local_sentence_hint: 'Highlights show text omitted from the excerpts. Open the source page to check conditions and conclusions.',
   local_equation_locations: 'Printed equations',
+  reader_paragraph_changed: 'Could not verify the original paragraph. Check for changes to the source and search again.',
   reader_equation_changed: 'Could not verify the original equation image. Check the PDF, page and equation number.',
   local_equation_open: 'Open equation ({tag}) · p. {page}',
   local_review_open_page: 'Open page {page}',
