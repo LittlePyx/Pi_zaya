@@ -9,7 +9,8 @@ TITLE_FIELDS = ("title", "paper_title", "doc_title", "source_title")
 _PREFIX = re.compile(
     r"^\s*(?:(?:in|from|according to)\s+(?:(?:the|this)\s+)?(?:(?:paper|study|article|report|book)\s+)?"
     r"|(?:请)?(?:在|根据|依据|关于|从)?(?:论文|文章|报告|研究)?\s*(?=[《“]))"
-    r'(?:“([^”\r\n]{3,500})”|《([^》\r\n]{3,500})》|"([^"\r\n]{3,500})")'
+    # A title may quote a term. Only allow a balanced inner pair.
+    r'(?:“([^”\r\n]{3,500})”|《([^》\r\n]{3,500})》|"([^"\r\n]{0,500}(?:"[^"\r\n]{1,500}"[^"\r\n]{0,500})?)")'
     r"\s*(?:(?:一文)?(?:中|里)(?:所述)?\s*[,，:：]?\s*|[,，:：—]\s*)", re.I,
 )
 _OTHER_WORK = re.compile(
@@ -29,7 +30,7 @@ def _key(value: str) -> str:
 def split_title(question: str) -> tuple[str, str] | None:
     if len(question) > 1600 or not (match := _PREFIX.match(question)):
         return None
-    title = _key(next(v for v in match.groups() if v))
+    title = _key(next((v for v in match.groups() if v), ""))
     rest = question[match.end():].strip()
     if title and rest and not _OTHER_WORK.search(rest):
         return title, rest

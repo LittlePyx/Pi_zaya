@@ -390,11 +390,20 @@ def _prepare_scoped_evidence(
     db_dir: str | Path, settings: Any,
 ) -> tuple[list[dict], dict]:
     """Shared by live turns and the evidence funnel so citation positions agree."""
+    aliases, exact_lookup = local_term_expansion(db_dir, query)
+    # The source has already been resolved against this exact index.
+    # Keep the original public scope, but score only the actual question
+    # against that paper, as for the same question in the reader.
+    if result.get("title_resolved"):
+        from kb.evidence_title import split_title
+
+        if parsed := split_title(query):
+            query = parsed[1]
+            scope_context = {**scope_context, "query_scope": "current_paper"}
     retrieval_variants = [
         str(result.get("used_query") or "").strip(),
         *[str(v or "").strip() for v in list(result.get("query_variants") or [])],
     ]
-    aliases, exact_lookup = local_term_expansion(db_dir, query)
     if not getattr(settings, "text_api_key", None):
         scoped_hits = prepare_local_passages(
             scoped_hits, query, retrieval_variants, aliases,
@@ -1090,6 +1099,8 @@ def run_research_agent(
                     trace.steps[-1].output["candidate_hits"] = _summarize_hits(scoped_hits)
                 if scope_filter.get("active"):
                     trace.steps[-1].output["scope_filter"] = scope_filter
+            if result.get("title_resolved"):
+                context["agent_notes"]["title_resolved"] = True
             context["agent_notes"]["evidence_gate"] = _pre_generation_evidence_gate(
                 context["hits"],
                 query=query,

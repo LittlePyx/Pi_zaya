@@ -8,6 +8,7 @@ from typing import Any
 
 from kb.answer_presentation import clean_assistant_answer_presentation_text
 from kb.evidence_rank_slots import basket_slots
+from kb.evidence_title import split_title
 from kb.evidence_tables import implicit_table_query, table_request
 from kb.grouped_table_evidence import bind_grouped_row
 from kb.parameter_table_evidence import bind_parameter_row
@@ -522,11 +523,13 @@ def _retrieve_evidence_impl(
                         "observation": "No unambiguous selected sources."}
         retriever = BM25Retriever(chunks)
     aliases, exact_lookup = local_term_expansion(db_root, query)
+    title_resolved = False
     if (source_paths is None and not aliases and not exact_lookup and isinstance(retriever, BM25Retriever)
             and (named := retriever.named_paper(query))):
         # Keep the user's full prompt in the conversation. A unique title
         # selects the work; only the remaining question competes for passages.
         chunks, query = named
+        title_resolved = True
         retriever = BM25Retriever(chunks)
     limit = max(1, min(20, int(top_k or 6)))
     hits, scores, used_query, used_translation, query_variants = search_hits_with_fallback(
@@ -570,6 +573,7 @@ def _retrieve_evidence_impl(
         "used_translation": bool(used_translation),
         "query_variants": list(query_variants or []),
         "requested_source_count": len(requested_paths),
+        **({"title_resolved": True} if title_resolved else {}),
         **({"grouped_row_unavailable": True} if direct_row == [] else {}),
         **({"only_bibliography": True} if local_passages and had_matches and not hits else {}),
         "observation": f"Retrieved {len(hits)} evidence snippet(s).",
@@ -915,6 +919,9 @@ def _fallback_grounded_answer(
     reason: str = "",
     agent_notes: dict[str, Any] | None = None,
 ) -> str:
+    named = (agent_notes or {}).get("title_resolved") and split_title(query)
+    if named:
+        query = named[1]
     prefer_zh = _has_cjk(query)
     if not hits:
         gate = (agent_notes or {}).get("evidence_gate")
@@ -948,7 +955,7 @@ def _fallback_grounded_answer(
     selected_hits = _select_source_diverse_indexed_hits(hits, limit=source_limit)
     if source_limit == 4:
         run = (agent_notes or {}).get("research_run")
-        full_library = isinstance(run, dict) and run.get("query_scope") == "library"
+        full_library = not named and isinstance(run, dict) and run.get("query_scope") == "library"
         selected_hits = complementary_excerpts(
             query, hits, selected_hits, full_library=full_library, render_preview=_extract_readable_evidence_sentence,
         )

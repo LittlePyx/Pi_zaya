@@ -65,3 +65,41 @@ def test_the_agent_uses_the_named_source_without_mutating_or_overriding_a_basket
         result = tools.retrieve_evidence(_PROMPT, db_dir=tmp_path, source_paths=selected)
         assert {hit["meta"]["source_path"] for hit in result["hits"]} == {expected}
     assert rows == before
+
+
+@pytest.mark.parametrize("title", ['"Polar" Channels at Dawn', 'One "Polar" Channel'])
+def test_balanced_inner_quotes_belong_to_the_title(title):
+    paper = _row("field", "Observations ran from May to August.", title=title)
+    index = BM25Retriever([paper])
+    prompt = f'In the paper "{title}", {_QUESTION}'
+    assert index.named_paper(prompt) == ([paper], _QUESTION)
+    assert index.named_paper(prompt + " Compare it with another paper.") is None
+    assert index.named_paper('In the paper "", Which model?') is None
+    assert index.named_paper('In the paper "One "Polar Channel", How long?') is None
+
+
+def test_resolved_title_does_not_compete_with_the_question_when_extracting_or_showing(tmp_path, monkeypatch):
+    from kb.agent import runner
+
+    source = _row("field", "Polar Currents in a Narrow Channel motivated the study. "
+                  "We located the station on the southern shore. The sampling interval was four minutes.",
+                  title=_TITLE)
+    monkeypatch.setattr(tools, "load_all_chunks", lambda _: [source])
+    original, prepared, rendered = runner.prepare_local_passages, [], []
+    fallback = tools._fallback_passages
+
+    def prepare(hits, prompt, *args, **kwargs):
+        prepared.append(prompt)
+        return original(hits, prompt, *args, **kwargs)
+
+    def select(prompt, hits, limit):
+        rendered.append(prompt)
+        return fallback(prompt, hits, limit)
+
+    monkeypatch.setattr(runner, "prepare_local_passages", prepare)
+    monkeypatch.setattr(tools, "_fallback_passages", select)
+    answer = runner.run_research_agent(_PROMPT, db_dir=tmp_path, query_scope="library",
+                                       external_supplement_mode="disabled", settings=None)
+    assert prepared == rendered == [_QUESTION]
+    assert answer["agent_trace"]["status"] == "done" and "four minutes" in answer["answer"]
+    assert "title_resolved" not in tools.retrieve_evidence(_PROMPT, db_dir=tmp_path, source_paths=["field.md"])
