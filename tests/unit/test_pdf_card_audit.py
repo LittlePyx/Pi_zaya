@@ -86,3 +86,21 @@ def test_independent_script_check_includes_signs_commas_and_case():
         broken[i] = (*glyphs[i][:2], 30, 10)
         with pytest.raises(audit.IncompleteSelection, match="direction"):
             audit._verify_scripts(text, 0, broken, boxes)
+
+
+def test_audit_checks_ligatures_stacked_scripts_units_and_operator_ink():
+    source = "PNeﬀΩEFT0Mpc−1"
+    shifts = [0, 0, 2, 2, 0, -3, -3, -3, 2, 0, 0, 0, -4, -4]
+    glyphs = [(c, ((i+.5)/14, .5), 30 + shift, 7 if shift else 10)
+              for i, (c, shift) in enumerate(zip(source, shifts))]
+    boxes = [[0, 0, 1, 1]]
+    text = r"$\sum$ $N_{eff}$ $\Omega^{EFT}_{0}$ $Mpc^{-1}$"
+    with pytest.raises(audit.IncompleteSelection, match="summation"):
+        audit._verify_scripts(text, 0, glyphs, boxes)
+    result = audit._verify_scripts(text, 0, glyphs, boxes, operators={0})
+    assert (result["superscripts"], result["subscripts"], result["script_glyphs"]) == (2, 2, 8)
+    assert result["summations"] == 1
+    for bad in (text.replace("^{EFT}_{0}", "^{EFT}_{1}"), text.replace("-1", "+1"),
+                text.replace("eff", "Eff"), text.replace("_{eff}", "^{eff}")):
+        with pytest.raises(audit.IncompleteSelection):
+            audit._verify_scripts(bad, 0, glyphs, boxes, operators={0})

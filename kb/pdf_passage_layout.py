@@ -157,6 +157,7 @@ class PassageLayout:
         self.notes: dict[str, float] = {}
         self.relations: dict[int, tuple[str, str]] = {}
         self.inline: list[tuple[int, int]] = []
+        self.printed = None
 
     def has_note(self, pos: int) -> bool:
         marker = self.markers.get(pos)
@@ -231,6 +232,11 @@ class PassageLayout:
     def ranges(self, text: str, quote: str, skip: set[int]) -> Iterator[tuple[int, int]]:
         """Locate every character, then verify every gap before accepting an interval."""
         quote = quote.translate(_QUOTES)
+        yield from self._ranges(text, quote, skip)
+        if self.printed is not None and (projection := self.printed.project(quote)):
+            yield from self._ranges(text, projection.text, skip, projection)
+
+    def _ranges(self, text: str, quote: str, skip: set[int], projection=None) -> Iterator[tuple[int, int]]:
         required = None
         if self.relations and "($" in quote:
             # Reinstate one complete printed run, then require its geometry
@@ -275,6 +281,11 @@ class PassageLayout:
             stop = pos + len(needle)
             if required and self.relations.get(offsets[pos + relation_start]) != relation:
                 continue
+            if projection and any(
+                self.printed.tokens.get(offsets[pos + j]) != projection.required[i]
+                for j, i in enumerate(indices) if i in projection.required
+            ):
+                continue
             if (wanted or self.powers) and any(
                 self.powers.get(offsets[pos + j]) != wanted.get(i) for j, i in enumerate(indices)
             ):
@@ -289,6 +300,10 @@ class PassageLayout:
             for j in range(1, len(indices)):
                 a, b = offsets[pos + j - 1], offsets[pos + j]
                 u, v = indices[j - 1], indices[j]
+                if projection and v in projection.internal:
+                    # The printed run has already proved the exact glyphs,
+                    # including stacked scripts on two extraction lines.
+                    continue
                 wrapped = a + 1 in skip
                 if u + 1 in kept:
                     if not wrapped:
@@ -299,6 +314,10 @@ class PassageLayout:
                         break
                     if b in self.markers and text[a - 1:a].isdigit():
                         break
+                elif projection and v in projection.required and b in self.printed.unit_gaps and b == a + 1:
+                    # One span may contain both the magnitude and a unit.
+                    # Only the verified raised unit permits this word space.
+                    continue
                 elif wrapped or (b == a + 1 and (
                     b not in self.boundaries or (_decimal_boundary(text, b) and not self.has_note(b))
                 )):

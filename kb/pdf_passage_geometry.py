@@ -38,7 +38,8 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
 
         blocks = inline_measurements(page, blocks, raw=True)
     for block in blocks:
-        for line in block.get("lines", ()):
+        lines = block.get("lines", ())
+        for index, line in enumerate(lines):
             line_no += 1
             dx, dy = line.get("dir", (1, 0))
             vertical = abs(dy) > abs(dx)
@@ -66,6 +67,10 @@ def _page_text(page: Any, layout: PassageLayout | TableLayout | None = None) -> 
                     values.append("".join(text[first:]))
             if layout is not None and values:
                 layout.record(line["spans"], values, line_start)
+                if isinstance(layout, PassageLayout) and layout.printed is not None and (dx, dy) == (1, 0):
+                    nxt = lines[index + 1] if index + 1 < len(lines) else {}
+                    following = nxt.get("spans") if tuple(nxt.get("dir", ())) == (1, 0) else None
+                    layout.printed.record(line["spans"], values, line_start, following)
                 if line.get("verified_prose") and isinstance(layout, PassageLayout):
                     tokens = r"\$[^$]+\$|[−-]?\d+(?:\.\d+)?\s*±\s*\d+(?:\.\d+)?"
                     layout.inline.extend((line_start + m.start(), line_start + m.end())
@@ -285,6 +290,10 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
         text, glyphs = _page_text(page, table)
         return _table_geometry(page, text, glyphs, phrase.strip(), table)
     layout = PassageLayout()
+    if "$" in phrase:
+        from .pdf_printed_runs import PrintedRuns
+
+        layout.printed = PrintedRuns(page, phrase)
     text, glyphs = _page_text(page, layout)
     found = None
     try:

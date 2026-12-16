@@ -5,6 +5,8 @@ import re
 import unicodedata
 from pathlib import Path
 
+from tools.research_qa.printed_script_audit import project, summation_origins
+
 
 class NoUniquePassage(ValueError):
     """The text layer cannot independently identify exactly one passage."""
@@ -23,38 +25,54 @@ _SCRIPT = re.compile(
 )
 
 
-def _verify_scripts(quote: str, start: int, glyphs: list, boxes: list) -> dict:
+def _verify_scripts(quote: str, start: int, glyphs: list, boxes: list, *, operators=()) -> dict:
     """Check the printed signs, commas, case and script baselines independently of the locator."""
+    text, scripts, sums = project(quote)
     offsets = [i for i, (c, *_) in enumerate(glyphs) for _ in _letters(c)]
     superscripts = subscripts = checked = 0
     displacements = []
-    for token in _SCRIPT.finditer(quote):
-        raised = token[1] is not None
-        base, script = (token[1], token[2]) if raised else (token[3], token[4])
-        first = start + len(_letters(quote[:token.start()]))
-        last = first + len(_letters(base + script)) - 1
+
+    def visible(pt):
+        if not any(x <= pt[0] <= x + w and top <= pt[1] <= top + h for x, top, w, h in boxes):
+            raise IncompleteSelection("A printed sign or script falls outside the rendered boxes")
+
+    for at in sums:
+        pos = offsets[start + len(_letters(text[:at]))]
+        if pos not in operators or glyphs[pos][0] != "P":
+            raise IncompleteSelection("A literal letter cannot prove the printed summation operator")
+        visible(glyphs[pos][1])
+    for token in scripts:
+        expected = token.base + token.upper + token.lower
+        first = start + len(_letters(text[:token.at]))
+        last = first + len(_letters(expected)) - 1
+        if last >= len(offsets):
+            raise IncompleteSelection("Printed notation ends early")
         selected = glyphs[offsets[first]:offsets[last] + 1]
-        if "".join(g[0] for g in selected).replace("−", "-") != base + script:
+        spelling = str.maketrans({"−": "-", "Ω": "Ω", "ﬀ": "ff", "ﬁ": "fi", "ﬂ": "fl"})
+        if "".join(g[0] for g in selected).translate(spelling) != expected:
             raise IncompleteSelection("Printed notation differs in case, sign, punctuation or spacing")
         _, _, y, size = selected[0]
-        for i, (_, (cx, cy), baseline, font_size) in enumerate(selected):
-            if not any(x <= cx <= x + w and top <= cy <= top + h for x, top, w, h in boxes):
-                raise IncompleteSelection("A printed sign or script falls outside the rendered boxes")
-            if i < len(base):
+        pos = 0
+        for char, center, baseline, font_size in selected:
+            visible(center)
+            index = pos - len(token.base)
+            pos += len(char.translate(spelling))
+            if index < 0:
                 if abs(y - baseline) > .1 * size:
                     raise IncompleteSelection("The base itself is split across baselines")
                 continue
-            delta = (y - baseline) * (1 if raised else -1)
+            delta = (y - baseline) * (1 if index < len(token.upper) else -1)
             if not (0 < font_size < .9 * size and .1 * size <= delta <= .8 * size):
                 raise IncompleteSelection("The source does not support this script direction and size")
             displacements.append(delta)
             checked += 1
-        superscripts += int(raised)
-        subscripts += int(not raised)
-    if not displacements:
-        return {}
-    return dict(superscripts=superscripts, subscripts=subscripts, script_glyphs=checked,
-                min_shift_mpt=round(1000 * min(displacements)), max_shift_mpt=round(1000 * max(displacements)))
+        superscripts += bool(token.upper)
+        subscripts += bool(token.lower)
+    report = {"summations": len(sums)} if sums else {}
+    if displacements:
+        report.update(superscripts=superscripts, subscripts=subscripts, script_glyphs=checked,
+                      min_shift_mpt=round(1000 * min(displacements)), max_shift_mpt=round(1000 * max(displacements)))
+    return report
 
 
 def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) -> dict[str, int]:
@@ -62,11 +80,14 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
     import fitz
 
     letters, centers = [], []
-    glyphs = [] if _SCRIPT.search(quote) else None
+    projected, tokens, sums = project(quote)
+    glyphs = [] if tokens or sums else None
+    operators = set()
     with fitz.open(pdf) as document:
         page = document[number - 1]
         width, height = page.rect.width, page.rect.height
         rotation = page.rotation_matrix
+        origins = summation_origins(page) if sums else set()
         blocks = page.get_text("rawdict", flags=fitz.TEXTFLAGS_RAWDICT & ~fitz.TEXT_PRESERVE_IMAGES)["blocks"]
         for block in blocks:
             for line in block.get("lines", ()):
@@ -79,11 +100,13 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
                         pt = fitz.Point((x0 + x1) / 2, (y0 + y1) / 2) * rotation
                         center = (pt.x / width, pt.y / height)
                         if glyphs is not None:
+                            if sums and (span["font"], char["origin"]) in origins:
+                                operators.add(len(glyphs))
                             glyphs.append((char["c"], center, char["origin"][1], span["size"]))
                         letters.append(value)
                         centers.extend([center] * len(value))
 
-    text, target = "".join(letters), _letters(quote)
+    text, target = "".join(letters), _letters(projected)
     start = text.find(target)
     if not target or start < 0 or text.find(target, start + 1) >= 0:
         raise NoUniquePassage("This fixture requires a unique alphanumeric passage on its physical page")
@@ -96,7 +119,7 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
     missing, extra = len(expected - marked), len(marked - expected)
     if missing or extra:
         raise IncompleteSelection(f"PDF selection missed {missing} and included {extra} other character centers")
-    scripts = _verify_scripts(quote, start, glyphs, boxes) if glyphs is not None else {}
+    scripts = _verify_scripts(quote, start, glyphs, boxes, operators=operators) if glyphs is not None else {}
     return {"alphanumeric": len(target), "digits": sum(c.isdigit() for c in target), **scripts}
 
 

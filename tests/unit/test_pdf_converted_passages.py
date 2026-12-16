@@ -219,3 +219,54 @@ def test_a_leading_footnote_needs_the_raised_number_and_its_actual_note(monkeypa
             assert passage_geometry(page, wrong) == ("none", [])
         lines[1]["spans"][0]["chars"][0]["c"] = "3"
         assert passage_geometry(page, quote) == ("none", [])
+
+
+def _shift(span, shift):
+    x, y = span["origin"]
+    span.update(size=7, origin=(x, y + shift))
+    for char in span["chars"]:
+        x, y = char["origin"]
+        char["origin"] = x, y + shift
+
+
+def test_converted_measurement_needs_each_script_at_the_matching_occurrence(monkeypatch):
+    quote = "The limit on $N_{eff}$ is 0.002 $Mpc^{-1}$."
+    parts = ["The limit on N", "e", "ff", " is 0.002Mpc", "-", "1", "."]
+    doc, page, lines = _page_with_runs(monkeypatch, [parts, parts])
+    with doc:
+        assert passage_geometry(page, quote) == ("none", [])
+        for i in (1, 2):
+            _shift(lines[0]["spans"][i], 2)
+        for i in (4, 5):
+            _shift(lines[1]["spans"][i], -3)
+        assert passage_geometry(page, quote) == ("none", [])
+        for i in (4, 5):
+            _shift(lines[0]["spans"][i], -3)
+        assert passage_geometry(page, quote)[0] == "passage"
+        for old, new in [("_", "^"), ("eff", "e"), ("-1", "1"), ("-1", "+1"), ("Mpc", "mpc"),
+                         ("0.002", "0.00 2"), ("0.002", "0.02"), ("^{-1}", "_{-1}")]:
+            assert passage_geometry(page, quote.replace(old, new)) == ("none", [])
+        for i in (1, 2):
+            _shift(lines[1]["spans"][i], 2)
+        assert passage_geometry(page, quote) == ("ambiguous", [])
+
+
+def test_simultaneous_scripts_need_the_same_horizontal_origin(monkeypatch):
+    quote = "The reference value $Q^{ABC}_{0}$ is zero."
+    doc, page, lines = _page_with_runs(monkeypatch, [["The reference value Q", "ABC", "0", " is zero."]])
+    with doc:
+        _, upper, lower, _ = lines[0]["spans"]
+        _shift(upper, -3)
+        _shift(lower, 2)
+        assert passage_geometry(page, quote) == ("none", [])
+        lower["bbox"] = (upper["bbox"][0], *lower["bbox"][1:])
+        lower["origin"] = (upper["origin"][0], lower["origin"][1])
+        assert passage_geometry(page, quote)[0] == "passage"
+        assert passage_geometry(page, quote.replace("^{ABC}_{0}", "_{ABC}^{0}")) == ("none", [])
+        assert passage_geometry(page, quote.replace("_{0}$", "$0")) == ("none", [])
+
+
+def test_letter_p_is_not_a_summation_without_the_font_program(monkeypatch):
+    doc, page, _ = _page_with_runs(monkeypatch, [["A sum of P terms is uncertain."]])
+    with doc:
+        assert passage_geometry(page, r"A sum of $\sum$ terms is uncertain.") == ("none", [])
