@@ -19,6 +19,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from tools.research_qa import audit_reference_catalogs as catalogs
+from tools.research_qa.printed_script_audit import printed_operators
 
 _MARKS = {"´": "\u0301", "¨": "\u0308", "ˇ": "\u030c", "˜": "\u0303"}
 
@@ -70,7 +71,7 @@ def _page(page) -> list[Line]:
     result = []
     for block in raw["blocks"]:
         for row in block.get("lines", []):
-            line = _printed_line(page.number + 1, row)
+            line = _printed_line(page.number + 1, printed_operators(page, row))
             if not line.text:
                 continue
             if result:
@@ -161,6 +162,9 @@ def _check(doc, misses: list[dict]) -> list[dict]:
                                                for x in unicodedata.normalize("NFD", c))), "")
         variants = [re.sub(r"\d", lambda m: str((int(m[0]) + 1) % 10), raw, count=1),
                     re.sub("[.,]", "!", raw, count=1)]
+        if "=" in raw:
+            variants.append(raw.replace("=", "¼", 1))
+            variants.append(raw.replace("/", "=", 1))
         if accented:
             variants.append(raw.replace(accented, unicodedata.normalize("NFD", accented)[0], 1))
         variants = [s for s in variants if s != raw]

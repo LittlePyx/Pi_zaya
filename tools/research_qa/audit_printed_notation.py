@@ -31,6 +31,14 @@ _ROWS = {
     7: [(52, 234.7, 297, 249.6), (52, 505.7, 297, 521.2), (52, 532.2, 297, 544.2),
         (52, 569.6, 297, 584.7), (315, 428.2, 560, 443.3), (315, 453.4, 560, 468.6)],
 }
+# Keep this later, separately inspected group out of the original row count.
+_ASSIGNMENTS = {
+    5: (315, 293, 560, 304),
+    6: (52, 361, 297, 377),
+    7: (315, 299, 560, 309),
+    10: (76, 138, 250, 148),
+}
+
 # Visual inspection of the source established the full extent of each
 # expression. Pixels are relative to the original page at 240 dpi.
 _CROPS = [
@@ -150,7 +158,7 @@ def _selection(page, ink, indices, boxes):
         raise ValueError("Missing or unrelated glyph centers in the highlight")
 
 
-def _row(page, ink, md: str, region):
+def _row(page, ink, md: str, region, *, assignment=False):
     from kb.pdf_passage_geometry import passage_geometry
 
     left, top, right, bottom = region
@@ -183,6 +191,11 @@ def _row(page, ink, md: str, region):
     errors = [quote[:m.start()]+wrong+quote[m.end():] for part, wrong in (
         ("±", "+"), ("^{+", "^{-"), ("_{-", "_{+"), ("s/n", "s=n"),
     ) for m in re.finditer(re.escape(part), quote)]
+    if assignment:
+        if "=" not in quote:
+            raise ValueError("Printed equality did not survive")
+        errors.extend(quote[:i]+wrong+quote[i+1:] for i, c in enumerate(quote)
+                      for wrong in ({"=": ["¼", "/"], "/": ["="]}.get(c) or ()))
     if not errors or any(passage_geometry(page, bad)[0] == "passage" for bad in errors):
         raise ValueError("An altered symbol could verify")
     return dict(page=page.number+1, sha256=sha256(quote.encode()).hexdigest(), nonblank=len(row),
@@ -238,7 +251,7 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
     import fitz
 
     sources = load_plan(COLLECTIONS["heldout"])["sources"]
-    rows, crops, across_columns = [], [], []
+    rows, crops, across_columns, assignments = [], [], [], []
     for key in sorted({_PAPER, *(item[0] for item in _CROPS)}):
         spec = sources[key]
         path = pdf_dir / f"{key}.pdf"
@@ -251,6 +264,9 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
                 across_columns.extend(_column_quote(doc[n-1], pages[n-1], areas)
                                       for n, areas in _COLUMN_ROWS.items())
             if key == _PAPER:
+                for n, area in _ASSIGNMENTS.items():
+                    page = doc[n-1]
+                    assignments.append(_row(page, _paint(page), pages[n-1], area, assignment=True))
                 for n, regions in _ROWS.items():
                     page = doc[n-1]
                     ink = _paint(page)
@@ -263,7 +279,7 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
     totals = {k: sum(row[k] for row in rows) for k in ("limits", "plus_minus", "nonblank", "boxes", "rejected")}
     if totals["limits"] != 27 or totals["plus_minus"] != 2:
         raise ValueError("Missing printed limits or operators")
-    return dict(paper=_PAPER, rows=rows, crops=crops, totals=totals, columns=across_columns)
+    return dict(paper=_PAPER, rows=rows, crops=crops, totals=totals, columns=across_columns, assignments=assignments)
 
 
 def main():

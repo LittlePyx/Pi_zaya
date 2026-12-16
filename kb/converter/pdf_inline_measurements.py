@@ -16,7 +16,7 @@ from .interval_table_cells import Glyph, _level, _measurement, _segments
 from .printed_math_signs import printed_sign
 
 
-_TRIGGER = re.compile(r"\x02|\dþ\d")
+_TRIGGER = re.compile(r"\x02|\dþ\d|¼")
 _UPPER = re.compile(r"\dþ\d+(?:\.\d+)?$")
 _NUMBER = re.compile(r"(?<![\d.−-])[−-]?\d+(?:\.\d+)?$")
 _SIGNS = {"þ": "+", "¼": "=", "ð": "(", "Þ": ")", "\x02": "±"}
@@ -38,6 +38,15 @@ def _symbols(page, items: list[Glyph], levels: str, display) -> list[Glyph]:
         expected = _SIGNS.get(g.value)
         if g.value == "=" and levels[i] == "_":
             expected = "/"
+        if (g.value == "=" and 0 < i < len(items) - 1 and levels[i-1:i+2] == "..."
+                and items[i-1].value.isdigit() and items[i+1].value.isdigit()
+                and not g.space_before and not items[i+1].space_before):
+            # Some embedded fonts encode a fraction bar as "=" on the
+            # same line that encodes equality as "¼". Check both signs.
+            ink = printed_sign(page, g, display=display)
+            if ink not in {"/", "="}:
+                raise ValueError("Unresolved numeric operator")
+            g = replace(g, value=ink)
         if g.value == ";" and depth:
             expected = ","
         if expected:
@@ -190,10 +199,20 @@ def _changes(page, data: dict) -> dict:
     return result
 
 
-def inline_measurements(page, blocks: list[dict], *, raw: bool = False) -> list[dict]:
+def _operators_only(keys: list[tuple], converted: dict) -> bool:
+    # Bibliography entries may contain notes, but must not gain formatting,
+    # reordered text or merged lines. Each sign has already passed the ink test.
+    before = " ".join(keys[0][1].split())
+    after = " ".join(_source(converted).split())
+    return (len(keys) == 1 and "¼" in before and len(before) == len(after)
+            and all(a == b or (a, b) in {("¼", "="), ("=", "/")} for a, b in zip(before, after)))
+
+
+def inline_measurements(page, blocks: list[dict], *, raw: bool = False, operators_only: bool = False) -> list[dict]:
     """Leave the shared page dictionary and every unproven line untouched."""
     try:
-        if not any(_TRIGGER.search(_source(line)) for b in blocks for line in b.get("lines", ())):
+        trigger = (lambda text: "¼" in text) if operators_only else _TRIGGER.search
+        if not any(trigger(_source(line)) for b in blocks for line in b.get("lines", ())):
             return blocks
         if raw:
             data = {"blocks": blocks}
@@ -213,7 +232,8 @@ def inline_measurements(page, blocks: list[dict], *, raw: bool = False) -> list[
                 change = changes.get(_key(lines[i]))
                 if change:
                     keys, converted = change
-                    if list(map(_key, lines[i:i+len(keys)])) == keys:
+                    if (list(map(_key, lines[i:i+len(keys)])) == keys
+                            and (not operators_only or _operators_only(keys, converted))):
                         merged.append(converted)
                         i += len(keys)
                         continue

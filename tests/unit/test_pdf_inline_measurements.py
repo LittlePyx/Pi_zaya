@@ -110,3 +110,56 @@ def test_incomplete_or_overlapping_rails_cannot_match_operators():
     assert not detect(lambda x, y: bars(x, y) or x == 21 and 25 <= y <= 36)
     assert not detect(lambda x, y: bars(x, y) and (y <= 26 or x < 29))
     assert not detect(lambda x, y: x == 20 and 12 <= y <= 46 or 3 <= x <= 37 and y in (29, 42))
+
+
+@pytest.mark.parametrize("printed, expected", [("/", "1/4"), ("=", "1=4"), ("?", None)])
+def test_fraction_bar_and_equality_both_require_printed_proof(monkeypatch, printed, expected):
+    from kb.converter.pdf_reference_text import reference_blocks
+    from tools.research_qa.printed_script_audit import printed_operators
+
+    with fitz.open() as doc:
+        page = doc.new_page()
+        first = _run(page, 30, 70, "Mass ratio q ")
+        a = first["bbox"][2]
+        middle = _run(page, a + 8, 70, " 1")
+        b = middle["bbox"][2]
+        tail = _run(page, b + 8, 70, "4 after calibration.")
+
+        def symbol(x, code):
+            box = (x, 62, x+8, 72)
+            return dict(first, origin=(x, 70), bbox=box, chars=[dict(origin=(x, 70), bbox=box, c=code)])
+
+        def equals(x):
+            for y in (66, 68):
+                page.draw_line((x+.5, y), (x+7.5, y), width=.45)
+
+        equals(a)
+        if printed == "/":
+            page.draw_line((b+6.5, 62.3), (b+1.5, 71.7), width=.45)
+        elif printed == "=":
+            equals(b)
+        line = _line(first, symbol(a, "¼"), middle, symbol(b, "="), tail)
+        blocks = [{"lines": [line]}]
+        original = deepcopy(blocks)
+        monkeypatch.setattr(page, "get_text", lambda *a, **kw: {"blocks": blocks})
+        converted = inline_measurements(page, blocks, raw=True)
+        assert reference_blocks(page, {"blocks": blocks}) == converted
+        if expected:
+            full = f"Mass ratio q = {expected} after calibration."
+            assert _source(converted[0]["lines"][0]) == full
+            assert _source(printed_operators(page, line)) == full
+            assert passage_geometry(page, full)[0] == "passage"
+            assert passage_geometry(page, full.replace("q =", "q ¼")) == ("none", [])
+        else:
+            assert converted == blocks
+        assert blocks == original
+
+
+def test_true_quarter_is_not_an_equals_sign():
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.insert_text((30, 70), "The response at ¼ speed was unchanged.")
+        rows = page.get_text("rawdict")["blocks"]
+        assert "¼" in _source(rows[0]["lines"][0])
+        assert inline_measurements(page, rows, raw=True) == rows
+        assert passage_geometry(page, "The response at = speed was unchanged.") == ("none", [])

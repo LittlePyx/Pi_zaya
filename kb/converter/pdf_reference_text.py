@@ -5,6 +5,7 @@ from typing import Any
 
 from kb.pdf_page_access import get_pdf_text
 
+
 def _line_text_from_dict_line(line: dict[str, Any]) -> str:
     parts: list[str] = []
     for span in list(line.get("spans") or []):
@@ -14,6 +15,13 @@ def _line_text_from_dict_line(line: dict[str, Any]) -> str:
     text = "".join(parts)
     text = re.sub(r"[ \t]+", " ", text)
     return text.strip()
+
+
+def reference_blocks(page, data: dict) -> list[dict]:
+    """Keep the printed operators of notes inside a numbered reference list."""
+    from .pdf_inline_measurements import inline_measurements
+
+    return inline_measurements(page, data.get("blocks") or [], operators_only=True)
 
 
 def _looks_two_column(lines: list[tuple[float, float, float, float, str]], page_width: float) -> bool:
@@ -212,7 +220,7 @@ def reference_ordered_page_text(page, *, fallback_text: str | None = None) -> st
         page_height = 0.0
 
     lines: list[tuple[float, float, float, float, str]] = []
-    for block in list(data.get("blocks") or []):
+    for block in reference_blocks(page, data):
         if "lines" not in block:
             continue
         for line in list(block.get("lines") or []):

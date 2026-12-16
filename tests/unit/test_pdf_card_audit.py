@@ -118,7 +118,8 @@ def test_stacked_comparison_needs_both_marks_in_the_right_order():
         audit._verify_scripts(r"X $\gtrsim$ 1", 0, glyphs, boxes)
 
 
-def test_reader_checks_the_physical_caption_abbreviation(tmp_path):
+@pytest.mark.parametrize("spelling", ["Fig.", "FIG."])
+def test_reader_checks_the_physical_caption_abbreviation(tmp_path, spelling):
     import fitz
 
     from kb.pdf_passage_geometry import passage_geometry
@@ -126,7 +127,7 @@ def test_reader_checks_the_physical_caption_abbreviation(tmp_path):
     path = tmp_path / "caption.pdf"
     with fitz.open() as doc:
         page = doc.new_page()
-        page.insert_text((20, 45), "Fig. 8. A result with a small uncertainty.")
+        page.insert_text((20, 45), f"{spelling} 8. A result with a small uncertainty.")
         doc.save(path)
         quote = "**Figure 8.** A result with a small uncertainty."
         kind, boxes = passage_geometry(page, quote)

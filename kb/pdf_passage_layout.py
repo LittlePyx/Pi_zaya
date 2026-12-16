@@ -61,7 +61,8 @@ def printed_phrases(quote: str) -> Iterator[str]:
         for punctuation in (":", ".", " |"):
             yield label[1] + punctuation + " " + quote[label.end():]
         if label[1].startswith("Figure "):
-            yield label[1].replace("Figure ", "Fig. ", 1) + ". " + quote[label.end():]
+            for short in ("Fig. ", "FIG. "):
+                yield label[1].replace("Figure ", short, 1) + ". " + quote[label.end():]
     # Earlier conversions sometimes compacted a parenthesized figure reference
     # into a split scientific-notation token. Demand the whole printed token.
     match = _LINKED_EXPONENT.search(quote)

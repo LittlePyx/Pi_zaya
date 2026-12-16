@@ -5,7 +5,7 @@ import re
 import unicodedata
 from pathlib import Path
 
-from tools.research_qa.printed_script_audit import project, summation_origins
+from tools.research_qa.printed_script_audit import printed_operators, project, summation_origins
 
 
 class NoUniquePassage(ValueError):
@@ -99,6 +99,7 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
     letters, centers = [], []
     caption = re.match(r"^\*\*Figure (S?\d{1,3}[a-z]?)\.\*\*\s+", quote)
     starts = set()
+    signs = []
     projected, tokens, sums = project(quote)
     glyphs = [] if tokens or sums or r"\gtrsim" in quote or r"\lesssim" in quote else None
     operators = set()
@@ -112,16 +113,18 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
             for line in block.get("lines", ()):
                 if caption:
                     row = "".join(c["c"] for span in line["spans"] for c in span["chars"])
-                    if re.match(r"^\s*Fig\.\s*" + re.escape(caption[1]) + r"\.\s*", row):
+                    if re.match(r"^\s*(?:Fig|FIG)\.\s*" + re.escape(caption[1]) + r"\.\s*", row):
                         starts.add(len(centers))
-                for span in line["spans"]:
+                for span in printed_operators(page, line)["spans"]:
                     for char in span["chars"]:
                         value = _letters(char["c"])
-                        if not value and glyphs is None:
+                        if not value and glyphs is None and not char.get("checked_operator"):
                             continue
                         x0, y0, x1, y1 = char["bbox"]
                         pt = fitz.Point((x0 + x1) / 2, (y0 + y1) / 2) * rotation
                         center = (pt.x / width, pt.y / height)
+                        if char.get("checked_operator"):
+                            signs.append((len(centers), char["c"], center))
                         if glyphs is not None:
                             if sums and (span["font"], char["origin"]) in origins:
                                 operators.add(len(glyphs))
@@ -145,6 +148,13 @@ def check_centers(pdf: Path, number: int, quote: str, boxes: list[list[float]]) 
                 raise NoUniquePassage("An in-text label also matches the caption")
     if not target or start < 0 or text.find(target, start + 1) >= 0:
         raise NoUniquePassage("This fixture requires a unique alphanumeric passage on its physical page")
+    for pos, symbol, (x, y) in signs:
+        if start < pos < start + len(target):
+            spelling = project(quote)[0]
+            if not any(c == symbol and len(_letters(spelling[:i])) == pos - start for i, c in enumerate(spelling)):
+                raise IncompleteSelection("Missing or changed printed operator")
+            if not any(a <= x <= a + w and b <= y <= b + h for a, b, w, h in boxes):
+                raise IncompleteSelection("Missing operator in the displayed highlight")
     expected = set(range(start, start + len(target)))
     marked = set()
     for left, top, w, h in boxes:
