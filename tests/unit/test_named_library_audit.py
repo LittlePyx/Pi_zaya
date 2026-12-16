@@ -29,7 +29,8 @@ def test_title_must_be_unique_and_nonempty_with_unchanged_body():
     assert [r["meta"]["title"] for r in rows] == ["First", "First"]
 
 
-def test_name_does_not_select_a_path_or_leak_targets(tmp_path, monkeypatch):
+@pytest.mark.parametrize("omit", [True, False])
+def test_name_does_not_select_a_path_or_leak_targets(tmp_path, monkeypatch, omit):
     from kb.agent import runner
 
     papers = [f"2112.{i:04}" for i in range(1, 20)]
@@ -37,14 +38,16 @@ def test_name_does_not_select_a_path_or_leak_targets(tmp_path, monkeypatch):
     other = next(p for p in papers if not hashlib.sha256(p.encode()).digest()[0] % 2)
 
     def fake(prompt, **opts):
-        assert prompt == 'In the paper "Winter survey", By how much? Who measured it?'
+        prefix = "" if omit else 'In the paper "Winter survey", '
+        assert prompt == prefix + "By how much? Who measured it?"
         assert opts == dict(db_dir=tmp_path, top_k=6, settings=None, query_scope="library",
                             external_supplement_mode="disabled")
         hits = [audit.qa.paragraphs(k, _record(""))[i] for k, i in ((other, 0), (goal, 0), (goal, 1))]
         return {"hits": hits, "answer": f"- {_ONE} [1].\n- {_TWO} [3].", "agent_trace": {"status": "done"}}
 
     monkeypatch.setattr(runner, "run_research_agent", fake)
-    report = audit.evaluate({goal: _record("Winter survey"), other: _record("Measurements")}, tmp_path)
+    report = audit.evaluate({goal: _record("Winter survey"), other: _record("Measurements")}, tmp_path, without_title=omit)
+    assert report["title_prefix"] is not omit
     assert report["papers"] == 2 and report["pairs"] == 1
     assert report["sources"] == dict(source_found=1, source_first=0, source_shown=1)
     assert report["results"]["found"] == dict(groups=2, both=1)

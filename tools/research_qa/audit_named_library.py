@@ -1,7 +1,8 @@
 """Compare retrieval by an explicit title with a library-wide search on the same questions.
 
-The title is quoted by the user. The product receives no target path, question
-identifiers, answers or annotations. This is not a blind source-selection test.
+By default the user quotes the title. The optional paired control omits the
+title prefix but leaves the original questions and corpus metadata intact.
+No target path, question identifiers, answers or annotations enter the product.
 """
 from __future__ import annotations
 
@@ -53,7 +54,7 @@ def _score(turn: LocalTurn, paper: str, pair: list[tuple], lines: list[dict]) ->
     }
 
 
-def evaluate(records: dict, db: Path) -> dict:
+def evaluate(records: dict, db: Path, *, without_title: bool = False) -> dict:
     from kb.agent.runner import run_research_agent
     from kb.store import save_docs_index, write_doc_chunks
 
@@ -70,7 +71,9 @@ def evaluate(records: dict, db: Path) -> dict:
             continue
         prompt = " ".join(q if q.endswith("?") else q + "?" for _, q, _ in pair)
         lines = sentence_goals(rows, record["qas"], pair)
-        cases[paper] = (f'In the paper "{record["title"]}", {prompt}', pair, lines)
+        if not without_title:
+            prompt = f'In the paper "{record["title"]}", {prompt}'
+        cases[paper] = (prompt, pair, lines)
         targets[paper] = [(uid, sorted(ids)) for uid, _, ids in pair]
     if not targets:
         raise ValueError("No eligible question pair")
@@ -83,6 +86,7 @@ def evaluate(records: dict, db: Path) -> dict:
         details[paper] = _score(LocalTurn.read_library(result), paper, pair, lines)
     metrics = next(iter(details.values()))["scores"]
     return {
+        "title_prefix": not without_title,
         "papers": len(manifest), "chunks": sum(v["num_chunks"] for v in manifest.values()),
         "pairs": len(details), "selection_sha256": hashlib.sha256(json.dumps(targets, sort_keys=True).encode()).hexdigest(),
         "sources": {key: sum(v[key] for v in details.values())
@@ -97,11 +101,12 @@ def evaluate(records: dict, db: Path) -> dict:
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", type=Path, required=True)
+    parser.add_argument("--without-title", action="store_true", help="Use the same questions without a title prefix")
     args = parser.parse_args()
     records = qa.load_records(args.train, "train")
     with TemporaryDirectory() as root:
         with patch.dict(os.environ, qa._environment(Path(root)), clear=True), qa._local_network():
-            result = evaluate(records, Path(root) / "db")
+            result = evaluate(records, Path(root) / "db", without_title=args.without_title)
     print(json.dumps(result, sort_keys=True))
 
 
