@@ -200,17 +200,19 @@ def prepare_page_render_input(
     footer_threshold = H * 0.88
     scan_backed_page = page_has_full_page_image_layer(page, page_text=page_text)
     visual_rects = _collect_visual_rects(page, page_text=page_text)
+    # Vector charts can be entirely missed by image and stroke detectors.
+    caption_hint = not is_references_page and re.search(r"(?im)^\s*fig(?:ure)?\.?\s*\d", page_text)
     try:
         cap_candidates = (
             converter._extract_page_figure_caption_candidates(page, page_dict=page_dict)
-            if (visual_rects or scan_backed_page)
+            if (visual_rects or scan_backed_page or caption_hint)
             else []
         )
     except TypeError:
         try:
             cap_candidates = (
                 converter._extract_page_figure_caption_candidates(page)
-                if (visual_rects or scan_backed_page)
+                if (visual_rects or scan_backed_page or caption_hint)
                 else []
             )
         except Exception:

@@ -18,6 +18,7 @@ class Panel:
     clip: fitz.Rect
     label: str = ""
     asset_number: int | None = None
+    caption: dict | None = None
 
 
 def clear_seam(page, x: float, canvas) -> bool:
@@ -143,11 +144,10 @@ def _subcaptions(page, data, clips, regions, cap):
     return [panels[i] for i in order + [i for i in range(len(panels)) if i not in order]]
 
 
-def clipped_panels(page, detected, captions, data):
+def clipped_panels(page, detected, captions, data, drawings):
     if not (2 <= len(detected) <= 48 and len(captions) == 1 and captions[0].get("fig_no")):
         return []
     cap = fitz.Rect(captions[0]["bbox"])
-    drawings = page.get_drawings(extended=True)
     clips = [item for item in drawings if item["type"] == "clip" and len(item["items"]) == 1
              and item["items"][0][0] == "re" and min(item["scissor"].width, item["scissor"].height) >= 40]
     if not clips:

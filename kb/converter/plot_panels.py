@@ -6,6 +6,8 @@ import re
 from kb.pdf_page_access import get_pdf_text
 
 from .clipped_figures import Panel, clear_seam, clipped_panels
+from .plot_canvases import verified_canvases
+from .vector_figures import vector_panels
 
 try:
     import fitz
@@ -118,32 +120,86 @@ def _panels(page, detected, captions, data):
     return [panels[i] for i in order + [i for i in range(len(panels)) if i not in order]]
 
 
-def verified_plot_panels(page, detected, captions, *, page_dict=None) -> list[Panel]:
+def crop_plan(converter, page, detected, captions, lines, *, page_dict=None):
+    """Use the same initial geometry for normal crops and duplicate checks."""
+    from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
+
+    width, height = page.rect.width, page.rect.height
+
+    def ordinary(rect):
+        full = rect.width * rect.height >= width * height * .4 or rect.width >= width * .55
+        raw = converter._expanded_visual_crop_rect(rect=rect, page_w=width, page_h=height,
+                                                   is_full_width=full, line_boxes=lines)
+        return expand_visual_crop_for_intersecting_caption(
+            raw, visual_rect=rect, caption_candidates=list(captions or []), page_w=width, page_h=height,
+        )
+
+    panels = verified_plot_panels(page, detected, captions, page_dict=page_dict, ordinary=ordinary)
+    return panels, ordinary
+
+
+def verified_plot_panels(page, detected, captions, *, page_dict=None, ordinary=None) -> list[Panel]:
     """Fail closed on ambiguous or unavailable drawing information."""
     if fitz is None or not captions:
         return []
     try:
-        if (page.rotation or max(page.rect.width, page.rect.height) > 2000 or len(captions) != 1
-                or not captions[0].get("fig_no") or any(r.is_empty or r.is_infinite for r in detected)):
+        numbers = [c.get("fig_no") for c in captions]
+        if (page.rotation or max(page.rect.width, page.rect.height) > 2000 or len(captions) > 4
+                or not all(numbers) or len(detected) > 48
+                or any(r.is_empty or r.is_infinite for r in detected)):
             return []
-        return (_panels(page, detected, captions, page_dict)
-                or clipped_panels(page, detected, captions, page_dict))
+        if result := _panels(page, detected, captions, page_dict):
+            return result
+        paths = page.get_drawings(extended=True)
+        if not paths:
+            return []
+        if page_dict is None:
+            page_dict = get_pdf_text(page, "dict", flags=0)
+        return (clipped_panels(page, detected, captions, page_dict, paths)
+                or verified_canvases(page, page_dict, paths, detected, captions, ordinary=ordinary)
+                or vector_panels(page, page_dict, paths, detected, captions))
     except (AttributeError, KeyError, IndexError, TypeError, RuntimeError, ValueError, OverflowError):
         return []
 
 
-def incomplete_layouts(doc, rows: list[dict]) -> dict[int, tuple[int, int]]:
+def panel_captions(panels, candidates):
+    if not panels or any(p.caption is None for p in panels):
+        return candidates
+    return [c for c in candidates if any(c is p.caption for p in panels)]
+
+
+def _printed_figures(md):
+    from .shared_figure_captions import PAGE_MARKER
+
+    if md is None:
+        return {}
+    try:
+        parts = PAGE_MARKER.split(md.read_text(encoding="utf-8-sig"))
+    except (OSError, UnicodeError):
+        return {}
+    items = {}
+    for number, page in zip(parts[1::2], parts[2::2]):
+        if len(number) > 9 or not int(number):
+            continue
+        figures = {int(v) for v in re.findall(r"(?im)^\s*\*\*Figure\s+(\d{1,4})\.\*\*\s+\S", page)}
+        items[int(number)] = set() if int(number) in items else figures
+    return items
+
+
+def incomplete_layouts(doc, rows: list[dict], *, md=None) -> dict[int, tuple[int, int]]:
     """Find old crops that need reconversion, not merely a higher resolution."""
     from .page_figure_metadata import extract_page_figure_caption_candidates
 
     if doc is None or fitz is None:
         return {}
-    pages = {}
+    printed = _printed_figures(md)
+    pages = {n: [] for n, ids in printed.items() if ids}
     for row in rows:
-        pages.setdefault(row.get("page"), []).append(row)
+        if isinstance(row.get("page"), int):
+            pages.setdefault(row["page"], []).append(row)
     affected = {}
     for number, group in pages.items():
-        if not isinstance(number, int) or not 1 <= number <= len(doc) or not 2 <= len(group) <= 48:
+        if not 1 <= number <= len(doc) or len(group) > 48:
             continue
         if not all(r.get("bbox") and r.get("crop_bbox") for r in group):
             continue
@@ -151,12 +207,17 @@ def incomplete_layouts(doc, rows: list[dict]) -> dict[int, tuple[int, int]]:
             page = doc[number - 1]
             data = get_pdf_text(page, "dict", flags=0)
             caps = extract_page_figure_caption_candidates(page, page_dict=data)
-            if len(caps) != 1 or not any(r.get("fig_no") == caps[0]["fig_no"] for r in group):
+            numbers = {c["fig_no"] for c in caps}
+            if not numbers.intersection(printed.get(number, set()) | {r.get("fig_no") for r in group}):
                 continue
             panels = verified_plot_panels(page, [fitz.Rect(r["bbox"]) for r in group], caps, page_dict=data)
-            if panels and (len(panels) != len(group) or any(
+            if not panels:
+                continue
+            if not group and any(p.caption is None or p.caption["fig_no"] not in printed[number] for p in panels):
+                continue
+            if len(panels) != len(group) or any(
                 not (fitz.Rect(r["crop_bbox"]) + (-2, -2, 2, 2)).contains(p.clip) for r, p in zip(group, panels)
-            )):
+            ):
                 affected[number] = len(group), len(panels)
         except (AttributeError, KeyError, IndexError, TypeError, RuntimeError, ValueError, OverflowError):
             continue

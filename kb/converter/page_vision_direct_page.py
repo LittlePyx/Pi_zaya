@@ -17,13 +17,10 @@ except ImportError:
 from .scan_preprocessing import prepare_scan_png, scan_render_dpi
 from .geometry_utils import _bbox_width, _overlap_1d, _rect_area
 from .figure_assets import figure_asset_needs_refresh, resolve_figure_asset_dpi
-from .plot_panels import verified_plot_panels
+from .plot_panels import crop_plan, panel_captions
 from .heuristics import _page_is_predominantly_references
 from .layout_analysis import _collect_visual_rects, _detect_column_split_x, page_has_full_page_image_layer
-from .page_figure_metadata import (
-    expand_visual_crop_for_intersecting_caption,
-    infer_visual_rects_from_caption_candidates,
-)
+from .page_figure_metadata import infer_visual_rects_from_caption_candidates
 from .page_table_calibration import calibrate_page_tables
 from .reference_page_vl import reference_markdown_entry_count, reference_markdown_is_usable
 
@@ -79,8 +76,7 @@ def _extract_page_visual_assets(
         visual_rects = _collect_visual_rects(page)
         if not visual_rects:
             visual_rects = []
-        if visual_rects or scan_backed_page:
-            cap_candidates = converter._extract_page_figure_caption_candidates(page)
+        cap_candidates = converter._extract_page_figure_caption_candidates(page)
         W = page_w
         H = page_h
         header_threshold = H * 0.12
@@ -130,7 +126,7 @@ def _extract_page_visual_assets(
         else:
             line_boxes = []
 
-        panels = verified_plot_panels(page, visual_rects, cap_candidates)
+        panels, ordinary = crop_plan(converter, page, visual_rects, cap_candidates, line_boxes)
         if panels:
             visual_rects = [panel.frame for panel in panels]
         img_count = 0
@@ -147,23 +143,7 @@ def _extract_page_visual_assets(
                 if rect.x1 > W - side_margin and rect.width < W * 0.1:
                     continue
 
-            cropped_rect = converter._expanded_visual_crop_rect(
-                rect=rect,
-                page_w=W,
-                page_h=H,
-                is_full_width=bool(is_full_width),
-                line_boxes=line_boxes,
-            )
-            cropped_rect = expand_visual_crop_for_intersecting_caption(
-                cropped_rect,
-                visual_rect=rect,
-                caption_candidates=cap_candidates,
-                page_w=W,
-                page_h=H,
-            )
-
-            if panels:
-                cropped_rect = panels[rect_idx].clip
+            cropped_rect = panels[rect_idx].clip if panels else ordinary(rect)
             if cropped_rect.width <= 0 or cropped_rect.height <= 0:
                 continue
 
@@ -223,7 +203,7 @@ def _extract_page_visual_assets(
             figure_entries = converter._match_figure_entries_with_captions(
                 page=page,
                 figure_entries=figure_entries,
-                caption_candidates=cap_candidates,
+                caption_candidates=panel_captions(panels, cap_candidates),
             )
         figure_meta_by_asset = converter._persist_page_figure_metadata(
             assets_dir=assets_dir,

@@ -654,14 +654,19 @@ def scan_figure_asset_quality(
     seen_issue_keys: set[tuple[str, str]] = set()
 
     def add_issue(issue: dict[str, Any]) -> None:
-        key = (str(issue.get("asset_name") or "").lower(), str(issue.get("code") or "").lower())
+        identity = str(issue.get("asset_name") or f"page:{issue.get('page')}")
+        key = (identity.lower(), str(issue.get("code") or "").lower())
         if key in seen_issue_keys:
             return
         seen_issue_keys.add(key)
         issues.append(issue)
 
     try:
-        layouts = incomplete_layouts(pdf_doc, rows)
+        layouts = incomplete_layouts(pdf_doc, rows, md=md)
+        for number, (before, after) in layouts.items():
+            if not before:
+                add_issue(_issue(code="incomplete_figure_layout", severity="warning", row={"page": number},
+                                 message=f"Page {number} is missing {after} figure(s). Refresh from the original PDF."))
         for row in rows:
             asset_name = _clean_asset_name(row.get("asset_name") or row.get("asset_name_raw") or row.get("asset_name_alias"))
             if not asset_name:

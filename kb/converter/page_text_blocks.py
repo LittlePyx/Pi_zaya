@@ -16,7 +16,8 @@ except ImportError:
 from .block_classifier import _looks_like_code_block, _looks_like_math_block
 from .geometry_utils import _bbox_width, _rect_area, _rect_intersection_area, _union_rect
 from .figure_assets import figure_asset_needs_refresh, resolve_figure_asset_dpi
-from .plot_panels import verified_plot_panels
+from .plot_panels import crop_plan, panel_captions
+from .vector_figures import separate_tables
 from .heuristics import (
     _is_caption_like_text,
     _is_noise_line,
@@ -27,7 +28,6 @@ from .heuristics import (
 from .page_footnotes import order_page_notes
 from .layout_analysis import _detect_column_split_x, _is_frontmatter_noise_line, sort_blocks_reading_order
 from .models import TextBlock
-from .page_figure_metadata import expand_visual_crop_for_intersecting_caption
 from .page_corner_numbers import drop_corner_number
 from .page_line_classification import contains_prose_assignment, looks_like_mixed_math_prose_line
 from .pdf_inline_measurements import inline_measurements
@@ -110,6 +110,10 @@ def extract_text_blocks(
 
     W = float(page.rect.width)
     H = float(page.rect.height)
+
+    line_boxes = converter._collect_page_text_line_boxes(page)
+    panels, ordinary = crop_plan(converter, page, visual_rects, caption_candidates, line_boxes, page_dict=page_dict)
+    tables, panels = separate_tables(page, page_dict, tables, panels)
 
     # MuPDF can return a single block for an entire grid and its caption.
     # Exclude table lines before coalescing, keeping any prose outside the grid.
@@ -548,13 +552,8 @@ def extract_text_blocks(
     # Detect column layout for proper image handling
     col_split = _detect_column_split_x(text_blocks, page_width=W) if text_blocks else None
     spanning_threshold = W * 0.55  # Full-width images span both columns
-    line_boxes = converter._collect_page_text_line_boxes(page)
-
-    panels = verified_plot_panels(page, visual_rects, caption_candidates, page_dict=page_dict)
-    if panels and not any(panel.clip.intersects(box) for box, _ in tables for panel in panels):
+    if panels:
         visual_rects = [panel.frame for panel in panels]
-    else:
-        panels = []
     img_count = 0
     figure_entries: list[dict] = []
     for rect_idx, rect in enumerate(visual_rects):
@@ -583,23 +582,7 @@ def extract_text_blocks(
                 # Keep original rect but ensure proper cropping
                 pass
 
-        cropped_rect = converter._expanded_visual_crop_rect(
-            rect=rect,
-            page_w=W,
-            page_h=H,
-            is_full_width=bool(is_full_width),
-            line_boxes=line_boxes,
-        )
-        cropped_rect = expand_visual_crop_for_intersecting_caption(
-            cropped_rect,
-            visual_rect=rect,
-            caption_candidates=list(caption_candidates or []),
-            page_w=W,
-            page_h=H,
-        )
-
-        if panels:
-            cropped_rect = panels[rect_idx].clip
+        cropped_rect = panels[rect_idx].clip if panels else ordinary(rect)
         if cropped_rect.width <= 0 or cropped_rect.height <= 0:
             continue
 
@@ -681,7 +664,7 @@ def extract_text_blocks(
             figure_entries = converter._match_figure_entries_with_captions(
                 page=page,
                 figure_entries=figure_entries,
-                caption_candidates=cap_candidates,
+                caption_candidates=panel_captions(panels, cap_candidates),
             )
             for ent in figure_entries:
                 try:
