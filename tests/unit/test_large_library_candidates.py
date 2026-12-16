@@ -135,3 +135,27 @@ def test_partial_title_word_cannot_take_the_follow_up_slots_from_a_compound_subj
     query = "Compare Quartz with Ridge. Which altimeter did they use?"
     _, independent = index.paper_candidates(question_parts(query), pool, list(range(len(pool))), 6)
     assert independent[0]["noise1.md"] > 0
+
+
+def test_a_named_winner_can_displace_a_fully_covered_high_scoring_repeat_only():
+    parts = question_parts("How is Prism calibrated? What is the Comet receiver sampling frequency?")
+    rows = [_row("lead", "Instrument calibration."),
+            _row("a", "We report the sampling frequency for Prism calibration."),
+            _row("a", "A second Prism calibration.", 2),
+            _row("b", "The Comet receiver sampling frequency was 80 Hz.")]
+    order = [0, 1, 2, 3]
+    values = [[3, 2], [19, 8], [18, 7], [3, 18]]
+    hints = [{"a.md": 8}, {"a.md": 1, "b.md": 7}]
+    assert reorder(parts, rows, values, order, 3, {}, hints=hints) == [0, 1, 3, 2]
+    assert reorder(parts, rows, values, order, 3, {}) == order
+    tied = [hints[0], {"a.md": 7, "b.md": 7}]
+    assert reorder(parts, rows, values, order, 3, {}, hints=tied) == order
+    values[2][1] = 9
+    assert reorder(parts, rows, values, order, 3, {}, hints=hints) == order
+    values[2][1] = 7
+    rows[2] = _row("c", "The same topic in an independent paper.")
+    assert reorder(parts, rows, values, order, 3, {}, hints=hints) == order
+    rows[2] = _row("a", "We calibrated Prism on EXP426.", 2)
+    labeled = question_parts("How is Prism calibrated on EXP426? What is the Comet receiver sampling frequency?")
+    assert reorder(labeled, rows, values, order, 3, {}, hints=hints) == order
+    assert order == [0, 1, 2, 3]

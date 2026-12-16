@@ -325,7 +325,15 @@ def reorder(
         targets = sorted(options, key=lambda i: max(scores[i]) + 6 / (1 + ranked.index(i)))
         for target in targets if named else targets[:1]:
             if max(scores[target]) > 0.9 * value:
-                continue
+                # High scores on a different part are usually worth keeping.
+                # A named challenger may take this slot only if one remaining
+                # passage in the same paper covers every part at least as well.
+                if not named or not keys[target] or not any(
+                    i != target and keys[i] == keys[target]
+                    and all(a >= b for a, b in zip(scores[i], scores[target]))
+                    for i in peers
+                ):
+                    continue
             if not any(contains(target, words) and not any(
                 i != target and (keys[i] == keys[target] or named and i == winner and words <= part.keywords)
                 and contains(i, words) for i in [*peers, winner]
