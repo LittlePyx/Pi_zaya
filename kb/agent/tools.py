@@ -12,6 +12,7 @@ from kb.equation_images import location_only
 from kb.numbered_estimates import requested_estimates, verified_estimate
 from kb.numbered_figures import requested_captions, verified_caption
 from kb.evidence_title import split_title
+from kb.evidence_visible_lead import joint_lead
 from kb.evidence_tables import implicit_table_query, table_request
 from kb.grouped_table_evidence import bind_grouped_row
 from kb.parameter_table_evidence import bind_parameter_row
@@ -1027,6 +1028,8 @@ def _fallback_grounded_answer(
             previews = {i: _extract_readable_evidence_sentence(h) for i, h in selected_hits}
             if preferred := named_measurements(query, hits, previews):
                 selected_hits.sort(key=lambda pair: pair[0] not in preferred)
+            elif first := joint_lead(query, hits, previews):
+                selected_hits.sort(key=lambda pair: pair[0] != first)
     lines = ["## \u8bc1\u636e" if prefer_zh else "## Evidence", ""]
     for index, _ in selected_hits:
         pos = index - 1
