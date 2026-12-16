@@ -81,10 +81,17 @@ def _source_scores(parts: list[QuestionPart], heads: dict[str, Opening]) -> list
     for part in parts:
         labels = [w for name in (part.names or part.context) for w in _words(name) if len(w) >= 3]
         phrase = set(zip(part.direct, part.direct[1:]))
+        # A shared first word of a multiword subject is not a title match.
+        # Compare separate names independently when a conjunction intervenes.
+        subject = part.names or part.context
+        joined = len(subject) > 1 and (part.context or " ".join(subject) in part.text.casefold())
         weights = {}
         for path, head in heads.items():
             weight = 0
-            for name in dict.fromkeys(labels):
+            complete = not joined or all(
+                name in head.title or name in head.introduction or name in head.defined for name in labels
+            )
+            for name in dict.fromkeys(labels) if complete else ():
                 if name in head.introduced or (name in head.defined and name in head.title):
                     weight += 10
                 elif name in head.defined:

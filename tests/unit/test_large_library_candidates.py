@@ -117,3 +117,21 @@ def test_method_comparison_can_replace_a_score_table_but_only_from_the_same_pape
         hits, _, ranked = focused_candidates(query, index, rows, [1.0] * len(rows), list(range(len(rows))),
                                               top_k=3, slots={})
         assert expected in [hits[i]["id"] for i in ranked[:3]]
+
+
+def test_partial_title_word_cannot_take_the_follow_up_slots_from_a_compound_subject():
+    prompt = "Where was Quartz Ridge surveyed? Which altimeter did they use?"
+    parts = question_parts(prompt)
+    assert parts[0].names == parts[1].context == ("quartz", "ridge")
+    pool = [_row("proper", "Topographic survey\nAt Quartz Ridge we completed the main transect.")]
+    pool.extend(_row(f"noise{i}", "Quartz crystals and altimeter readings across 20 trials.") for i in range(6))
+    rows = pool + [_row("proper", "We used a calibrated laser altimeter.", 2)]
+    rows.extend(_row(f"noise{i}", "An altimeter was used.", 2) for i in range(6))
+    index = BM25Retriever(rows)
+    added, hints = index.paper_candidates(parts, pool, list(range(len(pool))), 6)
+    assert all(h["proper.md"] > h["noise1.md"] for h in hints)
+    assert any(candidate_identity(row) == ("proper.md", "2") for row in added)
+
+    query = "Compare Quartz with Ridge. Which altimeter did they use?"
+    _, independent = index.paper_candidates(question_parts(query), pool, list(range(len(pool))), 6)
+    assert independent[0]["noise1.md"] > 0
