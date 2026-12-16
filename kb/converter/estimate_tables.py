@@ -126,7 +126,10 @@ def _estimate(page, glyphs: list[Glyph], base: float, size: float) -> str:
     return value + " " + _label(unit, base, size)
 
 
-def estimate_rows(page, area: EstimateFrame, raw: dict) -> list[list[str]]:
+def estimate_rows(
+    page, area: EstimateFrame, raw: dict, *, positions: list[tuple[list[Glyph], list[Glyph]]] | None = None,
+) -> list[list[str]]:
+    """Expose original glyphs to the reader only after checking the complete grid."""
     left, _, right, bottom = area.box
     labels, values = [], []
     for block in raw.get("blocks", ()):
@@ -154,7 +157,8 @@ def estimate_rows(page, area: EstimateFrame, raw: dict) -> list[list[str]]:
         grouped[min(range(len(bases)), key=lambda n: abs(g.y - bases[n]))].append(g)
 
     rows = [[area.header, ""]]
-    for base, label, digits in zip(bases, sorted(labels, key=lambda r: r[0].y), grouped):
+    labels.sort(key=lambda r: r[0].y)
+    for base, label, digits in zip(bases, labels, grouped):
         if not digits or abs(max(g.end for g in digits) - right) > 3:
             return []
         if any(g.value == "þ" for g in label):
@@ -163,6 +167,8 @@ def estimate_rows(page, area: EstimateFrame, raw: dict) -> list[list[str]]:
         rows.append([name, _estimate(page, digits, base, size)])
     if len({r[0] for r in rows}) != len(rows) or sum("^{" in r[1] for r in rows) < 3:
         return []
+    if positions is not None:
+        positions.extend(zip(labels, grouped))
     return rows
 
 

@@ -104,3 +104,28 @@ def test_cross_slash_and_clipped_or_extra_ink():
     assert not detect(lambda x, y: x == 15 or y == 22)
     assert not detect(lambda x, y: x == 15 or y in (15, 22))
     assert not _shape(b"", 31, 45)
+
+
+def test_original_parameter_row_selects_two_separate_cells_including_both_error_signs():
+    from kb.pdf_passage_geometry import passage_geometry
+
+    quote = "| Venus | $-0.62^{+0.20}_{-0.18}$ |"
+    with fitz.open() as doc:
+        page = _draw(doc)
+        kind, boxes = passage_geometry(page, quote)
+        assert kind == "passage" and len(boxes) == 2
+        assert boxes[0]["x"] + boxes[0]["w"] < boxes[1]["x"]
+        selected = []
+        for run in page.get_texttrace():
+            for code, _, _, (x, y, r, b) in run["chars"]:
+                cx, cy = (x+r) / 2 / page.rect.width, (y+b) / 2 / page.rect.height
+                if any(a["x"] <= cx <= a["x"]+a["w"] and a["y"] <= cy <= a["y"]+a["h"] for a in boxes):
+                    selected.append(chr(code))
+        assert "".join(selected) == "Venus-0.62+0.20-0.18"
+        for error in [quote.replace("Venus", "Mars"), quote.replace("-0.62", "0.62"),
+                      quote.replace("+0.20", "+0.02"), quote.replace("_{-0.18}", "")]:
+            assert passage_geometry(page, error) == ("none", [])
+        assert passage_geometry(page, "| Fraction | 2.15% |")[0] == "passage"
+        assert passage_geometry(page, "| Fraction | 2.51% |") == ("none", [])
+        page = _draw(doc, "no_lower")
+        assert passage_geometry(page, quote) == ("none", [])

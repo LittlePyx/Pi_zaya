@@ -18,6 +18,7 @@ class Glyph:
     y: float
     size: float
     space_before: bool
+    bounds: tuple[float, float, float, float] | None = None
 
 
 def _segments(line: dict, names: list[Heading]):
@@ -26,7 +27,8 @@ def _segments(line: dict, names: list[Heading]):
     for span in line["spans"]:
         for c in span["chars"]:
             if c["c"].strip():
-                items.append(Glyph(c["c"], c["origin"][0], c["bbox"][2], c["origin"][1], span["size"], space))
+                items.append(Glyph(c["c"], c["origin"][0], c["bbox"][2], c["origin"][1],
+                                   span["size"], space, tuple(c["bbox"])))
             space = not c["c"].strip()
     if not items:
         return
