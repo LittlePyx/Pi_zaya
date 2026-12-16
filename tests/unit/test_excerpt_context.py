@@ -242,7 +242,9 @@ def test_requested_illustration_preserves_its_label_and_caption(label):
     q = "How does the sensor report measurement uncertainty? How is salinity at low tide illustrated?"
     caption = f"{label} Sea surface salinity measured at low tide with the two instruments."
     text = f"42\n{caption}\nThe sensor does not report measurement uncertainty in cold waters."
-    assert cited_passage(_pick(q, text)) == caption
+    hit = _pick(q, text)
+    assert cited_passage(hit) == caption
+    assert _extract_readable_evidence_sentence(hit).startswith(label)
     assert cited_passage(_pick(q, text, end=5)) != caption
 
 

@@ -262,7 +262,8 @@ class ExcerptFocus:
     def select(self, text: str, seen: set[str], *, same_page: bool) -> dict | None:
         text = text[:32_000]
         if same_page and self.captions and (caption := caption_window(text, seen, self.captions)):
-            return {"local_evidence_excerpt": caption}
+            # A full stop after the number creates two sentence spans.
+            return {"local_evidence_excerpt": caption, "local_excerpt_joined": bool(SENTENCE_SPLIT.search(caption))}
         candidates = []
         for start, end in prose_ranges(text):
             value = text[start:end].strip()
