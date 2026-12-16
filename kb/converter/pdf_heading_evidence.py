@@ -11,6 +11,7 @@ from kb.pdf_page_access import get_pdf_text
 
 from .page_footnotes import _raised_number
 from .pdf_body_fragments import body_fragments, body_hint
+from .pdf_heading_geometry import geometry_fragments, geometry_hint
 from .pdf_section_titles import section_levels, section_titles
 
 PAGE = re.compile(r"<!--\s*kb_page:\s*([1-9]\d{0,5})\s*-->")
@@ -162,7 +163,8 @@ def _page_reasons(page, lines: list[str], titles: dict[int, str], outline: dict[
 
     reasons = dict.fromkeys(_contents(page, lines, titles, outline), "contents")
     candidates = {i: s for i, s in titles.items() if i not in reasons and _CANDIDATE.match(s)}
-    if not candidates and not any(map(body_hint, titles.values())):
+    figures = {m[1] for s in lines if (m := _FIGURE.match(s))}
+    if not candidates and not any(body_hint(s) or geometry_hint(s, bool(figures)) for s in titles.values()):
         return reasons
     raw = get_pdf_text(page, "dict", flags=fitz.TEXTFLAGS_DICT & ~fitz.TEXT_PRESERVE_IMAGES)
     verified = body_fragments(raw["blocks"], lines, titles, page.rect.height)
@@ -181,7 +183,8 @@ def _page_reasons(page, lines: list[str], titles: dict[int, str], outline: dict[
                 notes.append((marker, len(printed)))
             printed.append((value, max(s["size"] for s in spans)))
 
-    figures = {m[1] for s in lines if (m := _FIGURE.match(s))}
+    for i, reason in geometry_fragments(page, raw["blocks"], lines, titles, figures).items():
+        reasons.setdefault(i, reason)
     if figures:
         reasons.update(dict.fromkeys(_chart_labels(printed, figures, candidates), "chart"))
     for i, title in candidates.items():
@@ -270,7 +273,9 @@ def heading_repairs(text: str, document) -> HeadingRepairs:
         part = context[start:end]
         titles = {i: m[1] for i, s in enumerate(visible[start:end])
                   if (m := _HEADING.fullmatch(s)) and not _labels(m[1]) & outline[number]}
-        if titles and any(_CANDIDATE.match(s) or _NUMBER.match(s) or body_hint(s) for s in titles.values()):
+        has_figures = any(_FIGURE.match(s) for s in part)
+        if any(_CANDIDATE.match(s) or _NUMBER.match(s) or body_hint(s) or geometry_hint(s, has_figures)
+               for s in titles.values()):
             try:
                 reasons = _page_reasons(document[number - 1], part, titles, outline)
             except Exception:
@@ -291,7 +296,7 @@ def repair_pdf_headings(text: str, document) -> str:
 
 def heading_diagnostics(text: str, source_pdf: Path | None) -> dict[str, int]:
     """Expose counts only when the same repair can verify the source."""
-    if not source_pdf or not re.search(r"(?m)^(?:#{2,6} +(?:\d|[A-Za-z] |.{0,270}©)|(?:[A-Z]|\d+)\.\d)", text):
+    if not source_pdf or not re.search(r"(?m)^(?:#{2,6} +(?:\d|[A-Za-z]\w* |.{0,270}©)|(?:[A-Z]|\d+)\.\d)", text):
         return {}
     try:
         import fitz
