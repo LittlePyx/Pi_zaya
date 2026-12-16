@@ -258,6 +258,66 @@ test('outline jump lands on the selected section heading', async ({ page }) => {
   await expect(page.getByTestId('reader-outline-item-2')).toContainText('3. Conclusion')
 })
 
+test('outline selects the correct occurrence of a repeated subsection after reflow', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 560 })
+  const doc = buildReaderRegressionDocResponse('strict-quote')
+  const blocks = Array.from({ length: 24 }, (_, i) => {
+    const text = i === 2 || i === 17 ? 'Data selection' : 'Experiment ' + i
+    return {
+      doc_id: 'paper', block_id: 'section-' + i, anchor_id: 'anchor-' + i, kind: 'heading',
+      heading_path: 'Trial ' + i + ' / ' + text, line_start: 4 * i + 1, line_end: 4 * i + 1, text,
+    }
+  })
+  const markdown = blocks.map(({ text }, i) => '## ' + text + '\n\nObservations for trial ' + i).join('\n\n')
+  await page.route('**/api/references/reader/doc', route => route.fulfill({
+    json: { ...doc, markdown, blocks, anchors: [] },
+  }))
+  await page.goto('/__reader_test__?scenario=strict-quote&useApiDoc=1', { waitUntil: 'domcontentloaded' })
+  const reader = page.getByTestId('reader-content')
+  const item = (i: number) => page.getByTestId('reader-outline-item-' + i)
+  const heading = (i: number) => reader.locator('h2[data-kb-block-id="section-' + i + '"]')
+  await expect(heading(17)).toHaveText('Data selection')
+  await expect(heading(2)).toHaveText('Data selection')
+  await page.getByTestId('reader-outline-toggle').click()
+  for (const i of [17, 2]) {
+    await item(i).click()
+    await expect(heading(i)).toBeInViewport()
+    await expect(heading(i)).toHaveClass(/kb-reader-focus/)
+    // Keep the fixture's diagnostics beside the reader while changing its dimensions.
+    await page.setViewportSize({ width: 1350 + i, height: 600 })
+    await expect.poll(() => reader.evaluate(node => node.clientHeight)).toBeGreaterThan(100)
+    // The requested opening citation does not exist in this document.
+    // Its eventual failure must neither move nor approve the chosen heading.
+    await expect(page.getByTestId('reader-locate-resolution')).toHaveText(UNRESOLVED_LABEL_RE, { timeout: 15000 })
+    await expect(heading(i)).toBeInViewport()
+    await expect(heading(i)).toHaveClass(/kb-reader-focus/)
+    await expect(item(i)).toHaveClass(/is-active/)
+  }
+})
+
+test('manual outline navigation leaves the saved citation and next evidence usable', async ({ page }) => {
+  await page.setViewportSize({ width: 1350, height: 560 })
+  await page.goto('/__reader_test__?scenario=evidence-nav&requestLocate=1', { waitUntil: 'domcontentloaded' })
+  const focus = page.getByTestId('reader-content').locator('.kb-reader-focus')
+  await expect(focus).toHaveAttribute('data-kb-block-id', 'quote-1')
+  await page.getByTestId('reader-outline-toggle').click()
+  const conclusion = page.getByTestId('reader-outline-item-2')
+  await conclusion.press('Enter')
+  await expect(focus).toHaveAttribute('data-kb-block-id', 'h-conclusion')
+  await expect(focus).toBeInViewport()
+  await expect(page.getByTestId('reader-locate-result-json')).toContainText('"blockId": "quote-1"')
+  await page.getByTestId('reader-return-evidence').click()
+  await expect(focus).toHaveAttribute('data-kb-block-id', 'quote-1')
+  await expect(focus).toBeInViewport()
+
+  await conclusion.click()
+  await expect(focus).toHaveAttribute('data-kb-block-id', 'h-conclusion')
+  await page.getByTestId('reader-evidence-next').click()
+  await expect(page.getByTestId('reader-evidence-position')).toHaveText('2 / 3')
+  await expect(focus).toHaveAttribute('data-kb-block-id', 'eq-1')
+  await expect(focus).toBeInViewport()
+})
+
 test('outline active section follows reader scroll position', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 560 })
   await openHarness(page, 'strict-quote')

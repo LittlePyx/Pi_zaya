@@ -322,6 +322,7 @@ export function PaperGuideReaderDrawer({
     locateResult,
     equationBindingReady,
     equationBindingBoundCount,
+    onManualFocus,
   } = useReaderLocateEngine({
     excerptPage: activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined,
     historyScrollTop: activeAltIndex === (initialAltIndex ?? 0) ? effectivePayload?.historyScrollTop : undefined,
@@ -725,6 +726,7 @@ export function PaperGuideReaderDrawer({
     contentRef,
     readerBlocks,
     evidenceTargets: outlineEvidenceTargets,
+    onManualFocus,
   })
   const {
     selection,

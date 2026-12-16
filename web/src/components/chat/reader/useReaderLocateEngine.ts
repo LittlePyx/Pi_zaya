@@ -126,6 +126,12 @@ export function useReaderLocateEngine({
   const missingPageHint = useT().reader_excerpt_missing_page
   const stickyLocateHighlightRef = useRef<StickyLocateHighlight | null>(null)
   const lastAutoScrollKeyRef = useRef('')
+  // An outline choice owns the viewport until the next citation or document.
+  // Continue evaluating any pending evidence without replacing that focus.
+  const manualFocusRef = useRef(false)
+  useEffect(() => {
+    manualFocusRef.current = false
+  }, [open, sourcePath, locateRequestId, activeAltIndex, markdown])
   const [locateHint, setLocateHint] = useState('')
   const [locateResult, setLocateResult] = useState<ReaderLocateResult | null>(null)
   const [equationBindingReady, setEquationBindingReady] = useState(false)
@@ -150,7 +156,7 @@ export function useReaderLocateEngine({
     let raf = 0
     const restoreStickyFocus = (scroll = false) => {
       const sticky = stickyLocateHighlightRef.current
-      if (!sticky || !root.isConnected) return
+      if (manualFocusRef.current || !sticky || !root.isConnected) return
       const pageHit = findPagePassage(root, sticky.excerptPage, sticky.highlightSeed, readerBlocks)
       if (sticky.excerptPage && !pageHit) return
       const target = pageHit?.target || resolveStickyHighlightTarget(root, readerBlocks, sticky)
@@ -174,7 +180,7 @@ export function useReaderLocateEngine({
       }
       const scrollTarget = inlineFormulaTarget || focusedBlock
       if (scroll) raf = window.requestAnimationFrame(() => {
-        if (!root.isConnected || !scrollTarget.isConnected) return
+        if (manualFocusRef.current || !root.isConnected || !scrollTarget.isConnected) return
         scrollReaderTargetIntoView(root, scrollTarget)
       })
     }
@@ -377,7 +383,7 @@ export function useReaderLocateEngine({
           { duration: 650, iterations: 2, easing: 'ease-out' })
       }
       const run = () => {
-        if (cancelled || userInterruptedAutoScroll) return
+        if (cancelled || userInterruptedAutoScroll || manualFocusRef.current) return
         if (historyScrollTop !== undefined) {
           root.scrollTop = historyScrollTop
           return
@@ -451,7 +457,7 @@ export function useReaderLocateEngine({
         return
       }
       if (expectsEquationBinding) bindVisibleEquationAnchors(root, readerBlocks)
-      clearReaderFocusClasses(root)
+      if (!manualFocusRef.current) clearReaderFocusClasses(root)
       clearReaderInlineHits(root)
 
       const directResolved = resolveDirectTargetNode(root, readerBlocks, {
@@ -819,12 +825,14 @@ export function useReaderLocateEngine({
         }
       }
 
-      focusedBlock.classList.add('kb-reader-focus')
-      if (inlineFormulaHit && inlineFormulaHit !== focusedBlock) {
-        inlineFormulaHit.classList.add('kb-reader-focus-secondary')
+      if (!manualFocusRef.current) {
+        focusedBlock.classList.add('kb-reader-focus')
+        if (inlineFormulaHit && inlineFormulaHit !== focusedBlock) {
+          inlineFormulaHit.classList.add('kb-reader-focus-secondary')
+        }
+        resolveRelatedTargetNodes(root, readerBlocks, relatedBlockIds, focusedBlock)
+          .forEach((node) => node.classList.add('kb-reader-focus-secondary'))
       }
-      const relatedTargets = resolveRelatedTargetNodes(root, readerBlocks, relatedBlockIds, focusedBlock)
-      relatedTargets.forEach((node) => node.classList.add('kb-reader-focus-secondary'))
       const focusNode = exactHit || inlineFormulaHit || focusedBlock
       stickyLocateHighlightRef.current = {
         excerptPage: pageHit ? excerptPage : undefined,
@@ -841,7 +849,7 @@ export function useReaderLocateEngine({
         strictLocate,
       }
       const autoScrollKey = `${locateRequestId}::${activeAltIndex}`
-      if (lastAutoScrollKeyRef.current !== autoScrollKey) {
+      if (!manualFocusRef.current && lastAutoScrollKeyRef.current !== autoScrollKey) {
         lastAutoScrollKeyRef.current = autoScrollKey
         const forceScroll = Boolean(usedHeadingFallback || (!activeFocusSnippet && activeHeadingPath))
         scheduleReliableScroll(root, focusNode, forceScroll)
@@ -976,6 +984,7 @@ export function useReaderLocateEngine({
   ])
 
   return {
+    onManualFocus: () => { manualFocusRef.current = true },
     locateHint,
     locateResult,
     equationBindingReady,

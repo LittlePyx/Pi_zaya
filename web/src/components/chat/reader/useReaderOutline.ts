@@ -35,6 +35,7 @@ interface UseReaderOutlineArgs {
   contentRef: RefObject<HTMLDivElement | null>
   readerBlocks: ReaderDocBlock[]
   evidenceTargets?: ReaderOutlineEvidenceTarget[]
+  onManualFocus: () => void
 }
 
 interface UseReaderOutlineResult {
@@ -100,36 +101,60 @@ function deriveOutlineItems(readerBlocks: ReaderDocBlock[]): ReaderOutlineItem[]
   })
 }
 
+// Scope the snapshot to a single synchronous measurement or jump. A resize,
+// a Markdown refresh or a new highlight can move or replace the original nodes.
+function outlineHeadings(root: HTMLElement) {
+  const headings = new Map<string, HTMLElement[]>()
+  for (const node of root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6')) {
+    const key = normalizeText(node.textContent || '')
+    if (!key) continue
+    const matches = headings.get(key)
+    if (matches) matches.push(node)
+    else headings.set(key, [node])
+  }
+  return headings
+}
+
+function chooseHeading(matches: HTMLElement[], item: ReaderOutlineItem) {
+  if (matches.length === 1) return matches[0]
+  // Identical subsection titles can occur under different parent sections.
+  // Only an unambiguous source identity distinguishes those occurrences.
+  const same = matches.filter(({ dataset }) => {
+    if (item.blockId && dataset.kbBlockId) return dataset.kbBlockId === item.blockId
+    return item.anchorId && dataset.kbAnchorId === item.anchorId
+  })
+  return same.length === 1 ? same[0] : null
+}
+
 function resolveOutlineHeadingNode(
   root: HTMLElement,
   readerBlocks: ReaderDocBlock[],
   item: ReaderOutlineItem,
+  headings = outlineHeadings(root),
 ): HTMLElement | null {
-  const headingCandidates = Array.from(root.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
   const parts = normalizeHeadingPath(item.headingPath)
   const exactNeedles = [item.label, parts[parts.length - 1] || '']
     .map(normalizeText)
     .filter(Boolean)
   for (const needle of exactNeedles) {
-    const exactHeading = headingCandidates.find((heading) => normalizeText(String(heading.textContent || '')) === needle)
-    if (exactHeading) return exactHeading
+    const exact = headings.get(needle)
+    if (exact) return chooseHeading(exact, item)
   }
   const needles = [item.label, parts[parts.length - 1] || '', item.headingPath]
     .map(normalizeText)
     .filter(Boolean)
-  let bestHeading: HTMLElement | null = null
+  let bestHeading: HTMLElement[] | null = null
   let bestScore = 0
-  for (const heading of headingCandidates) {
-    const headingText = String(heading.textContent || '').trim()
+  for (const [headingText, matches] of headings) {
     for (const needle of needles) {
       const score = headingMatchScore(needle, headingText)
       if (score > bestScore) {
-        bestHeading = heading
+        bestHeading = matches
         bestScore = score
       }
     }
   }
-  if (bestHeading && bestScore >= 0.18) return bestHeading
+  if (bestHeading && bestScore >= 0.18) return chooseHeading(bestHeading, item)
 
   const direct = resolveDirectTargetNode(root, readerBlocks, {
     blockId: item.blockId,
@@ -166,9 +191,10 @@ function collectOutlinePositions(
   readerBlocks: ReaderDocBlock[],
   outlineItems: ReaderOutlineItem[],
 ): Array<{ id: string; top: number }> {
+  const headings = outlineHeadings(root)
   return outlineItems
     .flatMap((item) => {
-      const target = resolveOutlineHeadingNode(root, readerBlocks, item)
+      const target = resolveOutlineHeadingNode(root, readerBlocks, item, headings)
       if (!target) return []
       return [{
         id: item.id,
@@ -274,6 +300,7 @@ export function useReaderOutline({
   contentRef,
   readerBlocks,
   evidenceTargets,
+  onManualFocus,
 }: UseReaderOutlineArgs): UseReaderOutlineResult {
   const baseOutlineItems = useMemo(() => deriveOutlineItems(readerBlocks), [readerBlocks])
   const outlineItems = useMemo(
@@ -394,6 +421,7 @@ export function useReaderOutline({
     if (!root) return
     const target = resolveOutlineHeadingNode(root, readerBlocks, item)
     if (!target) return
+    onManualFocus()
     clearReaderFocusClasses(root)
     target.classList.add('kb-reader-focus')
     setActiveOutlineId(item.id)
