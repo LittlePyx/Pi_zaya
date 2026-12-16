@@ -5,6 +5,7 @@ import re
 from pathlib import Path
 from typing import Optional
 
+from .shared_figure_captions import distinct_panel_links
 from .text_utils import _normalize_text
 
 
@@ -940,7 +941,7 @@ def remap_page_image_links_by_caption(
         fig_to_asset[fig_no] = str(asset_name)
     for n in ambiguous:
         fig_to_asset.pop(n, None)
-    if not fig_to_asset:
+    if not fig_to_asset or distinct_panel_links(figure_meta_by_asset, md, page_index + 1):
         return md
 
     page_no = int(page_index) + 1

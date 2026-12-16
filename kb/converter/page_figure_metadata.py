@@ -14,6 +14,7 @@ except ImportError:
     fitz = None
 
 from .geometry_utils import _overlap_1d
+from .shared_figure_captions import PAGE_MARKER, associate_panels, recover_lower_caption
 from .text_utils import _normalize_text
 
 
@@ -417,6 +418,8 @@ def match_figure_entries_with_captions(
         used_entries.add(best_idx)
         assigned[best_idx] = cap
 
+    recover_lower_caption(figure_entries, caption_candidates, assigned)
+
     out: list[dict] = []
     for i, ent in enumerate(figure_entries):
         row = dict(ent)
@@ -593,6 +596,8 @@ def _int_or_zero(value) -> int:
 
 
 def _binding_source(row: dict) -> str:
+    if row.get("shared_caption_from"):
+        return "shared_caption"
     if _int_or_zero(row.get("fig_no")) > 0 and str(row.get("caption") or "").strip():
         return "caption_match"
     if _int_or_zero(row.get("fig_no")) > 0:
@@ -601,6 +606,8 @@ def _binding_source(row: dict) -> str:
 
 
 def _binding_confidence(row: dict) -> float:
+    if row.get("shared_caption_from"):
+        return 0.72
     if _int_or_zero(row.get("fig_no")) > 0 and str(row.get("caption") or "").strip():
         return 0.98
     if _int_or_zero(row.get("fig_no")) > 0:
@@ -809,7 +816,7 @@ def _find_markdown_caption_for_image(lines: list[str], line_index: int) -> Optio
             stripped = raw.strip()
             if not stripped:
                 continue
-            if _MD_HEADING_RE.match(raw) or _MD_IMG_RE.match(raw):
+            if PAGE_MARKER.search(raw) or _MD_HEADING_RE.match(raw) or _MD_IMG_RE.match(raw):
                 break
             non_empty += 1
             parsed = _parse_markdown_figure_caption(stripped)
@@ -832,7 +839,12 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
         return {}
 
     row_by_asset_key: dict[str, int] = {}
+    printed = {}
     for idx, row in enumerate(rows):
+        if row.pop("shared_caption_from", None):
+            row.update(fig_no=None, fig_ident=None, caption=None)
+        if row.get("caption_bbox"):
+            printed[row["asset_name"]] = str(row.get("caption") or "")
         for key in (
             str(row.get("asset_name") or "").strip(),
             str(row.get("asset_name_raw") or "").strip(),
@@ -857,6 +869,7 @@ def reconcile_figure_metadata_from_markdown(*, md: str, assets_dir: Path) -> dic
             if parsed.get(field):
                 rows[row_idx][field] = parsed[field]
 
+    associate_panels(rows, md, printed)
     # Cleanup may remove a duplicate number or a whole page, even when
     # all captions remain unchanged.
     updated_rows = _publish_figure_rows(assets_dir, rows)

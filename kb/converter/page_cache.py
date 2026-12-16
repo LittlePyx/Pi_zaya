@@ -66,6 +66,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "reference_markdown.py",
     "reference_page_vl.py",
     "scan_preprocessing.py",
+    "shared_figure_captions.py",
     "table_header_grid.py",
     "table_horizontal_headers.py",
     "table_source_lines.py",

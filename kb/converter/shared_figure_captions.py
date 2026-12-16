@@ -1,0 +1,190 @@
+"""Preserve each panel's identity without repeating a printed caption in prose."""
+from __future__ import annotations
+
+from collections import Counter, defaultdict
+import math
+import re
+
+from .text_utils import _normalize_text
+
+PAGE_MARKER = re.compile(r"<!--\s*kb_page:\s*(\d+)\s*-->", re.IGNORECASE)
+_IMAGE = re.compile(r"!\[([^\]]*)\]\(\./assets/([^/()]+)\)")
+_LABEL = re.compile(r"^fig(?:ure)?\.?\s*(\d{1,4})\s*[.:|]\s*(.*)$", re.I)
+_CAPTION_START = re.compile(r"^(?:(?:supplementary|extended data)\s+)?fig(?:ure)?\.?\s*S?\d", re.I)
+_BOUNDARY = re.compile(r"^(?:#|~~~|```|\||(?:table|algorithm)\s+\w)", re.I)
+
+_Box = tuple[float, float, float, float]
+
+
+def _box(coords) -> _Box | None:
+    if not isinstance(coords, (tuple, list)) or len(coords) != 4:
+        return None
+    try:
+        x0, y0, x1, y1 = map(float, coords)
+    except (ValueError, OverflowError, TypeError):
+        return None
+    if not all(math.isfinite(x) and x >= 0 for x in (x0, y0, x1, y1)) or min(x1 - x0, y1 - y0) <= 0:
+        return None
+    return x0, y0, x1, y1
+
+
+def _row(boxes: list[_Box]) -> bool:
+    height = min(b[3] - b[1] for b in boxes)
+    if any(max(b[i] for b in boxes) - min(b[i] for b in boxes) > height * .3 for i in (1, 3)):
+        return False
+    row = sorted(boxes)
+    return all(0 <= b[0] - a[2] <= 1.5 * min(a[2] - a[0], b[2] - b[0]) for a, b in zip(row, row[1:]))
+
+
+def _four_panels(boxes: list[_Box], text: str) -> bool:
+    if not re.search(r"\(a\).*\(b\).*\(c\).*\(d\)", text, re.I):
+        return False
+    by_height = sorted(boxes, key=lambda box: box[1])
+    upper, lower = sorted(by_height[:2]), sorted(by_height[2:])
+    return (_row(upper) and _row(lower)
+            and all(0 <= b[1] - a[3] <= a[3] - a[1]
+                    and max(abs(a[i] - b[i]) for i in (0, 2)) <= (a[2] - a[0]) * .15 for a, b in zip(upper, lower)))
+
+
+def _aligned(boxes: list[_Box], caption: _Box, text: str) -> bool:
+    """A row, two stacked plots or a labelled grid above one spanning caption."""
+    left, top, right, _ = caption
+    margin = (right - left) * .1
+    if any(x0 < left - margin or x1 > right + margin or y1 > top or min(x1 - x0, y1 - y0) < 20
+           for x0, y0, x1, y1 in boxes):
+        return False
+    span = max(b[2] for b in boxes) - min(b[0] for b in boxes)
+    if span < .45 * (right - left) or top - max(b[3] for b in boxes) > min(150, .7 * span):
+        return False
+    if _row(boxes):
+        return True
+    if len(boxes) == 4:
+        return _four_panels(boxes, text)
+    if len(boxes) != 2:
+        return False
+    height = min(b[3] - b[1] for b in boxes)
+    a, b = sorted(boxes, key=lambda box: box[1])
+    gap = b[1] - a[3]
+    if gap < 0 or gap > 1.5 * max(a[3] - a[1], b[3] - b[1]):
+        return False
+    if max(abs(a[i] - b[i]) for i in (0, 2)) <= span * .05 and gap <= height * .5:
+        return True
+    labelled = re.search(r"\btop\b.*\bbottom\b|\(a\).*\(b\)", text, re.I)
+    overlap = min(a[2], b[2]) - max(a[0], b[0])
+    return bool(labelled and overlap >= .8 * min(a[2] - a[0], b[2] - b[0]))
+
+
+def _body(text: str, number: int) -> str:
+    match = _LABEL.match(_normalize_text(text).replace("**", "").strip())
+    if not match or int(match[1]) != number:
+        return ""
+    value = re.sub(r"(?<=[A-Za-z])-\s+(?!(?:and|or|nor)\b)(?=[a-z])", "", match[2])
+    return re.sub(r"\s+", "", value)
+
+
+def _matches_page(page: str, entries: list[dict], number: int, body: str) -> bool:
+    names, captions, boundaries = [], [], []
+    positions = []
+    for i, raw in enumerate(page.splitlines()):
+        text = raw.strip()
+        if image := _IMAGE.fullmatch(text):
+            if image[1] and not re.fullmatch(rf"fig(?:ure)?\.?(?:\s*{number})?", image[1], re.I):
+                return False
+            names.append(image[2])
+            positions.append(i)
+        elif _CAPTION_START.match(text.lstrip("*")):
+            value = _body(text, number)
+            if value != body and not (len(value) >= 48 and body.startswith(value)):
+                return False
+            captions.append(value)
+            positions.append(i)
+        elif (_BOUNDARY.match(text.lstrip("*")) or re.search(r"(?:[A-Za-z]{2,}\s+){5}[A-Za-z]{2,}|[\u4e00-\u9fff]{12}", text)):
+            boundaries.append(i)
+    return (body in captions and Counter(names) == Counter(row["asset_name"] for row in entries)
+            and not any(positions[0] < i < positions[-1] for i in boundaries))
+
+
+def _anchor(entries: list[dict]) -> dict | None:
+    if not 2 <= len(entries) <= 6:
+        return None
+    anchors = [r for r in entries if r.get("caption_bbox")]
+    if len(anchors) != 1:
+        return None
+    anchor, = anchors
+    number = anchor.get("fig_no")
+    if not isinstance(number, int) or number <= 0:
+        return None
+    if any(r.get("fig_no") not in (None, 0, number) or r.get("fig_ident") not in (None, "", str(number))
+           or (not r.get("fig_no") and r.get("caption")) for r in entries):
+        return None
+    # Expanded crops can already contain the entire multi-panel plot.
+    # Two visual boxes alone do not imply two different saved images.
+    crops = [_box(row["crop_bbox"]) for row in entries if row.get("crop_bbox") is not None]
+    if crops and (len(crops) != len(entries) or None in crops or len(set(crops)) != len(crops)):
+        return None
+    text = str(anchor.get("caption") or "")
+    caption = _box(anchor["caption_bbox"])
+    boxes = [box for r in entries if (box := _box(r.get("bbox")))]
+    if (caption and len(boxes) == len(entries) and len(_body(text, number)) >= 20
+            and _aligned(boxes, caption, text)):
+        return anchor
+    return None
+
+
+def distinct_panel_links(metadata: dict[str, dict], md: str, page: int) -> bool:
+    """A shared caption cannot replace another, already-linked physical panel."""
+    entries = list(metadata.values())
+    if any(not isinstance(r, dict) or r.get("page") != page for r in entries) or not _anchor(entries):
+        return False
+    names = [m[2] for m in _IMAGE.finditer(md)]
+    return sorted(names) == sorted(metadata)
+
+
+def recover_lower_caption(entries: list[dict], candidates: list[dict], assigned: dict[int, dict]) -> None:
+    """An oversized second plot can include its own caption inside the bottom edge."""
+    if len(entries) != 2 or len(candidates) != 2 or len(assigned) != 1:
+        return
+    index, = assigned
+    prev = assigned[index]
+    caption = next((c for c in candidates if c is not prev), None)
+    if not caption or not prev.get("fig_no") or not caption.get("fig_no") or caption["fig_no"] == prev["fig_no"]:
+        return
+    label = str(caption.get("caption") or "")
+    if (len(_body(label, caption["fig_no"])) < 16
+            or not _body(str(prev.get("caption") or ""), prev["fig_no"])):
+        return
+    first, last = _box(prev.get("bbox")), _box(caption.get("bbox"))
+    upper, lower = _box(entries[index].get("bbox")), _box(entries[1 - index].get("bbox"))
+    if not first or not last or not upper or not lower:
+        return
+    width, height = lower[2] - lower[0], lower[3] - lower[1]
+    if (upper[3] <= first[1] and first[3] <= lower[1] and lower[1] - first[3] < height * .25
+            and abs(upper[0] - lower[0]) <= width * .05 and abs(upper[2] - lower[2]) <= width * .05
+            and lower[1] + height * .7 <= last[1] < last[3] <= lower[3]
+            and lower[3] - last[3] <= height * .12 and .5 * width <= last[2] - last[0] <= width * 1.3
+            and abs(last[0] + last[2] - lower[0] - lower[2]) <= width * .25):
+        assigned[1 - index] = caption
+
+
+def associate_panels(rows: list[dict], md: str, printed: dict[str, str]) -> None:
+    """Only use one physical caption, corroborated by its text and the surviving crops."""
+    groups = defaultdict(list)
+    for row in rows:
+        groups[row["page"]].append(row)
+    parts = PAGE_MARKER.split(md)
+    numbers = [int(key) if len(key) <= 9 else 0 for key in parts[1::2]]
+    counts = Counter(numbers)
+    for key, page in zip(numbers, parts[2::2]):
+        entries = groups.get(key, [])
+        if not key or counts[key] != 1 or all(r.get("fig_no") for r in entries):
+            continue
+        anchor = _anchor(entries)
+        if not anchor:
+            continue
+        name, number = anchor["asset_name"], anchor["fig_no"]
+        body = _body(printed.get(name, ""), number)
+        if body != _body(anchor["caption"], number) or not _matches_page(page, entries, number, body):
+            continue
+        for row in entries:
+            if not row.get("fig_no"):
+                row.update(fig_no=number, fig_ident=str(number), caption=anchor["caption"], shared_caption_from=name)
