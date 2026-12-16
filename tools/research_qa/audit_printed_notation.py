@@ -37,7 +37,28 @@ _CROPS = [
     ("1802.01436", 4, "3", 373, 507, 1321, 138),
     ("1802.01436", 7, "11", 396, 390, 1298, 124),
     ("1806.07366", 15, "31", 398, 1416, 1298, 359),
+    ("1807.06209", 13, "6", 1020, 1737, 873, 169),
+    ("1807.06209", 30, "32", 1020, 1598, 873, 136),
+    ("1807.06209", 30, "33", 1020, 2299, 873, 159),
+    ("1807.06209", 34, "35", 1020, 1463, 873, 163),
+    ("1807.06209", 38, "40a", 131, 2200, 873, 160),
+    ("1807.06209", 38, "40b", 131, 2384, 873, 160),
+    ("1807.06209", 38, "41", 1020, 610, 873, 171),
+    ("1807.06209", 40, "45a", 1020, 2422, 873, 116),
+    ("1807.06209", 50, "68", 1021, 2132, 879, 127),
+    ("1807.06209", 51, "69", 131, 2080, 873, 133),
+    ("1807.06209", 51, "70a", 1020, 891, 873, 128),
+    ("1807.06209", 51, "70b", 1020, 1168, 874, 128),
+    ("1807.06209", 53, "73", 131, 2226, 891, 160),
+    ("1807.06209", 53, "74", 1020, 1577, 873, 195),
+    ("1807.06209", 54, "77", 1020, 283, 873, 178),
+    ("1807.06209", 54, "78", 1020, 479, 873, 177),
+    ("1807.06209", 54, "79", 1020, 811, 873, 178),
+    ("1807.06209", 54, "81", 1020, 2435, 873, 129),
+    ("1807.06209", 55, "82", 131, 2192, 873, 128),
+    ("1807.06209", 55, "83", 1020, 320, 873, 131),
     ("1807.06209", 69, "A.2", 1016, 2207, 877, 130),
+    ("2001.01568", 3, "4", 1111, 1165, 720, 117),
     ("2010.08895", 5, "", 622, 2203, 796, 242),
 ]
 # These mappings were read from rendered glyphs on these specific rows.
@@ -150,7 +171,33 @@ def _crop(page, md, path, tag, x, y, w, h):
     if (picture.width != w or picture.height != h or reference.width != w or reference.height != h
             or picture.samples != reference.samples):
         raise ValueError(f"Crop differs from the original at {number}")
-    return dict(paper=path.name, page=number, tag=tag, width=w, height=h, sha256=sha256(picture.samples).hexdigest())
+    return dict(paper=path.name, page=number, tag=tag, asset=images[0], width=w, height=h,
+                sha256=sha256(picture.samples).hexdigest())
+
+
+def _image_indices(root: Path, expected: list[dict]):
+    assets = root / "assets"
+    equations = json.loads((assets/"equation_index.json").read_text(encoding="utf-8"))["equations"]
+    anchors = json.loads((assets/"anchor_index.json").read_text(encoding="utf-8"))["anchors"]
+    names = {e["asset"] for e in expected}
+    if names != {p.name for p in assets.glob("page_*_eq_*.png")} or len(names) != len(expected):
+        raise ValueError(f"Unexpected set of printed equations in {root.name}")
+    for item in expected:
+        name, page, tag = item["asset"], item["page"], item["tag"]
+        hits = [r for r in equations if r.get("asset_name") == name]
+        links = [r for r in anchors if r.get("asset_name") == name]
+        if len(hits) != 1 or len(links) != 1:
+            raise ValueError(f"Missing or ambiguous equation index for {name}")
+        eq, link = hits[0], links[0]
+        number = int(tag) if tag.isdecimal() else 0
+        if (eq.get("evidence_status") != "image_only" or eq["normalized_tex"] or eq["equation_markdown"]
+                or eq["equation_number"] != number or (link.get("number") or 0) != number
+                or link["kind"] != "equation" or link.get("conversion_fallback_kind") != "equation_image"
+                or any(r["page_start"] != page or r["page_end"] != page or (r.get("equation_tag") or "") != tag
+                       for r in (eq, link))
+                or any(eq[k] != link[k] for k in ("anchor_id", "block_id", "line_start", "line_end"))):
+            raise ValueError(f"Incorrect printed equation metadata for {name}")
+        item["anchor"] = link["anchor_id"]
 
 
 def audit(pdf_dir: Path, converted_dir: Path) -> dict:
@@ -174,6 +221,8 @@ def audit(pdf_dir: Path, converted_dir: Path) -> dict:
             for paper, n, tag, *bounds in _CROPS:
                 if paper == key:
                     crops.append(_crop(doc[n-1], pages[n-1], root, tag, *bounds))
+    for key in sources:
+        _image_indices(converted_dir / key, [r for r in crops if r["paper"] == key])
     totals = {k: sum(row[k] for row in rows) for k in ("limits", "plus_minus", "nonblank", "boxes", "rejected")}
     if totals["limits"] != 27 or totals["plus_minus"] != 2:
         raise ValueError("Missing printed limits or operators")

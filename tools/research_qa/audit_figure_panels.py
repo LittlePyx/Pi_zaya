@@ -45,6 +45,10 @@ _CACHE_COUNTS = {
     "1802.01436": 13, "1806.07366": 23, "1807.06209": 53, "2001.01568": 19,
     "2009.01075": 7, "2010.08895": 6, "2202.11214": 16, "2212.12794": 82,
 }
+_RECONSTRUCTED = {
+    "1802.01436": 15, "1806.07366": 12, "1807.06209": 59, "2001.01568": 20,
+    "2009.01075": 7, "2010.08895": 6, "2202.11214": 16, "2212.12794": 101,
+}
 _OMIT = {
     "1802.01436": {(6, 2): "duplicate"},
     "1807.06209": {(51, 2): "body"},
@@ -60,7 +64,10 @@ def _caption_start(text: str) -> tuple[int, str]:
     match = _LABEL.match(value)
     if not match:
         return 0, ""
-    return int(match[1]), "".join(c for c in match[2] if c.isalnum()).casefold()[:24]
+    # The same Greek glyph can be exported as a TeX command in a
+    # verified inline subscript. Keep the 24-character check intact.
+    label = re.sub(r"\\[Ss]igma(?![a-zA-Z])", "σ", match[2])
+    return int(match[1]), "".join(c for c in label if c.isalnum()).casefold()[:24]
 
 
 def _load(path: Path) -> dict:
@@ -93,7 +100,7 @@ def _check_page(root: Path, number: int, expected: tuple[int, ...], original: st
             raise ValueError(f"Ambiguous panel alias in {root.name} {name}")
 
 
-def _inspect(root: Path, sources: list[str]) -> list[dict]:
+def _inspect(root: Path, sources: list[str], *, reconstructed: bool = False) -> list[dict]:
     paper = root.name
     assets = root / "assets"
     lines = (root / "output.md").read_text(encoding="utf-8").splitlines()
@@ -118,6 +125,13 @@ def _inspect(root: Path, sources: list[str]) -> list[dict]:
         extra = _EXTRA.get(paper, {}).get(n, ())
         rechecked = _RETAINED.get(paper, {}).get(n, ())
         expected = _PRINTED.get(paper, {}).get(n, ()) or extra or rechecked
+        # Preserve the original positions and denominator for comparisons.
+        added = reconstructed and (
+            (paper == "1807.06209" and n == 26)
+            or (paper == "2212.12794" and n in (33, 38, 46, 48, 49, 52, 67, 72))
+        )
+        if added:
+            expected += (expected[0],)
         same_page = [r for r in items if r["page"] == n]
         _check_page(root, n, expected, original, same_page)
         page_dir = root / ".conversion_cache" / "pages" / f"{n:05d}"
@@ -133,7 +147,8 @@ def _inspect(root: Path, sources: list[str]) -> list[dict]:
             omit = _OMIT.get(paper, {}).get((n, index))
             row = records.get(name)
             entry = dict(paper=paper, page=n, crop=index, sha256=digest, retained=bool(row),
-                         omitted_reason=omit, number_checked=bool(expected and not extra and not rechecked),
+                         omitted_reason=omit, number_checked=bool(expected and not extra and not rechecked
+                                                                  and not (added and index == len(expected))),
                          extra_checked=bool(extra), previously_linked=bool(rechecked))
             output.append(entry)
             if omit:
@@ -147,7 +162,7 @@ def _inspect(root: Path, sources: list[str]) -> list[dict]:
                 raise ValueError(f"Wrong image anchor in {paper} {name}")
             caption = row.get("caption_block_id")
             caption_line = anchor_line(caption, n) if caption else None
-            if (expected or (paper == "1807.06209" and n == 70)) and not caption_line:
+            if (reconstructed or expected or (paper == "1807.06209" and n == 70)) and not caption_line:
                 raise ValueError(f"No printed caption anchor in {paper} {name}")
             if caption_line:
                 end = int(anchors[caption]["line_end"])
@@ -158,8 +173,9 @@ def _inspect(root: Path, sources: list[str]) -> list[dict]:
                 if label[0]:
                     if label not in {_caption_start(s) for s in block} or label[0] != row.get("paper_figure_number"):
                         raise ValueError(f"Wrong caption anchor in {paper} {name}")
-                elif paper == "1807.06209" and n == 70:
-                    if row.get("paper_figure_number") or not any("**Figure A.1.**" in s for s in block):
+                elif paper == "1807.06209" and n in (70, 72):
+                    tag = "A.1" if n == 70 else "A.2"
+                    if row.get("paper_figure_number") or not any(f"**Figure {tag}.**" in s for s in block):
                         raise ValueError("Mistaken identity for the appendix figure")
                 else:
                     raise ValueError(f"Check non-numeric figure label in {paper} {name}")
@@ -172,19 +188,27 @@ def _inspect(root: Path, sources: list[str]) -> list[dict]:
             entry.update(line=line, caption_line=caption_line,
                          number=row.get("fig_no"), binding=row.get("binding_source"), shared_from=shared,
                          caption_sha256=sha256(row["caption"].encode()).hexdigest() if row.get("caption") else None)
-    if len(output) != _CACHE_COUNTS[paper]:
+    if len(output) != (_RECONSTRUCTED if reconstructed else _CACHE_COUNTS)[paper]:
         raise ValueError(f"Changed set of cached crops in {paper}")
     return output
 
 
-def audit(pdf_dir: Path, converted_dir: Path) -> dict:
+def audit(pdf_dir: Path, converted_dir: Path, *, reconstructed: bool = False) -> dict:
     rows = []
     for paper, spec in load_plan(COLLECTIONS["heldout"])["sources"].items():
         original = _pages(pdf_dir / f"{paper}.pdf", spec)
         snapshot(converted_dir / paper, spec)
-        rows.extend(_inspect(converted_dir / paper, original))
+        rows.extend(_inspect(converted_dir / paper, original, reconstructed=reconstructed))
     omitted = Counter(r["omitted_reason"] for r in rows if not r["retained"])
-    if omitted != Counter(reason for group in _OMIT.values() for reason in group.values()):
+    expected = Counter(reason for group in _OMIT.values() for reason in group.values())
+    if reconstructed:
+        # These errors must already be absent in the page cache.
+        expected["duplicate"] -= 1
+        expected["body"] -= 1
+        retired = {("2212.12794", 71, 2), ("1807.06209", 51, 2)}
+        if any((r["paper"], r["page"], r["crop"]) in retired for r in rows):
+            raise ValueError("Duplicated crop or body mistaken for a figure")
+    if omitted != expected:
         raise ValueError("Unexpected set of omitted crops")
     return dict(cached=len(rows), retained=sum(r["retained"] for r in rows), omitted=dict(omitted),
                 numbers_checked=sum(r["number_checked"] for r in rows),
@@ -199,5 +223,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--pdf-dir", type=Path, required=True)
     parser.add_argument("--converted-dir", type=Path, required=True)
+    parser.add_argument("--reconstructed", action="store_true", help="Check batch 27 crop identities")
     args = parser.parse_args()
-    print(json.dumps(audit(args.pdf_dir, args.converted_dir), indent=2))
+    print(json.dumps(audit(args.pdf_dir, args.converted_dir, reconstructed=args.reconstructed), indent=2))
