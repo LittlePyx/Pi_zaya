@@ -116,3 +116,44 @@ def test_only_one_weak_match_is_not_a_reason_to_lose_a_named_subject():
     scores = [[0, 0], [8, 0], [0, 7]]
     ranked = prefer_subject_matches(query, question_parts(query), rows, scores, [0, 1, 2], 3, [{}, {}], _GENERIC)
     assert ranked == [0, 1, 2]
+
+
+def test_a_phase_follow_up_needs_the_reported_choice_in_the_dominant_study():
+    query = ("How did they calibrate the sensor? What filters were used for inference? "
+             "Which threshold did the sensor reach?")
+    figure = "Performance statistics and filter sizes during inference are shown in the graph."
+    rows = [
+        _row("sensor", "The sensor has a calibration step."),
+        _row("sensor", "The sensor reached the required threshold.", 2),
+        _row("other", figure),
+        _row("survey", "Filters can be used in many systems."),
+        _row("sensor", "The sensor requires stable measurements during inference. "
+             "For this we use median filters to calibrate the sensor.", 3),
+    ]
+    scores = [[10, 0, 0], [0, 0, 9], [0, 6, 0], [0, 1.4, 0], [8, 3.4, 0]]
+    order = list(range(5))
+
+    def run(index=None, row=None, *, prompt=query):
+        trial = deepcopy(rows)
+        if row:
+            trial[index] = row
+        return prefer_subject_matches(prompt, question_parts(prompt), trial, scores, order, 4,
+                                      [{}, {}, {}], _GENERIC)
+
+    assert run() == [0, 1, 4, 3, 2]
+    for text in [
+        "We use filters for calibration. Later we report inference speed.",
+        "The sensor runs inference.\n\nFor this we use median filters.",
+        "The sensor runs inference. Another project used median filters for training.",
+        "The sensor runs inference. For this we use median windows.",
+        "The sensor runs inference. For this we use median filters during training.",
+        "We use median filters for calibration but not for inference.",
+        "The sensor runs inference.\n<!-- kb_page: 2 -->\nFor this we use median filters.",
+    ]:
+        assert run(4, _row("sensor", text, 3)) == order
+    assert run(2, _row("other", "We use smoothing filters during inference.")) == order
+    assert run(2, _row("other", "Median filters were used for inference.")) == order
+    assert run(2, _row("other", figure, structured_kind="table")) == order
+    assert run(prompt=query.replace("How did", "Compare methods, how did")) == order
+    assert run(1, _row("third", "A different sensor reached its threshold.")) == order
+    assert order == list(range(5))

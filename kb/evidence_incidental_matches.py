@@ -7,8 +7,8 @@ import re
 from kb.evidence_coverage import bibliography_fragment, fixed_selection, ranking_body
 from kb.evidence_method_balance import distinctive_terms
 from kb.evidence_methods import is_method_statement
-from kb.evidence_questions import QuestionPart, question_parts
-from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, numbered_labels
+from kb.evidence_questions import QuestionPart, concepts, excerpt_words, question_parts, settings
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, numbered_labels
 from kb.product_query_policy import candidate_identity
 
 _DIRECT = re.compile(
@@ -21,6 +21,40 @@ _ACTION = re.compile(
     r"\bwe (?:also )?(?:use[ds]?|employ(?:ed)?|apply|applied|adopt(?:ed)?|chose|choose)\b"
     r"|(?:我们|本研究|本文)(?:采用|使用|选择)", re.I,
 )
+
+
+_STAGES = frozenset({"training", "inference", "pretraining", "finetuning", "test", "validation"})
+
+
+def phase_use_terms(prompt: str, part: QuestionPart) -> set[str]:
+    """Only short follow-ups asking what was used in a particular phase."""
+    if (part.names or part.numeric or len(part.conditions) != 1
+            or not part.conditions <= _STAGES
+            or not re.search(r"\b(?:use[ds]?|employ(?:ed)?)\b", part.text, re.I)
+            or _DIRECT.search(prompt) or numbered_labels(prompt)):
+        return set()
+    return set(part.direct) - {"use", "used", "employ", "employed"}
+
+
+def reports_phase_use(text: str, terms: set[str], phase: frozenset[str]) -> bool:
+    """Keep the action with its object. Only a linked continuation may inherit the phase."""
+    for paragraph in re.split(r"\n[ \t]*\n", text[:6000]):
+        previous = ""
+        for sentence in SENTENCE_SPLIT.split(paragraph):
+            if BLOCK_BOUNDARY.search(sentence):
+                previous = ""
+                continue
+            action = _ACTION.search(sentence)
+            if action and (terms - phase) <= set(concepts(excerpt_words(sentence[action.end():]))):
+                linked = previous and re.match(r"(?i)^(?:for this|to this end|therefore|thus)\b", sentence)
+                context = previous + " " + sentence if linked else sentence
+                stages = settings(sentence[action.end():]) & _STAGES
+                if (len(context) <= MAX_PAIRED_PREVIEW and phase <= settings(context) and stages <= phase
+                        and not re.search(r"\b(?:not|neither|never|except|without)\b", sentence[action.start():], re.I)
+                        and terms <= set(concepts(excerpt_words(context)))):
+                    return True
+            previous = sentence
+    return False
 
 
 def _incidental(text: str) -> bool:

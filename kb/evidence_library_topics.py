@@ -3,7 +3,8 @@ from __future__ import annotations
 
 import re
 
-from kb.evidence_coverage import bibliography_fragment, ranking_body
+from kb.evidence_coverage import bibliography_fragment, fixed_selection, ranking_body
+from kb.evidence_incidental_matches import phase_use_terms, reports_phase_use
 from kb.evidence_questions import QuestionPart, _words, concepts
 from kb.evidence_title import TITLE_FIELDS
 from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER
@@ -96,6 +97,32 @@ def prefer_subject_matches(
             if len(extras) == len(noise):
                 break
         head = [i for i in head if i not in noise] + extras + noise[:len(noise) - len(extras)]
+    # A short follow-up can match an unrelated list of statistics or times.
+    # Only supersede that mention when independent questions point to the
+    # same paper and it explicitly reports what was used in this phase.
+    if len(parts) >= 3 and head == ranked[:limit]:
+        primary = sources[head[0]]
+        for j, part in enumerate(parts):
+            if not part.conditions or not (asked := phase_use_terms(query, part)) or not 2 <= len(asked) <= 3:
+                continue
+            old = max(head, key=lambda i: scores[i][j])
+            if (not scores[old][j] or sources[old] == primary or title(old) or fixed_selection(rows[old])
+                    or max(scores[old]) >= _STRONG or any(h.get(sources[old], 0) for h in hints)
+                    or re.search(r"\b(?:use[ds]?|employ(?:ed)?|appl(?:y|ied))\b", ranking_body(rows[old], query), re.I)):
+                continue
+            owners = {max(head, key=lambda i: scores[i][k]) for k in range(len(parts))
+                      if k != j and max(scores[i][k] for i in head) >= _STRONG}
+            if len(owners) < 2 or any(sources[i] != primary for i in owners):
+                continue
+            required = asked | terms(old).difference(*(terms(k) for k in head if sources[k] == primary))
+            for i in ranked[limit:]:
+                if (sources[i] == primary and max(scores[i]) >= _STRONG and not fixed_selection(rows[i])
+                        and required <= terms(i)
+                        and reports_phase_use(ranking_body(rows[i], query), asked, part.conditions)):
+                    head[head.index(old)] = i
+                    break
+            if old not in head:
+                break
     if head == ranked[:limit]:
         return ranked
     return head + [i for i in ranked if i not in head]
