@@ -565,3 +565,28 @@ def test_prose_lookup_cannot_bind_image_paths_or_bridge_display_math():
             assert not tools._extract_readable_evidence_sentence(row)
     whole, = prepare_local_passages([_hit(9, "a.md", first + ".\n" + link)], "bias effect", [], [])
     assert not whole["meta"].get("excerpt_right_clipped")
+
+
+def test_long_score_preview_keeps_the_parenthesized_value_when_the_opening_is_generic():
+    from api.local_sentence_context import _sentence
+
+    query = "What are the AuroraSet evaluation results? Which steps were used in the initial test of Orion?"
+    detail = (" results for the study across multiple test groups under a shared evaluation protocol, including "
+              "measuring run time on each system, recording classifier accuracy and summarizing the results for "
+              "all reference models in five setup configurations, with an AuroraSet evaluation score of 82.3% "
+              "(6.2 points of absolute improvement).")
+    sentence = "It reports the latest available" + detail
+    hit, = prepare_local_passages([_hit(1, "a.md", sentence, 4, 4)], query, [], [])
+    quote = cited_passage(hit)
+    assert len(quote) <= 340 and sentence.endswith(quote)
+    assert hit["meta"]["excerpt_left_clipped"] and not hit["meta"]["excerpt_right_clipped"]
+    assert _sentence(hit, quote) == sentence
+    packet = _local_message_packet(query, [hit])
+    assert "82.3% (6.2 points of absolute improvement)" in packet["rendered_body"]
+    assert packet["rendered_body"].count("…") == 1
+    assert packet["cite_details"][0]["reader_evidence_quote"] == quote
+
+    for start in ["It reports only those available", "It reports 22 training steps and",
+                  "It reports initial test stages", "It reports Orion scores and all"]:
+        row, = prepare_local_passages([_hit(1, "a.md", start + detail, 4, 4)], query, [], [])
+        assert cited_passage(row).startswith(start)

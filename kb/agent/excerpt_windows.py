@@ -12,7 +12,7 @@ from kb.excerpt_stages import MAX_STAGE_PREVIEW, stage_numbers, stage_series
 from kb.evidence_methods import method_answers, method_requests
 from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phases, without_references
-from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, excerpt_words, concepts, question_parts
+from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, excerpt_words, concepts, question_parts, settings
 
 from .excerpt_context import (
     adjacent_support, caption_request, caption_window, cut_by_object, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks,
@@ -58,6 +58,26 @@ class _Sentence:
 def _adjacent(text: str, first: _Sentence, last: _Sentence) -> bool:
     gap = text[first.end:last.start]
     return first.end <= last.start and not gap.strip() and gap.count("\n") < 2
+
+
+def _complete_parenthesis(text: str, lead: _Sentence, candidates: list[_Sentence]) -> _Sentence:
+    """When a measurement ends in parentheses, prefer its intact numeric qualifier."""
+    if lead.clipped != (False, True) or not lead.numbers or lead.repeated:
+        return lead
+    if not re.search(r"\([^()]{0,48}\d[^()]{0,32}$", text[lead.start:lead.end]):
+        return lead
+    for tail in candidates:
+        if (tail.clipped != (True, False) or tail.repeated or not lead.direct <= tail.direct
+                or not lead.start < tail.start < lead.end < tail.end or tail.start - lead.start > 60):
+            continue
+        prefix = text[lead.start:tail.start]
+        # Only omit a short generic introduction, never a subject name,
+        # number, negation, phase or queried term. Both windows overlap.
+        if (re.fullmatch(r"(?:It|We|They) (?:obtain|report|reach|achieve|show)(?:s|ed)? [a-z -]*", prefix)
+                and safe_gap(prefix) and not settings(prefix)
+                and re.fullmatch(r"[^()]{1,50}\)[.!?]", text[lead.end:tail.end])):
+            return tail
+    return lead
 
 
 def _span(text: str, items: list[_Sentence], *, paired: bool) -> dict | None:
@@ -293,6 +313,8 @@ class ExcerptFocus:
         # Never replace a strong exact quote with a duplicate from the next overlapping chunk.
         candidates.sort(key=lambda s: (s.best * (0.35 if s.repeated else 1), -abs(s.end - s.start - 145)), reverse=True)
         lead = self._context_lead(text, candidates) if same_page else candidates[0]
+        if same_page:
+            lead = _complete_parenthesis(text, lead, candidates)
         candidates.remove(lead)
         candidates.insert(0, lead)
         result = {"local_evidence_excerpt": text[lead.start:lead.end],

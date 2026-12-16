@@ -214,3 +214,28 @@ def test_repeated_experiment_date_can_yield_to_its_measurement_without_losing_id
     assert "[2]" in answer(observation="The observation of RX785 was made at a distance of 770 km.")
     for whole in (True, False):
         assert "[5]" not in answer(measurement="For TX490, the source lies at a distance of 630 km.", whole=whole)
+
+
+def test_only_an_incidental_contrast_can_give_way_to_the_reported_score():
+    query = "Orion 的 next pulse prediction 怎样生成负例？预训练 batch size 和步数是什么？AuroraSet v3.0 的评估结果如何？"
+
+    def answer(contrast, prompt=query):
+        return _answer(prompt, _hits([
+            ("other", "For AuroraSet v3.0 our method achieved about 4% improvement over the reference."),
+            ("main", "We train with batch size of 128 for 20,000 steps to minimize the next pulse prediction loss."),
+            ("main", "For next pulse prediction, the next pulse is the actual pulse 50% of the time "
+                     "and a random pulse with a negative label 50% of the time."),
+            ("main", "Measurements for several baselines include 12.5%, 16.3%, 38.5%, 44%, 50.3%, "
+                     "52.7%, 73% and 80% before reaching AuroraSet v3.0 accuracy of 83.2%."),
+            ("aux", contrast),
+            ("last", "A batch size of 140 was used for primary training."),
+        ]))
+
+    for line in ("Unlike Orion, we use next pulse prediction for calibration.",
+                 "Different from next pulse prediction for Orion, we use synthetic trials.",
+                 "与 Orion 的 next pulse prediction 不同，我们采用合成实验。"):
+        result = answer(line)
+        assert "[5]" not in result and all(f"[{i}]" in result for i in range(1, 5))
+        assert "[5]" in answer(line, "对比" + query)
+    assert "[5]" in answer("Unlike test systems, we use next pulse prediction with Orion.")
+    assert "[5]" in answer("Unlike next pulse prediction for Orion, we use a score of 90%.")

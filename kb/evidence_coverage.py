@@ -475,6 +475,26 @@ def _adds_information(parts: list[QuestionPart], option: list[Cue], rows: list[l
     return False
 
 
+_CONTRAST_PROMPT = re.compile(
+    r"\b(?:compare|contrast|differ\w*|versus|vs|unlike|alternative\w*)\b|比较|对比|对照|不同|区别|差异|替代", re.I,
+)
+_CONTRAST_LEAD = re.compile(
+    r"^(?:unlike|different from|in contrast to|as opposed to)\b.{1,150}?,\s*"
+    r"(?=we (?:use|propose|introduce|employ|adopt)\b)"
+    r"|^(?:与|和).{1,100}?不同[，,]\s*(?=(?:我们|本文|本研究)(?:使用|采用|提出))", re.I,
+)
+
+
+def _contrast_only(quote: str, labels: set[str], parts: list[QuestionPart]) -> bool:
+    """An opening contrast names a prior system before describing the authors' own choice."""
+    intro = _CONTRAST_LEAD.match(quote)
+    if (not intro or SENTENCE_SPLIT.search(intro[0]) or re.search(r"\d", intro[0])
+            or any(_CONTRAST_PROMPT.search(p.text) for p in parts)):
+        return False
+    return (labels <= set(concepts(excerpt_words(intro[0])))
+            and labels.isdisjoint(concepts(excerpt_words(quote[intro.end():]))))
+
+
 def _library_follow_up(
     parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
     candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter, settings_rows: set[int],
@@ -492,7 +512,8 @@ def _library_follow_up(
         if not pos or item.identifiers or item.diagram or seen[item.source] != 1 or index in settings_rows:
             continue
         others = shown - {index}
-        if named[index].difference(*(named[i] for i in others)):
+        sole = named[index].difference(*(named[i] for i in others))
+        if sole and (item.measured or not _contrast_only(item.quote, sole, parts)):
             continue
         # Do not collapse two papers into one when a measurement would lose
         # its only visible qualifier (e.g. default) in the other experiment.
@@ -512,6 +533,9 @@ def _library_follow_up(
         for i, alt in candidates.items():
             if (i in shown or alt.source not in seen or alt.quote in quotes or alt.diagram
                     or bibliography_fragment(alt.quote)):
+                continue
+            if sole and not (repeated and alt.measured and named[i] and seen[alt.source] >= 2
+                             and i < index and any(c.score >= 5 and c.number for c in cues[i])):
                 continue
             if _plans_only(parts, cues[i], [c.score for c in cues[i]]):
                 continue
