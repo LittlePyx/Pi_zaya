@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 
-from kb.reference_sections import HEADING, PAGE, ReferenceScope, publisher_byline
+from kb.reference_sections import HEADING, PAGE, ReferenceScope, numbered_lines, publisher_byline
 
 _LABEL = re.compile(r"^(?:\[(\d{1,4})\]|(\d{1,4})\.)\s*\S")
 _YEAR = r"(?:18|19|20)\d\d"
@@ -125,7 +125,7 @@ def numbered_pages(scope: ReferenceScope) -> dict[int, tuple[int, int]]:
     active = False
     current = 0
     out: dict[int, tuple[int, int]] = {}
-    for line in scope.text.splitlines():
+    for line in numbered_lines(scope.text.splitlines()):
         text = line.strip()
         if marker := PAGE.fullmatch(text):
             page = int(marker[1])

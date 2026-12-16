@@ -27,7 +27,7 @@ from kb.citation_meta import (
 from kb.store import atomic_write_json, compute_file_sha1
 from kb.source_filters import is_excluded_source_path
 from kb.reference_records import enrich_catalog, supplementary_index, untitled_citation
-from kb.reference_sections import HEADING, publisher_byline, reference_rows, reference_scopes, scope_for_page
+from kb.reference_sections import HEADING, numbered_lines, publisher_byline, reference_rows, reference_scopes, scope_for_page
 from kb.reference_index_fs import (
     _extract_author_year_reference_records_from_md,
     _is_reference_map_post_references_stop_line,
@@ -299,7 +299,7 @@ def _extract_reference_section(md: str) -> dict[int, str]:
             cur_buf.append(rest)
         return True
 
-    reference_tail = lines[ref_i + 1 :]
+    reference_tail = numbered_lines(lines[ref_i + 1 :])
 
     def _page_after_marker_is_author_biography(raw_index: int) -> bool:
         page_lines: list[str] = []

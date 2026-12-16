@@ -1477,6 +1477,9 @@ def _join_wrapped_words(text: str) -> str:
 def caption_repair_key(line: str) -> str:
     """Compare candidate additions using the same separators and word wraps as the reader text."""
     value = _join_wrapped_words(_normalize_text(line))
+    # The original link can precede a plain caption inside the bibliography.
+    # Compare its label with the formatted one without touching the body.
+    value = re.sub(r"^Figure ([Ss]?\d{1,4}[A-Za-z]?)\s*[.:|] ", r"**Figure \1.** ", value)
     return re.sub(r"^(\*\*(?:Figure|Table|Algorithm) \w+\.\*\*) \| ", r"\1 ", value)
 
 

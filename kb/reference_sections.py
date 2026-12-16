@@ -52,6 +52,27 @@ def _without_examples(text: str) -> str:
     return "\n".join(lines)
 
 
+_FIGURE_LINK = re.compile(r"!\[fig(?:ure)?\.?\s+([Ss]?\d{1,4}[a-z]?)\]\([^)]+\)", re.I)
+_FIGURE_LABEL = re.compile(r"^[_*]{0,2}fig(?:ure)?\.?\s+([Ss]?\d{1,4}[a-z]?)\s*[.:|]", re.I)
+
+
+def numbered_lines(lines: list[str]) -> list[str]:
+    """Exclude a labelled float from numbered entries without moving page or line boundaries."""
+    pending = ""
+    result = []
+    for line in lines:
+        text = line.strip()
+        if image := _FIGURE_LINK.fullmatch(text):
+            pending = image[1].casefold()
+            line = ""
+        elif text and pending:
+            if (label := _FIGURE_LABEL.match(text)) and label[1].casefold() == pending:
+                line = ""
+            pending = ""
+        result.append(line)
+    return result
+
+
 def publisher_byline(value: str) -> bool:
     """Affiliation indices in a long author list, not a bibliographic continuation."""
     return len(_BYLINE.findall(value[:550])) >= 3

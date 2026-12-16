@@ -1230,12 +1230,18 @@ def _pdf_page_caption_candidates(page: Any) -> list[dict[str, Any]]:
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
 
-    def add(raw: str) -> None:
+    # Plain text also returns the first line of each multi-line block. It is
+    # not another physical caption to be assigned to the next panel.
+    first_lines: set[str] = set()
+
+    def add(raw: str, *, first_line: str = "") -> None:
         text = _normalize_caption_text(raw)
         if not text:
             return
-        key = re.sub(r"\s+", " ", text).strip().lower()
-        if not key or key in seen:
+        if first_line:
+            first_lines.add(first_line)
+        key = text.lower()
+        if key in seen:
             return
         seen.add(key)
         out.append({"fig_no": _caption_fig_no_from_text(text), "caption": text})
@@ -1250,13 +1256,14 @@ def _pdf_page_caption_candidates(page: Any) -> list[dict[str, Any]]:
                 if raw.strip():
                     parts.append(raw.strip())
             if parts:
-                add(" ".join(parts))
+                add(" ".join(parts), first_line=parts[0] if len(parts) > 1 else "")
     except Exception:
         pass
 
     try:
         for raw in str(quality_page_text(page) or "").splitlines():
-            add(raw)
+            if raw.strip() not in first_lines:
+                add(raw)
     except Exception:
         pass
     return out
