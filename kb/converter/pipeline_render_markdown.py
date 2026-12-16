@@ -10,7 +10,11 @@ try:
 except ImportError:
     fitz = None
 
+from kb.equation_images import PrintedEquation
+from kb.pdf_page_access import PAGE_GEOMETRY_LOCK
+
 from .models import TextBlock
+from .pdf_formula_regions import FormulaRegion, clean_margin, formula_regions
 from .pdf_math_geometry import PageMathReader
 from .text_utils import _normalize_text
 
@@ -114,6 +118,7 @@ def render_blocks_to_markdown(
         bbox: tuple[float, float, float, float],
         *,
         force: bool = False,
+        source: FormulaRegion | None = None,
     ) -> str | None:
         nonlocal eq_img_idx
         if ((not self.cfg.eq_image_fallback) and (not force)) or (page is None) or (assets_dir is None):
@@ -158,12 +163,21 @@ def render_blocks_to_markdown(
             dpi = int(getattr(self, "dpi", 200) or 200)
             if force:
                 dpi = max(240, dpi)
-            pix = page.get_pixmap(clip=clip, dpi=dpi)
+            if source is not None:
+                # Margins have already been bounded by surrounding source lines.
+                with PAGE_GEOMETRY_LOCK:
+                    pix = page.get_pixmap(clip=source.clip, dpi=dpi, annots=False)
+                if not clean_margin(pix):
+                    return None
+            else:
+                pix = page.get_pixmap(clip=clip, dpi=dpi)
             pix.save(img_path)
             if (not img_path.exists()) or (img_path.stat().st_size < 256):
                 return None
         except Exception:
             return None
+        if source is not None:
+            return PrintedEquation(page_index + 1, source.label, img_name).markdown()
         return f"![Equation](./assets/{img_name})"
 
     def _vision_math_enabled() -> bool:
@@ -440,7 +454,20 @@ def render_blocks_to_markdown(
     except Exception:
         pass
     block_times = []
+    printed = {}
+    if (not is_references_page and not safe_complex_fallback and assets_dir is not None
+            and os.environ.get("KB_PDF_SAFE_COMPLEX_FALLBACK", "").lower() not in {"0", "false", "no", "off"}):
+        printed = formula_regions(page, blocks)
+    skip_until = 0
     for block_idx, b in enumerate(blocks):
+        if block_idx < skip_until:
+            continue
+        if region := printed.get(block_idx):
+            image = _save_eq_image(region.clip, force=True, source=region)
+            if image:
+                out.extend([image, ""])
+                skip_until = region.stop
+                continue
         block_start = time.time()
         if safe_complex_fallback:
             safe_region_idx = _safe_formula_region_index(b)

@@ -409,6 +409,8 @@ def _build_anchor_index_payload(md_path: Path, blocks: list[dict[str, Any]]) -> 
             "figure_scope",
             "figure_key",
             "figure_role",
+            "equation_tag",
+            "conversion_fallback_kind",
             "asset_name",
             "asset_name_alias",
         ):
@@ -542,11 +544,18 @@ def _build_equation_index_payload(md_path: Path, blocks: list[dict[str, Any]], m
         if not raw_equation:
             continue
         page = _block_page(block)
+        image_only = block.get("conversion_fallback_kind") == "equation_image"
         equations.append(
             {
                 "equation_number": int(block.get("number") or 0),
-                "equation_markdown": raw_equation,
-                "normalized_tex": _collapse_equation_text(raw_equation),
+                "equation_markdown": "" if image_only else raw_equation,
+                "normalized_tex": "" if image_only else _collapse_equation_text(raw_equation),
+                **({
+                    "evidence_status": "image_only",
+                    "asset_name": str(block.get("asset_name") or ""),
+                    "equation_tag": str(block.get("equation_tag") or ""),
+                    "locate_anchor": raw_equation,
+                } if image_only else {}),
                 "context_before": _nearest_equation_context(blocks, idx, step=-1),
                 "context_after": _nearest_equation_context(blocks, idx, step=1),
                 "block_id": str(block.get("block_id") or "").strip(),

@@ -1,0 +1,192 @@
+"""Check the fixed PDFs' inline limits, operators, citation boxes and display crops offline.
+
+The expected rows are physical point bounds on the pinned editions. No
+converter, layout helper, source-block parser or generated page metadata
+supplies the expected content or coordinates. Output contains counts and
+hashes only.
+"""
+from __future__ import annotations
+
+import argparse
+from hashlib import sha256
+import json
+from pathlib import Path
+import re
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+
+from tools.research_qa.audit_multi_evidence import COLLECTIONS, load_plan
+from tools.research_qa.converted_evidence_audit import split_pages
+
+
+_PAPER = "2009.01075"
+_ROWS = {
+    1: [(106, 192.7, 506, 206.4), (106, 216.7, 506, 230.4),
+        (106, 240.7, 506, 254.8), (106, 251.3, 187.5, 266.8)],
+    5: [(315, 109.6, 560, 124), (315, 121.7, 560, 136.8), (315, 194.6, 560, 209.8), (315, 206.8, 560, 222.3)],
+    6: [(52, 124.1, 297, 139.7), (52, 138, 115.3, 152.8), (52, 188.7, 297, 204.3),
+        (52, 202.6, 297, 218.2), (52, 265, 297, 279.7), (52, 338.1, 297, 353.8),
+        (315, 111.4, 559.5, 123.4), (315, 121.9, 560, 137.5), (315, 606.6, 559.5, 623.8)],
+    7: [(52, 234.7, 297, 249.6), (52, 505.7, 297, 521.2), (52, 532.2, 297, 544.2),
+        (52, 569.6, 297, 584.7), (315, 428.2, 560, 443.3), (315, 453.4, 560, 468.6)],
+}
+# Visual inspection of the source established the full extent of each
+# expression. Pixels are relative to the original page at 240 dpi.
+_CROPS = [
+    ("1802.01436", 4, "3", 373, 507, 1321, 138),
+    ("1802.01436", 7, "11", 396, 390, 1298, 124),
+    ("1806.07366", 15, "31", 398, 1416, 1298, 359),
+    ("1807.06209", 69, "A.2", 1016, 2207, 877, 130),
+    ("2010.08895", 5, "", 622, 2203, 796, 242),
+]
+# These mappings were read from rendered glyphs on these specific rows.
+_SYMBOLS = str.maketrans({"ð": "(", "Þ": ")", "þ": "+", "¼": "=", "=": "/", ";": ",",
+                          "−": "-", "–": "-", "\ufffd": "±"})
+_TEX = re.compile(r"\$([^\n$]{1,64})\$")
+
+
+
+def _projection(page: str):
+    """Keep individual TeX directions, but turn every run back into printed characters."""
+    parts, offsets, directions = [], [], []
+    cursor = 0
+    for m in _TEX.finditer(page):
+        for i in range(cursor, m.start()):
+            if not page[i].isspace():
+                parts.append(page[i])
+                offsets.append((i, i+1))
+                directions.append("")
+        view = m[1].replace(r"\chi", "χ").replace(r"\odot", "⊙").replace(r"\log", "log")
+        level = ""
+        for token in re.findall(r"[_^]\{|.", view):
+            if token in ("_{", "^{"):
+                level = token[0]
+            elif token == "}":
+                level = ""
+            elif not token.isspace():
+                parts.append(token)
+                offsets.append(m.span())
+                directions.append(level)
+        cursor = m.end()
+    for i in range(cursor, len(page)):
+        if not page[i].isspace():
+            parts.append(page[i])
+            offsets.append((i, i+1))
+            directions.append("")
+    return "".join(parts), offsets, directions
+
+
+def _paint(page):
+    if page.rotation:
+        raise ValueError("Unexpected rotation")
+    return [(chr(code), (x+r)/2, (y+b)/2, baseline, run["size"])
+            for run in page.get_texttrace() for code, _, (_, baseline), (x, y, r, b) in run["chars"]
+            if not chr(code).isspace()]
+
+
+def _selection(page, ink, indices, boxes):
+    marked = set()
+    for i, (_, x, y, _, _) in enumerate(ink):
+        if any(b["x"] <= x/page.rect.width <= b["x"] + b["w"]
+               and b["y"] <= y/page.rect.height <= b["y"] + b["h"] for b in boxes):
+            marked.add(i)
+    if marked != set(indices):
+        raise ValueError("Missing or unrelated glyph centers in the highlight")
+
+
+def _row(page, ink, md: str, region):
+    from kb.pdf_passage_geometry import passage_geometry
+
+    left, top, right, bottom = region
+    indices = [i for i, (_, x, y, _, _) in enumerate(ink) if left <= x <= right and top <= y <= bottom]
+    if not indices or indices != list(range(indices[0], indices[-1]+1)):
+        raise ValueError("Physical row is not a contiguous paint sequence")
+    row = [ink[i] for i in indices]
+    printed = "".join(r[0] for r in row).translate(_SYMBOLS)
+    plain, offsets, directions = _projection(md)
+    if plain.count(printed) != 1:
+        raise ValueError(f"Missing or repeated row on page {page.number+1} at {region}")
+    a = plain.index(printed)
+    b = a + len(printed)
+    quote = md[offsets[a][0]:offsets[b-1][1]]
+    baseline, size = max(((r[3], r[4]) for r in row), key=lambda item: item[1])
+    for (_, _, _, y, font), level in zip(row, directions[a:b]):
+        delta = (y-baseline)/size
+        if level == "^":
+            ok = -.5 < delta < -.2 and .6 < font/size < .8
+        elif level == "_":
+            ok = .12 < delta < .4 and .6 < font/size < .8
+        else:
+            ok = abs(delta) < .07 and .94 < font/size < 1.06
+        if not ok:
+            raise ValueError(f"Wrong script direction on page {page.number+1} at {region}")
+    kind, boxes = passage_geometry(page, quote)
+    if kind != "passage":
+        raise ValueError("Incomplete passage match")
+    _selection(page, ink, indices, boxes)
+    errors = [quote[:m.start()]+wrong+quote[m.end():] for part, wrong in (
+        ("±", "+"), ("^{+", "^{-"), ("_{-", "_{+"), ("s/n", "s=n"),
+    ) for m in re.finditer(re.escape(part), quote)]
+    if not errors or any(passage_geometry(page, bad)[0] == "passage" for bad in errors):
+        raise ValueError("An altered symbol could verify")
+    return dict(page=page.number+1, sha256=sha256(quote.encode()).hexdigest(), nonblank=len(row),
+                limits=quote.count("^{+"), plus_minus=quote.count("±"), boxes=len(boxes), rejected=len(errors))
+
+def _crop(page, md, path, tag, x, y, w, h):
+    import fitz
+
+    number = page.number + 1
+    label = f"Equation ({tag})" if tag else "Equation"
+    images = re.findall(
+        rf"!\[{re.escape(label)} from the original PDF\]\(\./assets/(page_{number}_eq_[1-9]\d*\.png)\)", md
+    )
+    if len(images) != 1:
+        raise ValueError(f"Missing or duplicate image for {label}")
+    picture = fitz.Pixmap(str(path / "assets" / images[0]))
+    scale = 72 / 240
+    clip = fitz.Rect((x+.1)*scale, (y+.1)*scale, (x+w-.1)*scale, (y+h-.1)*scale)
+    reference = page.get_pixmap(clip=clip, dpi=240, annots=False)
+    if (picture.width != w or picture.height != h or reference.width != w or reference.height != h
+            or picture.samples != reference.samples):
+        raise ValueError(f"Crop differs from the original at {number}")
+    return dict(paper=path.name, page=number, tag=tag, width=w, height=h, sha256=sha256(picture.samples).hexdigest())
+
+
+def audit(pdf_dir: Path, converted_dir: Path) -> dict:
+    import fitz
+
+    sources = load_plan(COLLECTIONS["heldout"])["sources"]
+    rows, crops = [], []
+    for key in sorted({_PAPER, *(item[0] for item in _CROPS)}):
+        spec = sources[key]
+        path = pdf_dir / f"{key}.pdf"
+        if sha256(path.read_bytes()).hexdigest() != spec["sha256"]:
+            raise ValueError(f"Unexpected edition of {key}")
+        root = converted_dir / key
+        pages = split_pages((root/"output.md").read_text(encoding="utf-8"), spec["pages"])
+        with fitz.open(path) as doc:
+            if key == _PAPER:
+                for n, regions in _ROWS.items():
+                    page = doc[n-1]
+                    ink = _paint(page)
+                    rows.extend(_row(page, ink, pages[n-1], region) for region in regions)
+            for paper, n, tag, *bounds in _CROPS:
+                if paper == key:
+                    crops.append(_crop(doc[n-1], pages[n-1], root, tag, *bounds))
+    totals = {k: sum(row[k] for row in rows) for k in ("limits", "plus_minus", "nonblank", "boxes", "rejected")}
+    if totals["limits"] != 27 or totals["plus_minus"] != 2:
+        raise ValueError("Missing printed limits or operators")
+    return dict(paper=_PAPER, rows=rows, crops=crops, totals=totals)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--pdf-dir", required=True, type=Path)
+    parser.add_argument("--converted-dir", required=True, type=Path)
+    args = parser.parse_args()
+    print(json.dumps(audit(args.pdf_dir, args.converted_dir), sort_keys=True))
+
+
+if __name__ == "__main__":
+    main()

@@ -697,6 +697,13 @@ def direct_question_evidence_hits(
                             "page_end",
                         )
                     },
+                    **({
+                        "asset_name": block.get("asset_name"),
+                        "equation_tag": block.get("equation_tag"),
+                        "conversion_fallback_kind": "equation_image",
+                        "evidence_status": "image_only",
+                        "cite_policy": "locate_only",
+                    } if block.get("conversion_fallback_kind") == "equation_image" else {}),
                     "source_path": str(md_path),
                     "direct_question_evidence": True,
                     "direct_question_method_facet_score": method_facet,

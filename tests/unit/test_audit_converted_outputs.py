@@ -42,7 +42,7 @@ def test_every_page_and_referenced_asset_count_even_if_markdown_is_identical(tmp
     changed = audit.compare(a, c, _SOURCE)["papers"]["paper"]["changed"]
     assert changed == {
         "md": [], "raw": [1], "tables": [], "figures": [1], "table_images": [],
-        "display_math": [], "raw_display_math": [],
+        "equation_images": [], "display_math": [], "raw_display_math": [],
     }
     d = _make(tmp_path / "d", text=_PAGE.replace("| 3 |", "| 4 |"))
     diff = audit.compare(a, d, _SOURCE)
@@ -67,6 +67,20 @@ def test_independent_work_and_matching_edition_are_required(tmp_path):
     (b / "paper/.conversion_cache/pages/00001/page.txt").write_text("overwritten", encoding="utf8")
     with pytest.raises(ValueError, match="stale"):
         audit.compare(a, b, _SOURCE)
+
+
+def test_source_formula_images_are_a_separate_physical_page_check(tmp_path):
+    md = _PAGE + "\n![Equation (7) from the original PDF](./assets/page_2_eq_3.png)"
+    a = _make(tmp_path / "a", text=md)
+    b = _make(tmp_path / "b", text=md)
+    for path, content in ((a, b"one"), (b, b"two")):
+        (path / "paper/assets/page_2_eq_3.png").write_bytes(b"\x89PNG\r\n\x1a\n" + content)
+    diff = audit.compare(a, b, _SOURCE)
+    changed = diff["papers"]["paper"]["changed"]
+    assert changed["equation_images"] == [2] and not changed["figures"]
+    assert not diff["papers"]["paper"]["same"]
+    with pytest.raises(ValueError, match="displaced"):
+        audit._assets(a / "paper", 1, md)
 
 
 def test_formula_changes_are_separate_from_prose_and_page_snapshots(tmp_path):
@@ -189,3 +203,40 @@ def test_heading_repair_reports_delimiters_separately_and_rejects_unrelated_edit
         changed = _repair_comparison(headings, expected, extra)
         assert not changed["repair_matches"] and not changed["repair_with_delimiters_matches"]
         assert changed["repair_sha256"] != changed["with_delimiters_sha256"]
+
+
+def test_paint_check_rejects_a_missing_glyph_and_points_from_another_row():
+    from types import SimpleNamespace
+
+    from tools.research_qa.audit_printed_notation import _projection, _selection
+
+    page = SimpleNamespace(rect=SimpleNamespace(width=100, height=100))
+    ink = [("a", 10, 20, 22, 8), ("b", 20, 20, 22, 8), ("c", 20, 40, 42, 8)]
+    box = dict(x=.08, y=.18, w=.14, h=.04)
+    _selection(page, ink, [0, 1], [box])
+    for changed in (dict(box, w=.04), dict(box, h=.3)):
+        with pytest.raises(ValueError, match="glyph"):
+            _selection(page, ink, [0, 1], [changed])
+    text = r"Temp $\chi_{f}$ = $4^{+2}_{-3}$."
+    plain, offsets, levels = _projection(text)
+    assert plain == "Tempχf=4+2-3."
+    assert "".join(d or "." for d in levels) == "....._..^^__."
+    assert text[offsets[7][0]:offsets[-2][1]] == "$4^{+2}_{-3}$"
+
+
+def test_even_a_matching_file_name_does_not_validate_wrong_crop_pixels(tmp_path):
+    import fitz
+
+    from tools.research_qa.audit_printed_notation import _crop
+
+    (tmp_path / "assets").mkdir()
+    target = tmp_path / "assets/page_1_eq_1.png"
+    link = "![Equation (5) from the original PDF](./assets/page_1_eq_1.png)"
+    with fitz.open() as doc:
+        page = doc.new_page()
+        page.insert_text((25, 36), "A = B (5)", fontsize=10)
+        page.get_pixmap(dpi=240, clip=(21, 24, 84, 45), annots=False).save(target)
+        assert _crop(page, link, tmp_path, "5", 70, 80, 210, 70)["width"] == 210
+        page.get_pixmap(dpi=240, clip=(24, 24, 87, 45), annots=False).save(target)
+        with pytest.raises(ValueError, match="Crop differs"):
+            _crop(page, link, tmp_path, "5", 70, 80, 210, 70)

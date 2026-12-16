@@ -10,6 +10,7 @@ import threading
 
 from kb import runtime_state as RUNTIME
 from kb.caption_mentions import narrative_mention
+from kb.equation_images import printed_equation
 from kb.render_computation_cache import memoize_render_computation
 
 
@@ -38,6 +39,8 @@ class SourceBlock(TypedDict, total=False):
     linked_figure_block_id: str
     asset_name: str
     asset_name_alias: str
+    equation_tag: str
+    conversion_fallback_kind: str
     caption_text: str
 
 
@@ -910,6 +913,12 @@ def build_source_blocks(
         if image_match:
             flush_paragraph(max(1, line_no - 1))
             caption_follow_context = None
+            if printed := printed_equation(line, current_page):
+                pending_figure_context = None
+                push("equation", printed.locator(), line_start=line_no, line_end=line_no,
+                     number=printed.number, extras={"asset_name": printed.asset, "equation_tag": printed.tag,
+                                                     "conversion_fallback_kind": "equation_image"})
+                continue
             alt_text = str(image_match.group(1) or "").strip()
             raw_path = str(image_match.group(2) or "").strip().strip('"').strip("'")
             asset_name = Path(raw_path).name

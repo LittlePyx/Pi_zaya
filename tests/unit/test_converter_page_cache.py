@@ -340,7 +340,7 @@ def test_page_cache_invalidates_when_page_output_algorithm_version_changes(tmp_p
 @pytest.mark.parametrize("dependency", [
     "llm_worker.py", "caption_mentions.py", "page_corner_numbers.py", "estimate_tables.py",
     "table_grouped_rules.py", "printed_math_signs.py", "pdf_script_runs.py", "shared_figure_captions.py",
-    "pdf_inline_measurements.py",
+    "pdf_inline_measurements.py", "pdf_formula_regions.py", "equation_images.py",
 ])
 def test_page_cache_invalidates_when_direct_page_output_dependency_changes(
     tmp_path: Path, monkeypatch, dependency: str,

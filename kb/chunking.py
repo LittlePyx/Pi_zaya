@@ -4,6 +4,7 @@ from dataclasses import dataclass
 import re
 
 from .converter.prose_fidelity import continues, cross_page_sentence
+from .equation_images import printed_equation
 from .table_index import table_chunks_from_markdown
 
 
@@ -87,6 +88,14 @@ def _parse_blocks(md: str, chunk_size: int = 1400) -> list[Block]:
                 cur_page = int(m_page.group(1))
             except Exception:
                 cur_page = cur_page
+            continue
+
+        if not in_fence and (printed := printed_equation(stripped, cur_page)):
+            flush_buf()
+            blocks.append(Block(
+                kind="text", text=printed.locator(), heading_path=current_heading_path(), page=cur_page,
+                conversion_fallback_kind="equation_image", equation_number=printed.number, asset_name=printed.asset,
+            ))
             continue
 
         m_retry = re_conversion_retry.match(stripped)

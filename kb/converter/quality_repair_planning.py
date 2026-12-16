@@ -476,6 +476,14 @@ CONVERSION_REPAIR_STRATEGIES: dict[str, dict[str, Any]] = {
         "reason": "Raw HTML or LaTeX superscript citation wrappers render as source markup unless they are normalized to canonical citation brackets.",
         "strategies": ["postprocess_markdown"],
     },
+    "printed_equation_images": {
+        "label": "Check complex formulas in the original page images",
+        "safe": False,
+        "action": "review",
+        "scope": "manual",
+        "reason": "The original notation is preserved as an image. Verify symbols and indices visually.",
+        "strategies": [],
+    },
     "unresolved_pdf_glyphs": {
         "label": "Check undecodable symbols against the original PDF",
         "safe": False,

@@ -27,6 +27,7 @@ _ISSUE_LABELS = {
     "missing_images": "图片资产缺失",
     "mojibake": "编码异常",
     "detached_accents": "姓名重音符待规范",
+    "printed_equation_images": "复杂公式已保留原图，请看图核对",
     "unresolved_pdf_glyphs": "有字形无法辨认，请核对原 PDF",
     "weak_structure": "结构过弱",
     "missing_references": "参考文献缺失",
@@ -190,9 +191,10 @@ def quality_center_summary(report: Mapping[str, Any] | None) -> dict[str, Any]:
     issue_codes = _report_issue_codes(report)
     plan = report.get("repair_plan") if isinstance(report.get("repair_plan"), Mapping) else {}
     glyph_review = "unresolved_pdf_glyphs" in issue_codes
-    if glyph_review and action == "none":
+    image_review = "printed_equation_images" in issue_codes
+    if (glyph_review or image_review) and action == "none":
         action = "review"
-    partial = action == "autofix" and (glyph_review or bool(plan.get("review_issue_codes")))
+    partial = action == "autofix" and (glyph_review or image_review or bool(plan.get("review_issue_codes")))
     source = report.get("source_quality") if isinstance(report.get("source_quality"), Mapping) else {}
     auto_repair = report.get("auto_repair") if isinstance(report.get("auto_repair"), Mapping) else {}
     doc_type = str((source or {}).get("document_type") or "").strip()
@@ -221,14 +223,18 @@ def quality_center_summary(report: Mapping[str, Any] | None) -> dict[str, Any]:
         badges.append("已修复 " + ", ".join(applied[:3]))
 
     issue_labels = [_issue_label(code) for code in issue_codes]
-    glyph_pages = ""
-    if glyph_review:
-        pages = source.get("unresolved_pdf_glyph_pages")
+    def page_list(key: str) -> str:
+        pages = source.get(key)
         affected = [str(p) for p in pages if type(p) is int and p > 0] if isinstance(pages, list) else []
-        if affected:
-            glyph_pages = f"第 {'、'.join(affected[:5])} 页"
-            if len(affected) > 5:
-                glyph_pages += f"等 {len(affected)} 页"
+        if not affected:
+            return ""
+        return f"第 {'、'.join(affected[:5])} 页" + (f"等 {len(affected)} 页" if len(affected) > 5 else "")
+
+    if image_review:
+        image_pages = page_list("printed_equation_pages")
+        badges.insert(0, f"公式原图 · {image_pages}" if image_pages else "公式原图")
+    if glyph_review:
+        glyph_pages = page_list("unresolved_pdf_glyph_pages")
         # Only the first four badges are visible in the library file list.
         badges.insert(0, f"待核对字形 · {glyph_pages}" if glyph_pages else "待核对字形")
     if bool((source or {}).get("source_text_loss")):
@@ -239,18 +245,22 @@ def quality_center_summary(report: Mapping[str, Any] | None) -> dict[str, Any]:
         message = "质量中心可自动修复部分问题。"
         if "out_of_order_sections" in issue_codes:
             message += "请对照原 PDF 核对章节顺序。"
-        elif not glyph_review:
+        elif not glyph_review and not image_review:
             message += "其余问题请对照原 PDF 核对。"
     elif status == "autofix":
         message = "剩余问题可由质量中心安全修复，并同步重建结构索引。"
     elif status == "review" and glyph_review:
         message = "有字形无法可靠识别。"
+    elif status == "review" and image_review:
+        message = ""
     elif status == "review":
         message = "质量中心暂时没有安全自动修复策略，建议回到源转换链路处理。"
     elif bool((source or {}).get("abstract_not_applicable")):
         message = "该文档按补充材料处理，缺独立摘要不再计为质量问题。"
     else:
         message = "转换质量可用于索引、引用定位和文献卡片。"
+    if image_review:
+        message += f"{image_pages}的复杂公式已保留为原图，请看图核对符号和上下标。" if image_pages else "复杂公式已保留为原图，请看图核对。"
     if glyph_review:
         where = f" {glyph_pages}" if glyph_pages else ""
         message += f"请打开原 PDF{where}，核对符号与公式，勿将占位符当作原文。"

@@ -36,9 +36,10 @@ def _display_math(text: str, number: int) -> list[str]:
 
 
 def _assets(root: Path, number: int, text: str) -> dict:
-    groups = {"figures": [], "table_images": []}
+    kinds = {"fig": "figures", "table": "table_images", "eq": "equation_images"}
+    groups = {name: [] for name in kinds.values()}
     for target in re.findall(r"!\[[^\]]*\]\(([^)]*)\)", text):
-        match = re.fullmatch(r"\./assets/(page_(\d+)_(fig|table)_\d+\.png)", target)
+        match = re.fullmatch(r"\./assets/(page_(\d+)_(fig|table|eq)_\d+\.png)", target)
         if not match or int(match[2]) != number:
             raise ValueError(f"Unexpected or displaced asset on page {number}")
         path = (root / "assets" / match[1]).resolve(strict=True)
@@ -47,7 +48,7 @@ def _assets(root: Path, number: int, text: str) -> dict:
         content = path.read_bytes()
         if not content.startswith(b"\x89PNG\r\n\x1a\n"):
             raise ValueError(f"Invalid image on page {number}")
-        groups["figures" if match[3] == "fig" else "table_images"].append(sha256(content).hexdigest())
+        groups[kinds[match[3]]].append(sha256(content).hexdigest())
     return groups
 
 
@@ -89,7 +90,7 @@ def compare(a: Path, b: Path, sources: dict) -> dict:
             raise ValueError(f"Both sides point to the same output for {key}")
         left, right = snapshot(a / key, spec), snapshot(b / key, spec)
         changed = {}
-        for field in ("md", "raw", "tables", "figures", "table_images", "display_math", "raw_display_math"):
+        for field in ("md", "raw", "tables", "figures", "table_images", "equation_images", "display_math", "raw_display_math"):
             changed[field] = [n for n, page in left["pages"].items() if page[field] != right["pages"][n][field]]
             totals[field] += len(changed[field])
         same = left["sha256"] == right["sha256"] and not any(changed.values())

@@ -1269,11 +1269,15 @@ def _resolve_exact_equation_support_from_source(
                 explanation_text = raw_text
                 explanation_block = block
 
-    equation_markdown = str(best_block.get("raw_text") or best_block.get("text") or "").strip()
-    if not equation_markdown and not indexed_image_only:
+    # The block's readable text is a location hint, never editable notation.
+    block_image = best_block.get("conversion_fallback_kind") == "equation_image"
+    image_only = indexed_image_only or block_image
+    raw = str(best_block.get("raw_text") or best_block.get("text") or "").strip()
+    equation_markdown = "" if image_only else raw
+    if not equation_markdown and not image_only:
         return {}
 
-    image_locate_anchor = str(indexed_entry.get("locate_anchor") or "").strip()
+    image_locate_anchor = str(indexed_entry.get("locate_anchor") or (raw if block_image else "")).strip()
 
     return {
         "source_path": src,
@@ -1283,8 +1287,8 @@ def _resolve_exact_equation_support_from_source(
         "equation_block_id": str(best_block.get("block_id") or indexed_entry.get("block_id") or "").strip(),
         "equation_anchor_id": str(best_block.get("anchor_id") or indexed_entry.get("anchor_id") or "").strip(),
         "equation_anchor": normalize_inline_markdown(equation_markdown)[:900] or image_locate_anchor,
-        "equation_evidence_status": "image_only" if indexed_image_only else "text",
-        "equation_asset_name": str(indexed_entry.get("asset_name") or "").strip(),
+        "equation_evidence_status": "image_only" if image_only else "text",
+        "equation_asset_name": str(indexed_entry.get("asset_name") or best_block.get("asset_name") or "").strip(),
         "leadin_text": str(leadin_text or "").strip(),
         "leadin_block_id": str((leadin_block or {}).get("block_id") or "").strip(),
         "leadin_anchor_id": str((leadin_block or {}).get("anchor_id") or "").strip(),
