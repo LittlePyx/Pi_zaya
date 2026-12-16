@@ -597,3 +597,79 @@ test('parameter rows keep a blank header, signed offsets and literal evidence on
   await review.locator('button').press('Enter')
   await expect(page.getByTestId('citation-popover')).toBeVisible()
 })
+
+const clippedQuote = 'The detector latency was measured after the comparison group had completed the second calibration run '
+  + 'with the same configuration and a fixed collection interval for all sensors, using the calibration procedure '
+  + 'described in the appendix with the test results independently checked by a second group of researchers'
+const startText = 'In the final experiment, '
+const endText = ', but the difference was only significant for the smaller of the two sensors.'
+const fullSentence = startText + clippedQuote + endText
+
+async function openSentence(page: Page, mode = 'valid') {
+  const id = 'clipped-quote'
+  const prompt = 'What did the comparison measure?'
+  const anchor = 'kb-cite-local-2-2-1'
+  await installAppShellMocks(page, { rootConversations: [{ id, title: 'Timing', project_id: null, created_at: 1, updated_at: 2 }] })
+  await installIdleReferenceMocks(page)
+  await installEmptyCitationShelfMock(page)
+  const card = {
+    num: 1, anchor, citation_route: 'system_a', page_start: 2, page_end: 2, binding_status: 'grounded',
+    source_name: 'Detector', source_path: 'Detector.md', evidence_source: 'local_evidence_excerpt',
+    reader_evidence_quote: clippedQuote, evidence_quote: clippedQuote, card_evidence: clippedQuote,
+  }
+  const body = '- …' + clippedQuote + '… [1](#' + anchor + ').'
+  const slot = { source_path: mode === 'paper' ? 'Other.md' : 'Detector.md', page_start: 2, page_end: 2,
+    evidence_quote: mode === 'excerpt' ? 'another excerpt' : clippedQuote, candidate_hits: [1] }
+  const link = {
+    anchor: mode === 'anchor' ? 'kb-cite-local-2-7-1' : anchor,
+    page: mode === 'page' ? 1 : 2, slot: 1,
+    sentence: mode === 'repeated' ? fullSentence + clippedQuote : mode === 'changed' ? fullSentence.replace('second', 'third') : fullSentence,
+  }
+  const packet = { version: 1, answer_markdown: body, rendered_body: body, rendered_content: body, cite_details: [card] }
+  await page.route('**/api/conversations/clipped-quote/messages**', route => route.fulfill({
+    json: { messages: [
+      { id: 1, role: 'user', content: prompt, created_at: 1 },
+      { id: 2, role: 'assistant', content: body, created_at: 2, refs_user_msg_id: 1, meta: {
+        local_evidence_only: true, refs_user_msg_id: mode === 'owner' ? 8 : 1, canonical_hit_paths: ['Detector.md'],
+        agent_trace: { context: { query_scope: 'library', requested_query_scope: 'library',
+          selected_research_context_count: mode === 'selection' ? 1 : 0 } },
+        answer_quality: { has_hits: true, minimum_ok: true, citation_plan: {
+          source: 'local_evidence_turn', system_a_enabled: true, system_b_enabled: false, slots: [slot],
+        } },
+        local_sentence_contexts: mode === 'duplicate' ? [link, link] : [link], paper_guide_contracts: { render_packet: packet },
+      } },
+    ], has_more_before: false },
+  }))
+  await page.route('**/api/references/reader/doc', route => route.fulfill({
+    json: { ok: true, source_path: 'Detector.md', source_name: 'Detector', anchors: [], blocks: [],
+      markdown: '<!-- kb_page: 1 -->\n\n' + fullSentence + '\n\n<!-- kb_page: 2 -->\n\n' + fullSentence },
+  }))
+  await page.goto('/?conversation=' + id)
+  await expect(page.locator('.kb-markdown-chat').last()).toContainText(clippedQuote)
+  await expect(page.locator('a.kb-cite-chip')).toHaveCount(1)
+  return page.getByTestId('local-sentence-contexts')
+}
+
+test('a single excerpt can reveal both ends of its source sentence and open only its own page', async ({ page }) => {
+  const review = await openSentence(page)
+  await expect(page.getByTestId('local-evidence-review')).toHaveCount(0)
+  await expect(review.locator('blockquote')).toBeHidden()
+  await review.locator('summary').focus()
+  await page.keyboard.press('Enter')
+  await expect(review.locator('blockquote')).toHaveText(fullSentence)
+  expect(await review.locator('mark').allTextContents()).toEqual([startText, endText])
+  await expect(page.locator('.kb-markdown-chat').last()).not.toContainText(endText)
+  await review.getByRole('button').click()
+  const target = page.getByTestId('reader-content').locator('.kb-reader-inline-hit').first()
+  await expect(target).toBeVisible()
+  await expect(target).toContainText(fullSentence)
+  expect(await target.evaluate(el => Array.from(document.querySelectorAll('[data-kb-page-marker]'))
+    .filter(p => Boolean(p.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING)).at(-1)
+    ?.getAttribute('data-kb-page-marker'))).toBe('2')
+})
+
+for (const mode of ['anchor', 'owner', 'paper', 'page', 'selection', 'duplicate', 'excerpt', 'changed', 'repeated']) {
+  test('a clipped sentence rejects inconsistent ' + mode + ' data', async ({ page }) => {
+    await expect(await openSentence(page, mode)).toHaveCount(0)
+  })
+}

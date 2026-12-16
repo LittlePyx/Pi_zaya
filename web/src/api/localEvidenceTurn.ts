@@ -33,7 +33,15 @@ export interface LocalEquationLocation {
   line: string
 }
 
+export interface LocalSentenceContext {
+  anchor: string
+  slot: number
+  page: number
+  sentence: string
+}
+
 export interface LocalEvidenceMeta {
+  local_sentence_contexts?: LocalSentenceContext[]
   local_equation_locations?: LocalEquationLocation[]
   local_evidence_only?: boolean
   local_evidence_review?: LocalEvidenceReviewItem[]

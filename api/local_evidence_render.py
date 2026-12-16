@@ -7,6 +7,7 @@ from typing import Any
 
 from api.citation_marker_integrity import reconcile_render_packet
 from api.local_equation_locations import bind_location, reader_locations
+from api.local_sentence_context import complete_sentences
 from api.message_render_contract import project_render_packet_to_record
 from api.source_card_contract import card_with_literal_excerpt
 from kb.citation_card import compose_citation_card
@@ -247,6 +248,7 @@ def review_empty_local_excerpts(rec: dict, owner: int, previous: dict | None) ->
     meta.pop("local_evidence_review", None)
     meta.pop("local_evidence_tables", None)
     meta.pop("local_evidence_other_pages", None)
+    meta.pop("local_sentence_contexts", None)
     meta.pop("local_equation_locations", None)
     quality = meta.get("answer_quality")
     if (owner > 0 and meta.get("refs_user_msg_id") == owner and meta.get("local_evidence_only") is True
@@ -266,6 +268,7 @@ def render_local_excerpts(
     meta.pop("local_evidence_review", None)
     meta.pop("local_evidence_tables", None)
     meta.pop("local_evidence_other_pages", None)
+    meta.pop("local_sentence_contexts", None)
     meta.pop("local_equation_locations", None)
     quality = meta["answer_quality"] if isinstance(meta.get("answer_quality"), dict) else {}
     plan = quality["citation_plan"] if isinstance(quality.get("citation_plan"), dict) else {}
@@ -312,19 +315,20 @@ def render_local_excerpts(
     anchors = {d.get("anchor") for d in packet.get("cite_details", []) if isinstance(d, dict)}
     verified = [v for v in visible if v.anchor in anchors and f"](#{v.anchor})" in packet["rendered_body"]]
     prompt = _review_prompt(refs, owner, previous) if ready else ""
-    if (prompt and refs and refs.get("prompt_sig") and meta.get("refs_user_msg_id") == owner
-            and prompt == str(refs.get("prompt") or "").strip()
-            and (not previous or previous.get("role") != "user" or previous.get("id") == owner)
-            and any(s.get("image_sha256") for s in expected)):
+    owned = (
+        prompt and refs and refs.get("prompt_sig") and meta.get("refs_user_msg_id") == owner
+        and prompt == str(refs.get("prompt") or "").strip()
+        and (not previous or previous.get("role") != "user" or previous.get("id") == owner)
+    )
+    if owned and verified and (sentences := complete_sentences(meta, verified, bound, slots)):
+        meta["local_sentence_contexts"] = sentences
+    if owned and any(s.get("image_sha256") for s in expected):
         if locations := reader_locations(prompt, packet["rendered_body"], hits, slots, expected, paths):
             meta["local_equation_locations"] = locations
     if ready and verified:
         if review := review_visible_excerpts(prompt, verified, hits=hits):
             meta["local_evidence_review"] = review
-            if (refs and refs.get("prompt_sig") and prompt == str(refs.get("prompt") or "").strip()
-                    and meta.get("refs_user_msg_id") == owner
-                    and (not previous or previous.get("role") != "user" or previous.get("id") == owner)
-                    and sum(line.startswith("- ") for line in lines) == 4
+            if (owned and sum(line.startswith("- ") for line in lines) == 4
                     and (pages := _other_pages(verified, hits, slots, expected, paths))):
                 meta["local_evidence_other_pages"] = pages
         if prompt and (tables := _table_links(prompt, verified, bound)):
@@ -336,8 +340,9 @@ def render_local_excerpts(
     navigation = [(item, slots[item["slot"] - 1]["evidence_quote"])
                   for item in meta.get("local_evidence_other_pages", [])]
     cache_key = (packet, meta.get("local_evidence_review"), meta.get("local_evidence_tables"), navigation)
-    if meta.get("local_equation_locations"):
-        cache_key += (meta["local_equation_locations"],)
+    for key in ("local_equation_locations", "local_sentence_contexts"):
+        if meta.get(key):
+            cache_key += (meta[key],)
     signature = hashlib.sha256(str(cache_key).encode()).hexdigest()[:12]
     rec.update(meta=meta, refs_user_msg_id=owner, render_cache_key=signature)
     project_render_packet_to_record(rec, packet)

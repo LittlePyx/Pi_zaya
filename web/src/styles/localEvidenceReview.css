@@ -240,3 +240,23 @@
   background: var(--panel);
   border-inline-end: 1px solid var(--border);
 }
+
+.kb-review-sentence {
+  border-block-start: 1px solid var(--border-quiet);
+  padding-block: 4px;
+}
+
+.kb-review-sentence blockquote {
+  margin: 6px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.7;
+}
+
+.kb-review-sentence mark {
+  background: color-mix(in srgb, var(--accent) 18%, var(--surface));
+  color: inherit;
+  text-decoration: underline;
+  text-decoration-color: var(--accent);
+  text-underline-offset: 3px;
+}

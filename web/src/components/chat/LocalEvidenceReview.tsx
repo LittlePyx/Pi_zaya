@@ -4,6 +4,7 @@ import type { LocalEvidenceReviewItem } from '../../api/localEvidenceTurn'
 import type { CiteDetail } from './citationState'
 import { LocalEvidenceTables } from './LocalEvidenceTables'
 import { LocalEvidenceOtherPages } from './LocalEvidenceOtherPages'
+import { LocalSentenceContexts } from './LocalSentenceContexts'
 import type { ReaderOpenPayload } from './reader/readerTypes'
 import { validTable } from './localTableBinding'
 import '../../styles/localEvidenceReview.css'
@@ -55,7 +56,7 @@ export function LocalEvidenceReview(props: ReviewProps) {
   if (message.role !== 'assistant' || message.meta?.local_evidence_only !== true) return null
   const rows = message.meta.local_evidence_review
   const tables = message.meta.local_evidence_tables
-  if (!rows && !tables) return null
+  if (!rows && !tables && !message.meta.local_sentence_contexts) return null
   const entries = visibleTargets(props)
 
   function excerptButton(anchor: string, label?: string) {
@@ -76,13 +77,19 @@ export function LocalEvidenceReview(props: ReviewProps) {
   const tableView = Array.isArray(tables) && tables.length > 0 && tables.length <= 4
       && tables.every(t => validTable(t, entries)) && new Set(tables.map(t => t.anchor)).size === tables.length
     ? <LocalEvidenceTables tables={tables} button={excerptButton} S={S} /> : null
+  const context = (
+    <>
+      <LocalSentenceContexts message={message} entries={entries} open={props.onOpenReader} S={S} />
+      {tableView}
+    </>
+  )
   if (!Array.isArray(rows) || rows.length < 2 || rows.length > 6
-      || !rows.every(row => isBoundRow(row, entries))) return tableView
+      || !rows.every(row => isBoundRow(row, entries))) return context
   const linked = rows.filter(r => r.anchors.length > 0).length
   const count = S.local_review_count.replace('{linked}', String(linked)).replace('{total}', String(rows.length))
   return (
     <>
-      {tableView}
+      {context}
       <details className="kb-local-review" data-testid="local-evidence-review">
         <summary><strong>{S.local_review_title}</strong> <span>{count}</span></summary>
         <p>{S.local_review_hint}</p>
