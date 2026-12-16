@@ -41,6 +41,44 @@ _SHAPE = re.compile(r"\d+\s*[×x]\s*\d+", re.I)
 _GENERIC = frozenset("model method result approach experiment data test train training value".split())
 
 
+_ABSTRACT_LINE = re.compile(
+    r"(?im)^[ \t]*(?:abstract|摘[ \t]*要|\(received[^\n()]{3,90}\b(?:19|20)\d\d"
+    r"[^\n()]{1,110}\b(?:accepted|published)\b[^\n()]{1,60}\b(?:19|20)\d\d\))[ \t]*\r?\n[ \t]*",
+)
+_SECTION_LINE = re.compile(
+    r"^(?:Methods|Results|Discussion|Conclusions?|Introduction|Materials and Methods|"
+    r"实验方法|研究方法|结果与讨论|引言|结论)[ \t]*\r?\n[ \t]*",
+)
+
+
+def requests_front_matter(query: str) -> bool:
+    # "Which instrument did the authors use?" asks about the instrument.
+    query = re.sub(r"\b(?:did|do|have|will|can|could|would|should) (?:the )?authors?\b", "", query, flags=re.I)
+    return bool(re.search(
+        r"\b(?:authors?|affiliations?|title|byline|conference|venue|workshop|received|published|"
+        r"accepted|publication|e-?mail|contact|correspondence)\b|作者(?:姓名|单位|邮箱|是谁|有哪些|有几|都有谁)|"
+        r"谁(?:是|写)|题目|标题|收稿|发表|出版|录用|通讯|邮箱", query, re.I,
+    ))
+
+
+def after_heading(value: str) -> str:
+    """Locate the first prose word inside a punctuation span with a standalone heading."""
+    if "\n" not in value:
+        return value
+    marker = _ABSTRACT_LINE.search(value) or _SECTION_LINE.match(value)
+    if not marker or BLOCK_BOUNDARY.search(value[:marker.end()]):
+        return value
+    if marker.start() and "(" not in marker[0] and not re.search(
+        r"@|\b(?:published|university|institute|department|conference|laboratory)\b|大学|研究所|学院",
+        value[:marker.start()], re.I,
+    ):
+        return value
+    body = value[marker.end():]
+    if not re.match(r"(?:[A-Z][a-z]|[\u3400-\u9fff])", body) or not re.search(r"[.?!。！？]", body):
+        return value
+    return body
+
+
 def prose_ranges(text: str) -> Iterator[tuple[int, int]]:
     """Split around block markup before punctuation. Keep offsets in the source."""
     start = 0

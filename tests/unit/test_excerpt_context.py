@@ -272,3 +272,45 @@ def test_illustration_question_in_chinese_keeps_the_original_caption():
     q = "如何设置温度补偿？图中如何展示河口流量与盐度的关系？"
     caption = "图 3：在涨潮和落潮时实测的河口流量与盐度对比。"
     assert cited_passage(_pick(q, caption + "\n通过校准后的温度传感器设置温度补偿。")) == caption
+
+
+@pytest.mark.parametrize("prefix", [
+    "Instrument response under changing illumination\nAnne Thomas, Example University\nABSTRACT\n",
+    "Anne Thomas\n(Received 12 May 2021; revised 18 July 2021; accepted 20 August 2021)\n",
+    "Methods\r\n",
+    "摘要\n",
+])
+def test_skip_printed_header_without_moving_the_prose_evidence(prefix):
+    sentence = "We recorded an instrument response of 43 mV over the test period."
+    for query in ("How large was the instrument response? What was the test period?",
+                  "What instrument response did the authors measure?", "文中 instrument response 是多少？"):
+        hit = _pick(query, prefix + sentence)
+        assert cited_passage(hit) == sentence
+        assert not hit["meta"].get("excerpt_left_clipped") and not hit["meta"].get("excerpt_right_clipped")
+
+
+def test_front_matter_and_literal_lookups_keep_the_publication_information():
+    row = ("Instrument response\nAnne Thomas, Example University\nABSTRACT\n"
+           "We recorded an instrument response of 43 mV over the test period.")
+    q = "Who are the authors? Which university is mentioned in the affiliations?"
+    assert "Anne Thomas" in cited_passage(_pick(q, row))
+    match = prepare_local_passages(
+        [{"text": row, "meta": {"source_path": "x.md", "page_start": 2, "page_end": 2}}],
+        "Example University", [], [], exact_lookup=True,
+    )
+    assert "Example University" in cited_passage(match[0])
+
+
+def test_ordinary_line_wrapping_never_turns_a_qualification_into_a_heading():
+    from kb.agent.excerpt_context import after_heading
+
+    for value in (
+        "We do not use abstract\nMethods in this evaluation.",
+        "All estimated responses were reported below the abstract\nMethods\nWe also include error bars.",
+        "The coefficient was not measured in the\nabstract\nExample quoted here.",
+        "Results\nof this procedure were not included.",
+        "Methods\n8 12 25.7",
+        "Results\nOnly a fragment",
+        "University title\n<!-- kb_page: 2 -->\nAbstract\nWe discuss the boundary.",
+    ):
+        assert after_heading(value) == value

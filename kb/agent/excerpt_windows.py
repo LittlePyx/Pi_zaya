@@ -15,7 +15,8 @@ from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phase
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, excerpt_words, concepts, question_parts, settings
 
 from .excerpt_context import (
-    adjacent_support, caption_request, caption_window, cut_by_object, detached_cells, dimensions, named_range, prose_ranges, title_or_ticks,
+    adjacent_support, after_heading, caption_request, caption_window, cut_by_object, detached_cells, dimensions,
+    named_range, prose_ranges, requests_front_matter, title_or_ticks,
 )
 
 _OTHER_RATE = re.compile(
@@ -164,6 +165,7 @@ class ExcerptFocus:
         self.stages = tuple(n for p in self.questions for n in stage_numbers(p.text))
         self.dimensions = [dimensions(p.text) for p in self.questions]
         self.requested_dimensions = frozenset().union(*self.dimensions)
+        self.include_front_matter = requests_front_matter(query)
         self.include_labels = bool(re.search(
             r"\b(?:authors?|affiliations?|title|byline|labels?|axes|ticks?|conference|venue|workshop)\b|作者|题目|标题|坐标轴", query, re.I,
         ))
@@ -286,9 +288,10 @@ class ExcerptFocus:
             return {"local_evidence_excerpt": caption, "local_excerpt_joined": bool(SENTENCE_SPLIT.search(caption))}
         candidates = []
         for start, end in prose_ranges(text):
-            value = text[start:end].strip()
+            span = text[start:end].rstrip()
+            value = span.lstrip() if self.include_front_matter else after_heading(span.lstrip())
             if value:
-                offset = text.index(value, start, end)
+                offset = start + len(span) - len(value)
                 last = max(0, len(value) - MAX_PREVIEW)
                 for pos in [*range(0, last, MAX_PREVIEW // 2), last]:
                     a, b = pos, min(len(value), pos + MAX_PREVIEW)

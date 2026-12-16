@@ -5,7 +5,7 @@ from collections import Counter
 import re
 
 from api.local_excerpt_source import live_markdown, unique_excerpt
-from kb.agent.excerpt_context import detached_cells, title_or_ticks
+from kb.agent.excerpt_context import after_heading, detached_cells, title_or_ticks
 from kb.evidence_coverage import bibliography_fragment, bibliography_heading
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_BINDING, MAX_PREVIEW, SENTENCE_SPLIT
 from kb.retrieval_source_scope import source_path_key
@@ -36,7 +36,9 @@ def _sentence(hit: dict, quote: str) -> str:
     text = str(hit.get("text") or "")
     if len(text) > 32000 or not unique_excerpt(text, quote):
         return ""
-    full = next((s.strip() for s in SENTENCE_SPLIT.split(text) if quote in s), "")
+    full = next((after_heading(s.strip()) for s in SENTENCE_SPLIT.split(text) if quote in s), "")
+    if quote not in full:
+        return ""
     if (not MAX_PREVIEW < len(full) <= MAX_BINDING or not _END.search(full) or not full[0].isalpha()
             or BLOCK_BOUNDARY.search(full) or _OBJECT.search(full) or bibliography_fragment(full)
             or title_or_ticks(full) or detached_cells(full) or full.count("$") % 2
@@ -71,7 +73,7 @@ def _matches(source, page, sentence, quote, cache):
         return False
     return any(b["kind"] == "paragraph" and b.get("page_start") == b.get("page_end") == page
                and not bibliography_heading({"meta": b})
-               and sentence in (s.strip() for s in SENTENCE_SPLIT.split(b["raw_text"])) for b in blocks)
+               and sentence in (after_heading(s.strip()) for s in SENTENCE_SPLIT.split(b["raw_text"])) for b in blocks)
 
 
 def complete_sentences(

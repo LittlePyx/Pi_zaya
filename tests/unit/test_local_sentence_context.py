@@ -164,3 +164,16 @@ def test_chinese_qualifier_and_adjacent_sentences_without_spaces(tmp_path, monke
     path.write_text(_MARKER + consecutive, encoding="utf-8")
     result = _render(user, answer, refs)
     assert result["meta"]["local_sentence_contexts"][0]["sentence"] == full
+
+
+@pytest.mark.parametrize("label", ["Methods", "摘要", "Example University\nAbstract"])
+def test_context_of_a_new_prose_only_preview_excludes_the_standalone_header(tmp_path, monkeypatch, label):
+    user, answer, refs, path = _conversation(tmp_path, monkeypatch)
+    text = label + "\n" + _SENTENCE
+    path.write_text(_MARKER + text, encoding="utf-8")
+    refs["hits"][0]["text"] = text
+    result = _render(user, answer, refs)
+    item, = result["meta"]["local_sentence_contexts"]
+    assert item["sentence"] == _SENTENCE
+    path.write_text(_MARKER + text.replace("significant", "uncertain"), encoding="utf-8")
+    assert not _render(user, answer, refs)["meta"].get("local_sentence_contexts")

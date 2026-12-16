@@ -18,7 +18,7 @@ from kb.retrieval_source_scope import source_path_key
 from kb.scientific_symbols import requested_symbols, symbol_occurrences
 from kb.retrieval_terms import literal_term_pattern
 
-from .excerpt_context import cut_by_object, prose_ranges
+from .excerpt_context import after_heading, cut_by_object, prose_ranges, requests_front_matter
 from .excerpt_windows import ExcerptFocus
 
 _STOP = {"how", "what", "when", "which", "where", "why", "show", "does", "paper", "study", "using", "used", "compare"}
@@ -161,6 +161,9 @@ def prepare_local_passages(
     labels = [] if exact_lookup else numbered_labels(query)
     symbols = () if exact_lookup or aliases or labels else requested_symbols(query)
     owners = statement_sources(query, labels, hits) if labels else []
+    keep_header = exact_lookup or aliases or labels or symbols or (
+        questions.include_front_matter if questions else requests_front_matter(query)
+    )
     seen: dict[str, set[str]] = {}
     matched = []
     result = []
@@ -201,6 +204,10 @@ def prepare_local_passages(
         body = passage_body(str(hit.get("text") or ""))
         for a, b in prose_ranges(body):
             sentence = body[a:b].strip()
+            if not keep_header and "\n" in sentence:
+                prose = after_heading(sentence)
+                if prose != sentence and terms & evidence_alignment_tokens(prose):
+                    sentence = prose
             if len(sentence) < 10 or "![" in sentence or sentence.startswith(("#", "<!--", "![", "|", "$$")):
                 continue
             low = sentence.casefold()
