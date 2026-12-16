@@ -67,6 +67,12 @@ _TABLE_REQUEST = re.compile(
 )
 
 
+_REFERENCE_DIVIDER = re.compile(
+    r"(?im)^[ \t]{0,3}(?:#{1,6}[ \t]*)?(?:(?:\d+|[IVXLCDM]+)[.)]?[ \t]+)?"
+    r"(?:references|bibliography|works cited|参考文献|引用文献)[ \t]*[:：.]?[ \t]*\r?$",
+)
+
+
 def bibliography_heading(hit: dict) -> bool:
     """Only inspect the leaf section. A later appendix can have a References parent."""
     meta = hit.get("meta") or {}
@@ -101,6 +107,12 @@ def ranking_body(hit: dict, prompt: str) -> str:
         return ""
     if meta.get("structured_kind") and not _TABLE_REQUEST.search(prompt):
         return table_value_text(text, meta)
+    # Legacy chunks can include the final result and the beginning of
+    # the reference list. Score only the contiguous prose before a proven
+    # divider. The stored passage and explicit bibliography lookups stay intact.
+    if ("\n" in text and bibliography_fragment(text) and not _REFERENCE_REQUEST.search(prompt)
+            and (divider := _REFERENCE_DIVIDER.search(text)) and bibliography_fragment(text[divider.end():])):
+        return text[:divider.start()].rstrip()
     return text
 
 
@@ -470,6 +482,13 @@ def _library_follow_up(
             continue
         others = shown - {index}
         if named[index].difference(*(named[i] for i in others)):
+            continue
+        # Do not collapse two papers into one when a measurement would lose
+        # its only visible qualifier (e.g. default) in the other experiment.
+        if len(seen) == 2 and any(
+            cue.value and cue.terms.difference(*(cues[k][j].terms for k in others))
+            for j, cue in enumerate(cues[index])
+        ):
             continue
         covered = [max(cues[i][j].score for i in others) for j in range(len(parts))]
         if index <= 4 and named[index] and any(

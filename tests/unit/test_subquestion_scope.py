@@ -210,3 +210,47 @@ def test_basket_recovers_only_starved_source_and_keeps_equivalent_paths_in_the_s
     assert [r["text"] for r in rows] == [alias["text"], b["text"], a["text"]]
     assert all(0 < row["score"] < 1 for row in rows)
     assert b["score"] == a["score"] == 3.0
+
+
+def test_bilingual_probe_retains_native_evidence_amid_isolated_question_particles(monkeypatch):
+    from kb.multi_evidence_retrieval import _fanout_subquestion_hits, _role_probe
+
+    first = "相机使用什么设置测量的帧率是多少"
+    ask = first + "？光源的频率是多少？"
+    target = _row("lab.md", "lab", "A camera measurement showed a constant frame rate of 27 Hz. " + "Noise. " * 32)
+    native = _row("native.md", "cn", "相机测量记录了稳定的帧率。")
+    examples = [_row("examples.md", f"x{i}", f"例句{i} 你使用的是什么，是多少？") for i in range(16)]
+    other = [_row("other.md", f"bg{i}", f"The other studies use different wavelengths {i}.") for i in range(190)]
+    rows = [*examples, *other, target, native]
+    retriever = BM25Retriever(rows)
+    calls = []
+    original = retriever.search
+
+    def capture(probe, top_k):
+        calls.append((probe, top_k))
+        return original(probe, top_k=top_k)
+
+    monkeypatch.setattr(retriever, "search", capture)
+    hits, _ = _fanout_subquestion_hits(ask, retriever, [], [], top_k=6, db_dir=None, probes_used=[], full_library=True)
+    assert len(calls) == 2 and all(k == 12 for _, k in calls)
+    clean = calls[0][0]
+    assert "相机" in clean and "测量" in clean and "帧率" in clean and "measurement" in clean and "frame rate" in clean
+    assert "什么" not in clean and "多少" not in clean
+    assert {"lab", "cn"} <= {h["id"] for h in hits}
+    raw = _role_probe(first, ["measurement", "frame", "rate"], library_bm25=False)
+    assert raw == first + " measurement frame rate"
+    assert "lab" not in {h["id"] for h in original(raw, 12)}
+
+
+@pytest.mark.parametrize("text, supplements", [
+    ("文中使用什么相机拍摄", []),
+    ("频率是多少", ["frequency"]),
+    ("文中使用什么样的 SampleNet", ["learning", "rate"]),
+    ("“如何使用相机”一节中的帧率是多少", ["frame", "rate"]),
+    ("'使用记录'里的光源频率是多少", ["light", "source", "frequency"]),
+])
+def test_weak_or_literal_probes_keep_the_original_words(text, supplements):
+    from kb.multi_evidence_retrieval import _role_probe
+
+    for library in (True, False):
+        assert _role_probe(text, supplements, library_bm25=library) == " ".join([text, *supplements])

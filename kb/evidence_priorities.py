@@ -16,6 +16,7 @@ from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
 from kb.evidence_phase_assignments import phase_columns
 from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
+from kb.evidence_rank_slots import paired_measurement_subjects
 from kb.evidence_source_focus import linked_measurements
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT
 from kb.product_query_policy import candidate_identity, merge_expanded_results
@@ -136,6 +137,14 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
                 value += 1.5
             if any(p.search(region) for p in goal.measures):
                 value += 5 if len(common) >= 2 else 3
+                # An explicit operating value outweighs a capacity claim.
+                # Credit both conditions only for two readings of the same
+                # device in one sentence, using the same checks as allocation.
+                if "actual" in part.conditions & phases and not SENTENCE_SPLIT.search(region):
+                    value += 2
+                    if ("rated" in part.conditions & phases and
+                            common & paired_measurement_subjects(region, goal.measures)):
+                        value += 2
                 if (len(common) == 1 and not common & {"accuracy", "error", "fraction", "percent", "percentage"}
                         and any(kinds & common and rx.search(region) for kinds, rx in _MEASURE_TYPES)):
                     # The quantity name and compatible unit are both present,

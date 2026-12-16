@@ -128,3 +128,61 @@ def test_setting_comparison_needs_same_device_unit_and_sentence_on_one_page(text
     assert paired_setting_slot(terms, measures, evidence, hits, [0]) is None
     hits[2]["meta"]["page_end"] = 4
     assert paired_setting_slot(terms, measures, evidence, hits, [0, 1]) is None
+
+
+def test_two_operating_conditions_precede_a_second_round_of_shared_terms():
+    prompt = ("What were the nominal and actual PWM frequency and cutoff? "
+              "Which PWM frequency was used in the calibration?")
+    hits = _hits([
+        ("C", "The survey focuses on the full experiment."),
+        ("A", "The nominal and actual PWM frequency and cutoff require a new instrument."),
+        ("B", "The nominal and actual cutoff for each PWM is detailed elsewhere."),
+        ("C", "We used the PWM frequency of 15 kHz in the calibration."),
+        ("D", "A calibration at a PWM frequency of 20 kHz took place in spring."),
+        ("D", "Calibration with a PWM frequency has many applications."),
+        ("A", "The rated PWM is 8 kHz but the PWM operated at 4 kHz."),
+    ])
+    original = deepcopy(hits)
+    order = diversify_evidence(prompt, hits, top_k=6)
+    assert order[0] == 0 and set(order[:6]) == {0, 1, 2, 3, 4, 6}
+    assert order.index(6) < order.index(1)
+    assert hits == original and sorted(order) == list(range(len(hits)))
+
+
+@pytest.mark.parametrize("heading", ["References", "## References", "VI. Works cited", "参考文献", "Bibliography:"])
+def test_reference_tail_does_not_hide_the_last_measurement(heading):
+    from kb.evidence_coverage import ranking_body
+    from kb.evidence_priorities import regional_scores
+    from kb.evidence_questions import question_parts
+
+    question = "What were the rated and actual PWM frequency? How is the ADC calibrated?"
+    parts = question_parts(question)
+    lead = "The rated PWM is 21 kHz whereas the PWM operated at 13 kHz."
+    refs = "[1] Author. ADC calibration. Opt. 5, 201–212 (2018).\n[2] Reviewer. J. Data 9, 51–54 (2023)."
+    text = f"{lead}\n{heading}\n{refs}"
+    row, = _hits([("A", text)])
+    original = deepcopy(row)
+    assert ranking_body(row, question) == lead
+    assert ranking_body(row, "List the references") == row["text"]
+    assert ranking_body(dict(row, text=lead + " References to other sources.\n" + refs), question).endswith(refs)
+    assert ranking_body(dict(row, text=lead + "\n" + heading + "\nNo bibliography here."), question).endswith("here.")
+    first, second = regional_scores(parts, [row], [{}, {}])[0]
+    assert first > 0 and second == 0
+    assert row == original
+
+
+def test_operating_values_get_credit_for_the_correct_condition_and_same_device_only():
+    from kb.evidence_priorities import regional_scores
+    from kb.evidence_questions import question_parts
+
+    parts = question_parts("What were the rated and actual PWM frequency? What actual PWM frequency was used?")
+    rows = _hits([("A", line) for line in [
+        "The rated PWM frequency is 21 kHz but the PWM operated at 12 kHz.",
+        "The rated PWM frequency is 21 kHz but the ADC operated at 12 kHz.",
+        "The rated PWM frequency is 21 kHz but the PWM operated at 12 Hz.",
+        "The rated PWM frequency is 21 kHz.",
+        "The actual PWM frequency is 12 kHz.",
+    ]])
+    paired, mixed, units, rated, running = regional_scores(parts, rows, [{}, {}])
+    assert paired[0] > max(mixed[0], units[0], rated[0], running[0])
+    assert running[1] > rated[1]

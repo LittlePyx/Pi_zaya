@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from decimal import Decimal
 
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, single_page
@@ -86,7 +86,7 @@ _DEVICE = re.compile(r"(?<![a-zA-Z0-9])[A-Z][A-Z0-9]{1,9}(?![a-zA-Z0-9])")
 _REFERENCES = re.compile(r"(?im)^[ \t]*(?:references|bibliography|参考文献)[ \t]*$")
 
 
-def _rating_subjects(text: str, measures: list[re.Pattern]) -> set[str]:
+def paired_measurement_subjects(text: str, measures: Sequence[re.Pattern]) -> set[str]:
     """Both conditions and readings must refer to the same named device in one sentence."""
     prose = _REFERENCES.split(text, maxsplit=1)[0]
     for sentence in SENTENCE_SPLIT.split(prose):
@@ -123,7 +123,7 @@ def paired_setting_slot(
                     if pos and i in evidence and evidence[i][0] == paper]
         if not eligible:
             continue
-        subjects = _rating_subjects(str(hits[rank].get("text") or "")[:6000], measures)
+        subjects = paired_measurement_subjects(str(hits[rank].get("text") or "")[:6000], measures)
         for pos, overlap in eligible:
             if subjects & overlap:
                 return pos, rank

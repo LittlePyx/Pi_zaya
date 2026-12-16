@@ -16,7 +16,7 @@ from kb.evidence_page_repeats import replace_page_repeat
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
     _ESTIMATE, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _RANGE, _ROLES, _facets, _parts, _roles, _words,
-    excerpt_words,
+    _CJK_STOP, _names, excerpt_words,
 )
 from kb.evidence_rank_slots import balance_leaders, coordinated_topics, first_subject_passage, paired_setting_slot
 from kb.excerpt_boundaries import (
@@ -395,12 +395,8 @@ def diversify_evidence(
             for rank in ranking[:level + 1]:
                 if rank not in selected and len(selected) < top_k:
                     selected.append(rank)
-    # Overlapping facets can leave an unallocated slot. Prefer a passage
-    # near the top for several parts to another hit on a single broad term.
-    if len(selected) < top_k:
-        support = Counter(i for ranking in rankings for i in ranking[:4])
-        shared = [i for i, count in support.most_common() if count > 1 and i not in selected]
-        selected.extend(shared[:top_k - len(selected)])
+    # A single sentence giving both settings is stronger than two more
+    # topic mentions. Keep the lead and each subquestion's first two choices.
     for words, _ in facets:
         if len(selected) >= top_k:
             break
@@ -408,6 +404,12 @@ def diversify_evidence(
         if slot := paired_setting_slot(words, measures, evidence, hits, selected):
             selected.insert(*slot)
             break
+    # Overlapping facets can leave an unallocated slot. Prefer a passage
+    # near the top for several parts to another hit on a single broad term.
+    if len(selected) < top_k:
+        support = Counter(i for ranking in rankings for i in ranking[:4])
+        shared = [i for i, count in support.most_common() if count > 1 and i not in selected]
+        selected.extend(shared[:top_k - len(selected)])
     # Fill spare slots only. A possessive name on its own is not an answer.
     if len(selected) < top_k:
         prompt = re.split(r"(?im)^QUERY SCOPE:", query, maxsplit=1)[0].strip()
@@ -469,6 +471,21 @@ def _covered(part: str, pool: list[tuple[set[str], str]]) -> bool:
                for tokens, window in pool)
 
 
+_PROBE_WORDS = re.compile(r"使用|可以|采用|达到|用来|作者|文中|提到|解释|描述")
+
+
+def _role_probe(part: str, supplements: list[str], *, library_bm25: bool) -> str:
+    """Keep a short bilingual follow-up from matching on individual question particles."""
+    if not re.search(r"[\u4e00-\u9fff]", part):
+        return part
+    # Only the additional local lookup uses this form. The prompt, initial
+    # query, named subjects, quoted text and user glossary remain untouched.
+    if (library_bm25 and supplements and not _names(part) and not re.search(r"""["“”「」『』‘’'`]""", part)
+            and len(set(supplements) | {t for t in _words(part) if t.isascii() and t.isalpha()}) >= 2):
+        part = " ".join(_CJK_STOP.sub(" ", _PROBE_WORDS.sub(" ", part)).split()) or part
+    return " ".join([part, *supplements])
+
+
 def _fanout_subquestion_hits(
     prompt_text: str,
     retriever: CandidateRetriever,
@@ -478,6 +495,7 @@ def _fanout_subquestion_hits(
     top_k: int,
     db_dir: str | Path | None,
     probes_used: list[str],
+    full_library: bool = False,
 ) -> tuple[list[dict], list[float]]:
     subquestions = split_subquestions(prompt_text)
     if not subquestions:
@@ -501,7 +519,7 @@ def _fanout_subquestion_hits(
         role_terms, _ = _roles(part)
         given = set(_words(part))
         supplements = [w for w in role_terms if w not in given]
-        probes = [" ".join([part, *supplements]) if re.search(r"[\u4e00-\u9fff]", part) else part]
+        probes = [_role_probe(part, supplements, library_bm25=full_library and isinstance(retriever, BM25Retriever))]
         if db_dir:
             probes.extend([*local_contextual_term_queries(db_dir, part), *local_term_queries(db_dir, part)][:2])
         for probe in probes:
@@ -568,7 +586,7 @@ def search_hits_with_fallback(
         return hits, scores, query, translated, variants
     hits, scores = _fanout_subquestion_hits(
         prompt_text, retriever, hits, scores, top_k=top_k, db_dir=db_dir,
-        probes_used=[*variants, query, *(options.get("local_terms") or [])],
+        probes_used=[*variants, query, *(options.get("local_terms") or [])], full_library=full_library,
     )
     focus = not labels and not options.get("local_terms") and isinstance(retriever, BM25Retriever)
     order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots, methods=focus)
