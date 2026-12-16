@@ -1,4 +1,5 @@
 import type { ReaderDocBlock } from '../../../api/references'
+import { bindPrintedEquations, printedEquationTarget } from './printedEquations'
 import { resolveMixedEquationProseTarget } from './mixedEquationTarget'
 import type { ReaderLocateCandidate } from './readerTypes'
 
@@ -160,7 +161,7 @@ export function formulaOverlapScore(a: string, b: string): number {
 
 export function closestReadableBlock(node: Element | null): HTMLElement | null {
   if (!node) return null
-  const displayEquation = node.closest('.katex-display')
+  const displayEquation = node.closest('.katex-display, [data-kb-printed-equation]')
   if (displayEquation) return displayEquation as HTMLElement
   return node.closest(READABLE_BLOCK_SELECTOR) as HTMLElement | null
 }
@@ -1092,6 +1093,7 @@ function clearVisibleEquationBindings(root: HTMLElement) {
     node.removeAttribute('data-kb-anchor-kind')
     node.removeAttribute('data-kb-anchor-number')
     node.removeAttribute('data-kb-visible-equation-bound')
+    node.removeAttribute('data-kb-printed-equation')
   })
 }
 
@@ -1112,13 +1114,13 @@ export function orderedEquationReaderBlocks(readerBlocks: ReaderDocBlock[]): Rea
 }
 
 export function bindVisibleEquationAnchors(root: HTMLElement, readerBlocks: ReaderDocBlock[]): number {
-  if (!root || !Array.isArray(readerBlocks) || readerBlocks.length <= 0) return 0
-  const equationBlocks = orderedEquationReaderBlocks(readerBlocks)
-  if (equationBlocks.length <= 0) return 0
-  const visibleNodes = Array.from(root.querySelectorAll<HTMLElement>('.katex-display'))
-  if (visibleNodes.length <= 0) return 0
-
+  if (!root) return 0
   clearVisibleEquationBindings(root)
+  if (!Array.isArray(readerBlocks) || !readerBlocks.length) return 0
+  const equations = orderedEquationReaderBlocks(readerBlocks)
+  if (!equations.length) return 0
+  const equationBlocks = equations.filter(b => b.conversion_fallback_kind !== 'equation_image')
+  const visibleNodes = Array.from(root.querySelectorAll<HTMLElement>('.katex-display'))
 
   const bind = (node: HTMLElement, block: ReaderDocBlock) => {
     const blockId = String(block?.block_id || '').trim()
@@ -1167,7 +1169,7 @@ export function bindVisibleEquationAnchors(root: HTMLElement, readerBlocks: Read
     usedBlockId.add(blockId)
   }
 
-  return usedNodeIdx.size
+  return usedNodeIdx.size + bindPrintedEquations(root, equations, bind)
 }
 
 function resolveVisibleEquationTarget(
@@ -1234,6 +1236,9 @@ export function resolveDirectTargetNode(
     }
     return null
   })()
+  if (hintBlock?.conversion_fallback_kind === 'equation_image') {
+    return { target: printedEquationTarget(root, hintBlock, blockId, anchorId), hintBlock }
+  }
   const preferEquation = anchorKind === 'equation' || String(hintBlock?.kind || '').trim().toLowerCase() === 'equation'
   const prose = resolveMixedEquationProseTarget(root, hintBlock, String(opts?.evidenceQuote || ''))
   if (prose) return { target: prose, hintBlock }

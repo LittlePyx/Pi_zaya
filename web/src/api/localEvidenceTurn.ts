@@ -26,7 +26,15 @@ export interface LocalEvidenceOtherPage {
   page: number
 }
 
+export interface LocalEquationLocation {
+  slot: number
+  tag: string
+  page: number
+  line: string
+}
+
 export interface LocalEvidenceMeta {
+  local_equation_locations?: LocalEquationLocation[]
   local_evidence_only?: boolean
   local_evidence_review?: LocalEvidenceReviewItem[]
   local_evidence_tables?: LocalEvidenceTable[]

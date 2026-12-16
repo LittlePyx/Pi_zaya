@@ -111,6 +111,8 @@ export function sanitizeReaderLocateTarget(input: unknown): ReaderLocateTarget |
   if (!input || typeof input !== 'object') return undefined
   const raw = input as Record<string, unknown>
   const target: ReaderLocateTarget = {
+    imageSha256: trimCompactText(raw.imageSha256, 65) || undefined,
+    equationTag: trimCompactText(raw.equationTag, 16) || undefined,
     segmentId: trimCompactText(raw.segmentId, 180) || undefined,
     sourceSegmentId: trimCompactText(raw.sourceSegmentId, 180) || undefined,
     headingPath: trimCompactText(raw.headingPath, 360) || undefined,

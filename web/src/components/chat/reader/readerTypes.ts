@@ -9,6 +9,8 @@ export interface ReaderLocateCandidate {
 }
 
 export interface ReaderLocateTarget extends ReaderLocateCandidate {
+  imageSha256?: string
+  equationTag?: string
   segmentId?: string
   sourceSegmentId?: string
   evidenceQuote?: string

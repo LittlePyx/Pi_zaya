@@ -324,6 +324,8 @@ export function PaperGuideReaderDrawer({
     equationBindingBoundCount,
     onManualFocus,
   } = useReaderLocateEngine({
+    imageSha256: activeAltIndex === 0 ? effectivePayload?.locateTarget?.imageSha256 : undefined,
+    equationTag: activeAltIndex === 0 ? effectivePayload?.locateTarget?.equationTag : undefined,
     excerptPage: activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined,
     historyScrollTop: activeAltIndex === (initialAltIndex ?? 0) ? effectivePayload?.historyScrollTop : undefined,
     open,
@@ -517,7 +519,8 @@ export function PaperGuideReaderDrawer({
   const excerptPage = activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined
   const currentExcerpt = excerptPage && locateResult?.locateRequestId === locateRequestId
     && locateResult.sourcePath === sourcePath && locateResult.activeAltIndex === activeAltIndex ? locateResult : null
-  const pageNotice = currentExcerpt?.status === 'failed' ? S.reader_excerpt_missing_page
+  const failedNotice = effectivePayload?.locateTarget?.imageSha256 ? S.reader_equation_changed : S.reader_excerpt_missing_page
+  const pageNotice = currentExcerpt?.status === 'failed' ? failedNotice
     : currentExcerpt?.status === 'source_only' ? S.reader_excerpt_missing_text : ''
 
   const activeLocatedPage = useMemo(() => {

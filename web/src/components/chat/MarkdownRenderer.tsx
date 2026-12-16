@@ -1,5 +1,6 @@
 import { Children, cloneElement, isValidElement, useMemo, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { createContext, Fragment, useContext, useState } from 'react'
+import { isPrintedEquationAlt } from './reader/printedEquations'
 import { MarkdownImagePreview } from './MarkdownImagePreview'
 import type { ComponentPropsWithoutRef } from 'react'
 import { message } from 'antd'
@@ -593,18 +594,15 @@ function linkifyPlainCitationMarkers(
 }
 
 function dedupeRepeatedReaderImageMarkdown(text: string): string {
-  const srcRe = /^\s*!\[[^\]]*\]\((.+?)\)\s*$/
+  const srcRe = /^\s*!\[([^\]]*)\]\((.+?)\)\s*$/
   const seen = new Set<string>()
   const out: string[] = []
   for (const rawLine of String(text || '').split('\n')) {
     const line = String(rawLine || '')
     const m = line.match(srcRe)
-    if (!m) {
-      out.push(line)
-      continue
-    }
-    const src = String(m[1] || '').trim()
-    if (!src) {
+    const src = m?.[2]?.trim()
+    // Preserve repeated equation images so strict reader binding can detect ambiguous targets.
+    if (!src || isPrintedEquationAlt(m?.[1] || '')) {
       out.push(line)
       continue
     }
@@ -1885,14 +1883,11 @@ function buildMarkdownComponents(
           meta: { kind: 'figure', order: nextLocateRenderOrder() },
         })
         : null
-      const pickedAnchor = variant === 'reader' ? pickReaderAnchor(node, ['figure']) : null
-      const anchor = normalizeReaderAnchorKind(String(pickedAnchor?.kind || '')) === 'figure'
-        ? pickedAnchor
-        : null
-      const attrs = variant === 'reader'
-        ? readerAnchorAttrs(anchor)
-        : undefined
-      const shelfBtn = renderReaderBlockShelfButton(anchor, figureSnippet, 'figure', resolvedSrc)
+      const printed = isPrintedEquationAlt(figureSnippet)
+      const pickedAnchor = variant === 'reader' && !printed ? pickReaderAnchor(node, ['figure']) : null
+      const anchor = normalizeReaderAnchorKind(String(pickedAnchor?.kind || '')) === 'figure' ? pickedAnchor : null
+      const attrs = variant === 'reader' ? readerAnchorAttrs(anchor) : undefined
+      const shelfBtn = !printed && renderReaderBlockShelfButton(anchor, figureSnippet, 'figure', resolvedSrc)
       const imageAlt = String(alt || 'figure')
       const imageTitle = S?.reader_expand_image || 'Expand image'
       const imageNode = (

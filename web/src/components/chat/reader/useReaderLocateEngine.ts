@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import type { ReaderDocBlock } from '../../../api/references'
+import { verifyEquationImage } from '../../../api/verifyEquationImage'
 import { useT } from '../../../i18n'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
 import { findPagePassage, findTablePassage, markPagePassage } from './readerPagePassage'
@@ -57,6 +58,8 @@ interface StickyLocateHighlight {
 }
 
 interface UseReaderLocateEngineArgs {
+  imageSha256?: string
+  equationTag?: string
   excerptPage?: number
   historyScrollTop?: number
   open: boolean
@@ -99,6 +102,8 @@ function highlightReaderQueries(root: HTMLElement, block: HTMLElement, queries: 
 }
 
 export function useReaderLocateEngine({
+  imageSha256,
+  equationTag,
   excerptPage,
   historyScrollTop,
   open,
@@ -123,7 +128,7 @@ export function useReaderLocateEngine({
   activeHitLevel,
   expectsEquationBinding,
 }: UseReaderLocateEngineArgs) {
-  const missingPageHint = useT().reader_excerpt_missing_page
+  const { reader_excerpt_missing_page: missingPageHint, reader_equation_changed: changedImageHint } = useT()
   const stickyLocateHighlightRef = useRef<StickyLocateHighlight | null>(null)
   const lastAutoScrollKeyRef = useRef('')
   // An outline choice owns the viewport until the next citation or document.
@@ -280,7 +285,7 @@ export function useReaderLocateEngine({
         return
       }
       const boundCount = bindVisibleEquationAnchors(root, readerBlocks)
-      const visibleCount = root.querySelectorAll('.katex-display').length
+      const visibleCount = root.querySelectorAll('.katex-display, [data-kb-printed-equation]').length
       const targetBindCount = Math.min(Math.max(0, visibleCount), Math.max(0, equationBlockCount))
       const bindingSatisfied = targetBindCount <= 0 || boundCount >= targetBindCount
       if (visibleCount === lastVisibleCount && bindingSatisfied) {
@@ -449,8 +454,9 @@ export function useReaderLocateEngine({
         headingPath: String(matchedBlock?.heading_path || activeHeadingPath || '').trim() || undefined,
       })
     }
-    const runLocate = () => {
-      if (cancelled) return
+    let imageCheck: AbortController | undefined
+    const runLocate = async () => {
+      if (cancelled || imageCheck) return
       const root = contentRef.current
       if (!root || root.clientHeight <= 0 || root.scrollHeight <= 0) {
         retryLocate()
@@ -466,6 +472,24 @@ export function useReaderLocateEngine({
         anchorKind: activeAnchorKind,
         evidenceQuote: activeHighlightSnippet || activeFocusSnippet,
       })
+      if (imageSha256 || equationTag) {
+        const { target, hintBlock: block } = directResolved
+        const image = target?.querySelector<HTMLImageElement>('img.kb-md-image')
+        const src = image?.src
+        if (!image && !equationBindingReady && retryLocate()) return
+        imageCheck = new AbortController()
+        const verified = strictLocate && src && imageSha256 && equationTag
+          && block?.conversion_fallback_kind === 'equation_image'
+          && block.equation_tag === equationTag && block.page_start === excerptPage
+          && await verifyEquationImage(src, imageSha256, imageCheck)
+        if (cancelled) return
+        if (!verified || !image || !root.contains(image) || image.src !== src) {
+          setLocateHint(changedImageHint)
+          publishLocateResult('failed', 'failed', changedImageHint, { repairable: true })
+          finishLocate()
+          return
+        }
+      }
       // A non-strict block may be inferred from only one sentence. Give
       // the complete page-bound literal priority over that inferred hint.
       const pageHit = !strictLocate
@@ -948,6 +972,7 @@ export function useReaderLocateEngine({
     scheduleLocate(0)
     return () => {
       cancelled = true
+      imageCheck?.abort()
       finishLocate()
       clearScheduledScrolls()
       root?.removeEventListener('wheel', cancelAutoScrollForUserIntent)
@@ -959,6 +984,9 @@ export function useReaderLocateEngine({
     historyScrollTop,
     excerptPage,
     missingPageHint,
+    imageSha256,
+    equationTag,
+    changedImageHint,
     open,
     drawerReady,
     markdown,

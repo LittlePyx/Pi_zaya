@@ -37,6 +37,9 @@ export interface ReaderDocBlock {
   text?: string
   raw_text?: string
   list_marker?: string
+  conversion_fallback_kind?: string
+  equation_tag?: string
+  asset_name?: string
   number?: number
   page_start?: number
   page_end?: number
