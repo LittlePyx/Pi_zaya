@@ -79,6 +79,19 @@ def disjoint_pair(rows: list[dict], questions: list[dict]) -> list[tuple[str, st
     return []
 
 
+def _pair_at(rows: list[dict], questions: list[dict], number: int) -> list[tuple[str, str, set[str]]]:
+    """Keep the frozen pairing rule. Neither a previous ID nor a duplicate prompt can re-enter."""
+    remaining = questions
+    for _ in range(number - 1):
+        previous = disjoint_pair(rows, remaining)
+        if not previous:
+            return []
+        ids = {uid for uid, _, _ in previous}
+        prompts = {text for _, text, _ in previous}
+        remaining = [q for q in remaining if q["question_id"] not in ids and q["question"].strip() not in prompts]
+    return disjoint_pair(rows, remaining)
+
+
 def _audit_turn(db: Path, paper: str, prompt: str, goals: list[set[str]], lines=None) -> dict:
     turn = ask(db, paper, prompt)
     outcome = turn.paragraph_scores(goals)
@@ -89,16 +102,16 @@ def _audit_turn(db: Path, paper: str, prompt: str, goals: list[set[str]], lines=
 
 def evaluate(
     records: dict, root: Path, *, register_only: bool, sentences: bool = False, second_pair: bool = False,
+    third_pair: bool = False,
 ) -> dict:
+    if second_pair and third_pair:
+        raise ValueError("Select only one pair number")
     manifest = {}
     sentence_manifest = {}
     scores = {}
     for paper, record in sorted(records.items()):
         rows = paragraphs(paper, record)
-        pair = disjoint_pair(rows, record["qas"])
-        if pair and second_pair:
-            used = {q for _, q, _ in pair}
-            pair = disjoint_pair(rows, [x for x in record["qas"] if x["question"].strip() not in used])
+        pair = _pair_at(rows, record["qas"], 3 if third_pair else 2 if second_pair else 1)
         if not pair:
             continue
         manifest[paper] = [(uid, sorted(ids)) for uid, _, ids in pair]
@@ -133,6 +146,8 @@ def evaluate(
     output = {"papers": len(manifest), "selection_sha256": digest, "results": summary, "details": scores}
     if second_pair:
         output["second_pair"] = True
+    if third_pair:
+        output["third_pair"] = True
     if sentences:
         output["sentence_sha256"] = hashlib.sha256(json.dumps(sentence_manifest, sort_keys=True).encode()).hexdigest()
         output["eligible_questions"] = sum(bool(g) for goals in sentence_manifest.values() for g in goals)
@@ -145,7 +160,9 @@ def main() -> None:
     parser.add_argument("corpus", type=Path)
     parser.add_argument("--split", choices=("dev", "train-study", "train-check", "test"), default="dev")
     parser.add_argument("--register-only", action="store_true")
-    parser.add_argument("--second-pair", action="store_true", help="Remove both original prompts before pairing again")
+    sequence = parser.add_mutually_exclusive_group()
+    sequence.add_argument("--second-pair", action="store_true", help="Remove the original pair before pairing again")
+    sequence.add_argument("--third-pair", action="store_true", help="Remove the first two pairs before pairing again")
     parser.add_argument("--sentences", action="store_true", help="Also check complete highlighted sentences")
     args = parser.parse_args()
     records = load_records(args.corpus, args.split.split("-")[0])
@@ -155,7 +172,7 @@ def main() -> None:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
             report = evaluate(records, root, register_only=args.register_only, sentences=args.sentences,
-                              second_pair=args.second_pair)
+                              second_pair=args.second_pair, third_pair=args.third_pair)
             print(json.dumps(report, indent=2))
 
 

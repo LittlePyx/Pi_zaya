@@ -67,3 +67,26 @@ def test_control_uses_source_paragraph_ids_after_storage(tmp_path):
     for mode in ("single", "paired"):
         for key in ("found", "shown"):
             assert report["results"][mode][key] == {"groups": 2, "both": 1}
+
+
+def test_follow_up_pairs_repeat_neither_prompts_nor_question_ids(tmp_path):
+    from tools.research_qa.audit_qasper_holdout import _pair_at
+
+    records = _records()
+    paper, record = next(iter(records.items()))
+    rows = paragraphs(paper, record)
+    questions = record["qas"]
+    assert _pair_at(rows, questions, 2) == _pair_at(rows, questions, 3) == []
+    for uid, index, prompt in [
+        ("5", 2, questions[2]["question"]), ("6", 2, "How many crystals?"), ("7", 4, "What material?"),
+        ("8", 2, "How many crystals? "), ("9", 2, "Where was the inventory taken?"), ("a", 4, "Which sensor?"),
+    ]:
+        questions.append(dict(questions[index], question=prompt, question_id=uid))
+    for n, expected in enumerate((["2", "4"], ["6", "7"], ["9", "a"]), 1):
+        assert [item[0] for item in _pair_at(rows, questions[::-1], n)] == expected
+    three = evaluate(records, tmp_path, register_only=True, third_pair=True, sentences=True)
+    assert three["third_pair"] and "second_pair" not in three and three["papers"] == 1
+    assert three["selection_sha256"] != evaluate(records, tmp_path, register_only=True, second_pair=True)["selection_sha256"]
+    assert not three["results"] and not list(tmp_path.iterdir())
+    with pytest.raises(ValueError, match="one pair"):
+        evaluate(records, tmp_path, register_only=True, second_pair=True, third_pair=True)

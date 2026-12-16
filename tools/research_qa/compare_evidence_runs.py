@@ -74,7 +74,7 @@ def _misses(before: dict, after: dict, new_rows: dict, stages: tuple[str, ...]) 
 
 
 def compare(left: dict, right: dict) -> dict:
-    for key in ("dataset", "second_pair", "corpus_sha256", "selection_sha256", "sentence_sha256", "papers",
+    for key in ("dataset", "second_pair", "third_pair", "corpus_sha256", "selection_sha256", "sentence_sha256", "papers",
                 "eligible_papers", "pairs", "questions", "chunks", "excluded", "pair_ids", "eligible_questions",
                 "eligible_pairs"):
         if left.get(key) != right.get(key):
@@ -120,6 +120,7 @@ def compare(left: dict, right: dict) -> dict:
                         raise ValueError("Different sentence eligibility")
         result[mode] = metrics
     return {"dataset": left.get("dataset", "qasper"), "second_pair": left.get("second_pair", False),
+            **({"third_pair": True} if left.get("third_pair") else {}),
             **{key: left[key] for key in digests}, "changes": result}
 
 

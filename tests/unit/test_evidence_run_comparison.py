@@ -47,7 +47,7 @@ def test_independent_page_anchor_loss_is_distinct_from_a_missing_paragraph():
         compare(a, b)
 
 
-@pytest.mark.parametrize("fault", ["missing", "summary", "stage", "questions", "sentences", "wrong-paper", "pair"])
+@pytest.mark.parametrize("fault", ["missing", "summary", "stage", "questions", "sentences", "wrong-paper", "pair", "third"])
 def test_cannot_compare_different_questions_or_hide_missing_rows(fault):
     a, b = _report(), _report()
     if fault == "missing":
@@ -62,6 +62,8 @@ def test_cannot_compare_different_questions_or_hide_missing_rows(fault):
         b["sentence_sha256"] = "2" * 64
     elif fault == "wrong-paper":
         b["details"]["other"] = b["details"].pop("example")
+    elif fault == "third":
+        b["third_pair"] = True
     else:
         b["second_pair"] = True
     with pytest.raises(ValueError):
