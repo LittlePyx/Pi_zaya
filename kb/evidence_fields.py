@@ -40,6 +40,11 @@ _LABEL = re.compile(
     r"\b(?:labell?ed|classified|marked)\s+(?:as\s+)?[“\"']?([a-z\d][\w-]{0,31})\b|"
     r"(?:标注|标记|分类)为[“\"']?([\w-]{1,24})", re.I,
 )
+_COMPARATOR = re.compile(
+    r"(?:\b(?:over|against|compared (?:to|with)|vs\.?)\s+(?:the\s+)?|(?:相比|相对|对比|高于|比)于?\s*)"
+    r"([a-z0-9]+(?:[-‐][a-z0-9]+)*)(?![a-z0-9_‐-])", re.I,
+)
+_REPORTED_CHANGE = re.compile(r"\b(?:gains?|improv(?:ements?|ed|es?))\b|(?:提升|提高)", re.I)
 _PERCENT = re.compile(r"\d+(?:\.\d+)?\s*%")
 _UNIT = re.compile(r"\d\s*(?:[kKmMuμnG]?(?:Hz|s|pc|m|W)|dB|fps|°[CF])\b")
 _CROSS = re.compile(r"\d+\s*[×x]\s*\d+")
@@ -264,8 +269,19 @@ def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int
             score += 5
     if "saturation" in common and ("kernel" in common or _CROSS.search(region)):
         score += 4 + 3 * bool(_CROSS.search(region))
-    if "improvement" in part.keywords and len(common) >= 2 and _PERCENT.search(region):
-        score += 3
+    if "improvement" in part.keywords and len(common) >= 2:
+        if _PERCENT.search(region):
+            score += 3
+        # "Gain" alone can mean an instrument setting. Require a measured
+        # change against the exact baseline named in this question.
+        if (len(part.names) >= 2 and set(part.names) <= common
+                and not SENTENCE_SPLIT.search(region.rstrip(" 。！？"))
+                and _REPORTED_CHANGE.search(region) and re.search(r"\d+\.\d+|\d\s*%", region)
+                and len(_NEAR_VALUE.findall(region)) < 6
+                and (baseline := _COMPARATOR.findall(part.text.casefold()))
+                and len(baseline) == 1 and baseline[0] in part.names
+                and _COMPARATOR.findall(region.casefold()) == baseline):
+            score += 3
     if len(common) >= 2 and common & {"peak", "maximum", "minimum", "improvement", "gain", "advantage"} and _UNIT.search(region):
         score += 3
     if "alternate" in common and len(common) >= 2:

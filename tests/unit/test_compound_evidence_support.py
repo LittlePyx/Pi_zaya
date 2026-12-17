@@ -274,3 +274,46 @@ def test_repeated_background_does_not_displace_a_missing_measurement_or_procedur
     assert visible(changes={2: "The receiver used a sampling rate of 60 % for acoustic imaging."}) == unchanged
     assert visible(changes={6: "The receiver used a bit rate of 55 kbps."}) == unchanged
     assert visible(changes={6: "The sampling rate was used for comparison with the receiver experiment."}) == unchanged
+
+
+@pytest.mark.parametrize(("sentence", "bonus"), [
+    ("The new learner yielded a 0.042 AUC gain over SimpleTree.", 3),
+    ("AUC improved by 3.6% compared with SimpleTree.", 6),
+    ("AUC improved by 3.6% over SimpleTree-XL.", 3),
+    ("AUC and SimpleTree were evaluated. Gain over SimpleTree was 0.042.", 0),
+    ("AUC improved by 0.042 over OtherTree and SimpleTree was also tested.", 0),
+    ("AUC improved over SimpleTree and by 0.042 over Tree.", 0),
+    ("AUC improved over SimpleTree (Figure 7).", 0),
+    ("The AUC gain over SimpleTree was noticeable.", 0),
+    ("AUC gain over SimpleTree: 0.5 0.6 0.7 0.8 0.9 1.0", 0),
+    ("The AUC of 0.75 was plotted over SimpleTree.", 0),
+    ("AUC比SimpleTree提高了0.034。", 3),
+])
+def test_measured_improvement_names_the_asked_baseline_in_this_sentence(sentence, bonus):
+    part = question_parts("What benchmark was used? What was the AUC improvement over SimpleTree?")[-1]
+    # A percentage still gets its ordinary credit. Only the reported
+    # difference gets additional credit, even if all keywords are nearby.
+    assert detail_bonus(part, part.keywords, sentence) == bonus
+
+
+def test_actual_named_gain_competes_with_a_repeated_description_without_expanding_gain():
+    from kb.evidence_priorities import regional_scores
+
+    query = "What benchmark was used? What was the AUC improvement over SimpleTree?"
+    parts = question_parts(query)
+    rows = [
+        _hit(0, "We use an external benchmark and an independent test set."),
+        _hit(1, "The benchmark has many categories."),
+        _hit(2, "The plot shows the AUC over SimpleTree."),
+        _hit(3, "AUC comparison with SimpleTree and Root on our benchmark."),
+        _hit(4, "AUC was also reported for SimpleTree on the validation set."),
+        _hit(5, "The benchmark table follows this section."),
+        _hit(6, "We achieved a 0.019 AUC gain and 4.2% relative gain over SimpleTree."),
+    ]
+    scores = regional_scores(parts, rows, [{}, {}])
+    order = list(range(7))
+    assert scores[6][1] > max(v[1] for v in scores[:6])
+    ranked = reorder(parts, rows, scores, order, 6, {})
+    assert ranked[0] == 0 and 6 in ranked[:6] and sorted(ranked) == order
+    instrument = question_parts("What benchmark was used? What was the amplifier gain over SimpleTree?")[-1]
+    assert detail_bonus(instrument, instrument.keywords, "The amplifier gain over SimpleTree was 1.6.") == 0
