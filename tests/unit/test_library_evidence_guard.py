@@ -148,7 +148,7 @@ def test_another_study_cannot_replace_the_only_statement_of_all_requested_period
     ("missing_end", False), ("range", False), ("different_digit", False), ("additional_content", False),
 ])
 def test_a_later_overlap_is_redundant_only_within_the_same_verified_page(change, covered):
-    from kb.evidence_coverage import _subsumed
+    from kb.evidence_library_followup import _subsumed
 
     part = "the phase response was recorded at 540 Hz."
     hits, items = _inputs(["With the final amplifier, " + part, part], "AB" if change == "different_source" else "AA")
@@ -182,7 +182,7 @@ def test_a_later_overlap_is_redundant_only_within_the_same_verified_page(change,
 ])
 def test_explicit_choices_link_the_requested_object_to_its_immediate_context(link, actual):
     from dataclasses import replace
-    from kb.evidence_coverage import _choice_in_context
+    from kb.evidence_library_followup import _choice_in_context
 
     query = "How was Orchid tested? Which coatings prevent corrosion?"
     quote = "Several alternatives exist for preventing corrosion." + link
