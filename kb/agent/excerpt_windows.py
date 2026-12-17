@@ -197,7 +197,7 @@ class ExcerptFocus:
         words = excerpt_words(plain)
         matched = self.wanted.intersection(words)
         normalized = concepts(words)
-        additional = self.keywords.intersection(normalized) - set(concepts(list(matched)))
+        additional = self.keywords.intersection(normalized)
         dims = (dimensions(plain) & self.requested_dimensions
                 if self.requested_dimensions and "=" in plain else frozenset())
         statements = declared_roles(sentence) if any(self.roles) and not any(clipped) else set()
@@ -220,7 +220,11 @@ class ExcerptFocus:
             self.questions, self.facets, self.phrases, self.dimensions, self.roles, answers,
         ):
             overlap = terms & matched
+            # A literal in one question can be a morphological match in
+            # another. Count it only once per question, independently.
             related = part.keywords & additional
+            if related and overlap:
+                related -= frozenset(concepts(tuple(overlap)))
             # The word "rate" alone cannot connect an optimizer question to
             # compression, sampling, or the error rate of another experiment.
             if (overlap == {"rate"} and "learning" in terms

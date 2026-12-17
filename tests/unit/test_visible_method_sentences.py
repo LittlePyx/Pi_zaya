@@ -169,3 +169,39 @@ def test_recommendations_and_prior_studies_do_not_report_this_annotation_task(se
 ])
 def test_crowd_work_does_not_identify_a_service_quantity_subject_or_training_source(question):
     assert not _scores("Where did the samples come from? " + question, _ACTION)[1]
+
+
+@pytest.mark.parametrize(("lead", "question", "sentence"), [
+    ("Which waves did they transfer?", "Did transferring the values harm precision?",
+     "The transfer affected channel noise but did not harm precision."),
+    ("How did they remove samples?", "How does removing the echo affect delay?",
+     "We remove the weak echo before fitting the curve."),
+    ("Which layers are convolutional?", "How is the convolution applied to images?",
+     "We used a convolutional encoder for the latest set of images."),
+])
+def test_one_question_cannot_consume_another_questions_morphological_match(lead, question, sentence):
+    from kb.agent.excerpt_windows import ExcerptFocus
+
+    def scores(parts):
+        focus = ExcerptFocus(" ".join(parts))
+        row = focus._sentence(sentence, 0, len(sentence), set(), (False, False))
+        assert row
+        return row.scores
+
+    other = "How long was the walk?"
+    expected = scores([other, question])[1]
+    assert expected > 0
+    assert scores([lead, question])[1] == expected
+    assert scores([question, lead])[0] == expected
+
+
+@pytest.mark.parametrize("first", [True, False])
+def test_a_transfer_result_keeps_its_negation_and_reports_the_direction_verbatim(first):
+    q = "Which waves did they transfer? Did transferring the values harm precision?"
+    result = "The transfer affected channel noise but did not harm precision."
+    background = "The channel had low precision, and we excluded the older values."
+    text = " ".join((result, background) if first else (background, result))
+    row = {"text": text, "meta": {"source_path": "station.md", "chunk_id": "2"}}
+    original = deepcopy(row)
+    quoted = prepare_local_passages([row], q, [q], [])[0]
+    assert row == original and quoted["meta"]["local_evidence_excerpt"] == result

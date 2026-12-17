@@ -166,7 +166,7 @@ _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
 ))
 # Group only close morphological variants. Do not edit source text, numbers or identifiers.
 _FORMS = (
-    ("crowdsource", "crowdsourcing", "crowdsourced"),
+    ("crowdsource", "crowdsourcing", "crowdsourced"), ("transfer", "transferring", "transferred"),
     ("train", "training", "trained", "trainable"),
     ("pretraining", "pretrain", "pretrained"), ("finetuning", "finetune", "finetuned"),
     ("saturation", "saturate", "saturated", "saturates"), ("alternate", "alternating", "alternately"),
