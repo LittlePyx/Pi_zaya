@@ -16,22 +16,30 @@ _CAPTION = re.compile(r"^(?:Fig(?:ure|\.)|Table)\s*\d", re.I)
 _ASIDE = re.compile(r"^\([a-zA-Z]{2,} [^()]{8,200}\)[,;]? [a-zA-Z]{2,}\b")
 
 
-_EXPONENTIAL = re.compile(r"(?<!\S)[A-Za-zα-ωΑ-Ω]\s*=\s*[+−-]?\d+(?:\.\d+)?[eE][+−-]?\d{1,3}(?= [A-Za-z])")
+_SCI_NUMBER = r"[+−-]?\d+(?:\.\d+)?[eE][+−-]?\d{1,3}"
+_EXPONENTIAL = re.compile(
+    rf"(?<!\S)[A-Za-zα-ωΑ-Ω]\s*=\s*{_SCI_NUMBER}(?:, +{_SCI_NUMBER}){{0,5}}(?=[,;.]? [A-Za-z]|\.$)"
+)
+_SAMPLE_COUNT = re.compile(r"(?<!\S)[A-Z] *= *[1-9]\d{0,8}(?= [A-Za-z])")
 
 
 def _inline_exponential(source, spans):
-    """Keep a short numeric setting between two runs of ordinary prose."""
+    """Keep complete scientific settings on the original prose baseline."""
     text = "".join(s["text"] for s in spans)
     if "=" not in text or not (m := _EXPONENTIAL.search(text)):
         return None
-    if (len(_WORDS.findall(text[:m.start()])) < 3 or len(_WORDS.findall(text[m.end():])) < 2
-            or re.search(r"[\x00-\x1f\\_$^{}=\ufffd]|\(\d+[a-z]?\)\s*$", text[:m.start()] + text[m.end():])):
+    tail = text[m.end():]
+    remainder = _SAMPLE_COUNT.sub(" ", _EXPONENTIAL.sub(" ", text), count=1)
+    if (len(_WORDS.findall(text[:m.start()])) < 3
+            or (len(_WORDS.findall(tail)) < 2 and not re.match(r"\. [A-Z][a-z]", tail))
+            or re.search(r"[\x00-\x1f\\_$^{}=\ufffd]|\(\d+[a-z]?\)\s*$", remainder)):
         return None
     size = spans[0]["size"]
     if not 6 <= size <= 18 or any(abs(s["size"] - size) > size * .1 for s in spans):
         return None
     rendered = _line(spans, size, spans[0]["origin"][1])
-    if not rendered or not _EXPONENTIAL.search(rendered):
+    if (not rendered or _EXPONENTIAL.findall(rendered) != _EXPONENTIAL.findall(text)
+            or _SAMPLE_COUNT.findall(rendered) != _SAMPLE_COUNT.findall(text)):
         return None
     return {**source, "verified_prose": True, "printed_comparison": rendered}, 1
 

@@ -250,3 +250,31 @@ def test_an_inline_exponential_parameter_does_not_break_up_the_panel_description
                  sentence.replace("ν", "$u_1$"), sentence.replace("2e−4", "2e−4 + 3e−2")):
         broken = [rows[0], _line(_span(text, 10, 49))]
         assert InlineProse(None).rows(broken) == broken
+
+
+@pytest.mark.parametrize("tail", [
+    "2e−3. Another", "2e−3; the following table shows", "2e−3, 2e−4, 2e−5, decreasing over time.",
+    "2e−3 and 8% loss with coefficient α = 2e−4.", "2e−3, using N = 10000 training samples.",
+])
+def test_a_scientific_setting_in_a_sentence_preserves_signs_and_adjacent_fields(tail):
+    from kb.converter.inline_math_prose import InlineProse
+
+    prefix = "We set a small coefficient α = "
+    spans = [_span(prefix, 20, 64, width=145), _span(tail[:2], 165, 64, width=9),
+             _span(tail[2], 174, 64, width=4), _span(tail[3:], 178, 64)]
+    item = _line(*spans)
+    rows = [item, _line(_span("The remaining text continues.", 20, 76))]
+    assert InlineProse(None).rows(rows)[0]["printed_comparison"] == prefix + tail
+    spans[2]["origin"] = (174, 59)
+    assert InlineProse(None).rows(rows) == rows
+
+
+@pytest.mark.parametrize("tail", [
+    "2e−. Another", "2e−3 + 2e−4 in all runs.", "2e−3. (5b)", "2e−3, N = k + 1 in training.",
+    "2e−3, 2e−, 2e−5, decreasing over time.", "2e−3.4 has no exponent.", "2 e−3 in the paper.",
+])
+def test_a_partial_value_or_other_expression_cannot_validate_a_prose_run(tail):
+    from kb.converter.inline_math_prose import InlineProse
+
+    rows = [_line(_span("The reported value for α = " + tail, 20, 64)), _line(_span("The text continues.", 20, 76))]
+    assert InlineProse(None).rows(rows) == rows
