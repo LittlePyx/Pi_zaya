@@ -7,7 +7,7 @@ from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from kb.render_computation_cache import memoize_render_computation
-from kb.retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
+from kb.retrieval_query_terms import DATA_ORIGIN, DIRECT_PROMPT_STOP_TOKENS
 
 _SPLIT = re.compile(
     r"[?？；;！。\n]+|(?<!\d)\.\s+(?=[A-Z])|"
@@ -58,7 +58,7 @@ _EXPERIMENT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,9}\d{3,10}(?![A-Za-z0-9])"
 _ESTIMATE = re.compile(r"\d\s*(?:±|\+/-)\s*\d")
 _WORD_DROP = frozenset(t for t in _STOP if t.isascii()) | frozenset("abcdefghijklmnopqrstuvwxyz")
 _WORD = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
-_JOINED_TERM = re.compile(r"\b(?:pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b")
+_JOINED_TERM = re.compile(r"\b(?:crowd[ -]sourc(?:ing|ed|e)|pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b")
 _CJK_STOP = re.compile(r"什么|多少|分别|如何|为何|怎么|怎样|哪些|哪个|是否|为什么|什么样|[的与和及是为在了]")
 _INSTRUCTION = re.compile(
     r"^(?:请(?:核对|注意|区分|勿)|不要|不能用|若无|如果没有|"
@@ -83,7 +83,7 @@ def _split_mixed_tokens(tokens: list[str]) -> Iterator[str]:
 
 def _words(text: str) -> list[str]:
     value = unicodedata.normalize("NFKC", text).casefold()
-    if ("pre-" in value or "pre " in value or "warm-" in value or "warm " in value
+    if ("pre-" in value or "pre " in value or "warm-" in value or "warm " in value or "crowd" in value
             or "fine-" in value or "fine " in value):
         value = _JOINED_TERM.sub(lambda m: m[0].replace(" ", "").replace("-", ""), value)
     tokens = _WORD.findall(value)
@@ -133,6 +133,8 @@ _SETTING = re.compile(
 )
 # Additional local cues do not alter the literal query, prompt, or private glossary.
 _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
+    (DATA_ORIGIN, "dataset collected extracted obtained"),
+    (r"(?i:\bcrowd[ -]?sourc(?:ing|ed|e)\b)|众包", "crowdsource annotator worker"),
     (r"教程", "tutorial"), (r"综述", "survey review"), (r"手册", "handbook manual"),
     (r"微调", "finetuning"), (r"负例|负样本", "negative random"), (r"高强度", "high intensity"),
     (r"最高|最大", "maximum higher"), (r"速率", "rate"), (r"核大小", "kernel size"),
@@ -164,6 +166,7 @@ _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
 ))
 # Group only close morphological variants. Do not edit source text, numbers or identifiers.
 _FORMS = (
+    ("crowdsource", "crowdsourcing", "crowdsourced"),
     ("train", "training", "trained", "trainable"),
     ("pretraining", "pretrain", "pretrained"), ("finetuning", "finetune", "finetuned"),
     ("saturation", "saturate", "saturated", "saturates"), ("alternate", "alternating", "alternately"),

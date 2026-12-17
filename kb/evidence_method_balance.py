@@ -8,9 +8,10 @@ from collections import Counter
 from dataclasses import dataclass
 
 from kb.evidence_coverage import bibliography_fragment, ranking_body
-from kb.evidence_methods import MethodHints, method_keywords
+from kb.evidence_methods import MethodHints, asks_crowd_use, method_keywords, reports_crowd_work
 from kb.evidence_questions import QuestionPart, _words, concepts
 from kb.evidence_method_statements import asks_sample_count, declared_roles, requested_role, sample_count
+from kb.excerpt_boundaries import SENTENCE_SPLIT
 from kb.retrieval_source_scope import source_path_key
 
 _BACKGROUND = frozenset(
@@ -84,9 +85,10 @@ class _Passage:
     samples: bool
     voice: int
     roles: set[str]
+    crowd_work: bool
 
     @classmethod
-    def read(cls, body: str, *, statements: bool) -> _Passage:
+    def read(cls, body: str, *, statements: bool, crowd: bool = False) -> _Passage:
         if bibliography_fragment(body):
             body = ""
         words = _terms(body)
@@ -101,6 +103,7 @@ class _Passage:
             hints.baseline + bool(_CONTROL.search(body)), min(3, len(_ENUMERATION.findall(body))),
             Counter(words), sample_count(body), report,
             declared_roles(body) if statements else set(),
+            crowd and any(reports_crowd_work(sentence) for sentence in SENTENCE_SPLIT.split(body)),
         )
 
 
@@ -116,6 +119,7 @@ def _scores(
     dataset = dataset or bool({"dataset", "data"} & terms)
     metric = metric or "metric" in terms
     role = requested_role(part)
+    crowd = asks_crowd_use(part)
     sample = asks_sample_count(part.text)
     count = sample or bool(_ASK_SIZE.search(part.text))
     enumerated = bool(terms & {"language", "category", "domain", "dataset"})
@@ -129,7 +133,7 @@ def _scores(
         data = row.data * (0.5 if sample and not size else 1)
         support = (dataset * data + metric * row.metrics + comparison * row.results
                    + baseline * row.controls + count * size * (4 if sample else 1) + enumerated * row.enumeration)
-        if role in row.roles:
+        if role in row.roles or (crowd and row.crowd_work):
             support += 4
         overlap = sum(math.sqrt(idf[w]) * (0.4 if w in _BACKGROUND else 1.0) for w in sorted(common))
         phrase = len(pairs & row.pairs)
@@ -230,6 +234,8 @@ def balance_methods(
         return order
     prompt = " ".join(part.text for part in parts)
     statements = any(requested_role(part) for part in parts)
-    passages = [_Passage.read(ranking_body(rows[i], prompt)[:1800], statements=statements) for i in head]
+    crowd = any(asks_crowd_use(part) for part in parts)
+    passages = [_Passage.read(ranking_body(rows[i], prompt)[:1800], statements=statements, crowd=crowd)
+                for i in head]
     ranks = _order(parts, requests, passages, limit)
     return [*(head[i] for i in ranks), *order[len(head):]]

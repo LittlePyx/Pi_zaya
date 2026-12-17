@@ -1,5 +1,15 @@
 from __future__ import annotations
 
+import re
+
+# Data collection is different from the history of a method. Share the
+# complete phrase between expansion and answer selection, without changing
+# the prompt or the stored evidence.
+DATA_ORIGIN = re.compile(
+    r"\b(?:data(?:sets?)?|corpus|corpora|samples?|records?|examples?|annotations?|observations?)"
+    r"\s+comes?\s+from\b|(?:数据集?|语料库?|样本)(?:从何而来|来自哪|从哪)", re.I,
+)
+
 
 DOC_HINT_STOP_TOKENS = frozenset(
     {

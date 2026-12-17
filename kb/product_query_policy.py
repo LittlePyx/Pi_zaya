@@ -7,7 +7,7 @@ from dataclasses import replace
 from .candidate_retriever import CandidateRetriever
 from .followup_and_unit_policy import expand_math_and_unit_equivalents
 from .retriever import query_excludes_table_metrics, query_prefers_prose_over_table_metrics
-from .retrieval_query_terms import DIRECT_PROMPT_STOP_TOKENS
+from .retrieval_query_terms import DATA_ORIGIN, DIRECT_PROMPT_STOP_TOKENS
 from .retrieval_source_scope import source_path_key
 from .retrieval_terms import local_contextual_term_queries, local_term_queries
 from .runtime_cache import cache_get, cache_set
@@ -677,7 +677,8 @@ def deterministic_query_variants(prompt_text: str) -> list[str]:
     # Embedded strings in technical terms such as hyperprior and resource
     # do not request earlier work. Allow CJK text next to an English cue.
     if has_any("\u6765\u6e90", "\u51fa\u5904", "\u4e4b\u524d", "\u5df2\u6709") or re.search(
-        r"(?<![a-z0-9_])(?:origins?|sources?|comes? from|prior|previous(?:ly)?)(?![a-z0-9_])", low,
+        r"(?<![a-z0-9_])(?:origins?|sources?|comes? from|prior|previous(?:ly)?)(?![a-z0-9_])",
+        DATA_ORIGIN.sub(" ", low) if "come" in low else low,
     ):
         add("prior work existing method background reference citation source")
     wants_cassi = has_any("cassi")

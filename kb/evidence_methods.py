@@ -102,8 +102,40 @@ _MEASURED = re.compile(r"\b(?:measur\w*|evaluat\w*|report\w*|calculat\w*|comput\
 _PHASE = frozenset({"pretraining", "finetuning", "training", "inference", "validation", "test", "rated", "optimized"})
 
 
+_ANNOTATION_WORK = re.compile(
+    r"^\s*(?:(?:the|our|these|\d+)\s+)?crowd[ -]?sourced\s+(?:workers?|annotators?)\s+"
+    r"(?:(?:was|were)\s+)?(?:assigned|annotated|labelled|labeled|rated|asked|recruited|judged)\b"
+    r"|^\s*we\s+(?:asked|recruited|hired)\s+(?:\d+\s+)?crowd[ -]?sourced\s+(?:workers?|annotators?)\b"
+    r"|^\s*we (?:use[ds]?|did not use|never used) (?:an? |the )?crowd[ -]?sourc"
+    r"(?:ing\b|ed (?:workers?|annotators?)\b)"
+    r"|^\s*(?:我们|本研究|本文)(?:未|没有)?(?:采用|使用)了?众包"
+    r"|^\s*(?:我们|本研究|本文)?(?:招募|聘请|邀请)了?(?:\s*\d+\s*名)?众包(?:标注员|标注者)"
+    r"|^\s*众包(?:标注者|标注员)(?:完成了|给出|评定|标注了)", re.I,
+)
+_CROWD = r"crowd[ -]?sourc(?:ing|ed)"
+_CROWD_USE = re.compile(
+    rf"^(?:did|do|does)\b[^?;]{{0,40}}\b(?:use|employ|adopt|recruit) (?:(?:an?|the) )?{_CROWD}"
+    r"(?:\s+(?:platforms?|workers?|annotators?|services?))?(?=$|\s+(?:for|to|in|as|on)\b)"
+    rf"|^(?:was|were|is|are) (?:the )?{_CROWD}(?: (?:platforms?|workers?|annotators?))? (?:used|employed|recruited)\b"
+    r"|(?:是否|有没有)(?:使用|采用|通过|招募)了?众包(?:$|标注|人员|方式|平台|服务|工作者)", re.I,
+)
+
+
 def is_method_statement(sentence: str) -> bool:
     return not _TENTATIVE.search(sentence)
+
+
+def asks_crowd_use(part: QuestionPart) -> bool:
+    """Only the use of crowd workers. A platform name, fee or head count needs its own evidence."""
+    return bool("crowdsource" in part.keywords and not (part.numeric or part.names or part.context or part.conditions)
+                and _CROWD_USE.search(part.text))
+
+
+def reports_crowd_work(sentence: str) -> bool:
+    return bool(_ANNOTATION_WORK.match(sentence) and is_method_statement(sentence) and not re.search(
+        r"\b(?:(?:previous|prior|earlier) (?:work|studies|study|papers?)|would|hypothetical)\b|以往|之前|此前",
+        sentence, re.I,
+    ))
 
 
 def matches_method_subject(part: QuestionPart, sentence: str) -> bool:
@@ -132,7 +164,8 @@ def method_answers(
         change = amount and not baseline and any(
             matches_method_subject(part, clause) for clause in change_clauses(part, sentence)
         )
-        if not (data or metric or comparison or baseline or change or "data" in part.keywords):
+        annotation = asks_crowd_use(part) and reports_crowd_work(sentence)
+        if not (annotation or data or metric or comparison or baseline or change or "data" in part.keywords):
             continue
         if not matches_method_subject(part, sentence):
             continue
@@ -147,6 +180,8 @@ def method_answers(
                 scores[j] = max(scores[j], 2.5)
         if change:
             scores[j] = max(scores[j], 2.5)
+        if annotation:
+            scores[j] = max(scores[j], 4.0)
         if baseline and hints.baseline and hints.owned:
             scores[j] = max(scores[j], 2.5)
     return scores

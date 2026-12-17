@@ -9,7 +9,7 @@ from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
 from kb.excerpt_stages import MAX_STAGE_PREVIEW, stage_numbers, stage_series
-from kb.evidence_methods import method_answers, method_requests
+from kb.evidence_methods import asks_crowd_use, method_answers, method_requests
 from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phases, without_references
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, excerpt_words, concepts, question_parts, settings
@@ -158,7 +158,8 @@ class ExcerptFocus:
         self.questions = question_parts(query)
         self.roles = [requested_role(part) for part in self.questions]
         self.methods = method_requests(query)
-        if not any(any(request) or "data" in part.keywords for request, part in zip(self.methods, self.questions)):
+        if not any(any(request) or "data" in part.keywords or asks_crowd_use(part)
+                   for request, part in zip(self.methods, self.questions)):
             self.methods = []
         self.requested_settings = frozenset().union(*(p.conditions for p in self.questions))
         self.captions = caption_request(self.questions)

@@ -111,3 +111,61 @@ def test_existing_dimension_policy_has_precedence_over_the_generic_percentage_bo
     q = "How much did latency decrease? What corpus was used?"
     assert not method_requests(q)
     assert not any(_scores(q, "Latency decreased by 18%."))
+
+
+_CROWD = "Where do their samples come from? Was crowdsourcing used to label the messages?"
+_ACTION = "Crowd-sourced workers rated the accuracy of all captions."
+_ADVICE = "Crowdsourcing platforms should consider disagreement among annotators."
+
+
+def test_crowd_work_can_earn_a_slot_but_never_authorize_a_hit_or_name_a_platform():
+    from kb.agent.local_passage import local_method_statement
+    from kb.evidence_method_balance import balance_methods
+
+    rows = [{"id": str(i), "text": text, "score": 0.1, "meta": {
+        "source_path": "harbor.md", "chunk_id": str(i), "page_start": i, "page_end": i,
+    }} for i, text in enumerate([
+        "Annotators compared captions for each scene.",
+        "Archives may be used to construct a dataset.",
+        _ADVICE,
+        "We obtained the samples from the Riverfield dataset.",
+        "A study of training costs begins here.", _ACTION,
+        "Crowdsourcing platforms can select annotators in many ways.",
+    ], 1)]
+    original = deepcopy(rows)
+    order = balance_methods(question_parts(_CROWD), method_requests(_CROWD), rows, list(range(len(rows))), 6)
+    assert order[0] == 0 and {3, 5} <= set(order[:4])
+    assert rows == original and sorted(order) == list(range(len(rows)))
+    query = "Where do their samples come from? Did they use a crowdsourcing platform for annotation?"
+    hit = {**rows[2], "text": _ADVICE + " " + _ACTION}
+    chosen = prepare_local_passages([hit], query, [query], [])[0]
+    assert chosen["meta"]["local_evidence_excerpt"] == _ACTION
+    assert not local_method_statement(query, chosen)
+
+
+@pytest.mark.parametrize("sentence", [
+    _ACTION, "We recruited 12 crowdsourced annotators.", "We used a crowd-sourcing platform.",
+    "We did not use crowdsourcing for this task.", "本研究采用了众包标注。", "我们没有使用众包标注。",
+])
+def test_only_a_report_of_use_or_nonuse_earns_the_method_bonus(sentence):
+    assert _scores(_CROWD, sentence)[1]
+    assert _scores("样本来自哪里？是否采用众包标注？", sentence)[1]
+
+
+@pytest.mark.parametrize("sentence", [
+    _ADVICE, "We plan to use crowdsourcing.", "We used crowdsourcing in an earlier study.",
+    "Did the authors use crowdsourcing?", "Crowdsourced workers should be trained.",
+    "We used crowdsourced data from earlier work.", "我们的目标是招募众包标注者。",
+])
+def test_recommendations_and_prior_studies_do_not_report_this_annotation_task(sentence):
+    assert not _scores(_CROWD, sentence)[1]
+
+
+@pytest.mark.parametrize("question", [
+    "Which crowdsourcing platform was used?", "How many crowd-sourced annotators participated?",
+    "Did they use a model to verify the crowdsourced labels?", "Did Gale use crowdsourcing?",
+    "Did they use 300 crowdsourced workers?", "Was the crowdsourced data used for training?",
+    "使用了哪个众包平台？", "是否采用众包数据训练模型？",
+])
+def test_crowd_work_does_not_identify_a_service_quantity_subject_or_training_source(question):
+    assert not _scores("Where did the samples come from? " + question, _ACTION)[1]

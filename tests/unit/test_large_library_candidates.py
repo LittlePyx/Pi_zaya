@@ -248,10 +248,13 @@ def test_origin_expansion_requires_a_complete_cue_in_mixed_queries():
         return any("prior work existing method" in v for v in deterministic_query_variants(query))
 
     for query in ("Which resource limits were exceeded?", "Where was the original sample?",
-                  "What is a hyperprior?", "Which tasks get priority?", "Do we need SourceNet?"):
+                  "What is a hyperprior?", "Which tasks get priority?", "Do we need SourceNet?",
+                  "Where did their data come from?", "Which samples come from the lake?",
+                  "Where does this corpus come from? Was it crowdsourced?"):
         assert not expanded(query)
     for query in ("What were the sources?", "Prior work on imaging", "What previously failed?",
-                  "该source用在哪里？", "这些数据的来源是什么？", "Where do the detectors come from?"):
+                  "该source用在哪里？", "这些数据的来源是什么？", "Where do the detectors come from?",
+                  "Does the data come from prior work?", "Where did the data come from? What was the source?"):
         assert expanded(query)
 
 
