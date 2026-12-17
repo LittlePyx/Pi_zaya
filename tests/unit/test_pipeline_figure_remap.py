@@ -303,3 +303,25 @@ def test_reorder_page_figure_pairs_by_number_supports_subfigure_suffix():
     lines = out.splitlines()
     assert lines[0].startswith("![Fig. 2]")
     assert any("Figure 3a" in ln for ln in lines)
+
+
+def test_experimental_conditions_preceding_the_printed_caption_do_not_become_its_continuation():
+    from kb.numbered_figures import index_figures
+
+    asset = "page_7_fig_2.png"
+    panel = f"![Figure 8](./assets/{asset})"
+    note = "The initial scan was run at 12 Hz and the validation experiment at 24 Hz."
+    caption = "Figure 8: Air temperature over the sampled interval."
+    md = f"{panel}\n\n{note}\n\n*{caption}*\n\nWe now describe a separate experiment."
+    meta = {asset: dict(page=7, fig_no=8, caption=caption, crop_bbox=[30, 89, 508, 150],
+                        caption_bbox=[30, 180, 511, 200])}
+
+    def normalize(text):
+        return PDFConverter._normalize_page_image_caption_order(text, page_index=6, figure_meta_by_asset=meta)
+
+    out = normalize(md)
+    assert out.index(note) < out.index(caption)
+    assert out.count(panel) == out.count(note) == out.count(caption) == 1
+    assert normalize(out) == out
+    rows = index_figures([{"text": out, "meta": {"source_path": "lab.md", "page_start": 7, "page_end": 7}}])
+    assert len(rows["8"]) == 1 and rows["8"][0].line == f"*{caption}*"

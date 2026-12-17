@@ -345,7 +345,14 @@ def normalize_page_image_caption_order(
             label = _body(caption, fig_no)
             if (after and len(label) >= 18 and lines[after].strip().startswith("*")
                     and _body(lines[after].strip().strip("*"), fig_no) == label):
-                lines[j], lines[after] = lines[after], lines[j]
+                # An explanatory sentence printed before the caption must
+                # not read as its continuation. Keep the image and numbered
+                # label together, leaving short panel labels with the graphic.
+                if (len(figure_meta_by_asset) == 1 and lines[j].rstrip().endswith((".", "!", "?", "。"))
+                        and len(lines[j].split()) >= 6 and re.match(r"^[A-Z]", lines[j])):
+                    out[-1], lines[j] = lines[j], ln
+                else:
+                    lines[j], lines[after] = lines[after], lines[j]
                 changed += 1
                 i += 1
                 continue
