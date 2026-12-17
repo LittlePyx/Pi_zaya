@@ -900,8 +900,21 @@ def _normalize_body_citation_markers(md: str) -> str:
                 return m.group(0)
             return _stash(_norm_cite(body))
 
-        t = ln
-        t = re.sub(r"(`+)[^`\n]*?\1", lambda m: _stash(m.group(0)), t)
+        opaque: dict[str, str] = {}
+
+        def _protect(match: re.Match) -> str:
+            fragment = match[0]
+            if sup_pat.fullmatch(fragment) or math_plain_sup_pat.fullmatch(fragment):
+                return fragment
+            key = f"__CITEMATH_{len(opaque)}__"
+            while key in ln:
+                key = "_" + key
+            opaque[key] = fragment
+            return key
+
+        # A superscript inside a complete formula may follow ")" or "}".
+        # Keep interval endpoints, powers, and literal code out of citation cleanup.
+        t = re.sub(r"(`+)[^`\n]*?\1|(?<![\\$])\$(?!\$)(?:\\.|[^$\\\n])+\$(?!\$)", _protect, ln)
         # Normalize escaped citation brackets from OCR/PDF text layer: \[12-14\] -> [12-14]
         t = re.sub(r"\\\[\s*(\d{1,4}(?:\s*[,;\u2013\-]\s*\d{1,4})*)\s*\\\]", r"[\1]", t)
         t = sup_pat.sub(_sup_repl, t)
@@ -942,6 +955,8 @@ def _normalize_body_citation_markers(md: str) -> str:
             r" \1",
             t,
         )
+        for key, value in opaque.items():
+            t = t.replace(key, value)
         out.append(t)
 
     return "\n".join(out)

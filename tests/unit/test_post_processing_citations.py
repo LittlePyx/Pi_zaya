@@ -155,3 +155,24 @@ The transformer framework 33 , 34 has recently attracted attention and produced 
     out = postprocess_markdown(src)
     assert "framework [33,34] has" in out
     assert "tasks [34-36] . As presented below" in out
+
+
+def test_closed_inline_domains_protect_powers_and_intervals_without_hiding_neighboring_citations():
+    from kb.converter.post_processing import _normalize_body_citation_markers
+
+    domain = r"$G:C([0, 10];H^{r}_{p}((0,1)^{2};\mathbb{R}^{2}))\to H$"
+    rule = r"$x|_{(0,1)^{2}\times[0,10]}\mapsto y$"
+    text = f"On {domain}, compare {rule} with method" + r"$^{[12, 13]}$ and result $^{15}$."
+    target = f"On {domain}, compare {rule} with method [12,13] and result [15]."
+    assert _normalize_body_citation_markers(text) == target
+    assert _normalize_body_citation_markers(target) == target
+    converted = postprocess_markdown(text)
+    assert domain in converted and rule in converted
+    assert "[12,13]" in converted and "[15]" in converted
+
+
+def test_inline_code_and_an_unclosed_dollar_do_not_protect_unrelated_citations():
+    from kb.converter.post_processing import _normalize_body_citation_markers
+
+    prefix = r"Use `$x[3]^{8}$` and __CITEMATH_0__ with $x^{2}$. Unpaired $ symbol, see "
+    assert _normalize_body_citation_markers(prefix + "[ 42 ].") == prefix + "[42]."
