@@ -70,6 +70,11 @@ class TableRow:
     index: int
     note: str
 
+    def caption_literal(self, text: str) -> str:
+        matches = [line for line in text.splitlines() if 0 < len(line) <= MAX_PREVIEW
+                   and _EMPHASIZED_LABEL.sub(r"\2", line) == self.caption]
+        return matches[0] if len(matches) == 1 else ""
+
     def literal(self, text: str, *, include_header: bool) -> str:
         """Only the first row can be quoted contiguously with the original header."""
         if not include_header:

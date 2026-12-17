@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from collections import defaultdict
 
-from kb.evidence_questions import _words, question_parts
+from kb.evidence_questions import QuestionPart, _words, question_parts
 from kb.evidence_tables import (
     TableRow, implicit_table_query, joint_table_request, page_key, prose_mentions, table_request, table_rows,
 )
@@ -62,9 +62,45 @@ def _rank_row(row: TableRow, meta: dict, prompt: str, keywords: set[str]) -> tup
 _COMPOUND = re.compile(r"(?<![\w-])[A-Za-z0-9α-ωΑ-Ω]+(?:-[A-Za-z0-9α-ωΑ-Ω]+)+(?![\w-])")
 
 
-def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dict]) -> list[dict]:
+def _comparison_context(
+    parts: list[QuestionPart], key: tuple[str, str], row: TableRow, text: str, ordinary: list[dict], mentions: list,
+) -> list[dict]:
+    """A named setting in the caption and an explanation of a requested column are separate evidence."""
+    follow = parts[-1]
+    if follow.names or not re.search(r"\b(?:their|both|each|respective)\b|两者|二者|各自", follow.text, re.I):
+        return ordinary
+    subject = set(_words(row.caption)) & {name for p in parts[:-1] for name in p.names}
+    columns = set(_words(row.header)) - {"name", "method", "model", "data", "test"}
+    # A plural in the question can refer to a singular column heading.
+    aliases = set(_words(" ".join(w[:-1] + "ies" for w in columns if w.endswith("y"))))
+    if "param" in columns:
+        aliases.add("parameter")
+    if not subject or not follow.keywords.intersection(columns | aliases):
+        return ordinary
+    columns &= {term for part in parts for term in part.keywords}
+    if not columns:
+        return ordinary
+    explanations = [(h, sentence) for _, h, sentence in mentions if columns.intersection(_words(sentence))
+                    and not h["meta"].get("local_evidence_excerpt")]
+    if len(explanations) != 1:
+        return ordinary
+    hit, sentence = explanations[0]
+    paired = [{**hit, "meta": {**hit["meta"], "citation_plan_evidence_quote": sentence, "local_table_prose": row.label}}]
+    excluded = {id(hit)}
+    captions = [h for h in ordinary if h is not hit and page_key(h) == key and h.get("text") == text
+                and not any(h["meta"].get(k) for k in ("citation_plan_evidence_quote", "local_evidence_excerpt", "structured_kind"))]
+    if len(captions) == 1 and (literal := row.caption_literal(text)):
+        caption = captions[0]
+        excluded.add(id(caption))
+        paired.append({**caption, "meta": {**caption["meta"], "citation_plan_evidence_quote": literal,
+                                          "local_table_caption": row.label}})
+    return [*paired, *(h for h in ordinary if id(h) not in excluded)]
+
+
+def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dict], passages: dict) -> list[dict]:
     """Compare explicitly named rows, keeping printed units and column order."""
-    questions = [(set(_words(p.text)), p.text) for p in question_parts(prompt)]
+    parts = question_parts(prompt)
+    questions = [(set(_words(p.text)), p.text) for p in parts]
     comparing = re.search(r"\b(?:compare|versus|vs|both|respective)\b|比较|分别|各是|两者", prompt, re.I)
     by_page = defaultdict(list)
     for key, hit in structured:
@@ -77,12 +113,12 @@ def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dic
         # shared suffix alone must not create a second matching table.
         compounds = _COMPOUND.findall(label)
         terms = set(_words(label))
-        parts = [i for i, (words, text) in enumerate(questions)
-                 if terms and terms <= words and all(_named(text, name) for name in compounds)]
-        if len(parts) != 1:
+        indices = [i for i, (words, text) in enumerate(questions)
+                   if terms and terms <= words and all(_named(text, name) for name in compounds)]
+        if len(indices) != 1:
             continue
         matches = [row for row in blocks[key] if row.matches(meta)]
-        part = (parts[0], subject if comparing and _named(prompt, subject) else "")
+        part = (indices[0], subject if comparing and _named(prompt, subject) else "")
         by_page[key].append((part, hit, matches))
     paired = [k for k, group in by_page.items() if len({n for n, _, _ in group}) >= 2]
     if len(paired) != 1:
@@ -101,6 +137,15 @@ def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dic
             **hit["meta"], "citation_plan_evidence_quote": quote or row.row,
             "local_table_row": True, "local_table_header": bool(quote),
         }})
+    (j, name), (other, second) = (part for part, _, _ in group)
+    # Both names must occur in a single comparison. A preceding table
+    # label can be its own clause, but not a third, independent question.
+    if (j == other and name and second and len(parts) == j + 2 and passages.get(key)
+            and (not j or j == 1 and (pos := prompt.find(parts[j].text)) > 0
+                 and not re.search(r"[?？;；]", prompt[:pos]))
+            and bound[0]["text"] == bound[1]["text"]):
+        row = group[0][2][0]
+        ordinary = _comparison_context(parts, key, row, bound[0]["text"], ordinary, passages[key])
     return [*bound, *ordinary]
 
 
@@ -151,7 +196,7 @@ def _implicit_rows(hits: list[dict]) -> list[dict]:
     return result
 
 
-def bind_table_passages(query: str, hits: list[dict]) -> list[dict]:
+def bind_table_passages(query: str, hits: list[dict], *, comparison_context: bool = True) -> list[dict]:
     """Use only the current scoped BM25 pool. Synthetic search strings are never quoted here."""
     label = table_request(query)
     if not label:
@@ -179,7 +224,7 @@ def bind_table_passages(query: str, hits: list[dict]) -> list[dict]:
             passages[key].append((len(keywords.intersection(_words(sentence))), hit, sentence))
 
     if not joint_table_request(prompt):
-        return _metric_rows(prompt, blocks, structured, ordinary)
+        return _metric_rows(prompt, blocks, structured, ordinary, passages if comparison_context else {})
     rows = defaultdict(list)
     for key, hit in structured:
         meta = hit["meta"]
@@ -222,7 +267,8 @@ def prioritize_table_pairs(query: str, hits: list[dict], selected: list[tuple[in
     if not label or len(selected) < 2:
         return selected
     bound = [(i, h) for i, h in enumerate(hits, 1) if (h.get("meta") or {}).get("local_table_row")
-             or (h.get("meta") or {}).get("local_table_prose") == label]
+             or (h.get("meta") or {}).get("local_table_prose") == label
+             or (h.get("meta") or {}).get("local_table_caption") == label]
     if not bound:
         return selected
     visible = {i for i, _ in bound}

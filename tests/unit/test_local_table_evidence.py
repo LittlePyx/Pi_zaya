@@ -347,3 +347,44 @@ def test_two_part_lookup_requires_the_exact_hyphenated_model_in_its_own_question
     for other in ["S-Lens", "R-Lens-Z", "Red Lens", "X-R-Lens"]:
         assert not any(h["meta"].get("local_table_row")
                        for h in bind_table_passages(query.replace("R-Lens", other), hits))
+
+
+@pytest.mark.parametrize("damage", ["", "paper", "page", "header", "another", "ambiguous", "followup", "different", "basket", "earlier"])
+def test_comparison_context_uses_the_same_table_subject_and_metric_as_the_two_original_rows(damage):
+    from kb.agent.table_passages import prioritize_table_pairs
+
+    head = "**Table 2.** Latency measured on night shifts at the Reactor station."
+    detail = "Table 2 reports the latency at different sampling frequencies."
+    prompt = "In Table 2 at Reactor, compare Gamma and Delta for latency. What are their frequencies?"
+    if damage == "followup":
+        prompt = "In Table 2 at Reactor, compare Gamma and Delta for latency. What is the temperature at Hanford?"
+    if damage == "different":
+        prompt = prompt.replace("frequencies", "manufacturing costs")
+    if damage == "earlier":
+        prompt = "How did rainfall change? " + prompt
+    rows = chunk_markdown(PAPER.replace("Table 2: Detector measurements.", head).replace(PROSE, ""), "Detector.md")
+
+    def block(name, page, text):
+        return {"text": text, "meta": {"source_path": name, "page_start": page, "page_end": page}}
+
+    unrelated = block("Other.md", 3, "Delta and Gamma were used to examine the mean latency.")
+    distractor = block("Detector.md", 7, "Table 4 reports the error and throughput of Gamma.")
+    match = block("Other.md" if damage == "paper" else "Detector.md", 7 if damage == "page" else 3,
+                  detail.replace("latency", "error").replace("frequencies", "densities") if damage == "header"
+                  else detail.replace("Table 2", "Table 3") if damage == "another" else detail)
+    hits = [distractor, unrelated, match, *rows]
+    if damage == "ambiguous":
+        hits.append(block("Detector.md", 3, "Table 2 reports the latency under a different condition."))
+    original = deepcopy(hits)
+    ranked = bind_table_passages(prompt, hits, comparison_context=damage != "basket")
+    assert hits == original
+    assert all(h["meta"].get("local_table_row") for h in ranked[:2])
+    if damage:
+        assert not any(h["meta"].get("local_table_prose") for h in ranked)
+        return
+    chosen = [(ranked.index(h) + 1, h) for h in (distractor, unrelated, *ranked[:2])]
+    shown = prioritize_table_pairs(prompt, ranked, chosen)
+    assert len(shown) == len({i for i, _ in shown}) == 4
+    assert [h["meta"].get("citation_plan_evidence_quote") for _, h in shown[2:]] == [detail, head]
+    assert all(h["meta"]["source_path"] == "Detector.md" and h["meta"]["page_start"] == 3 for _, h in shown)
+    assert all(h["meta"]["citation_plan_evidence_quote"] in h["text"] for _, h in shown)

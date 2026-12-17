@@ -474,7 +474,7 @@ def _balanced_scoped_hits(
                 allow_expand=False, local_db_dir=db_dir,
             )
             if joint_table:
-                rows = bind_table_passages(query, rows)
+                rows = bind_table_passages(query, rows, comparison_context=False)
             fallback |= bool(rows)
         if local_passages:
             # Filtering must not trigger an extra search for a basket member.
@@ -563,7 +563,7 @@ def _retrieve_evidence_impl(
         hits = direct_row
         scores = [_score(hit) for hit in hits]
     elif joint:
-        hits = bind_table_passages(query, hits)
+        hits = bind_table_passages(query, hits, comparison_context=len(groups) <= 1)
         scores = [_score(hit) for hit in hits]
     local_passages = not getattr(settings, "text_api_key", None)
     had_matches = bool(hits)
