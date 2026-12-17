@@ -315,3 +315,15 @@ def test_comparison_in_a_single_paper_does_not_claim_a_second_source():
     parts = question_parts("Compare the prism scanner and daylight photometer. What gain was used by the latter?")
     _, hints = BM25Retriever(pool).paper_candidates(parts, pool, [0, 1], 6)
     assert not any(hints[1].values())
+
+
+def test_experiment_label_in_a_distant_appendix_does_not_boost_a_measurement():
+    parts = question_parts("What did the experiment RX875 measure? What sampling rate was used?")
+    plain = "We measured a sampling rate of 87 Hz."
+    other = " An unrelated discussion of the laboratory follows. The setup is illustrated separately."
+    rows = [_row("plain", plain),
+            _row("match", "RX875 measured a sampling rate of 87 Hz."),
+            _row("far", plain + other + " An appendix lists RX875."),
+            _row("different", "RX815 measured a sampling rate of 87 Hz." + other + " An appendix lists RX875.")]
+    neutral, same, distant, different = [scores[1] for scores in regional_scores(parts, rows, [{}, {}])]
+    assert same > neutral == distant >= different

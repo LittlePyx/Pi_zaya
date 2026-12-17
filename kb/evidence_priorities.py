@@ -250,6 +250,11 @@ def regional_scores(
                         and complete_settings(goal.fields, plain) and (setup := _SETUP.search(body[:6000]))
                         and plain in body[setup.end():6000]):
                     value += 2
+                # A figure caption or a later experiment in the same
+                # chunk cannot identify a measurement in another region.
+                if (identifiers[i] and value >= 7 and goal.part.asks_for_value
+                        and identifiers[i].intersection(EXPLICIT_IDENTIFIER.findall(plain))):
+                    value *= 1.45
                 best[i] = max(best[i], value)
         observed = set(EXPLICIT_IDENTIFIER.findall(body[:6000])) if any(identifiers) else set()
         for i, hints in enumerate(weights):
@@ -258,8 +263,6 @@ def regional_scores(
             if (identifiers[i] and observed and not identifiers[i] & observed
                     and parts[i].asks_for_value and not allow_refs):
                 best[i] *= 0.75
-            if best[i] >= 7 and parts[i].asks_for_value and identifiers[i] & observed:
-                best[i] *= 1.45
             if (best[i] >= 6 and len(parts[i].names) == 1 and not identifiers[i]
                     and not parts[i].numeric and parts[i].names[0] in body[:6000].casefold().split()):
                 best[i] *= 1.2
