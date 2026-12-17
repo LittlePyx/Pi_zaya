@@ -278,3 +278,25 @@ def test_a_partial_value_or_other_expression_cannot_validate_a_prose_run(tail):
 
     rows = [_line(_span("The reported value for α = " + tail, 20, 64)), _line(_span("The text continues.", 20, 76))]
     assert InlineProse(None).rows(rows) == rows
+
+
+@pytest.mark.parametrize("stamp", ["2021-07-10_00:12:00", "2022-03-15T08:32Z"])
+def test_prose_timestamps_are_not_subscripts_or_subtraction(stamp):
+    from kb.converter.inline_math_prose import InlineProse
+
+    left = _span("The first time stamp was", 10, 48, width=108)
+    middle = _span(" " + stamp, 118, 48, width=90)
+    right = _span(" and the second was later.", 208, 48)
+    rows = [_line(_span("The records begin here.", 10, 36)), _line(left, middle, right)]
+    original = deepcopy(rows)
+    result = InlineProse(None).rows(rows)
+    assert result[1]["verified_prose"]
+    assert result[1]["printed_comparison"] == f"The first time stamp was {stamp} and the second was later."
+    assert rows == original
+    for value in (_span(" " + stamp, 118, 45), _span(" " + stamp, 118, 48, 7),
+                  _span(" " + stamp, 200, 48), _span(" 2021-07-10_00:", 118, 48),
+                  _span(" x_0 = " + stamp, 118, 48)):
+        broken = [rows[0], _line(left, value, right)]
+        assert InlineProse(None).rows(broken) == broken
+    isolated = [rows[0], _line(middle)]
+    assert InlineProse(None).rows(isolated) == isolated

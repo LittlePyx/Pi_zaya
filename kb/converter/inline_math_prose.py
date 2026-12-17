@@ -23,9 +23,29 @@ _EXPONENTIAL = re.compile(
 _SAMPLE_COUNT = re.compile(r"(?<!\S)[A-Z] *= *[1-9]\d{0,8}(?= [A-Za-z])")
 
 
-def _inline_exponential(source, spans):
-    """Keep complete scientific settings on the original prose baseline."""
+_TIMESTAMP = re.compile(r"(?<!\S)\d{4}-\d{2}-\d{2}[T_]\d{2}:\d{2}(?::\d{2})?Z?(?=\s|[.,;)]|$)")
+
+
+def _timestamp_prose(text, spans) -> bool:
+    """Timestamps in a sentence share the prose baseline, unlike indices and stacked limits."""
+    if not _TIMESTAMP.search(text):
+        return False
+    prose = _TIMESTAMP.sub(" ", text)
+    if len(_WORDS.findall(prose)) < 4 or re.search(r"[\x00-\x1f\\_$^{}=|\ufffd]", prose):
+        return False
+    first = spans[0]
+    size = first["size"]
+    return 6 <= size <= 18 and all(
+        abs(s["size"] - size) <= size * .1 and abs(s["origin"][1] - first["origin"][1]) <= size * .1
+        and -size * .25 <= s["bbox"][0] - p["bbox"][2] <= size for p, s in zip(spans, spans[1:])
+    )
+
+
+def _inline_literals(source, spans):
+    """Keep timestamps and scientific settings on the original prose baseline."""
     text = "".join(s["text"] for s in spans)
+    if ":" in text and "-" in text and _timestamp_prose(text, spans):
+        return {**source, "verified_prose": True, "printed_comparison": text.strip()}, 1
     if "=" not in text or not (m := _EXPONENTIAL.search(text)):
         return None
     tail = text[m.end():]
@@ -111,7 +131,7 @@ class InlineProse:
                 or len(spans) > 60):
             return None
         if not any(s["size"] < .83 * spans[0]["size"] for s in spans[1:]):
-            return _inline_exponential(source, spans)
+            return _inline_literals(source, spans)
         count = 1
         aside = False
         if any(s["text"].strip() == "P" and _EXTENSION.fullmatch(s["font"]) for s in spans):
