@@ -7,6 +7,7 @@ import { PaperGuideReaderPanel } from './reader/PaperGuideReaderPanel'
 import { useReaderDocument } from './reader/useReaderDocument'
 import { PaperGuideReaderShell } from './reader/PaperGuideReaderShell'
 import { useReaderSelectionInteractions } from './reader/useReaderSelectionInteractions'
+import { continuedQuote, quoteOnPage } from './reader/continuedQuote'
 import { useReaderLocateEngine } from './reader/useReaderLocateEngine'
 import { useReaderSessionHighlightLayer } from './reader/useReaderSessionHighlightLayer'
 import { useReaderOutline, type ReaderOutlineEvidenceTarget } from './reader/useReaderOutline'
@@ -322,6 +323,12 @@ export function PaperGuideReaderDrawer({
     validatedLocateCandidates,
   ])
 
+  const excerptPage = activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined
+  const excerptEndPage = activeAltIndex === 0 ? effectivePayload?.excerptEndPage : undefined
+  const literal = String(activeHighlightSnippet || activeFocusSnippet || '').trim()
+  const continuation = useMemo(() => continuedQuote(markdown, excerptPage, excerptEndPage, literal),
+    [markdown, excerptPage, excerptEndPage, literal])
+
   const {
     locateHint,
     locateResult,
@@ -331,7 +338,8 @@ export function PaperGuideReaderDrawer({
   } = useReaderLocateEngine({
     imageSha256: activeAltIndex === 0 ? effectivePayload?.locateTarget?.imageSha256 : undefined,
     equationTag: activeAltIndex === 0 ? effectivePayload?.locateTarget?.equationTag : undefined,
-    excerptPage: activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined,
+    excerptPage,
+    continuation,
     paragraphSha256: activeAltIndex === 0 ? effectivePayload?.paragraphSha256 : undefined,
     historyScrollTop: activeAltIndex === (initialAltIndex ?? 0) ? effectivePayload?.historyScrollTop : undefined,
     open,
@@ -522,7 +530,6 @@ export function PaperGuideReaderDrawer({
     uiLocale,
   })
 
-  const excerptPage = activeAltIndex === 0 ? effectivePayload?.excerptPage : undefined
   const unpaginated = activeAltIndex === 0 && pinnedParagraph
   const currentExcerpt = (excerptPage || unpaginated) && locateResult?.locateRequestId === locateRequestId
     && locateResult.sourcePath === sourcePath && locateResult.activeAltIndex === activeAltIndex ? locateResult : null
@@ -563,8 +570,9 @@ export function PaperGuideReaderDrawer({
   })
 
   // A phrase repeated elsewhere in the paper does not authorize a second highlight.
-  const pdfSnippet = excerptPage && (currentPdfPage !== excerptPage || currentExcerpt?.status === 'failed')
-    ? '' : String(activeHighlightSnippet || activeFocusSnippet || '').trim()
+  const pdfPair = currentExcerpt?.status === 'exact' && continuation ? continuation : undefined
+  const pdfSnippet = continuation !== undefined ? quoteOnPage(pdfPair, currentPdfPage)
+    : excerptPage && (currentPdfPage !== excerptPage || currentExcerpt?.status === 'failed') ? '' : literal
 
   const openCurrentPdfPagePreview = useCallback(() => {
     if (!sourcePath) return
@@ -579,6 +587,7 @@ export function PaperGuideReaderDrawer({
       blockId: activeBlockId || undefined,
       anchorId: activeAnchorId || undefined,
       page: targetPage,
+      continuation: pdfPair,
       headingPath: activeHeadingPath || undefined,
       snippet: snippet || undefined,
       followupPrompt: buildReaderBlockFollowupPrompt({
@@ -595,6 +604,7 @@ export function PaperGuideReaderDrawer({
     activeBlockId,
     activeHeadingPath,
     pdfSnippet,
+    pdfPair,
     activeLocatedPage,
     currentPdfPage,
     sourcePath,
@@ -1086,6 +1096,7 @@ export function PaperGuideReaderDrawer({
           sourcePath={sourcePath}
           page={currentPdfPage > 0 ? currentPdfPage : activeLocatedPage}
           anchorPage={activeLocatedPage}
+          continuation={pdfPair}
           highlightText={pdfSnippet}
           onPageChange={(nextPage) => { jumpToPdfPage(nextPage) }}
           compact={viewMode === 'split'}

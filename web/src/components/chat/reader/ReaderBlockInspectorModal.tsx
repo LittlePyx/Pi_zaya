@@ -19,6 +19,7 @@ import {
   type SourcePdfPageInfo,
 } from '../../../api/figures'
 import { usePdfEyeCareDarkFilter } from './useReaderKeyboardShortcuts'
+import { type ContinuedQuote, quoteOnPage } from './continuedQuote'
 import { PdfMatchBadge, PdfPassageHighlight } from './PdfPassageHighlight'
 import { useT } from '../../../i18n'
 
@@ -33,6 +34,7 @@ export interface ReaderInspectableBlock {
   page: number
   headingPath?: string
   snippet?: string
+  continuation?: ContinuedQuote
   followupPrompt: string
 }
 
@@ -51,6 +53,8 @@ export function ReaderBlockInspectorModal({
   const [activeMode, setActiveMode] = useState<'pdf' | 'vision'>('pdf')
   const [currentPage, setCurrentPage] = useState(1)
   const [anchorPage, setAnchorPage] = useState(1)
+  const snippet = target?.continuation ? quoteOnPage(target.continuation, currentPage)
+    : currentPage === anchorPage ? String(target?.snippet || '').trim() : ''
   const [hdZoom, setHdZoom] = useState(false)
   const [dualPageSpread, setDualPageSpread] = useState(false)
   const [activeSubpanel, setActiveSubpanel] = useState<string>('')
@@ -93,7 +97,7 @@ export function ReaderBlockInspectorModal({
     setPageLoading(true)
     setPageError('')
 
-    const highlightQuery = currentPage === anchorPage ? String(target.snippet || '').trim() : ''
+    const highlightQuery = snippet
 
     const run = async () => {
       const info = await figuresApi.pageInfo({
@@ -166,7 +170,7 @@ export function ReaderBlockInspectorModal({
       cancelled = true
       controller.abort()
     }
-  }, [activeMode, activeSubpanel, anchorPage, currentPage, dualPageSpread, hdZoom, target])
+  }, [activeMode, activeSubpanel, currentPage, dualPageSpread, hdZoom, snippet, target])
 
   useEffect(() => {
     return () => {
@@ -247,13 +251,7 @@ export function ReaderBlockInspectorModal({
     )
     : ''
 
-  const displayedMarkdownSnippet = target
-    ? (
-      currentPage === anchorPage && target.snippet
-        ? target.snippet
-        : (pageInfo?.markdown_page_text || target.snippet || '')
-    )
-    : ''
+  const displayedMarkdownSnippet = snippet || pageInfo?.markdown_page_text || (target?.continuation ? '' : target?.snippet) || ''
 
   return (
     <Modal
@@ -273,8 +271,8 @@ export function ReaderBlockInspectorModal({
                 : `p. ${currentPage}${pageCount > 0 ? ` / ${pageCount}` : ''}`}
             </Tag>
           ) : null}
-          {activeMode === 'pdf' && !pageLoading && !pageError && currentPage === anchorPage && target?.snippet?.trim() ? (
-            <PdfMatchBadge info={pageInfo} />
+          {activeMode === 'pdf' && !pageLoading && !pageError && pageInfo?.page === currentPage && snippet ? (
+            <PdfMatchBadge info={pageInfo} continuation={target?.continuation} />
           ) : null}
         </Space>
       )}
@@ -428,7 +426,7 @@ export function ReaderBlockInspectorModal({
           <div className="kb-reader-inspector-grid">
             <div className="kb-reader-inspector-context">
               <div className="kb-reader-inspector-context-head">
-                {currentPage === anchorPage && target.snippet
+                {snippet
                   ? (S.reader_pdf_extracted_context || 'Extracted block context')
                   : `${S.reader_pdf_page_markdown || 'Extracted page Markdown'} · p.${currentPage}`}
               </div>

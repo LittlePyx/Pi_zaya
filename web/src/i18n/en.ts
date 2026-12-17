@@ -2606,6 +2606,7 @@ export const S = {
   agent_trace_qgate_no_checkable_claims: 'No verifiable paper-specific claims in response',
   reader_pdf_highlight_matched: 'Located on page ({n})',
   reader_pdf_passage: 'Full passage located',
+  reader_pdf_continued: 'Page-spanning sentence · part {n} of 2 located',
   reader_pdf_partial: 'Partial match. Check the page.',
   reader_pdf_ambiguous: 'Multiple matches. No highlight.',
   reader_pdf_not_found: 'No matching text on this page',

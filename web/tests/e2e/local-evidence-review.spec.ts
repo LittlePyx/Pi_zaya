@@ -767,3 +767,103 @@ for (const change of ['edited', 'moved', 'duplicate'] as const) {
     await expect(reader.locator('.kb-reader-inline-hit, .kb-reader-focus')).toHaveCount(0)
   })
 }
+
+test('a continued sentence requires a unique complete copy across the indicated page break', async ({ page }) => {
+  await page.goto('/__message_list_test__')
+  const result = await page.evaluate(async () => {
+    const { continuedQuote } = await import('/src/components/chat/reader/continuedQuote.ts')
+    const a = 'We used the electro-'
+    const b = 'magnetic spectrum for every sample.'
+    const quote = 'We used the electromagnetic spectrum for every sample.'
+    const md = '<!-- kb_page: 4 -->\nOther text. ' + a + '\n<!-- kb_page: 5 -->\n' + b + ' A control.'
+    const split = (text: string, end = 5, q = quote) => continuedQuote(text, 4, end, q)
+    return [
+      split(md),
+      [split(md, 6), split(md + md), split(md.replace('5 -->', '6 -->')), split(md.replace('every', 'one')),
+        split(md.replace(b, b + ' ' + b)), split(md.replace(a, a + ' extra')),
+        split(md.replace(a, quote + ' ' + a)), split(md, 5, quote.slice(0, -2)), split(md.replace('used', 'used\n\na'))],
+    ]
+  })
+  expect(result[0]).toEqual({ page: 4, first: 'We used the electro-', second: 'magnetic spectrum for every sample.' })
+  expect(result[1]).toEqual(Array(9).fill(null))
+})
+
+for (const changed of [false, true]) {
+  test('a continued local quotation ' + (changed ? 'does not relocate changed text' : 'keeps each half on its own PDF page'), async ({ page }) => {
+    const id = 'continued-evidence'
+    const anchor = 'kb-cite-local-2-0-1'
+    const first = 'We collected 24 temperature measurements during the morning'
+    const second = 'and repeated the entire test at night.'
+    const quote = first + ' ' + second
+    const content = '- ' + quote + ' [1](#' + anchor + ').'
+    const card = {
+      num: 1, anchor, citation_route: 'system_a', page_start: 2, page_end: 3, binding_status: 'grounded',
+      source_name: 'Detector', source_path: 'Detector.md', evidence_source: 'local_evidence_excerpt',
+      reader_evidence_quote: quote, evidence_quote: quote, card_evidence: quote, routing_reason: 'local_evidence_turn',
+    }
+    const packet = { version: 1, answer_markdown: content, rendered_body: content, rendered_content: content, cite_details: [card] }
+    await installAppShellMocks(page, { rootConversations: [{ id, title: 'Detector', project_id: null, created_at: 1, updated_at: 2 }] })
+    await installIdleReferenceMocks(page)
+    await installEmptyCitationShelfMock(page)
+    await page.route('**/api/conversations/continued-evidence/messages**', route => route.fulfill({
+      json: { messages: [
+        { id: 1, role: 'user', content: 'How did they repeat the measurements?', created_at: 1 },
+        { id: 2, role: 'assistant', content, created_at: 2, refs_user_msg_id: 1, meta: {
+          local_evidence_only: true, paper_guide_contracts: { render_packet: packet },
+        } },
+      ], has_more_before: false },
+    }))
+    const markdown = ['<!-- kb_page: 1 -->', quote, '<!-- kb_page: 2 -->', 'Methods. ' + first,
+      '<!-- kb_page: 3 -->', changed ? 'and changed the experimental setup.' : second, '<!-- kb_page: 4 -->', second].join('\n')
+    await page.route('**/api/references/reader/doc', route => route.fulfill({
+      json: { ok: true, source_path: 'Detector.md', source_name: 'Detector', anchors: [], blocks: [], markdown },
+    }))
+    const requests: [number, string][] = []
+    await page.route('**/api/figures/page-info**', async route => {
+      const params = new URL(route.request().url()).searchParams
+      const p = Number(params.get('page'))
+      const text = params.get('highlight_text') || ''
+      if (text) requests.push([p, text])
+      await route.fulfill({ json: {
+        available: true, page: p, page_count: 4, pdf_name: 'Detector.pdf', image_url: 'test',
+        highlight_match_kind: text ? 'passage' : 'none', highlight_boxes: text ? [{ x: .1, y: .2, w: .3, h: .1 }] : [],
+      } })
+    })
+    await page.route('**/api/figures/page-render**', route => route.fulfill({
+      contentType: 'image/png',
+      body: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4//8/AAX+Av4N70a4AAAAAElFTkSuQmCC', 'base64'),
+    }))
+    await page.goto('/?conversation=' + id)
+    await page.locator('.kb-cite-chip').first().click()
+    await page.getByTestId('citation-popover').locator('.kb-cite-pop-action-primary').click()
+    const marks = page.getByTestId('reader-content').locator('.kb-reader-inline-hit')
+    if (changed) {
+      await expect(page.locator('.kb-reader-page-notice')).toBeVisible()
+      await expect(marks).toHaveCount(0)
+    } else {
+      await expect(marks).toHaveText([first, second])
+    }
+    await page.getByTestId('reader-view-mode-pdf').click()
+    const tag = page.getByTestId('reader-inline-pdf-highlight-badge')
+    await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P2 / 4')
+    if (!changed) await expect(tag).toContainText(/1\/2|part 1 of 2/)
+    await page.getByTestId('reader-inline-pdf-next').click()
+    await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P3 / 4')
+    if (!changed) await expect(tag).toContainText(/2\/2|part 2 of 2/)
+    await page.getByTestId('reader-inline-pdf-next').click()
+    await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P4 / 4')
+    await expect(tag).toHaveCount(0)
+    await page.getByTestId('reader-inline-pdf-prev').click()
+    await expect(page.getByTestId('reader-inline-pdf-indicator')).toHaveText('P3 / 4')
+    if (!changed) await expect(tag).toContainText(/2\/2|part 2 of 2/)
+    if (!changed) {
+      await page.getByTestId('reader-open-pdf-page').click()
+      const modalBadge = page.getByTestId('reader-pdf-highlight-badge')
+      await expect(modalBadge).toContainText(/2\/2|part 2 of 2/)
+      await page.getByTestId('reader-pdf-prev-page').click()
+      await expect(modalBadge).toContainText(/1\/2|part 1 of 2/)
+    }
+    expect([...new Set(requests.map(r => JSON.stringify(r)))]).toEqual(
+      changed ? [] : [[2, first], [3, second]].map(r => JSON.stringify(r)))
+  })
+}

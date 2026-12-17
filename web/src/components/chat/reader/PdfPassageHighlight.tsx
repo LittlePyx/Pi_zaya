@@ -1,3 +1,4 @@
+import type { ContinuedQuote } from './continuedQuote'
 import { Tag } from 'antd'
 import type { SourcePdfPageInfo } from '../../../api/figures'
 import { useT } from '../../../i18n'
@@ -7,7 +8,7 @@ interface HighlightProps {
   inline?: boolean
 }
 
-export function PdfMatchBadge({ info, inline }: HighlightProps) {
+export function PdfMatchBadge({ info, inline, continuation }: HighlightProps & { continuation?: ContinuedQuote }) {
   const S = useT()
   if (!info?.available) return null
   const kind = info.highlight_match_kind
@@ -16,7 +17,8 @@ export function PdfMatchBadge({ info, inline }: HighlightProps) {
     ambiguous: S.reader_pdf_ambiguous,
     none: S.reader_pdf_not_found,
     partial: count ? S.reader_pdf_partial : '',
-    passage: count ? S.reader_pdf_passage : '',
+    passage: count ? (continuation
+      ? S.reader_pdf_continued.replace('{n}', String(info.page - continuation.page + 1)) : S.reader_pdf_passage) : '',
   }
   const legacy = count && !inline ? S.reader_pdf_highlight_matched.replace('{n}', String(count)) : ''
   const label = kind ? labels[kind] : legacy

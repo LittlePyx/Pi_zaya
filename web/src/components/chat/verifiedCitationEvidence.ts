@@ -8,6 +8,11 @@ export function literalExcerptPage(detail: CiteDetail): number | undefined {
 }
 
 export function literalExcerptTarget(detail: CiteDetail) {
+  if (detail.routingReason === 'local_evidence_turn' && detail.evidenceSource === 'local_evidence_excerpt'
+    && detail.bindingStatus === 'grounded' && hasLiteralEvidence(detail) && !detail.blockId && !detail.anchorId
+    && Number.isSafeInteger(detail.pageStart) && detail.pageStart > 0 && detail.pageEnd === detail.pageStart + 1) {
+    return { excerptPage: detail.pageStart, excerptEndPage: detail.pageEnd }
+  }
   return detail.routingReason === 'local_evidence_paragraph'
     ? { paragraphSha256: hasLiteralEvidence(detail) ? detail.evidenceFingerprint || '' : '' }
     : { excerptPage: literalExcerptPage(detail) }

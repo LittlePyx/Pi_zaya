@@ -96,6 +96,7 @@ export function useReaderWorkspaceActions({
     const nextPayload: ReaderOpenPayload = {
       sourcePath,
       excerptPage: payload.excerptPage,
+      excerptEndPage: payload.excerptEndPage,
       paragraphSha256: payload.paragraphSha256,
       sourceName: String(payload.sourceName || '').trim(),
       headingPath: String(payload.headingPath || '').trim(),

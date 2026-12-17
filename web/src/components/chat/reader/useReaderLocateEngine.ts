@@ -5,7 +5,8 @@ import type { ReaderDocBlock } from '../../../api/references'
 import { verifyEquationImage } from '../../../api/verifyEquationImage'
 import { useT } from '../../../i18n'
 import { highlightAdjacentParagraphs } from './readerAdjacentQuote'
-import { findPagePassage, findParagraphPassage, findTablePassage, markPagePassage, verifiedParagraph } from './readerPagePassage'
+import type { ContinuedQuote } from './continuedQuote'
+import { findBoundPassage, findParagraphPassage, findTablePassage, markPagePassage, verifiedParagraph } from './readerPagePassage'
 import { readerScrollPage, readerTargetPage } from './readerPageMarkers'
 import { mixedProseHighlightSeed } from './mixedEquationTarget'
 import type {
@@ -47,6 +48,7 @@ import {
 interface StickyLocateHighlight {
   paragraph?: ReaderDocBlock
   excerptPage?: number
+  continuation?: ContinuedQuote | null
   blockId: string
   anchorId: string
   anchorKind: string
@@ -63,6 +65,7 @@ interface UseReaderLocateEngineArgs {
   equationTag?: string
   paragraphSha256?: string
   excerptPage?: number
+  continuation?: ContinuedQuote | null
   historyScrollTop?: number
   open: boolean
   drawerReady: boolean
@@ -108,6 +111,7 @@ export function useReaderLocateEngine({
   equationTag,
   paragraphSha256,
   excerptPage,
+  continuation,
   historyScrollTop,
   open,
   drawerReady,
@@ -168,7 +172,7 @@ export function useReaderLocateEngine({
       if (manualFocusRef.current || !sticky || !root.isConnected) return
       const pageHit = sticky.paragraph
         ? findParagraphPassage(root, sticky.paragraph, sticky.highlightSeed)
-        : findPagePassage(root, sticky.excerptPage, sticky.highlightSeed, readerBlocks)
+        : findBoundPassage(root, sticky.excerptPage, sticky.highlightSeed, readerBlocks, sticky.continuation)
       if ((sticky.paragraph || sticky.excerptPage) && !pageHit) return
       const target = pageHit?.target || resolveStickyHighlightTarget(root, readerBlocks, sticky)
       if (!target) return
@@ -504,7 +508,7 @@ export function useReaderLocateEngine({
         : null
       if (cancelled) return
       const pageHit = paragraph ? findParagraphPassage(root, paragraph, literal)
-        : !strictLocate ? findPagePassage(root, excerptPage, literal, readerBlocks) : null
+        : !strictLocate ? findBoundPassage(root, excerptPage, literal, readerBlocks, continuation) : null
       if (paragraphSha256 !== undefined && (!paragraph || !pageHit)) {
         if ((paragraph || !readerBlocks.length) && retryLocate()) return
         setLocateHint(changedParagraphHint)
@@ -877,6 +881,7 @@ export function useReaderLocateEngine({
       const focusNode = exactHit || inlineFormulaHit || focusedBlock
       stickyLocateHighlightRef.current = {
         excerptPage: pageHit ? excerptPage : undefined,
+        continuation: pageHit ? continuation : undefined,
         paragraph: paragraph || undefined,
         blockId: String(focusedBlock.getAttribute('data-kb-block-id') || target.getAttribute('data-kb-block-id') || activeBlockId || readerBlockHint?.block_id || '').trim(),
         anchorId: String(focusedBlock.getAttribute('data-kb-anchor-id') || target.getAttribute('data-kb-anchor-id') || activeAnchorId || readerBlockHint?.anchor_id || '').trim(),
@@ -1001,6 +1006,7 @@ export function useReaderLocateEngine({
   }, [
     historyScrollTop,
     excerptPage,
+    continuation,
     missingPageHint,
     imageSha256,
     equationTag,

@@ -1,3 +1,4 @@
+import type { ContinuedQuote } from './continuedQuote'
 import type { ReaderDocBlock } from '../../../api/references'
 import { isTableRowQuote } from './readerDomUtils'
 import '../../../styles/readerPagePassage.css'
@@ -321,6 +322,20 @@ export function findPagePassage(root: HTMLElement, page: number | undefined, quo
     found = { target, ranges, matched: true, prefixes }
   }
   return found || fallback
+}
+
+export function findBoundPassage(
+  root: HTMLElement, page: number | undefined, quote: string, blocks: ReaderDocBlock[], pair?: ContinuedQuote | null,
+): PagePassage | null {
+  if (pair === undefined) return findPagePassage(root, page, quote, blocks)
+  const fallback = findPagePassage(root, page, '')
+  if (!fallback || !pair || pair.page !== page) return fallback
+  const markers = Array.from(root.querySelectorAll<HTMLElement>('[data-kb-page-marker]'))
+  if (Number(markers[markers.indexOf(fallback.target) + 1]?.dataset.kbPageMarker) !== page + 1) return fallback
+  const a = findPagePassage(root, page, pair.first, blocks)
+  const b = findPagePassage(root, page + 1, pair.second, blocks)
+  if (!a?.matched || !b?.matched) return fallback
+  return { ...a, ranges: [...a.ranges, ...b.ranges], prefixes: new Map([...(a.prefixes || []), ...(b.prefixes || [])]) }
 }
 
 export function markPagePassage(hit: PagePassage): HTMLElement | null {

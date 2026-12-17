@@ -3,6 +3,7 @@ import { Alert, Button, Empty, Space, Spin, Tag } from 'antd'
 import { AimOutlined, BulbOutlined, LeftOutlined, RightOutlined, ZoomInOutlined, ZoomOutOutlined } from '@ant-design/icons'
 import { figuresApi, type SourcePdfPageInfo } from '../../../api/figures'
 import { usePdfEyeCareDarkFilter } from './useReaderKeyboardShortcuts'
+import { type ContinuedQuote, quoteOnPage } from './continuedQuote'
 import { PdfMatchBadge, PdfPassageHighlight } from './PdfPassageHighlight'
 import { useT } from '../../../i18n'
 
@@ -12,6 +13,7 @@ interface ReaderInlinePdfPaneProps {
   sourcePath: string
   page: number
   anchorPage?: number
+  continuation?: ContinuedQuote
   highlightText?: string
   onPageChange?: (nextPage: number) => void
   compact?: boolean
@@ -21,6 +23,7 @@ export function ReaderInlinePdfPane({
   sourcePath,
   page,
   anchorPage = 1,
+  continuation,
   highlightText = '',
   onPageChange,
   compact = false,
@@ -54,9 +57,8 @@ export function ReaderInlinePdfPane({
     let cancelled = false
     const controller = new AbortController()
     const dpi = hdZoom ? 240 : 160
-    const highlightQuery = activePage === Math.max(1, Math.floor(anchorPage || 1))
-      ? String(highlightText || '').trim()
-      : ''
+    const highlightQuery = continuation ? quoteOnPage(continuation, activePage)
+      : activePage === Math.max(1, Math.floor(anchorPage || 1)) ? String(highlightText || '').trim() : ''
 
     const run = async () => {
       setLoading(true)
@@ -120,7 +122,7 @@ export function ReaderInlinePdfPane({
       cancelled = true
       controller.abort()
     }
-  }, [activePage, anchorPage, hdZoom, highlightText, sourcePath])
+  }, [activePage, anchorPage, continuation, hdZoom, highlightText, sourcePath])
 
   const totalPages = Math.max(1, Number(pageInfo?.page_count || activePage || 1))
   const visibleInfo = !loading && !error && pageInfo?.page === activePage ? pageInfo : null
@@ -156,8 +158,9 @@ export function ReaderInlinePdfPane({
           />
         </Space>
         <Space size={4} wrap>
-          {activePage === Math.max(1, Math.floor(anchorPage || 1)) && highlightText.trim() && (
-            <PdfMatchBadge info={visibleInfo} inline />
+          {(continuation ? quoteOnPage(continuation, activePage)
+            : activePage === Math.max(1, Math.floor(anchorPage || 1)) && highlightText.trim()) && (
+            <PdfMatchBadge info={visibleInfo} inline continuation={continuation} />
           )}
           {boxes.length > 0 ? (
             <Button

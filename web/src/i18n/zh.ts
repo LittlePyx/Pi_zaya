@@ -2607,6 +2607,7 @@ export const S = {
   agent_trace_qgate_no_checkable_claims: '回答不含可核查的文献事实陈述',
   reader_pdf_highlight_matched: '原页几何定位（{n} 处）',
   reader_pdf_passage: '整段匹配',
+  reader_pdf_continued: '跨页原句 · 第 {n}/2 部分已匹配',
   reader_pdf_partial: '局部匹配，请核对原页',
   reader_pdf_ambiguous: '本页多处相同，未标注',
   reader_pdf_not_found: '本页未找到匹配文字',
