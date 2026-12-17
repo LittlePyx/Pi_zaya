@@ -190,3 +190,32 @@ def test_illustrations_printed_in_the_reference_section_are_not_citations_to_its
     hits = run([row])
     assert len(hits) == 1 and _quote(hits[0]) == "*Figure 12: A test with blue and red light.*"
     assert "Other claims" not in tools._fallback_grounded_answer("Figure 12", hits)
+
+
+@pytest.mark.parametrize("change", ["none", "page", "number", "heading", "missing_tag", "other_asset", "equation_page"])
+def test_equation_navigation_does_not_detach_a_same_page_figure_from_its_printed_caption(change):
+    from kb.chunking import chunk_markdown
+    from kb.equation_images import indexed_image
+    from kb.numbered_figures import index_figures
+
+    image = "![Figure 12](./assets/page_5_fig_1.png)"
+    eq = "![Equation (8) from the original PDF](./assets/page_5_eq_1.png)"
+    paragraph = "The solution can be obtained by a second integration over time."
+    if change == "heading":
+        paragraph = "## " + paragraph
+    if change == "other_asset":
+        image = image.replace("page_5", "page_6")
+    if change == "missing_tag":
+        eq = eq.replace(" (8)", "")
+    if change == "equation_page":
+        eq = eq.replace("page_5", "page_6")
+    caption = _CAP.replace("12.", "13.") if change == "number" else _CAP
+    marker = "<!-- kb_page: 6 -->\n" if change == "page" else ""
+    md = "\n\n".join(("<!-- kb_page: 5 -->", image, eq, paragraph, marker + caption))
+    rows = chunk_markdown(md, "sample.md", overlap=0)
+    assert bool(index_figures(rows)) == (change == "none")
+    if change == "none":
+        assert len(rows) == 2 and indexed_image(rows[0]).tag == "8"
+        assert rows[0]["meta"]["cite_policy"] == "locate_only"
+        assert rows[1]["text"] == "\n".join((paragraph, image, caption))
+        assert all(r["meta"]["page_start"] == r["meta"]["page_end"] == 5 for r in rows)

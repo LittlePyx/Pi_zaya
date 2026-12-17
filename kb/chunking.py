@@ -8,7 +8,7 @@ from .equation_images import printed_equation
 from .table_index import table_chunks_from_markdown
 
 
-CHUNK_SCHEMA_VERSION = 14
+CHUNK_SCHEMA_VERSION = 15
 
 
 @dataclass
@@ -158,7 +158,29 @@ def _parse_blocks(md: str, chunk_size: int = 1400) -> list[Block]:
             buf.append(line)
 
     flush_buf()
+    _bind_interrupted_figures(blocks)
     return blocks
+
+
+def _bind_interrupted_figures(blocks: list[Block]) -> None:
+    """Keep an isolated figure with its printed label across an equation image.
+
+    The equation must have its own navigation chunk. Move only the asset
+    marker in the index, preserving prose, page boundaries and Markdown.
+    """
+    for i, eq in enumerate(blocks):
+        if not eq.printed_tag or i == 0 or i + 2 >= len(blocks):
+            continue
+        image, paragraph, caption = blocks[i - 1], blocks[i + 1], blocks[i + 2]
+        if any(b.page != eq.page or b.end_page or b.kind != "text" or b.conversion_fallback_kind
+               for b in (image, paragraph, caption)):
+            continue
+        asset = re.fullmatch(r"!\[Figure ([1-9]\d{0,3}[a-z]?)\]\(\./assets/page_([1-9]\d*)_fig_[1-9]\d*\.png\)", image.text)
+        if (not asset or asset[2] != str(eq.page) or not caption.text.startswith(f"**Figure {asset[1]}.** ")
+                or not re.fullmatch(r"[A-Z][^\n|]{10,600}[.!?]", paragraph.text) or "![" in paragraph.text
+                or re.match(r"(?:Fig(?:ure)?\.?|Table)\s+\d", paragraph.text)):
+            continue
+        blocks[i - 1:i + 2] = [eq, paragraph, image]
 
 
 def _semantic_overlap_tail(text: str, overlap: int) -> str:
