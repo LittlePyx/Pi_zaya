@@ -191,3 +191,31 @@ def test_explicit_choices_link_the_requested_object_to_its_immediate_context(lin
     assert _choice_in_context(question_parts(query), offered, []) is actual
     assert not _choice_in_context(question_parts(query), offered, [offered])
     assert not _choice_in_context(question_parts(query.replace("Orchid", "the sample")), offered, [])
+
+
+@pytest.mark.parametrize("change", [
+    "context", "unrelated", "negative", "missing_assignment", "other_subject", "requested_value", "comparison",
+])
+def test_keep_context_for_the_stated_experiment_when_only_generic_words_match(change):
+    from dataclasses import replace
+    from kb.evidence_library_followup import _setting_subject
+
+    question = "What batch size did the sparse encoders use? What learning rate and batch size were used after tuning?"
+    if change == "comparison":
+        question = question.replace("What batch size", "Compare what batch size")
+    parts = question_parts(question)
+    text = "The sparse encoders used batch size 16 and a learning rate of 0.01."
+    if change == "missing_assignment":
+        text = "The sparse encoders used batch size 16."
+    other = "A sparse array of size 17 contains several values."
+    if change == "negative":
+        other = "A sparse array of size 17 is not used."
+    _, items = _inputs([text, other, "Each sparse input encoder maps the signal to a vector."], "ABA")
+    head = replace(items[1], terms={"sparse", "encoder", "size", "batch"}, pairs={("sparse", "encoder")})
+    outside = replace(items[2], terms={"sparse", "size"}, measured=change == "requested_value")
+    extra = replace(items[3], terms={"sparse", "encoder"})
+    if change == "other_subject":
+        extra = replace(extra, quote="Each sparse input is mapped to an independent encoder.")
+    if change == "unrelated":
+        extra = replace(extra, terms={"decoder"})
+    assert _setting_subject(parts, outside, extra, [head, items[1], items[3]]) == (change == "context")

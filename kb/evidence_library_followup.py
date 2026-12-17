@@ -7,6 +7,7 @@ from collections import Counter
 from kb.evidence_excerpt_cues import (
     Cue, Excerpt, _BROAD, _NUMERIC, _counted_terms, bibliography_fragment, fixed_selection,
 )
+from kb.evidence_fields import field_value, requested_fields
 from kb.evidence_methods import is_method_statement
 from kb.evidence_questions import QuestionPart, _MEASUREMENT, concepts, excerpt_words
 from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, single_page
@@ -161,6 +162,34 @@ def _choice_in_context(parts: list[QuestionPart], item: Excerpt, others: list[Ex
     return False
 
 
+def _setting_subject(
+    parts: list[QuestionPart], old: Excerpt, incoming: Excerpt, visible: list[Excerpt],
+) -> bool:
+    """Prefer context for an already identified experiment over an unrelated use of 'size' or 'rate'."""
+    if (old.measured or old.specific or old.pairs or old.identifiers or not old.terms
+            or not incoming.source or len(visible) < 3
+            or any(not part.numeric or not requested_fields(part) or _CONTRAST_PROMPT.search(part.text)
+                   for part in parts)
+            or re.search(r"\b(?:no|not|never|only|unless|except|without)\b|不|没|无|仅|除外", old.quote, re.I)):
+        return False
+    fields = frozenset().union(*(requested_fields(p) for p in parts))
+    if (not fields.isdisjoint(old.terms) or not old.terms <= set().union(*(v.terms for v in visible))
+            or not all(any(field_value(frozenset({f}), v.quote) for v in visible) for f in fields)):
+        return False
+    # A repeated subject can have one intervening modifier. Require both
+    # words together in the prompt and in a visible parameter statement.
+    shared = incoming.terms - fields - _BROAD - {"size", "rate"}
+    pairs = {(a, b) for part in parts for a, b in zip(part.direct, part.direct[1:])
+             if a in shared and b in shared}
+    if not pairs or not any(pairs & v.pairs and field_value(fields, v.quote) for v in visible):
+        return False
+    for sentence in SENTENCE_SPLIT.split(incoming.quote):
+        words = concepts(excerpt_words(sentence))
+        if any(not pairs.isdisjoint(zip(words, words[step:])) for step in (1, 2)):
+            return True
+    return False
+
+
 def _subsumed(i: int, shown: set[int], candidates: dict[int, Excerpt], hits: list[dict]) -> bool:
     """An overlapping chunk can start halfway through a statement already on screen."""
     alt = candidates[i]
@@ -242,6 +271,10 @@ def _library_follow_up(
                     cue.value or cue.condition or cue.pairs >= 2 or cue.score > max(cues[k][j].score for k in peers)
                     or cue.terms.difference(*(cues[k][j].terms for k in peers))
                     for j, cue in enumerate(cues[i])
+                ) and not (
+                    repeated and i < index and not any(fixed_selection(h) for h in hits)
+                    and not any(c.condition or c.value for c in cues[index])
+                    and _setting_subject(parts, item, alt, [candidates[k] for k in peers])
                 ):
                     continue
             # Prefer an earlier, displaced answer. Later alternatives need
