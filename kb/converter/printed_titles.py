@@ -112,3 +112,50 @@ def front_matter_line(text: str) -> bool:
         r"|arXiv:\d{4}\.\d{4,5}(?:v\d+)?\s+\[[\w.-]+\]\s+\d{1,2} [A-Za-z]{3} (?:19|20)\d{2}",
         text, re.I,
     ))
+
+
+def marked_byline(text: str) -> bool:
+    """Require full capitalized names with explicit affiliation markers."""
+    return bool(re.fullmatch(
+        r"(?:(?:[A-Z][^\W\d_]{1,30}[ \t]+){1,3}[A-Z][^\W\d_]{1,30}[ \t]*[*∗†‡][ \t]*){1,10}", text,
+    )) and any(c.islower() for c in text)
+
+
+def contact_grid(lines: list[dict], height: float) -> bool:
+    """Recognize only complete name/email pairs before math block grouping."""
+    if not 4 <= len(lines) <= 24 or len(lines) % 2:
+        return False
+    for i, line in enumerate(lines):
+        if (not line.get("bbox") or line["bbox"][3] > .34 * height
+                or tuple(line.get("dir") or ()) != (1, 0)):
+            return False
+        text = "".join(s.get("text", "") for s in line.get("spans", [])).strip()
+        if i % 2:
+            if not re.fullmatch(r"[\w.%+-]+@[\w.-]+\.[A-Za-z]{2,}", text):
+                return False
+        elif not marked_byline(text):
+            return False
+    return True
+
+
+def contact_blocks(blocks: list[dict], height: float) -> set[int]:
+    """Only pair a marked address with a contact row at the same height."""
+    grids = {i for i, b in enumerate(blocks) if contact_grid(b.get("lines") or [], height)}
+    if not grids:
+        return set()
+    result = grids.copy()
+    for i, block in enumerate(blocks):
+        lines = block.get("lines") or []
+        if len(lines) != 2 or any(not line.get("bbox") or tuple(line.get("dir") or ()) != (1, 0) for line in lines):
+            continue
+        label, address = ("".join(s.get("text", "") for s in line.get("spans", [])).strip() for line in lines)
+        if (not re.fullmatch(r"[*∗†‡]\s*[A-Z][A-Za-z -]{1,75}", label)
+                or not re.fullmatch(r"[A-Z][A-Za-z .'-]+,\s*[A-Z]{2}\s+\d{5}(?:-\d{4})?(?:,\s*[A-Z]{2,3})?", address)):
+            continue
+        for j in grids:
+            peers = blocks[j]["lines"]
+            if (all(abs(a["bbox"][1] - b["bbox"][1]) < 2 for a, b in zip(lines, peers))
+                    and any(s.get("text", "").endswith(label[0]) for s in peers[0]["spans"])):
+                result.add(i)
+                break
+    return result

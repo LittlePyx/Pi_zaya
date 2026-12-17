@@ -38,7 +38,7 @@ from .pdf_math_geometry import coalesce_baseline_lines, order_measurement_labels
 from .pdf_numeric_spans import line_text as _source_line_text
 from .pdf_script_runs import prose_relation
 from .printed_caption_flow import caption_flow, caption_offset, joined_comparisons, wraps_prose
-from .printed_titles import front_matter_line, printed_emphasis, printed_title
+from .printed_titles import contact_blocks, front_matter_line, printed_emphasis, printed_title
 from .table_source_lines import keep_table_captions
 from .text_utils import _normalize_text
 
@@ -147,7 +147,10 @@ def extract_text_blocks(
 
         raw_blocks = measurements.blocks(raw_blocks, excluded)
         raw_blocks = separate_displays(raw_blocks, excluded)
-    for b in raw_blocks:
+    contacts = contact_blocks(raw_blocks, H) if page_index == 0 and not is_references_page else set()
+    for index, b in enumerate(raw_blocks):
+        if index in contacts:
+            continue
         bbox = fitz.Rect(b["bbox"])
 
         # Check overlap with figures
