@@ -122,3 +122,22 @@ def test_count_can_displace_a_single_unnamed_topic_term_from_the_same_paper(chan
     terms = {1: {"camera"}, 2: {"camera", lost}, 3: set(), 4: {"scan", "sample"}}
     _fill_missing_values(parts, hits, selected, candidates, cues, terms, full_library=False, settings_rows=set())
     assert (4 in {i for i, _ in selected}) == (not change)
+
+
+@pytest.mark.parametrize("middle, keep", [
+    ("The training data cover 2001 to 2012. Validation used 2013–2014. Testing used 2015–2016.", True),
+    ("We used the training observations from 2001–2012. Validation and testing were conducted separately.", False),
+])
+def test_another_study_cannot_replace_the_only_statement_of_all_requested_periods(middle, keep):
+    prompt = "Which years were used for training and validation? Which years were used for testing?"
+    texts = [
+        "Our method uses earlier observations.",
+        "Training, validation and test splits are important.",
+        middle,
+        "We forecast the study area several years into the future.",
+        "Our training observations cover 2001–2012. The validation and testing period ran from 2013 to 2016.",
+    ]
+    hits, candidates = _inputs(texts, "AABAA")
+    result = list(enumerate(hits[:4], 1))
+    prioritize_coverage(prompt, hits, result, candidates, original=result.copy(), full_library=True)
+    assert (3 in {i for i, _ in result}) == keep

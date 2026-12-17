@@ -6,7 +6,8 @@ from collections import Counter
 from dataclasses import dataclass
 
 from kb.evidence_fields import (
-    SPLITS, complete_settings, detail_bonus, direct_multiplier, field_value, group_entry, group_list, requested_fields, requests_groups,
+    SPLITS, complete_settings, detail_bonus, direct_multiplier, field_value, group_entry, group_list, period_phases, requested_fields,
+    requests_groups,
     without_references,
 )
 from kb.evidence_methods import MethodHints, method_requests
@@ -655,6 +656,12 @@ def prioritize_coverage(
     settings_rows = {i for i, row in cues.items() if full_library and not table_query and any(
         c.number and complete_settings(keys, c.sentence) for keys, c in zip(fields, row)
     )}
+    if full_library and not table_query:
+        periods = set().union(*(p.conditions & SPLITS for p in parts if "year" in p.keywords))
+        if len(periods) >= 2:
+            # A contents entry or an incidental mention of a data split
+            # cannot replace the actual years of all requested periods.
+            settings_rows.update(i for i, item in candidates.items() if periods <= period_phases(item.quote))
     inventories = set()
     for j, part in enumerate(parts):
         if requests_groups(part):
