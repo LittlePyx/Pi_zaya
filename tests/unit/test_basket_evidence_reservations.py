@@ -124,3 +124,29 @@ def test_pair_phase_assignments_within_the_existing_two_paper_basket_quota(guard
     before = order.copy()
     lead_with_phases(rows, order, [v[0] for v in scores], [v[-1] for v in scores], 6, slots, pinned)
     assert order == (before if guard else [2, 1, 6, 3, 0, 5, 4])
+
+
+@pytest.mark.parametrize("target_last", [False, True])
+@pytest.mark.parametrize("other_setting", [False, True])
+def test_each_winner_can_only_transfer_the_lexical_match_for_its_own_part(target_last, other_setting):
+    parts = question_parts("What batch size did Arrow use? What learning rate did Snowcap use?")
+    rows = [
+        {"text": "We describe the optimizer.", "meta": {"source_path": "snow.md"}},
+        {"text": "The batch size for Arrow.", "meta": {"source_path": "snow.md"}},
+        {"text": "Arrow used a batch size of 64.", "meta": {"source_path": "arrow.md"}},
+    ]
+    if other_setting:
+        rows[1]["text"] = "Details are given below."
+        for row in rows[1:]:
+            row["text"] += " See also the Snowcap learning rate."
+    scores = [[0, 15], [5, 2], [12, 1]]
+    hints = [{"arrow.md": 7, "snow.md": 0}, {"arrow.md": 0, "snow.md": 7}]
+    if target_last:
+        parts.reverse()
+        hints.reverse()
+        scores = [pair[::-1] for pair in scores]
+    order = [0, 1, 2]
+    result = reorder(parts, rows, scores, order, 2, {}, hints=hints)
+    # An Arrow passage cannot replace the only full match for Snowcap,
+    # even if both settings are mentioned there.
+    assert result == (order if other_setting else [0, 2, 1])

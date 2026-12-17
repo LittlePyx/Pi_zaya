@@ -281,7 +281,7 @@ def reorder(
     keys = [candidate_identity(h)[0] for h in rows]
     groups = [slots.get(k) for k in keys]
     winners = []
-    for j, part in enumerate(parts):
+    for j in range(len(parts)):
         index = max(ranked, key=lambda i: scores[i][j])
         value = scores[index][j]
         if value >= 7:
@@ -369,7 +369,7 @@ def reorder(
                 ):
                     continue
             if not any(contains(target, words) and not any(
-                i != target and (keys[i] == keys[target] or named and i == winner and words <= part.keywords)
+                i != target and (keys[i] == keys[target] or named and i == winner and words <= parts[j].keywords)
                 and contains(i, words) for i in [*peers, winner]
             ) for words in required):
                 break
