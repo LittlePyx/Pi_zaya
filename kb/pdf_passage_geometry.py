@@ -163,6 +163,40 @@ def _occurrences(text: str, phrase: str, layout: PassageLayout | None = None):
             break
 
 
+def _estimate_context(text: str, phrase: str, layout: PassageLayout) -> set[tuple[int, int]]:
+    """Bind prose directly adjoining one verified measured display, never across a missing tag."""
+    wanted = " ".join(phrase.split())
+    spans = set()
+    for start, stop, literal in layout.estimates or ():
+        body, _, tag = literal.rpartition(" ")
+        raw = text[start:stop]
+        if not tag or not raw.rstrip().endswith(tag):
+            continue
+        if wanted.endswith(" " + body):
+            # A sentence can end before a separately printed equation number.
+            value, left, right = raw.rstrip()[:-len(tag)].rstrip(), wanted[:-len(body)], ""
+        else:
+            left, token, right = wanted.partition(literal)
+            if not token or (left and not left.endswith(" ")) or (right and not right.startswith(" ")):
+                continue
+            value = raw.rstrip()
+        a = start + len(raw) - len(raw.lstrip())
+        b = start + len(value)
+        starts, ends = {a}, {b}
+        if before := left.strip():
+            adjacent = len(text[:a].rstrip())
+            starts = {x for x, y in _occurrences(text, before, layout) if y == adjacent and y < a}
+        if after := right.strip():
+            adjacent = len(text) - len(text[b:].lstrip())
+            ends = {y for x, y in _occurrences(text, after, layout) if x == adjacent and x > b}
+        # Surrounding prose cannot serve as a second, unchecked display.
+        for x in starts:
+            for y in ends:
+                if not any(u != start and x < v and y > u for u, v, _ in layout.estimates):
+                    spans.add((x, y))
+    return spans
+
+
 def _line_boxes(page: Any, glyphs: list, text: str, operator_boxes=None) -> list[dict[str, float]]:
     import fitz
 
@@ -337,13 +371,15 @@ def passage_geometry(page: Any, quote: str) -> tuple[str, list[dict[str, float]]
     layout.locate_estimates(text, phrase)
     found = None
     try:
+        if layout.estimates and not layout.matches:
+            layout.matches = _estimate_context(text, phrase, layout)
         for stream, plot in _streams(text, phrase, layout.plot):
             for printed in printed_phrases(phrase):
                 for start, end in _occurrences(stream, printed, layout):
                     if plot and not (start < plot[0] < plot[1] < end):
                         continue
                     if layout.estimates and (start, end) not in layout.matches and any(
-                        a <= start < end <= b for a, b, _ in layout.estimates
+                        a < end and b > start for a, b, _ in layout.estimates
                     ):
                         # A literal CID or flattened script is not the measured quantity.
                         continue

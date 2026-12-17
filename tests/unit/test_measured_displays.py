@@ -235,3 +235,35 @@ def test_separate_bounds_keep_argument_condition_and_subnumber_on_one_baseline()
         changed = deepcopy(lines)
         changed[-1]["spans"][0][k] = v
         assert not reader.rows(changed)
+
+
+def _insert_threshold(page, y: int, note: str = "", tag: int = 7):
+    page.insert_text((20, y-32), "Our measurements give the following bound:", fontsize=10)
+    if note:
+        page.insert_text((20, y-16), note, fontsize=10)
+    page.insert_text((20, y), "t", fontsize=10)
+    page.insert_text((23, y+2), "i", fontsize=7)
+    page.insert_text((29, y), f"< 0.98 ms (95 %, trial 7). ({tag})", fontsize=10)
+    page.insert_text((20, y+30), "The estimate is stable across trials.", fontsize=10)
+
+
+def test_complete_measurement_with_contiguous_prose_and_an_optional_final_tag():
+    lead = "Our measurements give the following bound:\n"
+    row = "$t_{i}$ < 0.98 ms (95 %, trial 7)."
+    suffix = " (7)\nThe estimate is stable across trials."
+    with fitz.open() as doc:
+        page = doc.new_page(width=380, height=290)
+        _insert_threshold(page, 70)
+        for text, lines in [(lead + row, 2), (lead + row + suffix, 3), (row + suffix, 2)]:
+            status, boxes = passage_geometry(page, text)
+            assert status == "passage" and len(boxes) >= lines
+        for a, b in [("0.98", "0.9"), ("<", ">"), ("95", "99"), ("_", "^"), ("trial 7", "trial 6"),
+                     (" (7)", ""), ("(7)", "(8)"), ("ms", "s"), ("$t_{i}$", "ti"), ("stable", "unstable"),
+                     ("measurements", "guesses")]:
+            assert passage_geometry(page, (lead + row + suffix).replace(a, b)) == ("none", [])
+        _insert_threshold(page, 186, tag=8)
+        assert passage_geometry(page, lead + row) == ("ambiguous", [])
+        assert passage_geometry(page, lead + row + suffix)[0] == "passage"
+        different = doc.new_page(width=380, height=290)
+        _insert_threshold(different, 70, "Only after excluding the initial trial.")
+        assert passage_geometry(different, lead + row) == ("none", [])
