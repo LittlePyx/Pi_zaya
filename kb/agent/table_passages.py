@@ -59,9 +59,12 @@ def _rank_row(row: TableRow, meta: dict, prompt: str, keywords: set[str]) -> tup
     return named, len(overlap)
 
 
+_COMPOUND = re.compile(r"(?<![\w-])[A-Za-z0-9α-ωΑ-Ω]+(?:-[A-Za-z0-9α-ωΑ-Ω]+)+(?![\w-])")
+
+
 def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dict]) -> list[dict]:
     """Compare explicitly named rows, keeping printed units and column order."""
-    questions = [set(_words(p.text)) for p in question_parts(prompt)]
+    questions = [(set(_words(p.text)), p.text) for p in question_parts(prompt)]
     comparing = re.search(r"\b(?:compare|versus|vs|both|respective)\b|比较|分别|各是|两者", prompt, re.I)
     by_page = defaultdict(list)
     for key, hit in structured:
@@ -69,8 +72,13 @@ def _metric_rows(prompt: str, blocks: dict, structured: list, ordinary: list[dic
         # "Time(s)/epoch" matches "times per epoch"; punctuation and units
         # are left untouched in the actual quote.
         subject = str(meta.get("table_row_label") or "")
-        terms = set(_words(re.sub(r"\([^()]*\)", " ", subject)))
-        parts = [i for i, words in enumerate(questions) if terms and terms <= words]
+        label = re.sub(r"\([^()]*\)", " ", subject)
+        # Tokenization drops single-letter prefixes and suffixes. A
+        # shared suffix alone must not create a second matching table.
+        compounds = _COMPOUND.findall(label)
+        terms = set(_words(label))
+        parts = [i for i, (words, text) in enumerate(questions)
+                 if terms and terms <= words and all(_named(text, name) for name in compounds)]
         if len(parts) != 1:
             continue
         matches = [row for row in blocks[key] if row.matches(meta)]

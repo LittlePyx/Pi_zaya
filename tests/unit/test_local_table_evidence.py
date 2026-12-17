@@ -322,3 +322,28 @@ def test_single_question_and_multiple_named_tables_keep_their_existing_lookup_mo
     chunks = chunk_markdown(PAPER, "Detector.md")
     for q in ("What was Delta's latency?", "What is in Table 1? What is in Table 2?"):
         assert bind_table_passages(q, chunks) is chunks
+
+
+@pytest.mark.parametrize("other", ["U-Net", "X-Net", "Wing-Net-S", "Wing-Net-V2"])
+def test_names_with_a_short_component_do_not_match_a_different_model_in_another_paper(other):
+    query = "In Table 2, compare Gamma and Wing-Net for latency. What about their frequencies?"
+    source = PAPER.replace("Delta", "Wing-Net")
+    correct = chunk_markdown(source, "Detector.md")
+    competing = chunk_markdown(PAPER.replace("Delta", other), "Other.md")
+    for hits in (competing + correct, correct + competing):
+        rows = [h for h in bind_table_passages(query, hits) if h["meta"].get("local_table_row")]
+        assert [r["meta"]["table_row_label"] for r in rows] == ["Wing-Net", "Gamma"]
+        assert all(r["meta"]["source_path"] == "Detector.md" for r in rows)
+    assert not any(h["meta"].get("local_table_row") for h in bind_table_passages(query, competing))
+    twin = chunk_markdown(source, "Another.md")
+    assert not any(h["meta"].get("local_table_row") for h in bind_table_passages(query, correct + twin))
+
+
+def test_two_part_lookup_requires_the_exact_hyphenated_model_in_its_own_question():
+    query = "What latency does Table 2 report for R-Lens? What is the frequency of Gamma?"
+    hits = chunk_markdown(PAPER.replace("Delta", "R-Lens"), "Detector.md")
+    bound = bind_table_passages(query, hits)
+    assert [h["meta"]["table_row_label"] for h in bound if h["meta"].get("local_table_row")] == ["R-Lens", "Gamma"]
+    for other in ["S-Lens", "R-Lens-Z", "Red Lens", "X-R-Lens"]:
+        assert not any(h["meta"].get("local_table_row")
+                       for h in bind_table_passages(query.replace("R-Lens", other), hits))
