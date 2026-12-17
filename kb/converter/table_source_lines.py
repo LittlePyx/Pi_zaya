@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .pdf_numeric_spans import line_text
-from .table_header_grid import _UNSAFE
+from .table_header_grid import _UNSAFE, _VALUE
 
 
 @dataclass(frozen=True)
@@ -199,6 +199,49 @@ def _blank_corner_grid(
     return [["", *(c.text for c in header)], *[[c.text for c in row] for row in body]]
 
 
+def _single_rule_grid(
+    lines: list[_Cell], captions: list[_Cell], left: int, right: int, divider: float,
+) -> _Grid | None:
+    """A lone header rule needs explicit evidence for both open ends of the table."""
+    nearby = [c for c in captions if left <= c.left < c.right <= right and 14 <= divider - c.y <= 42]
+    if len(nearby) != 1:
+        return None
+    caption = nearby[0]
+    bands: list[list[_Cell]] = []
+    for c in sorted(lines, key=lambda c: c.y):
+        if c.y <= caption.y + 2 or c.left >= right or c.right <= left:
+            continue
+        if not bands or c.y - bands[-1][0].y > 2:
+            bands.append([])
+        bands[-1].append(c)
+    if len(bands) < 4 or len(bands[0]) < 3:
+        return None
+    head, first, second = (r[0].y for r in bands[:3])
+    step = second - first
+    if (not 7 <= step <= 24 or head - caption.y < step or not 3 <= divider - head <= step
+            or not 3 <= first - divider <= step):
+        return None
+    for i in range(3, min(len(bands), 251)):
+        gap = bands[i][0].y - bands[i - 1][0].y
+        if abs(gap - step) <= 2:
+            continue
+        # A full line of prose beyond a blank band closes the table. Do not
+        # take a gap between data groups or a missing cell for the bottom.
+        if gap < step * 1.7 or not any(c.left < left and c.right > right for c in bands[i]):
+            return None
+        if any(c.left < left - 1 or c.right > right + 1 for band in bands[:i] for c in band):
+            return None
+        top, bottom = head - step / 2, bands[i - 1][0].y + step / 2
+        rows = _grid(lines, left, right, top, divider, bottom)
+        if not rows or len(rows) != i or len({row[0] for row in rows[1:]}) != i - 1:
+            return None
+        if any(not re.search(r"[^\W\d_]", row[0]) or not all(_VALUE.fullmatch(v) for v in row[1:])
+               for row in rows[1:]):
+            return None
+        return (left, top, right, bottom), rows
+    return None
+
+
 def simple_ruled_tables(page: Any, page_dict: dict, *, include_groups: bool = False) -> list[_Grid]:
     """Only trust explicit horizontal rules, a local caption and complete aligned columns."""
     if getattr(page, "rotation", 0):
@@ -238,6 +281,13 @@ def simple_ruled_tables(page: Any, page_dict: dict, *, include_groups: bool = Fa
                     if rows:
                         found.append(((left, top, right, bottom), rows))
                         continue
+            if len(lines_y) == 1:
+                grid = _single_rule_grid(lines, captions, left, right, lines_y[0])
+                if grid:
+                    (_, top, _, bottom), _ = grid
+                    if not any(left < x < right and a < bottom and b > top for x, a, b in verticals):
+                        found.append(grid)
+                continue
             divisions = None
             if len(lines_y) == 2 and 0 < len(verticals) <= 4096:
                 divider, bottom = lines_y

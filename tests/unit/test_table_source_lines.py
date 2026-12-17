@@ -191,3 +191,46 @@ def test_one_pdf_block_with_a_table_and_a_caption_preserves_text_outside_the_rul
     assert "| East | 17.36 ms |" in text and "| West | 28.45 ms |" in text
     assert text.count("Instrument response for trials") == 1
     assert "training data contained records" in text
+
+
+def _single_divider():
+    rows = [
+        ["# Trials", "1/10", "5/10", "10/10"],
+        ["Direct", "0.5432", "0.2178", "0.1342"],
+        ["Two steps", "0.1837", "0.158", "0.0765"],
+    ]
+    lines = [_line(110, 56, "Table 4: Errors on held-out trials", 200)]
+    for y, row in zip((76, 92, 104), rows):
+        lines.extend(_line(x, y, text) for x, text in zip((90, 170, 230, 280), row))
+    lines.append(_line(15, 135, "The test set also contains several pairs.", 389))
+    return _page((84,)), {"blocks": [{"lines": lines}]}, rows
+
+
+def test_single_divider_needs_a_standalone_header_and_a_gap_after_the_data():
+    page, data, expected = _single_divider()
+    (box, rows), = simple_ruled_tables(page, data)
+    assert 56 < box[1] < 76 and 104 < box[3] < 135
+    assert rows == expected
+
+
+@pytest.mark.parametrize("fault", ["caption", "cell", "prose", "overlap", "misaligned", "text", "split", "rule"])
+def test_single_divider_never_truncates_an_unconfirmed_grid(fault):
+    page, data, _ = _single_divider()
+    lines = data["blocks"][0]["lines"]
+    if fault == "caption":
+        lines[0]["spans"][0]["text"] = "Figure 4: Errors"
+    elif fault == "cell":
+        del lines[8]
+    elif fault == "prose":
+        lines[-1] = _line(10, 116, "The last row continues into this paragraph.", 369)
+    elif fault == "overlap":
+        lines.append(_line(15, 104, "A partial line", 75))
+    elif fault == "misaligned":
+        lines[6] = _line(180, 92, "0.5432")
+    elif fault == "text":
+        lines[8]["spans"][0]["text"] = "see text"
+    elif fault == "split":
+        lines[-1] = _line(90, 135, "Repeated stats")
+    else:
+        page.get_drawings().append({"type": "s", "rect": fitz.Rect(166, 74, 166, 120)})
+    assert not simple_ruled_tables(page, data)
