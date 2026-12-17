@@ -220,3 +220,13 @@ def test_fourth_sentence_can_finish_a_series_in_the_middle_of_a_paragraph():
     assert cited_passage(hit) == quote
     assert focus_sentence(hit, quote) == seed
     assert not focus_sentence(_hit(seed, quote), quote)
+
+
+def test_adjacent_qualifier_describing_accuracy_stays_with_the_prediction():
+    lead = "Our predictions could improve by including two further calibration stages."
+    condition = "To get more accurate readings a separate optical reference would be needed."
+    query = "How could prediction accuracy improve?"
+    row = _hit(lead, lead + " " + condition)
+    hit, = retain_context(query, [row])
+    assert cited_passage(hit) == row["text"] and selection_passage(hit) == row
+    assert retain_context("Can the predictions improve?", [row]) == [row]

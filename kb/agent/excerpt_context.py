@@ -241,6 +241,35 @@ _BROAD = frozenset("illustrate illustrated illustrates depict depicted depicts c
                    "change comparison experiment plot about 图中 图示 影响 展示 图注 比较 变化".split())
 
 
+_STRUCTURAL_TERMS = frozenset({"architecture", "structure", "composition", "configuration", "架构", "结构", "组成"})
+_STRUCTURE = re.compile(
+    r"^(?:what|which) (?:is|was) the (?:architecture|structure|composition|configuration) of "
+    r"(?:the |our |their )?([\w-]+(?: [\w-]+){1,7})$"
+    r"|^(?:这个|该|本研究的)?([\w-]{2,32}(?:网络|系统|模型|模块|单元))(?:的)?(?:架构|结构|组成)(?:是什么|如何|怎样)$", re.I,
+)
+_COMPONENTS = re.compile(
+    r"\s+(?:has|had|comprises|consists of|contains|is composed of|is made up of)\s+"
+    r"(?:one|two|three|four|five|six|seven|eight|nine|ten|[1-9]\d{0,2}) "
+    r"(?:(?!(?:of|in|with|on|at|per|and|or|for|to|from|by|across|than|between) )[\w-]+ ){0,3}"
+    r"(?:layers?|components?|branches|blocks?|networks?|modules?|units?|stages?|encoders?|decoders?|heads?)\b"
+    r"|\s*(?:由|含有?|包含)(?:[一二两三四五六七八九十]+|[1-9]\d{0,2})(?:个|条|种)?"
+    r"[\u4e00-\u9fff]{0,8}(?:层|部分|组件|网络|分支|模块|单元|阶段)", re.I,
+)
+
+
+def describes_structure(part: QuestionPart, sentence: str) -> bool:
+    """Prefer components attributed directly to the requested object."""
+    if _STRUCTURAL_TERMS.isdisjoint(part.keywords):
+        return False
+    request = _STRUCTURE.fullmatch(part.text)
+    if not request or part.context or re.search(r"[?？…]|\b(?:if|suppose|prior|previous)\b|假如|如果|此前", sentence, re.I):
+        return False
+    subject = request[1] or request[2]
+    prefix = r"^(?:the |our |this )?" if request[1] else r"^(?:该|本研究的|我们提出的)?"
+    mention = re.match(prefix + re.escape(subject), sentence, re.I)
+    return bool(mention and _COMPONENTS.match(sentence, mention.end()))
+
+
 def caption_request(parts: list[QuestionPart]) -> list[set[str]]:
     """Leave numbered lookups to the existing exact match path."""
     requests = [terms for p in parts if _ILLUSTRATE.search(p.text)

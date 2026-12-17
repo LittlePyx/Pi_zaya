@@ -205,3 +205,40 @@ def test_a_transfer_result_keeps_its_negation_and_reports_the_direction_verbatim
     original = deepcopy(row)
     quoted = prepare_local_passages([row], q, [q], [])[0]
     assert row == original and quoted["meta"]["local_evidence_excerpt"] == result
+
+
+_STRUCTURE = "What is the architecture of the dual residual network?"
+_PARTS = "The dual residual network has two parallel convolutional modules feeding one decoder."
+
+
+@pytest.mark.parametrize(("request_text", "statement"), [
+    (_STRUCTURE, _PARTS),
+    ("What is the structure of the Ridge encoder?", "Our Ridge encoder consists of 12 self-attention layers."),
+    ("双通道网络的结构是什么？", "双通道网络由两条并联分支组成，每条分支含一个独立编码器。"),
+])
+def test_explicit_parts_answer_a_structure_question_before_a_repeated_architecture_name(request_text, statement):
+    from kb.agent.excerpt_context import describes_structure
+
+    query = request_text + " Which languages were evaluated?"
+    assert describes_structure(question_parts(query)[0], statement)
+    lead = "We ran the dual residual network architecture on the languages that were evaluated."
+    hit = {"text": lead + " " + statement, "meta": {"source_path": "device.md", "chunk_id": "item"}}
+    before = deepcopy(hit)
+    assert prepare_local_passages([hit], query, [], [])[0]["meta"]["local_evidence_excerpt"] == statement
+    assert hit == before
+
+
+@pytest.mark.parametrize(("question", "statement"), [
+    ("Which languages were evaluated?", _PARTS),
+    (_STRUCTURE, "The other dual residual network has two parallel branches."),
+    (_STRUCTURE, "The dual residual network has two errors in the upper layers."),
+    (_STRUCTURE, "The dual residual network has two outputs per encoder."),
+    (_STRUCTURE, "If the dual residual network has two branches, then training might be unstable."),
+    (_STRUCTURE, "The dual residual network has two decoders?"),
+    (_STRUCTURE, "The dual residual network is compared with a system which has two encoders."),
+    ("双通道网络的结构是什么？", "超双通道网络由两个编码器构成。"),
+])
+def test_another_object_or_an_incidental_count_cannot_supply_the_requested_structure(question, statement):
+    from kb.agent.excerpt_context import describes_structure
+
+    assert not describes_structure(question_parts(question + " How many epochs were used?")[0], statement)

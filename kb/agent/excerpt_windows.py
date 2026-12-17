@@ -15,8 +15,8 @@ from kb.evidence_fields import SPLITS, dataset_names, detail_bonus, period_phase
 from kb.evidence_questions import _MEASUREMENT, _MEASURE_TYPES, _RANGE, excerpt_words, concepts, question_parts, settings
 
 from .excerpt_context import (
-    adjacent_support, after_heading, caption_request, caption_window, cut_by_object, detached_cells, dimensions,
-    named_range, prose_ranges, requests_front_matter, title_or_ticks,
+    adjacent_support, after_heading, caption_request, caption_window, cut_by_object, describes_structure,
+    detached_cells, dimensions, named_range, prose_ranges, requests_front_matter, title_or_ticks,
 )
 
 _OTHER_RATE = re.compile(
@@ -267,6 +267,8 @@ class ExcerptFocus:
             score = quality * value / math.sqrt(max(2, len(terms)))
             extra = detail_bonus(part, part.keywords.intersection(normalized), plain)
             score += 0.42 * extra + 4 * (role in statements)
+            if not any(clipped) and describes_structure(part, plain):
+                score += 2
             scores.append(max(score, answer + 0.4 * score))
         if not any(scores):
             return None

@@ -26,7 +26,7 @@ _REPORT = re.compile(r"\b(?:we|our|table|figure|specifically|including)\b|本研
 _FORMS = {term: group[0] for group in (
     ("dataset", "corpus", "database", "benchmark"),
     ("evaluate", "evaluation", "evaluated", "evaluating"),
-    ("metric", "measure", "criterion", "criteria"),
+    ("metric", "measure", "criterion", "criteria"), ("accuracy", "accurate", "accurately"),
     ("method", "approach", "approaches", "technique"),
     ("example", "instance", "sample"),
     ("annotate", "annotation", "annotating", "annotator", "annotated"),
