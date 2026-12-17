@@ -71,6 +71,11 @@ _MULTIPLIER = re.compile(
     r"\b(?:twice|double|half|triple|\d+\s+times)\s+(?:the\s+)?(?:number of\s+)?"
     r"(?:measurements?|observations?|samples?|exposures?|readings?)\b|(?:测量|采样).{0,8}(?:加倍|翻倍|减半)", re.I,
 )
+_RATE_CHANGE = re.compile(
+    r"\b(?:reduced?|divided?|decayed|drop(?:ped)?|lower(?:ed)?|halve[ds]?)"
+    r"(?:\s+(?:it|(?:the\s+)?(?:learning[ -]rate|lr)))?"
+    r"(?:\s+by\s+(?:a\s+factor\s+of\s+)?\d+(?:\.\d+)?)?\s+(?:at|after|every|on)\s*$", re.I,
+)
 _STEP_SERIES = re.compile(
     r"\b\d+[,.\d]*\s*[kKmM]?\s*(?:,|and|&|/)\s*\d+[,.\d]*\s*[kKmM]?\s+(?:iterations?|steps?|epochs?)\b", re.I,
 )
@@ -240,8 +245,13 @@ def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int
         targets = common - {"measure", "quantify", "experiment", "image", "evaluation", "test"}
         if any(term in action[0].casefold().split() for term in targets):
             score += 5
-    if "iteration" in common and _STEP_SERIES.search(region):
+    if "iteration" in common and (series := _STEP_SERIES.search(region)):
         score += 4
+        # A list of inspection steps need not describe a rate change.
+        if ({"learning", "rate"} <= common and part.keywords & {"decay", "reduce"}
+                and not SENTENCE_SPLIT.search(region) and _FIELDS["learning"].search(region[:series.start()])
+                and _RATE_CHANGE.search(region[:series.start()])):
+            score += 2
     if common & {"logit", "softmax", "classification"} and _OUTPUT.search(region):
         score += 6 if "softmax" in common or "logit" in common else 1
     if len(common) >= 2 and (relation := _OPERATION.search(region)):

@@ -253,6 +253,7 @@ def regional_scores(
                 # A figure caption or a later experiment in the same
                 # chunk cannot identify a measurement in another region.
                 if (identifiers[i] and value >= 7 and goal.part.asks_for_value
+                        and not SENTENCE_SPLIT.search(plain)
                         and identifiers[i].intersection(EXPLICIT_IDENTIFIER.findall(plain))):
                     value *= 1.45
                 best[i] = max(best[i], value)

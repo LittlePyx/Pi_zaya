@@ -327,3 +327,27 @@ def test_experiment_label_in_a_distant_appendix_does_not_boost_a_measurement():
             _row("different", "RX815 measured a sampling rate of 87 Hz." + other + " An appendix lists RX875.")]
     neutral, same, distant, different = [scores[1] for scores in regional_scores(parts, rows, [{}, {}])]
     assert same > neutral == distant >= different
+
+
+def test_an_identifier_next_to_a_different_measurement_does_not_relabel_it():
+    parts = question_parts("How far away was RX721? Which instrument measured the distance?")
+    line = "The distance was estimated at 32 Mpc."
+    rows = [_row("same", "The distance to RX721 was estimated at 32 Mpc."),
+            _row("separate", "RX721 was detected by both telescopes. " + line),
+            _row("plain", line)]
+    same, split, plain = [scores[0] for scores in regional_scores(parts, rows, [{}, {}])]
+    assert same > split == plain > 0
+
+
+@pytest.mark.parametrize("verb", ["divide it by 5", "reduce the learning rate", "halve it"])
+def test_step_series_gives_more_support_for_a_rate_change_than_for_monitoring(verb):
+    from kb.evidence_fields import detail_bonus
+
+    part = question_parts("How large is a batch? 在哪些迭代步降低学习率？")[-1]
+    common = frozenset({"iteration", "learning", "rate"})
+    end = " at 12k and 15k iterations."
+    prefix = "We start with a learning rate of 0.05, "
+    assert detail_bonus(part, common, prefix + verb + end) == 6
+    assert detail_bonus(part, common, prefix + "evaluate the drop in accuracy" + end) == 4
+    assert detail_bonus(part, common, prefix + "divide the sample" + end) == 4
+    assert detail_bonus(part, common, "We fix the learning rate. We divide it by 4" + end) == 4
