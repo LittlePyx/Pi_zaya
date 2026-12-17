@@ -249,11 +249,13 @@ def test_origin_expansion_requires_a_complete_cue_in_mixed_queries():
 
     for query in ("Which resource limits were exceeded?", "Where was the original sample?",
                   "What is a hyperprior?", "Which tasks get priority?", "Do we need SourceNet?",
+                  "How does the next frame use the previous frame?", "The prior time step had a gap.",
                   "Where did their data come from?", "Which samples come from the lake?",
                   "Where does this corpus come from? Was it crowdsourced?"):
         assert not expanded(query)
     for query in ("What were the sources?", "Prior work on imaging", "What previously failed?",
                   "该source用在哪里？", "这些数据的来源是什么？", "Where do the detectors come from?",
+                  "What did previous studies find for this frame?", "How did previous work compare?",
                   "Does the data come from prior work?", "Where did the data come from? What was the source?"):
         assert expanded(query)
 

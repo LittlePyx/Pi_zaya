@@ -677,7 +677,9 @@ def deterministic_query_variants(prompt_text: str) -> list[str]:
     # Embedded strings in technical terms such as hyperprior and resource
     # do not request earlier work. Allow CJK text next to an English cue.
     if has_any("\u6765\u6e90", "\u51fa\u5904", "\u4e4b\u524d", "\u5df2\u6709") or re.search(
-        r"(?<![a-z0-9_])(?:origins?|sources?|comes? from|prior|previous(?:ly)?)(?![a-z0-9_])",
+        r"(?<![a-z0-9_])(?:origins?|sources?|comes? from|previously|"
+        r"(?:prior|previous)(?!\s+(?:time[ -]?)?(?:frames?|steps?|iterations?|epochs?|samples?|tokens?)\b))"
+        r"(?![a-z0-9_])",
         DATA_ORIGIN.sub(" ", low) if "come" in low else low,
     ):
         add("prior work existing method background reference citation source")
