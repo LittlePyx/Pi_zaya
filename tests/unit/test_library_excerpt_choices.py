@@ -157,3 +157,63 @@ def test_an_unqualified_follow_up_needs_more_than_the_same_repeated_phrase(follo
     assert sum(line.startswith("- ") and line.endswith("].") for line in answer.splitlines()) == 4
     assert f"[{last}]." in answer and f"[{9-last}]." not in answer
     assert "[1]." in answer and "[2]." in answer and "[3]." in answer
+
+
+_LIBRARY = ("How are control traces used for peak detection? What maximum sampling rate was measured? "
+            "Which filter limits noise in Luma?")
+
+
+def _cross_field(opening):
+    texts = [
+        opening,
+        "The detector uses control traces for peak detection during controlled tests.",
+        "The measured sampling rate of 600 Hz was adequate for routine use.",
+        "Luma uses a twin filter that limits noise in each recorded signal.",
+        "Our traces were part of a large archive.",
+        "We measured a maximum sampling rate of 1200 Hz during the rapid scan.",
+    ]
+    rows = [_hit(src, t, i) for i, (src, t) in enumerate(zip("ABBBCB", texts), 1)]
+    rows[0]["text"] += (" The archive describes several unrelated catalog entries in the taxonomic "
+                        "register and its regional databases.")
+    return rows
+
+
+def test_one_unqualified_homonym_does_not_hide_the_only_description_of_an_instrument():
+    hits = _cross_field("Each filter was stored in a separate record.")
+    original = deepcopy(hits)
+    answer = _answer(_LIBRARY, hits)
+    assert hits == original and "[1]" not in answer and "[5]" not in answer
+    for index in (2, 3, 4, 6):
+        assert any(hits[index - 1]["text"].rstrip(".") in line and f"[{index}]" in line
+                   for line in answer.splitlines())
+    assert answer.count("\n- ") == 4
+    for scope in ("current_paper", "basket"):
+        assert "[1]" in _answer(_LIBRARY, hits, scope)
+
+
+@pytest.mark.parametrize("opening", [
+    "No filter was included in our survey.", "The filter removed 14 responses.",
+    "We selected only the filter prescribed for this technique.",
+    "A filter in the Luma dataset was removed.", "We recorded a control trace for each filter.",
+])
+def test_a_name_quantity_or_qualification_protects_the_original_leading_source(opening):
+    assert "[1]" in _answer(_LIBRARY, _cross_field(opening))
+
+
+@pytest.mark.parametrize("guard", ["comparison", "fixed", "clipped", "plan", "changed_source", "missing_subject"])
+def test_a_missing_phrase_does_not_justify_a_change_for_a_comparison_or_an_unreliable_candidate(guard):
+    hits = _cross_field("Each filter was stored in a separate record.")
+    prompt = _LIBRARY
+    if guard == "comparison":
+        prompt = prompt.replace("Which filter", "Which other filter")
+    elif guard == "fixed":
+        hits[0]["meta"]["local_phrase_match"] = True
+    elif guard == "clipped":
+        hits[3]["meta"]["excerpt_right_clipped"] = True
+    elif guard == "plan":
+        hits[3] = _hit("B", "In future work, Luma will use a filter to limit noise in each signal.", 4)
+    elif guard == "changed_source":
+        hits[3]["meta"]["source_path"] = "other.md"
+    else:
+        hits[3] = _hit("B", "We use a twin filter to limit noise in each signal.", 4)
+    assert "[1]" in _answer(prompt, hits)

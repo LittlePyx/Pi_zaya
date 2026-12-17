@@ -10,12 +10,12 @@ from kb.evidence_fields import (
     requests_groups,
     without_references,
 )
-from kb.evidence_methods import MethodHints, method_requests
+from kb.evidence_methods import MethodHints, is_method_statement, method_requests
 from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, excerpt_words, concepts, question_parts, settings,
 )
 from kb.evidence_visible_details import restore_detail
-from kb.excerpt_boundaries import ELLIPSIS, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT, numbered_labels
+from kb.excerpt_boundaries import ELLIPSIS, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT, numbered_labels, single_page
 from kb.table_index import table_value_text
 
 
@@ -530,6 +530,94 @@ def _paired_count(
     )
 
 
+def _recover_phrase(
+    parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
+    candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter,
+) -> None:
+    """Ignore a single unrelated keyword only when one paper covers all parts more specifically."""
+    if (len(result) != 4 or len(parts) < 3 or any(
+        _CONTRAST_PROMPT.search(p.text) or re.search(r"\b(?:other|another|separate)\b|另(?:一|外)|其他", p.text, re.I)
+        for p in parts
+    )):
+        return
+    first, *rest = [i for i, _ in result]
+    if not {first, *rest} <= candidates.keys() or any(fixed_selection(h) for h in hits):
+        return
+    source = candidates[rest[0]].source
+    old = candidates[first]
+    if (not source or counts[old.source] != 1 or counts[source] != 4
+            or any(candidates[i].source != source for i in rest)
+            or old.whole or old.identifiers or old.diagram or old.measured or old.specific or old.pairs
+            or _NUMERIC.search(old.quote) or _MEASUREMENT.search(old.quote)
+            or re.search(r"\b(?:except|no|not|without|only|unless|never)\b|除外|无|不|未|仅", old.quote, re.I)
+            or len(set().union(*(c.terms for c in cues[first]))) > 1):
+        return
+    alt = next(i for i, item in candidates.items() if item.source == source and i not in rest)
+    incoming = candidates[alt]
+    names = set().union(*(p.names for p in parts))
+    covered = incoming.terms.union(*(candidates[i].terms for i in rest))
+    meta = hits[alt - 1].get("meta") or {}
+    if (incoming.diagram or incoming.identifiers or not old.terms <= covered
+            or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped")
+            or not is_method_statement(incoming.quote) or ELLIPSIS in incoming.quote
+            or len(names) != 1 or not names <= covered or names & old.terms):
+        return
+    improved = False
+    for new, *previous in zip(cues[alt], *(cues[i] for i in rest)):
+        best = max(c.score for c in previous)
+        if max(best, new.score) < 4:
+            return
+        if (new.score > best and len(new.terms) >= 3 and (new.technical_phrase or new.number)
+                and new.terms.difference(*(c.terms for c in previous))):
+            improved = True
+    if improved:
+        result[0] = alt, hits[alt - 1]
+
+
+_CHOICE = re.compile(
+    r"\bwe (?:use[ds]?|employ(?:ed)?|chose|choose|adopt(?:ed)?|select(?:ed)?)\b"
+    r"|(?:我们|本文|本研究)(?:选择|使用|采用)", re.I,
+)
+
+
+def _choice_in_context(parts: list[QuestionPart], item: Excerpt, others: list[Excerpt]) -> bool:
+    """A named subject's follow-up can ask which method was used for a stated purpose."""
+    if not _CHOICE.search(item.quote) or ELLIPSIS in item.quote or "\n\n" in item.quote:
+        return False
+    for part in parts[1:]:
+        if not part.context or part.numeric or not re.search(r"^(?:what|which)\b|什么|哪", part.text, re.I):
+            continue
+        matched = (set(part.terms) & item.terms) - _BROAD
+        if len(matched) < 2 or any(matched <= peer.terms for peer in others):
+            continue
+        sentences = SENTENCE_SPLIT.split(item.quote)
+        for before, action in zip(sentences, sentences[1:]):
+            verb = _CHOICE.search(action)
+            if not verb or not is_method_statement(before) or not is_method_statement(action) or re.search(
+                r"\b(?:not|instead of|rather than|without|never|only|except)\b|不|未|而非|除外", action, re.I,
+            ):
+                continue
+            objects = matched.intersection(excerpt_words(re.split(r"[,;，；:：]", action[verb.end():])[0]))
+            if objects and (matched - objects).intersection(excerpt_words(before)):
+                return True
+    return False
+
+
+def _subsumed(i: int, shown: set[int], candidates: dict[int, Excerpt], hits: list[dict]) -> bool:
+    """An overlapping chunk can start halfway through a statement already on screen."""
+    alt = candidates[i]
+    meta = hits[i - 1].get("meta") or {}
+    if not single_page(meta) or not alt.source or not alt.quote:
+        return False
+    for rank in shown:
+        other = candidates[rank]
+        if other.source == alt.source and alt.quote in other.quote:
+            peer = hits[rank - 1].get("meta") or {}
+            if single_page(peer) and peer["page_start"] == meta["page_start"]:
+                return True
+    return False
+
+
 def _library_follow_up(
     parts: list[QuestionPart], hits: list[dict], result: list[tuple[int, dict]],
     candidates: dict[int, Excerpt], cues: dict[int, list[Cue]], counts: Counter, settings_rows: set[int],
@@ -572,7 +660,7 @@ def _library_follow_up(
         options = {}
         for i, alt in candidates.items():
             if (i in shown or alt.source not in seen or alt.quote in quotes or alt.diagram
-                    or bibliography_fragment(alt.quote)):
+                    or bibliography_fragment(alt.quote) or _subsumed(i, shown, candidates, hits)):
                 continue
             if sole and not (repeated and alt.measured and named[i] and seen[alt.source] >= 2
                              and i < index and any(c.score >= 5 and c.number for c in cues[i])):
@@ -601,6 +689,10 @@ def _library_follow_up(
             # Prefer an earlier, displaced answer. Later alternatives need
             # much stronger source agreement or an especially weak preview.
             strength = max(c.score for c in cues[i])
+            if (repeated and i < index and not item.measured and not item.identifiers and alt.source != item.source
+                    and not fixed_selection(hits[i - 1]) and not fixed_selection(hits[index - 1])
+                    and _choice_in_context(parts, alt, [candidates[k] for k in shown])):
+                strength += 4
             if item.identifiers:
                 # A third paper can repeat the device code without giving
                 # the requested count. Keep both directly compared papers.
@@ -804,6 +896,7 @@ def prioritize_coverage(
             _restore_statement(parts, hits, result, candidates, cues)
             if len(counts) > 1 and not any(bibliography_fragment(c.quote) for c in candidates.values()):
                 restore_detail(parts, hits, result, candidates, cues, concepts_by_hit)
+                _recover_phrase(parts, hits, result, candidates, cues, counts)
     if _REFERENCE_REQUEST.search(prompt):
         return
     # A bibliography can repeat both target phrases in unrelated article

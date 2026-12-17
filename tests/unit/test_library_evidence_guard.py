@@ -141,3 +141,53 @@ def test_another_study_cannot_replace_the_only_statement_of_all_requested_period
     result = list(enumerate(hits[:4], 1))
     prioritize_coverage(prompt, hits, result, candidates, original=result.copy(), full_library=True)
     assert (3 in {i for i, _ in result}) == keep
+
+
+@pytest.mark.parametrize("change, covered", [
+    ("none", True), ("different_source", False), ("other_page", False), ("no_page", False),
+    ("missing_end", False), ("range", False), ("different_digit", False), ("additional_content", False),
+])
+def test_a_later_overlap_is_redundant_only_within_the_same_verified_page(change, covered):
+    from kb.evidence_coverage import _subsumed
+
+    part = "the phase response was recorded at 540 Hz."
+    hits, items = _inputs(["With the final amplifier, " + part, part], "AB" if change == "different_source" else "AA")
+    for h in hits:
+        h["meta"].update(page_start=5, page_end=5)
+    if change == "other_page":
+        hits[1]["meta"].update(page_start=6, page_end=6)
+    elif change == "no_page":
+        for h in hits:
+            h["meta"].update(page_start=None, page_end=None)
+    elif change == "missing_end":
+        hits[0]["meta"].pop("page_end")
+    elif change == "range":
+        hits[1]["meta"]["page_end"] = 6
+    elif change in {"different_digit", "additional_content"}:
+        from dataclasses import replace
+        other = part.replace("540", "541") if change == "different_digit" else part + " We corrected for drift."
+        items[2] = replace(items[2], quote=other)
+    assert _subsumed(2, {1}, items, hits) is covered
+
+
+@pytest.mark.parametrize("link, actual", [
+    (" In our analysis we use different coatings for each trial.", True),
+    (" In our study we plan to use other coatings.", False),
+    (" We use a separate layer instead of coatings.", False),
+    (" We use two sensors to measure thickness.", False),
+    (" We did not use such coatings.", False),
+    ("\n\nWe use different coatings.", False),
+    (" […] We use different coatings.", False),
+    (" We use auxiliary measurements, and other authors used different coatings.", False),
+])
+def test_explicit_choices_link_the_requested_object_to_its_immediate_context(link, actual):
+    from dataclasses import replace
+    from kb.evidence_coverage import _choice_in_context
+
+    query = "How was Orchid tested? Which coatings prevent corrosion?"
+    quote = "Several alternatives exist for preventing corrosion." + link
+    _, rows = _inputs([quote], "A")
+    offered = replace(rows[1], terms={"coating", "corrosion"})
+    assert _choice_in_context(question_parts(query), offered, []) is actual
+    assert not _choice_in_context(question_parts(query), offered, [offered])
+    assert not _choice_in_context(question_parts(query.replace("Orchid", "the sample")), offered, [])
