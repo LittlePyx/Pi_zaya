@@ -36,7 +36,36 @@ def asks_for_entries(query: str) -> bool:
     return any(_LOOKUP.search(part) for part in re.split(r"[?？。!！;；\n]", question))
 
 
-def body_positions(query: str, hits: list[dict]) -> list[int]:
+def _cover_only(hit: dict) -> bool:
+    meta = hit.get("meta") or {}
+    if meta.get("page_start") != 1 or meta.get("page_end") != 1 or meta.get("citation_plan_evidence_quote"):
+        return False
+    text = str(hit.get("text") or "").strip()
+    if not text.startswith("# ") or len(text) > 700:
+        return False
+    from kb.converter.printed_titles import front_matter_line, marked_byline
+
+    title, *lines = (line.strip() for line in text.splitlines() if line.strip())
+    if title[2:] != meta.get("heading_path") or not lines or not front_matter_line(lines[-1]):
+        return False
+    # Older conversions could wrap a starred byline as a display equation.
+    body = lines[:-1]
+    if len(body) == 3 and body[0] == body[-1] == "$$":
+        body = body[1:2]
+    return all(front_matter_line(line) or marked_byline(line) for line in body)
+
+
+def _body_question(query: str) -> bool:
+    from kb.agent.excerpt_context import requests_front_matter
+
+    return bool(
+        re.search(r"[?？]|如何|怎样|为什么|哪些|多少|什么", query)
+        and not requests_front_matter(query)
+        and not re.search(r"\b(?:arxiv|preprint|doi|wrote|written by|submitted)\b|预印本|题名|署名|投稿", query, re.I)
+    )
+
+
+def body_positions(query: str, hits: list[dict], *, exact: bool = False) -> list[int]:
     """Keep the original positions so a fallback answer can cite a saved list."""
     from kb.numbered_figures import verified_caption
 
@@ -44,8 +73,17 @@ def body_positions(query: str, hits: list[dict]) -> list[int]:
     # caption is independent of any surrounding reference records.
     positions = [i for i, hit in enumerate(hits) if not bibliography_heading(hit)
                  or verified_caption(hit, (hit.get("meta") or {}).get("citation_plan_evidence_quote"))]
-    if len(positions) != len(hits) and asks_for_entries(query):
+    covers = set() if exact or len(positions) < 2 else {i for i in positions if _cover_only(hits[i])}
+    if (covers or len(positions) != len(hits)) and asks_for_entries(query):
         return list(range(len(hits)))
+    if covers and _body_question(query):
+        def source(i: int) -> str:
+            return str((hits[i].get("meta") or {}).get("source_path") or "")
+
+        # Keep every basket member and retain the original citation numbers.
+        sources = {source(i) for i in positions if i not in covers and str(hits[i].get("text") or "").strip()}
+        sources.discard("")
+        return [i for i in positions if i not in covers or source(i) not in sources]
     return positions
 
 

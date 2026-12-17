@@ -478,7 +478,7 @@ def _balanced_scoped_hits(
             fallback |= bool(rows)
         if local_passages:
             # Filtering must not trigger an extra search for a basket member.
-            rows = [rows[i] for i in body_positions(query, rows)]
+            rows = [rows[i] for i in body_positions(query, rows, exact=bool(patterns))]
         if patterns:
             rows = sorted(rows, key=exact, reverse=True)
         if rows:
@@ -575,7 +575,7 @@ def _retrieve_evidence_impl(
         )
         scores = [_score(hit) for hit in hits]
     elif local_passages and hits:
-        positions = body_positions(query, hits)
+        positions = body_positions(query, hits, exact=exact_lookup)
         if len(positions) != len(hits):
             scores = [scores[i] if i < len(scores) else _score(hits[i]) for i in positions]
             hits = [hits[i] for i in positions]

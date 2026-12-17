@@ -112,3 +112,45 @@ def test_only_entries_get_an_explanation_without_any_citation(monkeypatch, tmp_p
                                                 retrieval_confidence=confidence)
     body = tools._fallback_grounded_answer(_QUERY, [], agent_notes={"evidence_gate": gate})
     assert "Only bibliography entries" in body and "[1]" not in body
+
+
+_TITLE = "Direct Measurements of Detector Drift"
+_MARK = "arXiv:2201.00011v3 [physics.optics] 28 Nov 2022"
+
+
+def _cover(extra=""):
+    return _row(1, f"# {_TITLE}\n{extra}{_MARK}", heading=_TITLE)
+
+
+@pytest.mark.parametrize("extra", ["", "$$\nEmma Allen∗ An Leung†\n$$\n", "René Voss∗\n"])
+def test_front_page_without_prose_does_not_occupy_a_body_answer_position(extra):
+    hits = [_cover(extra), _row(2), _row(3, "The lab confirmed the drift over a 30 day period.")]
+    assert body_positions(_QUERY, hits) == [1, 2]
+    assert body_positions("作者如何测量探测器的漂移？", hits) == [1, 2]
+    assert body_positions(_QUERY, hits[:1]) == [0]
+    assert body_positions(_QUERY, hits, exact=True) == [0, 1, 2]
+    assert body_positions(_QUERY, [hits[0], _ref(), _row(2, source="other.md")]) == [0, 2]
+    text = tools._fallback_grounded_answer(_QUERY, hits)
+    assert "[2]" in text and "[1]" not in text and _MARK not in text
+
+
+@pytest.mark.parametrize("prompt", [
+    "What is the title?", "Who are the authors?", "该文章的作者是谁？", "Which arXiv ID?", "何时发表？",
+    "Who wrote this paper?", "Emma Allen", "Is this a preprint?", "List the references",
+])
+def test_metadata_or_name_lookups_keep_title_blocks(prompt):
+    assert body_positions(prompt, [_cover("Emma Allen∗\n"), _row(2)]) == [0, 1]
+
+
+@pytest.mark.parametrize("extra", [
+    "The experiment lasted 12 days.\n", "$$\nA = b ∗ c\n$$\n", "## Methods\n", "Standard Error\n", "$$\nX Y∗\n$$\n",
+])
+def test_preserve_first_page_prose_equations_and_labels(extra):
+    assert body_positions(_QUERY, [_cover(extra), _row(2)]) == [0, 1]
+
+
+def test_a_verified_quote_or_a_later_page_is_not_a_front_page_artifact():
+    hits = [_cover(), _cover(), _row(2)]
+    hits[0]["meta"]["citation_plan_evidence_quote"] = _TITLE
+    hits[1]["meta"].update(page_start=3, page_end=3)
+    assert body_positions(_QUERY, hits) == [0, 1, 2]
