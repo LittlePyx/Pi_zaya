@@ -189,6 +189,11 @@ def mapping_rows(page, blocks, source):
         try:
             groups = _group_rows(lines)
             stop = max(i for i, (rows, _, _) in enumerate(groups, 1) if any("7→" in source(l) for l in rows))
+            # Complete an unfinished mapping statement through the next
+            # physical line. Leave later, independent sentences untouched.
+            tail = "".join(source(l) for l in groups[stop-1][0]).rsplit("7→", 1)[-1]
+            if stop < len(groups) and not re.search(r"[.?!](?:\s|$)", tail):
+                stop += 1
             changes = [(rows, _row(rows, y, size, confirmed)) for rows, y, size in groups[:stop]]
             mapped = [source(row) for _, row in changes]
             if sum(t.count(r"\mapsto") for t in mapped) == sum(source(l).count("7→") for l in lines):

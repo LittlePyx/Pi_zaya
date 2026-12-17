@@ -109,3 +109,18 @@ def test_cid_alone_cannot_identify_an_overlay(monkeypatch, fault):
     names = {2: "seven" if fault == "other" else "mapsto", 1: "arrowright"}
     monkeypatch.setattr(fitz.mupdf, "fz_get_glyph_name2", lambda _, i: names[i])
     assert maps._maps(page, {"CMSY10"}) == (set() if fault else {("CMSY10", _POINT)})
+
+
+def test_only_unfinished_mappings_take_a_single_following_physical_line(monkeypatch):
+    monkeypatch.setattr(maps, "_maps", lambda *_: {("CMSY10", _POINT)})
+    rows = _rows()
+    last = rows[0]["lines"][-1]["spans"][-1]
+    last["chars"][-1]["c"] = ","
+    rest = _line(_run("CMSY10", "L", 20, 62), _run("Serif", " and another term.", 26, 62))
+    other = _line(_run("Serif", "Separate terms go here.", 20, 74))
+    rows[0]["lines"].extend([rest, other])
+    first, follow, unchanged = inline_measurements(None, rows, raw=True)[0]["lines"]
+    assert first["verified_prose"] and follow["printed_comparison"] == r"$\mathcal{L}$ and another term."
+    assert unchanged == other
+    last["chars"][-1]["c"] = "."
+    assert inline_measurements(None, rows, raw=True)[0]["lines"][1:] == [rest, other]
