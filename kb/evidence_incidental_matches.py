@@ -57,6 +57,19 @@ def reports_phase_use(text: str, terms: set[str], phase: frozenset[str]) -> bool
     return False
 
 
+def question_list(text: str, prompt: str) -> bool:
+    """A list of open questions may itself be the object of a lookup."""
+    text = text.strip()
+    if (not text.endswith("?") or text.count("?") < 2 or _DIRECT.search(prompt)
+            or re.search(r"\b(?:questions?|issues?|ask\w*|survey\w*|hypothes[ei]s|prompts?|items?)\b", prompt, re.I)
+            or numbered_labels(prompt)):
+        return False
+    sentences = SENTENCE_SPLIT.split(text)
+    if re.search(r"\b(?:we (?:ask|pose|raise)|following)\b[^?]{0,60}\bquestions\b", sentences[0], re.I):
+        sentences = sentences[1:]
+    return len(sentences) >= 2 and all(s.endswith("?") for s in sentences)
+
+
 def _incidental(text: str) -> bool:
     text = text.strip()
     if _THANKS.search(text):

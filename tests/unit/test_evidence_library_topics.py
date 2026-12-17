@@ -157,3 +157,35 @@ def test_a_phase_follow_up_needs_the_reported_choice_in_the_dominant_study():
     assert run(prompt=query.replace("How did", "Compare methods, how did")) == order
     assert run(1, _row("third", "A different sensor reached its threshold.")) == order
     assert order == list(range(5))
+
+
+def _question_list_ranking(lead, other="We recorded polar samples in ice and water temperature at depth.",
+                           extra="We measured water temperature at 3.1 C while collecting polar samples.",
+                           query=_QUERY, source="field", peak=7):
+    rows = [_row("questions", lead), _row("field", other), _row("ship", "Daily records in the ship log."),
+            _row(source, extra, 3)]
+    return prefer_subject_matches(query, question_parts(query), rows, [[4, 0], [8, 5], [0, 3], [peak, peak]],
+                                  [0, 1, 2, 3], 3, [{}, {}], _GENERIC)
+
+
+_OPEN = "We ask two questions. Where can we collect polar samples? How cold is the water?"
+
+
+def test_research_questions_alone_are_weaker_than_corroborating_measurements():
+    assert _question_list_ranking(_OPEN) == [3, 1, 2, 0]
+    for kwargs in [
+        {"source": "other"}, {"peak": 6}, {"other": "We recorded water temperature at depth."},
+        {"extra": "We will use polar samples to measure water temperature."},
+        {"extra": "Where did we collect polar samples? How did we measure water temperature?"},
+        {"query": "What questions did they ask about polar samples? What water temperature did they measure?"},
+    ]:
+        assert _question_list_ranking(_OPEN, **kwargs) == [0, 1, 2, 3]
+
+
+@pytest.mark.parametrize("lead", [
+    _OPEN + " We collected polar samples on land.",
+    "We measured the water temperature at three depths. " + _OPEN,
+    "We ask two questions. Where did we collect polar samples?",
+])
+def test_a_mixed_passage_or_a_single_question_keeps_its_rank(lead):
+    assert _question_list_ranking(lead) == [0, 1, 2, 3]

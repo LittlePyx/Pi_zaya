@@ -7,7 +7,7 @@ from kb.evidence_coverage import (
     _PLANNED, _REFERENCE_REQUEST, _TABLE_REQUEST, bibliography_fragment, fixed_selection, ranking_body,
 )
 from kb.evidence_fields import field_value, requested_fields
-from kb.evidence_incidental_matches import phase_use_terms, reports_phase_use
+from kb.evidence_incidental_matches import phase_use_terms, question_list, reports_phase_use
 from kb.evidence_questions import QuestionPart, _words, concepts
 from kb.evidence_title import TITLE_FIELDS
 from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER, numbered_labels
@@ -100,6 +100,31 @@ def prefer_subject_matches(
             if len(extras) == len(noise):
                 break
         head = [i for i in head if i not in noise] + extras + noise[:len(noise) - len(extras)]
+    # A list of research questions can win BM25 without reporting any
+    # result. Replace it only if independent passages from one other
+    # paper share specific terms from both questions.
+    lead = head[0]
+    if (len(parts) == 2 and head == ranked[:limit] and max(scores[lead]) < _STRONG
+            and not any(p.names for p in parts) and not fixed_selection(rows[lead])
+            and question_list(ranking_body(rows[lead], query), query)):
+        choices = []
+        for i in ranked[limit:]:
+            if (min(scores[i]) < _STRONG or sources[i] == sources[lead] or fixed_selection(rows[i])
+                    or any(h.get(sources[lead], 0) > h.get(sources[i], 0) for h in hints)):
+                continue
+            body = ranking_body(rows[i], query)
+            if not body or "?" in body or _PLANNED.search(body):
+                continue
+            for j in head[1:]:
+                if (sources[j] != sources[i] or max(scores[j]) < _STRONG
+                        or body == ranking_body(rows[j], query) or fixed_selection(rows[j])):
+                    continue
+                common = terms(i) & terms(j)
+                if all(len(common.intersection(p.direct)) >= 2 for p in parts):
+                    choices.append(i)
+                    break
+        if len({sources[i] for i in choices}) == 1:
+            head[0] = max(choices, key=lambda i: min(scores[i]))
     # A short follow-up can match an unrelated list of statistics or times.
     # Only supersede that mention when independent questions point to the
     # same paper and it explicitly reports what was used in this phase.
