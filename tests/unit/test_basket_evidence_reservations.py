@@ -56,3 +56,71 @@ def test_score_advantage_cannot_override_existing_source_or_literal_guards(reaso
     else:
         rows[6]["meta"]["source_path"] = "other.md"
     assert reorder(parts, rows, scores, order, 6, slots) == order
+
+
+def _two_targets():
+    parts = question_parts(
+        "Compare the Daylight learning rate in pretraining and fine-tuning. "
+        "What datasets did Moonbeam evaluate?"
+    )
+    assert len(parts) == 2 and parts[1].names
+    parts.append(parts[0])
+    rows = [
+        {"text": text, "meta": {"source_path": path, "chunk_id": str(i)}} for i, (path, text) in enumerate([
+            ("a.md", "Additional experiments for Daylight."),
+            ("b.md", "Moonbeam evaluated the three sensor datasets."),
+            ("a.md", "For fine-tuning, the learning rate was 0.012."),
+            ("b.md", "These datasets are small."),
+            ("a.md", "We used three test datasets."),
+            ("b.md", "A benchmark in the study."),
+            ("a.md", "For pretraining, the learning rate was 0.026."),
+        ])
+    ]
+    slots = {"a.md": (0, 3), "b.md": (1, 3)}
+    hints = [{"a.md": 8, "b.md": 0}, {"a.md": 0, "b.md": 7}, {"a.md": 8, "b.md": 0}]
+    scores = [[12, 0, 0], [0, 12, 0], [18, 1, 0], [0, 5, 0], [2, 4, 0], [0, 4, 0], [11, 0, 11]]
+    return parts, rows, scores, slots, hints
+
+
+@pytest.mark.parametrize("conflict", ["", "tie", "named", "missing", "weak", "strong", "prior"])
+def test_weak_overlap_does_not_reserve_space_for_a_different_named_basket_paper(conflict):
+    parts, rows, scores, slots, hints = _two_targets()
+    if conflict == "tie":
+        hints[1]["c.md"] = 7
+    elif conflict == "named":
+        rows[4]["text"] = "We used the Moonbeam datasets."
+    elif conflict == "missing":
+        hints[1].pop("a.md")
+    elif conflict == "weak":
+        hints[1]["b.md"] = 5
+    elif conflict == "strong":
+        scores[4][1] = 8
+    elif conflict == "prior":
+        hints[1]["a.md"] = 2
+    order = list(range(7))
+    result = reorder(parts, rows, scores, order, 6, slots, hints=hints)
+    assert (6 in result[:6]) == (not conflict)
+    assert sorted(result) == order
+
+
+@pytest.mark.parametrize("guard", ["", "outside", "pinned", "weak", "alias", "protected"])
+def test_pair_phase_assignments_within_the_existing_two_paper_basket_quota(guard):
+    from kb.evidence_phase_assignments import lead_with_phases
+
+    _, rows, scores, slots, _ = _two_targets()
+    order = [0, 1, 2, 3, 6, 5, 4]
+    pinned = {1}
+    if guard == "outside":
+        order[4], order[-1] = order[-1], order[4]
+    elif guard == "pinned":
+        pinned.add(0)
+    elif guard == "weak":
+        scores[6][-1] = 4
+    elif guard == "alias":
+        slots["c.md"] = slots["a.md"]
+        rows[6]["meta"]["source_path"] = "c.md"
+    elif guard == "protected":
+        rows[0]["meta"]["evidence_ready"] = False
+    before = order.copy()
+    lead_with_phases(rows, order, [v[0] for v in scores], [v[-1] for v in scores], 6, slots, pinned)
+    assert order == (before if guard else [2, 1, 6, 3, 0, 5, 4])

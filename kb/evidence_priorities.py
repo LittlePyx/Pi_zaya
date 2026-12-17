@@ -14,7 +14,7 @@ from kb.evidence_fields import (
 from kb.evidence_library_topics import prefer_named_settings, prefer_subject_matches
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
-from kb.evidence_phase_assignments import phase_columns
+from kb.evidence_phase_assignments import lead_with_phases, phase_columns
 from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
 from kb.evidence_rank_slots import paired_measurement_subjects
 from kb.evidence_source_focus import linked_measurements
@@ -307,6 +307,21 @@ def reorder(
             literals[i] = set(concepts(_words(rows[i]["text"][:6000])))
         return words <= literals[i]
 
+    def answered_elsewhere(column: int, prior: int) -> bool:
+        # An incidental term in this paper must not reserve a place for a
+        # named question already answered by its own paper in the basket.
+        names = parts[column].names
+        if not slots or not hints or not names or scores[prior][column] >= 7:
+            return False
+        weights = hints[column]
+        peak = max(weights.values(), default=0)
+        if peak < 6 or list(weights.values()).count(peak) != 1 or weights.get(keys[prior]) != 0:
+            return False
+        return (not any(contains(prior, {name}) for name in names)
+                and any(c == column and groups[i] and groups[i] != groups[prior]
+                        and weights.get(keys[i]) == peak and i in ranked[:limit]
+                        for c, i, _ in winners))
+
     for j, winner, value in winners:
         group = groups[winner]
         if slots and group is None:
@@ -317,7 +332,7 @@ def reorder(
         for column in range(len(parts)):
             if column != j:
                 prior = max(peers, key=lambda i: scores[i][column])
-                if scores[prior][column] >= 3:
+                if scores[prior][column] >= 3 and not answered_elsewhere(column, prior):
                     reserved.setdefault(prior, set()).add(column)
         # Replace a provisional mention only for the same linked question.
         # A passage reserved by another question stays in the top set.
@@ -441,6 +456,9 @@ def focused_candidates(
     sources = hints + [hints[j] for j, _ in columns]
     support = [v + [c[i] for _, c in columns] for i, v in enumerate(values)] if columns else values
     ranked = reorder(objectives, rows, support, [*order, *range(len(hits), len(rows))], top_k, slots, hints=sources)
+    if slots and len(columns) == 1:
+        j, paired = columns[0]
+        lead_with_phases(rows, ranked, [row[j] for row in values], paired, top_k, slots, set(spans))
     if full_library and not slots and not columns and not spans:
         ranked = prefer_subject_matches(query, parts, rows, values, ranked, top_k, hints, _GENERIC)
         if promotion := prefer_report(query, parts, rows, values, ranked, top_k):

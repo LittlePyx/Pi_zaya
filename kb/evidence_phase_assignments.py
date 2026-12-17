@@ -5,7 +5,7 @@ import re
 from collections import defaultdict
 from collections.abc import Iterator
 
-from kb.evidence_coverage import bibliography_fragment, ranking_body
+from kb.evidence_coverage import bibliography_fragment, fixed_selection, ranking_body
 from kb.evidence_fields import field_value, requested_fields
 from kb.evidence_questions import QuestionPart, settings
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, single_page
@@ -107,3 +107,28 @@ def phase_columns(
             if answers.get(stage) and leader not in answers[stage]:
                 columns.append((j, [s[j] if i in answers[stage] else 0. for i, s in enumerate(scores)]))
     return columns
+
+
+def lead_with_phases(
+    rows: list[dict], ranked: list[int], primary: list[float], paired: list[float],
+    limit: int, slots: dict[str, tuple[int, int]], pinned: set[int],
+) -> None:
+    """Keep both verified phase assignments together through basket round-robin."""
+    if len(set(slots.values())) != 2 or not ranked:
+        return
+    a = max(ranked, key=primary.__getitem__)
+    b = max(ranked, key=paired.__getitem__)
+    if a == b or min(primary[a], paired[b]) < 7 or not {a, b} <= set(ranked[:limit]):
+        return
+    source = candidate_identity(rows[a])[0]
+    if not source or source not in slots or candidate_identity(rows[b])[0] != source:
+        return
+    quota = slots[source][1]
+    positions = [n for n, i in enumerate(ranked) if slots.get(candidate_identity(rows[i])[0]) == slots[source]][:quota]
+    members = [ranked[n] for n in positions]
+    if not {a, b} <= set(members) or pinned.intersection(members) or any(
+        candidate_identity(rows[i])[0] != source or fixed_selection(rows[i]) for i in members
+    ):
+        return
+    for n, i in zip(positions, sorted(members, key=lambda index: index not in (a, b))):
+        ranked[n] = i
