@@ -17,6 +17,7 @@ from .printed_math_signs import printed_sign
 
 
 _TRIGGER = re.compile(r"\x02|\dþ\d|¼")
+_INLINE_TRIGGER = re.compile(_TRIGGER.pattern + r"|7→")
 _UPPER = re.compile(r"\dþ\d+(?:\.\d+)?$")
 _NUMBER = re.compile(r"(?<![\d.−-])[−-]?\d+(?:\.\d+)?$")
 _SIGNS = {"þ": "+", "¼": "=", "ð": "(", "Þ": ")", "\x02": "±"}
@@ -161,6 +162,12 @@ def _inline(page, lines: list[dict], display) -> dict:
 
 def _changes(page, data: dict) -> dict:
     result = {}
+    if any("7→" in _source(line) for b in data.get("blocks", ()) for line in b.get("lines", ())):
+        from .inline_mapping_rows import mapping_rows
+
+        for parts, converted in mapping_rows(page, data["blocks"], _source):
+            key = _key(parts[0])
+            result[key] = (list(map(_key, parts)), converted) if key not in result else None
     budget = 40
     display = None
     for block in data.get("blocks", ()):
@@ -211,7 +218,7 @@ def _operators_only(keys: list[tuple], converted: dict) -> bool:
 def inline_measurements(page, blocks: list[dict], *, raw: bool = False, operators_only: bool = False) -> list[dict]:
     """Leave the shared page dictionary and every unproven line untouched."""
     try:
-        trigger = (lambda text: "¼" in text) if operators_only else _TRIGGER.search
+        trigger = (lambda text: "¼" in text) if operators_only else _INLINE_TRIGGER.search
         if not any(trigger(_source(line)) for b in blocks for line in b.get("lines", ())):
             return blocks
         if raw:

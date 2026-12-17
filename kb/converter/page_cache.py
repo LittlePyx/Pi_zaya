@@ -36,6 +36,7 @@ _PAGE_OUTPUT_COMPONENTS = (
     "formula_markdown.py",
     "geometry_utils.py",
     "heuristics.py",
+    "inline_mapping_rows.py",
     "inline_math_prose.py",
     "interval_table_cells.py",
     "interval_table_geometry.py",
