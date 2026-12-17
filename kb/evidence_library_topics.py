@@ -3,11 +3,14 @@ from __future__ import annotations
 
 import re
 
-from kb.evidence_coverage import bibliography_fragment, fixed_selection, ranking_body
+from kb.evidence_coverage import (
+    _PLANNED, _REFERENCE_REQUEST, _TABLE_REQUEST, bibliography_fragment, fixed_selection, ranking_body,
+)
+from kb.evidence_fields import field_value, requested_fields
 from kb.evidence_incidental_matches import phase_use_terms, reports_phase_use
 from kb.evidence_questions import QuestionPart, _words, concepts
 from kb.evidence_title import TITLE_FIELDS
-from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER
+from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER, numbered_labels
 from kb.product_query_policy import candidate_identity
 
 _QUESTION = re.compile(r"\b(?:who|what|which|where|when|why|how|do|does|did|is|are|was|were|can)\b", re.I)
@@ -126,3 +129,52 @@ def prefer_subject_matches(
     if head == ranked[:limit]:
         return ranked
     return head + [i for i in ranked if i not in head]
+
+
+def prefer_named_settings(
+    query: str, parts: list[QuestionPart], rows: list[dict], scores: list[list[float]],
+    ranked: list[int], limit: int, hints: list[dict[str, float]],
+) -> list[int]:
+    """Lead with the first named experiment only when both questions have concrete settings in the shortlist."""
+    if (len(parts) != 2 or len(hints) != 2 or not parts[0].names or not ranked
+            or not all(p.asks_for_value and (p.names or p.context) for p in parts)
+            or _REFERENCE_REQUEST.search(query) or EXPLICIT_IDENTIFIER.search(query)
+            or numbered_labels(query) or _TABLE_REQUEST.search(query)):
+        return ranked
+    fields = [requested_fields(p) for p in parts]
+    if not all(fields):
+        return ranked
+    head = ranked[:limit]
+    if any(fixed_selection(rows[i]) for i in head):
+        return ranked
+    sources = {i: candidate_identity(rows[i])[0] for i in head}
+    owners = []
+    for weights in hints:
+        peak = max(weights.values(), default=0)
+        if peak < 6 or list(weights.values()).count(peak) != 1:
+            return ranked
+        owner = max(weights, key=weights.get)
+        if not owner or owner not in sources.values() or owner == sources[head[0]]:
+            return ranked
+        owners.append(owner)
+    # A follow-up inherits the first name. Two distinct names need
+    # independently identified papers before displacing the original lead.
+    shared = parts[0].names == (parts[1].names or parts[1].context)
+    if shared != (owners[0] == owners[1]):
+        return ranked
+    first = head[0]
+    for j, owner in enumerate(owners):
+        candidates = (i for i in head if sources[i] == owner)
+        winner = max(candidates, key=lambda i: sum(scores[i]) if shared else scores[i][j])
+        body = ranking_body(rows[winner], query)
+        if (scores[winner][j] < _STRONG or _PLANNED.search(body) or bibliography_fragment(body)
+                or not all(field_value(frozenset({field}), body) for field in fields[j])):
+            return ranked
+        if j == 0:
+            first = winner
+    if shared:
+        if sum(scores[first]) <= sum(scores[head[0]]):
+            return ranked
+    elif scores[first][0] <= scores[head[0]][0]:
+        return ranked
+    return [first, *(i for i in ranked if i != first)]
