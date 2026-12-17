@@ -45,6 +45,12 @@ def _opening(path: str, rows: list[dict]) -> Opening:
     title = " ".join([PurePosixPath(path).stem, *(str(meta.get(k) or "")[:240] for k in TITLE_FIELDS),
                       leading.partition("\n")[0][:160]])
     introduced = frozenset(clause.casefold() for clause in _CLAIM.findall(leading))
+    # A paper may expand its own name in prose rather than parentheses.
+    # A cited model in the introduction alone is not the named subject.
+    title_terms = frozenset(_words(title))
+    if "short for" in leading:
+        expansion = r"\b([A-Z][A-Za-z0-9-]{2,23}),?\s+short for\s+[A-Z][A-Za-z-]+\s+[A-Z]"
+        introduced |= title_terms.intersection(s.casefold() for s in re.findall(expansion, leading))
     defined = set(introduced)
     for match in re.finditer(r"\(([A-Z][A-Za-z0-9-]{1,14})\)", leading):
         code = match[1]
@@ -57,7 +63,7 @@ def _opening(path: str, rows: list[dict]) -> Opening:
             elif n == 2 and code[0].casefold() == before[-2][0] and code[-1].casefold() == before[-1][0]:
                 defined.add(" ".join(before[-n:]))
     tokens = tuple(_words(leading))
-    return Opening(frozenset(_words(title)), frozenset(tokens), frozenset(defined), introduced, tokens)
+    return Opening(title_terms, frozenset(tokens), frozenset(defined), introduced, tokens)
 
 
 def _compound_hint(name: str, opening: Opening) -> int:

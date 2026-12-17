@@ -203,3 +203,58 @@ def prefer_named_settings(
     elif scores[first][0] <= scores[head[0]][0]:
         return ranked
     return [first, *(i for i in ranked if i != first)]
+
+
+def prefer_introduced_subject(
+    query: str, parts: list[QuestionPart], rows: list[dict], scores: list[list[float]],
+    ranked: list[int], limit: int, hints: list[dict[str, float]],
+) -> list[int]:
+    """Keep the paper introducing a named subject ahead of generic mentions in other works."""
+    name = parts[0].names
+    if (len(name) != 1 or any((p.names or p.context) != name for p in parts)
+            or _REFERENCE_REQUEST.search(query) or _TABLE_REQUEST.search(query) or numbered_labels(query)
+            or EXPLICIT_IDENTIFIER.search(query)
+            or re.search(r"\b(?:compare|contrast|versus|vs|other|another|different|across)\b|比较|对比|相比|另一|其他|不同", query, re.I)
+            or len(hints[0]) < 2 or max(hints[0].values()) < 10):
+        return ranked
+    owner = max(hints[0], key=hints[0].get)
+    if not owner or any(h.get(owner, 0) < 8 or any(v >= 6 for k, v in h.items() if k != owner) for h in hints):
+        return ranked
+
+    head = ranked[:limit]
+    if any(fixed_selection(rows[i]) for i in head):
+        return ranked
+    source = [candidate_identity(row)[0] for row in rows]
+
+    def mentions(i: int) -> bool:
+        return any(h.get(source[i], 0) for h in hints) or name[0] in ranking_body(rows[i], query).casefold()
+
+    if source[head[0]] != owner and mentions(head[0]):
+        return ranked
+    anchors = [i for i in head if source[i] == owner]
+    # Each question must already have its best passage from the same
+    # paper. A topic match is never allowed to fill a missing answer.
+    if not anchors or any(max(scores[i][j] for i in anchors) < max(_STRONG, max(scores[i][j] for i in head))
+                          for j in range(len(parts))):
+        return ranked
+    # Keep explicit mentions in other works, and retain all results in
+    # rank order whenever no other passage in the owner has strong support.
+    extras = [i for i in ranked[limit:] if source[i] == owner and max(scores[i]) >= _STRONG
+              and not fixed_selection(rows[i]) and not _PLANNED.search(ranking_body(rows[i], query))]
+    extras.sort(key=lambda i: -sum(scores[i]))
+    for pos, old in enumerate(head):
+        if not extras:
+            break
+        if source[old] == owner or mentions(old):
+            continue
+        if max(scores[extras[0]]) >= max(scores[old]):
+            head[pos] = extras.pop(0)
+    if head == ranked[:limit]:
+        return ranked
+    if ranked[0] not in anchors:
+        # When switching papers, promote the passage that earned the
+        # preference, not the earliest incidental mention of its name.
+        best = max(anchors, key=lambda i: sum(scores[i]))
+        anchors.remove(best)
+        anchors.insert(0, best)
+    return anchors + [i for i in head if i not in anchors] + [i for i in ranked if i not in head]

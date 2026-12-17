@@ -11,7 +11,7 @@ from kb.evidence_page_spans import PageSpan, rank_page_spans
 from kb.evidence_fields import (
     complete_settings, detail_bonus, field_value, parameter_support, requested_fields, without_references,
 )
-from kb.evidence_library_topics import prefer_named_settings, prefer_subject_matches
+from kb.evidence_library_topics import prefer_introduced_subject, prefer_named_settings, prefer_subject_matches
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
 from kb.evidence_phase_assignments import lead_with_phases, phase_columns
@@ -476,6 +476,8 @@ def focused_candidates(
         ranked = balance_methods(parts, method_requests(query), rows, ranked, top_k)
     if full_library and not slots and not spans and not _TABLE_INTENT.search(query):
         ranked = prefer_named_settings(query, parts, rows, values, ranked, top_k, hints)
+        if not columns:
+            ranked = prefer_introduced_subject(query, parts, rows, values, ranked, top_k, hints)
     if spans:
         for i in ranked[:top_k]:
             if i in spans:

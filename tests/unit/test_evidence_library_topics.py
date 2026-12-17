@@ -189,3 +189,68 @@ def test_research_questions_alone_are_weaker_than_corroborating_measurements():
 ])
 def test_a_mixed_passage_or_a_single_question_keeps_its_rank(lead):
     assert _question_list_ranking(lead) == [0, 1, 2, 3]
+
+
+def test_short_form_requires_the_full_term_in_the_opening_title():
+    from kb.evidence_source_focus import _opening
+
+    description = "SkyPath, short for Sky Path Tracker, predicts rain."
+    introduced = _opening("x", [_row("x", "# SkyPath: A Rain Study\n" + description)])
+    assert "skypath" in introduced.introduced
+    other = _opening("x", [_row("x", "# A comparison\n" + description)])
+    assert "skypath" not in other.introduced
+    incidental = _opening("x", [_row("x", "# SkyPath: A Rain Study\nThe run was short for this study.")])
+    assert "skypath" not in incidental.introduced
+
+
+@pytest.mark.parametrize("guard", [
+    "", "title", "ambiguous", "independent", "compare", "identifier", "unsupported", "different",
+    "reported", "mention", "pinned", "lower", "future", "weak", "other_topic",
+])
+def test_only_demonstrated_single_subject_can_move_its_other_passage_ahead_of_coincidences(guard):
+    from kb.evidence_library_topics import prefer_introduced_subject
+
+    prompt = "What years did SkyPath train on? Which years were used for testing?"
+    rows = [
+        _row("x", "We train from 1988 to 1996 and test on 1997."),
+        _row("y", "Three models were fitted on the same data."),
+        _row("y", "The model trained from 2001 to 2008 and tested only on 2009.", 2),
+        _row("y", "The test period began in January 2009.", 3),
+    ]
+    scores = [[8, 5], [3, 1], [14, 14], [7, 10]]
+    hints = [{"x.md": 0, "y.md": 10}, {"x.md": 0, "y.md": 8}]
+    order = list(range(len(rows)))
+    if guard == "title":
+        hints[0]["y.md"] = 3
+    elif guard == "ambiguous":
+        hints[0]["x.md"] = 10
+    elif guard == "independent":
+        prompt = prompt.replace("Which years", "Which TreeScan years")
+    elif guard == "compare":
+        prompt = prompt.replace("Which years", "In contrast, which years")
+    elif guard == "identifier":
+        prompt = prompt.replace("SkyPath", "PX741")
+    elif guard == "unsupported":
+        scores[2][1] = 6
+    elif guard == "different":
+        scores[0][1] = 15
+    elif guard == "reported":
+        hints[0]["x.md"] = 1
+    elif guard == "mention":
+        rows[0]["text"] += " This evaluation included SkyPath."
+    elif guard == "pinned":
+        rows[1]["meta"]["evidence_ready"] = False
+    elif guard == "lower":
+        scores[3] = [7, 7]
+    elif guard == "future":
+        rows[3]["text"] = "We plan to test on the following year."
+    elif guard == "weak":
+        hints[1]["y.md"] = 3
+    elif guard == "other_topic":
+        hints[1]["x.md"] = 8
+    parts = question_parts(prompt)
+    assert len(parts) == 2
+    original = deepcopy((rows, scores, order, hints))
+    result = prefer_introduced_subject(prompt, parts, rows, scores, order, 3, hints)
+    assert result == (order if guard else [2, 1, 3, 0])
+    assert original == (rows, scores, order, hints)
