@@ -65,3 +65,60 @@ def test_planned_evaluation_does_not_displace_an_existing_source_for_a_completed
     assert (4 in shown) == show_extra
     if not show_extra:
         assert result == original
+
+
+def test_other_papers_cannot_displace_the_only_preview_answering_two_measurements():
+    parts = question_parts("How many scans per sample did they use? What was the total sampling rate?")
+    texts = [
+        "The scans lasted several days.", "We collected sample data.",
+        "The sampling rate was reported.", "We tested the scans per sample procedure in a temperature chamber.",
+        "We recorded 35 scans per sample. The total sampling rate was 120 Hz.",
+    ]
+    hits, candidates = _inputs(texts, "ABCAD")
+    cues = {i: excerpt_cues(parts, text) for i, text in enumerate(texts, 1)}
+    assert all(c.value for c in cues[5])
+    result = [(i, hits[i - 1]) for i in (1, 2, 3, 5)]
+    _library_follow_up(parts, hits, result, candidates, cues, Counter("ABCAD"), {2, 3})
+    assert [i for i, _ in result] == [1, 2, 3, 5]
+
+
+def test_keep_the_requested_dataset_list_when_a_repeated_paper_only_mentions_the_topic():
+    prompt = "What tower depth did Atlas use? Which datasets were compared in the study?"
+    texts = [
+        "Atlas used a tower depth of 18 cm. The median sampling depth was 16 cm.",
+        "We collected a dataset during the experiment.",
+        "Atlas collaborators always reported a median sampling depth on the tower.",
+        "The Delta Dataset is larger than both Redwood and Bayview.",
+        "Atlas used a tower depth of 16 cm.",
+    ]
+    hits, candidates = _inputs(texts, "AAABA")
+    result = list(enumerate(hits[:4], 1))
+    prioritize_coverage(prompt, hits, result, candidates, original=result.copy(), full_library=True)
+    assert 4 in {i for i, _ in result}
+
+
+@pytest.mark.parametrize("change", ["", "missing", "subject", "condition", "measured", "different"])
+def test_count_can_displace_a_single_unnamed_topic_term_from_the_same_paper(change):
+    from dataclasses import replace
+
+    from kb.evidence_coverage import _fill_missing_values
+
+    parts = question_parts("Describe the Helix camera during validation. How many scans per sample were acquired?")
+    texts = [
+        "We deployed the Helix camera during validation.", "Image acquisition with this camera is convenient.",
+        "The optical axis was aligned.", "We took 27 scans per sample.",
+    ]
+    hits, candidates = _inputs(texts, "AABA" if change != "different" else "AABC")
+    selected = list(enumerate(hits[:3], 1))
+    cues = {i: excerpt_cues(parts, text) for i, text in enumerate(texts, 1)}
+    assert cues[4][1].value
+    # A small margin over a background paragraph suffices only for a direct count.
+    cues[2][0] = replace(cues[2][0], score=cues[4][1].score - 2)
+    if change == "missing":
+        cues[4][1] = replace(cues[4][1], sentence="We took scans of the sample.")
+    if change == "measured":
+        candidates[2] = replace(candidates[2], measured=True)
+    lost = {"subject": "helix", "condition": "validation"}.get(change, "image")
+    terms = {1: {"camera"}, 2: {"camera", lost}, 3: set(), 4: {"scan", "sample"}}
+    _fill_missing_values(parts, hits, selected, candidates, cues, terms, full_library=False, settings_rows=set())
+    assert (4 in {i for i, _ in selected}) == (not change)

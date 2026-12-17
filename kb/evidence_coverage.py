@@ -306,8 +306,15 @@ def _fill_missing_values(
                 p.keywords <= concepts_by_hit[i] for i in peers
             ) for p in parts):
                 continue
-            if not generic and lost and (not same or current.measured or cues[best][j].score < strength + 3):
-                continue
+            if not generic and lost:
+                # An explicit count for an unanswered part can replace a
+                # topic mention from the same paper. Keep every named
+                # subject, condition and measurement in the comparison.
+                counted = (part.quantity and len(lost) == 1 and not _PLANNED.search(cues[best][j].sentence)
+                           and not any(lost.intersection(p.names) or lost & p.conditions for p in parts)
+                           and _counted_terms(cues[best][j].sentence, cues[best][j].terms))
+                if not same or current.measured or cues[best][j].score < strength + (2 if counted else 3):
+                    continue
             if any(c.score >= 4 and max(cues[i][k].score for i in retained) < min(4, c.score * 0.65)
                    for k, c in enumerate(cues[index]) if k != j):
                 continue
@@ -547,9 +554,9 @@ def _library_follow_up(
         sole = named[index].difference(*(named[i] for i in others))
         if sole and (item.measured or not _contrast_only(item.quote, sole, parts)):
             continue
-        # Do not collapse two papers into one when a measurement would lose
-        # its only visible qualifier (e.g. default) in the other experiment.
-        if len(seen) == 2 and any(
+        # Keep a unique qualifier (e.g. default) in a comparison. The
+        # same protection applies to a source reporting two measurements.
+        if (len(seen) == 2 or sum(c.value for c in cues[index]) >= 2) and any(
             cue.value and cue.terms.difference(*(cues[k][j].terms for k in others))
             for j, cue in enumerate(cues[index])
         ):
@@ -786,7 +793,7 @@ def prioritize_coverage(
         topic = re.sub(r"\b(?:did|do|have|will|can|could|would|should) (?:the )?authors?\b", "", prompt, flags=re.I)
         if not _REFERENCE_REQUEST.search(topic):
             if len(counts) > 1:
-                _library_follow_up(parts, hits, result, candidates, cues, counts, settings_rows)
+                _library_follow_up(parts, hits, result, candidates, cues, counts, settings_rows | inventories)
             _restore_statement(parts, hits, result, candidates, cues)
             if len(counts) > 1 and not any(bibliography_fragment(c.quote) for c in candidates.values()):
                 restore_detail(parts, hits, result, candidates, cues, concepts_by_hit)
