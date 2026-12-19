@@ -1,0 +1,1118 @@
+{
+  "a01": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Lee_Emulating_Self-attention_with_Convolution_for_Efficient_Image_Super-Resolution_ICCV_2025_paper.pdf",
+    "sha256": "ca1952fbc2b106f0f62b04ef2f3ef196c1628eb2b90b8c12886c84c536313243",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "Why exclude larger attention windows during training?",
+        "zh": "训练中为什么排除更大的注意力窗口？",
+        "page": 5,
+        "start": 5254,
+        "size": 151,
+        "digest": "bc450c97ec770a3993a54cc69909e0bf93fcd88c0ea054303c6cdea1ce3b400a"
+      },
+      {
+        "en": "How are the images processed before measuring PSNR and SSIM?",
+        "zh": "PSNR 和 SSIM 计算前怎样处理图像？",
+        "page": 5,
+        "start": 5593,
+        "size": 212,
+        "digest": "efa118377c402e0aec0645d484e448805cf8a2fb10a0ee0146562fc636a05470"
+      },
+      {
+        "en": "How do the design priorities of ESC-light and ESC-FP differ?",
+        "zh": "ESC-light 与 ESC-FP 的优化目标分别是什么？",
+        "page": 6,
+        "start": 574,
+        "size": 105,
+        "digest": "2510c94e4153b7e39524e848e5bee03c9402ccd28c649c836fc4399395bfb85e"
+      }
+    ]
+  },
+  "a02": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Liu_Frequency_Domain-Based_Diffusion_Model_for_Unpaired_Image_Dehazing_ICCV_2025_paper.pdf",
+    "sha256": "9c1de4f78ccf93dfc69cf10da191d157ce237ac5d9fb06844ae9ca924fa427d2",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "Which evaluation datasets cover the different types of haze?",
+        "zh": "去雾评估用了哪些不同场景的数据集？",
+        "page": 5,
+        "start": 4754,
+        "size": 149,
+        "digest": "4f1ba97d173a007b402a4f185908693d35e938aa60035cf25cf53bffd5c74a9e"
+      },
+      {
+        "en": "What optimizer settings and learning rate were used?",
+        "zh": "优化器参数和学习率各是多少？",
+        "page": 6,
+        "start": 2716,
+        "size": 83,
+        "digest": "34dcec39a0c2580c33433d9ea61f3df42295b3ab9a787d34e61fcbfb1a2439d8"
+      },
+      {
+        "en": "Which frequency domain quantity does FrDiff reconstruct for dehazing?",
+        "zh": "FrDiff 去雾时重建频域中的什么量？",
+        "page": 8,
+        "start": 3945,
+        "size": 172,
+        "digest": "d95470e433c80e4ac18cc81f3f5da48d55d18ababe13a74155a44128cfa84527"
+      }
+    ]
+  },
+  "a03": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Zhang_CWNet_Causal_Wavelet_Network_for_Low-Light_Image_Enhancement_ICCV_2025_paper.pdf",
+    "sha256": "7232c627d154d4fb27b70f7ae4ddf0b97a0bb5d9dc9c1258265d68054507770e",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "What initial learning rate and Adam parameters did the authors choose?",
+        "zh": "Adam 参数和初始学习率怎样设置？",
+        "page": 6,
+        "start": 3444,
+        "size": 95,
+        "digest": "8990841e947e0c9f9e58d40eba826df9a427267637d2a760d30c1dbaa4576f6b"
+      },
+      {
+        "en": "Which direction indicates better quality for each evaluation metric?",
+        "zh": "各项图像质量评估指标是越大越好还是越小越好？",
+        "page": 6,
+        "start": 4096,
+        "size": 140,
+        "digest": "db27eed3bc578ae0727d50f88a867a036383682ffce5701a10a40c659a93bcf4"
+      },
+      {
+        "en": "What happens to PSNR when WTConv and FFTConv are replaced by standard convolutions?",
+        "zh": "WTConv 和 FFTConv 换成普通卷积后 PSNR 有什么变化？",
+        "page": 7,
+        "start": 1708,
+        "size": 180,
+        "digest": "23daba913a287ee2a9ad97553ebeb1d4935e9421b1c1de8f7812ba1356cd1ad0"
+      }
+    ]
+  },
+  "a04": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Lee_Reference-based_Super-Resolution_via_Image-based_Retrieval-Augmented_Generation_Diffusion_ICCV_2025_paper.pdf",
+    "sha256": "f6f539330d34a995750ba581f95f47a55fcf11f1a465462b5f83a228db608b4a",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "Why is ImageNet hard to use directly for reference patches?",
+        "zh": "为什么难以直接从 ImageNet 获取参考图块？",
+        "page": 3,
+        "start": 3154,
+        "size": 136,
+        "digest": "d5445fef7a2a29ca3fba6194a3b8dbc504fb9ee2bcf60400188e1970c55c8fa3"
+      },
+      {
+        "en": "How is the real domain dataset divided between training and reference images?",
+        "zh": "真实域数据中训练和参考图像的划分比例是多少？",
+        "page": 6,
+        "start": 1349,
+        "size": 100,
+        "digest": "b7f3483d64f9a236e9c56178ed7c1be4c7408d425fe26cda535cb8c4055281c7"
+      },
+      {
+        "en": "How many reference images and query images are assumed for matching, and what is the batch size?",
+        "zh": "匹配实验有多少参考图和查询图，批量大小是多少？",
+        "page": 8,
+        "start": 838,
+        "size": 158,
+        "digest": "441d695cc2e191fd060ffa0d8aff925583f7618c3275be417579183286bac7ab"
+      }
+    ]
+  },
+  "a05": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Duan_DiT4SR_Taming_Diffusion_Transformer_for_Real-World_Image_Super-Resolution_ICCV_2025_paper.pdf",
+    "sha256": "04948838c194ee6d5a69425708eb8e26bf30df093f1345f1d166c60a0a517310",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How are the convolution weights connecting LR Stream and Noisy Stream initialized?",
+        "zh": "连接 LR Stream 与 Noisy Stream 的卷积权重如何初始化？",
+        "page": 5,
+        "start": 3643,
+        "size": 213,
+        "digest": "15d6025dedc0bed0c808e8eee9f439d86ac054ecce30a3a945e3d781e7d772fd"
+      },
+      {
+        "en": "Which image collections from the SeeSR setup contribute to training?",
+        "zh": "训练中沿用了 SeeSR 的哪些图像数据集？",
+        "page": 6,
+        "start": 1850,
+        "size": 159,
+        "digest": "49dec13151f5fdce3567c2af1d29d9c355db3ebc5a30d7619662bc5416d2b870"
+      },
+      {
+        "en": "Which real world datasets are used to evaluate the model?",
+        "zh": "模型在哪些真实场景数据集上进行评估？",
+        "page": 6,
+        "start": 2390,
+        "size": 188,
+        "digest": "6d408c26225a47596aaa687337cdba78cb3d6b26814e50a4c284f3edcbe21bc8"
+      }
+    ]
+  },
+  "a06": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Xu_Fast_Image_Super-Resolution_via_Consistency_Rectified_Flow_ICCV_2025_paper.pdf",
+    "sha256": "788e1da20f9e8a42c194d1755221324e1e66682ba020348ee238b5aa2e91af19",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How is the pretrained diffusion model used for discrimination?",
+        "zh": "预训练扩散模型怎样参与判别？",
+        "page": 5,
+        "start": 3571,
+        "size": 156,
+        "digest": "ea583b9ffa5ebf0cb8df1feef939c9afd15a312c37b90f46c6b1899502717f3a"
+      },
+      {
+        "en": "What learning rate, training patch size and batch size are used?",
+        "zh": "训练的学习率、图块尺寸和批量大小各是多少？",
+        "page": 6,
+        "start": 1802,
+        "size": 97,
+        "digest": "21e5900d3f19b9b3016440373bffe9fff25beadea5721dbea8bd3bfd6e84466d"
+      },
+      {
+        "en": "Which metrics measure fidelity and which measure perceptual quality?",
+        "zh": "保真度和感知质量分别用哪些指标评估？",
+        "page": 6,
+        "start": 2875,
+        "size": 133,
+        "digest": "ab9b2386c48b6c1a2aff558717ede4522d6e8f0ba6dcdd5b222a58da8ec7e27f"
+      }
+    ]
+  },
+  "a07": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Hwang_Generic_Event_Boundary_Detection_via_Denoising_Diffusion_ICCV_2025_paper.pdf",
+    "sha256": "54d0c5ce8cfdb1b2982f07c2a67b708c65ad9101ba25518419607992ad238897",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How many frames are sampled per video?",
+        "zh": "每个视频采样多少帧？",
+        "page": 5,
+        "start": 136,
+        "size": 46,
+        "digest": "955370af21fcf04b3a98a0a269859748170558836b65732a3e31eea544689f29"
+      },
+      {
+        "en": "How are annotations selected for Kinetics-GEBD?",
+        "zh": "如何选择 Kinetics-GEBD 的标注？",
+        "page": 5,
+        "start": 499,
+        "size": 157,
+        "digest": "3d11528e611e19a9080efc745ab20de65a42e810e2bc760b483505265cd35691"
+      },
+      {
+        "en": "How is the final symmetric F1 calculated for the dataset?",
+        "zh": "整个数据集的对称 F1 最终如何计算？",
+        "page": 5,
+        "start": 4066,
+        "size": 175,
+        "digest": "edd61bb00d49516218b97fc848268990c1a4e3982ceb0a8d9096e3f449ee639b"
+      }
+    ]
+  },
+  "a08": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Lin_EAMamba_Efficient_All-Around_Vision_State_Space_Model_for_Image_Restoration_ICCV_2025_paper.pdf",
+    "sha256": "7de7bba8aae2eadefbc57b03129e53d261209b7a66c6eaec001b76f5655e972b",
+    "pages": 12,
+    "questions": [
+      {
+        "en": "What are the two primary components of a MambaFormer block and their roles?",
+        "zh": "MambaFormer 块的两个主要组件各有什么作用？",
+        "page": 4,
+        "start": 1287,
+        "size": 219,
+        "digest": "c6471d031e65512f222810f4149e8c7cd94f683643fde9d9b7718af16f38e2c3"
+      },
+      {
+        "en": "How does the learning rate change over training iterations?",
+        "zh": "学习率在迭代训练过程中如何变化？",
+        "page": 5,
+        "start": 2011,
+        "size": 145,
+        "digest": "14fb9063f3e6e5ada1748f625b33a3ee6dc8817bb98a6802454d7cddf86b217f"
+      },
+      {
+        "en": "Which datasets are used to train and evaluate EAMamba for image deblurring?",
+        "zh": "EAMamba 去模糊任务使用哪些训练集和评估集？",
+        "page": 6,
+        "start": 3535,
+        "size": 195,
+        "digest": "98a1bd038d19e9b8cb41dd52823a5eff95a9eb6d68230e3b1087d38a1349849b"
+      }
+    ]
+  },
+  "a09": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Wang_RetinexMCNet_A_Memory_Controller_Dominated_Network_for_Low-Light_Video_Enhancement_ICCV_2025_paper.pdf",
+    "sha256": "2568071bf301f25766c45f04b4e51ff5e1634a6aeb2bce040a512c8aa42b3d8e",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "What architecture and learning strategy does RetinexMCNet use?",
+        "zh": "RetinexMCNet 的架构和学习策略是什么？",
+        "page": 3,
+        "start": 2913,
+        "size": 143,
+        "digest": "4f447a4a3d7554c65b2c07cbec7709642000b24357b82357af302c34c3d3440e"
+      },
+      {
+        "en": "When does the scheduler reduce the learning rate and by how much?",
+        "zh": "学习率在什么条件下降低，降低多少？",
+        "page": 6,
+        "start": 3388,
+        "size": 179,
+        "digest": "7e25614eb91b280d41bc77838ca4823867b0fd082dc0c579cd33b1a153818976"
+      },
+      {
+        "en": "Which quality metrics are used and how are higher values interpreted?",
+        "zh": "用哪些质量指标评估，数值越高代表什么？",
+        "page": 7,
+        "start": 420,
+        "size": 163,
+        "digest": "3d1523ccb125d16a6bde5cb90f4be7290c3ed8166786479b9ea76268ecc3577c"
+      }
+    ]
+  },
+  "a10": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Hu_Enhancing_Image_Restoration_Transformer_via_Adaptive_Translation_Equivariance_ICCV_2025_paper.pdf",
+    "sha256": "a7e592da8dc8dfaa95450c112d7492d16eda5c74e39f5a08486272edef31443d",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "What optimizer and learning rate schedule are used?",
+        "zh": "优化器和学习率调度如何设置？",
+        "page": 6,
+        "start": 3093,
+        "size": 93,
+        "digest": "011e98e7b7434c1ad000e19e0bc2407fb62b5d55da2fa38bba3ddea5b9ab43f0"
+      },
+      {
+        "en": "How does the PSNR of TEAFormer compare with HAT for Urban100 at four times upscaling?",
+        "zh": "Urban100 四倍超分时 TEAFormer 与 HAT 的 PSNR 相差多少？",
+        "page": 6,
+        "start": 4021,
+        "size": 151,
+        "digest": "47f8f18bfd119c1337f4902214bfbf5892a5f7b82376585a6956874935395e30"
+      },
+      {
+        "en": "Where do the authors compare last layer features under real world degradations?",
+        "zh": "真实退化下的末层特征对比使用了哪个数据集？",
+        "page": 8,
+        "start": 3672,
+        "size": 227,
+        "digest": "51d76d2b3d9e2495b30de66f26195b652df716690da2de6b627486158da446a3"
+      }
+    ]
+  },
+  "a11": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Chen_GenHaze_Pioneering_Controllable_One-Step_Realistic_Haze_Generation_for_Real-World_Dehazing_ICCV_2025_paper.pdf",
+    "sha256": "d65c5048be6502f95629dd95352706cb62cea18da08ebe133eac554b4c30b793",
+    "pages": 12,
+    "questions": [
+      {
+        "en": "How many training steps are used and what are the batch size and learning rate?",
+        "zh": "训练步数、批量大小和学习率各是多少？",
+        "page": 6,
+        "start": 1296,
+        "size": 128,
+        "digest": "970f62cebfb90e9da0419144499e525509c75a5b48d150f6f3127be49d45229b"
+      },
+      {
+        "en": "How was the paired haze training dataset constructed?",
+        "zh": "配对的雾图训练集是如何构造的？",
+        "page": 6,
+        "start": 1970,
+        "size": 192,
+        "digest": "821824cf998d1332b19af7c9442ca9ac3feb7ebdecdf22d4a8862f9e0a314281"
+      },
+      {
+        "en": "Why did the authors choose that test set for the GenHaze ablations?",
+        "zh": "GenHaze 消融实验为何选择这个测试集？",
+        "page": 8,
+        "start": 1035,
+        "size": 191,
+        "digest": "83f81dc6bf2a579e3f234721284cbfcd443b5f4abf0f778368f16f69f21fb197"
+      }
+    ]
+  },
+  "a12": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Tsai_PHATNet_A_Physics-guided_Haze_Transfer_Network_for_Domain-adaptive_Real-world_Image_ICCV_2025_paper.pdf",
+    "sha256": "f4106f8627daf410354db8f9b780d00ac47d5a6764884facadb9fe1111e03cee",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "Which real world dehazing datasets are included in the experiments?",
+        "zh": "实验采用了哪些真实世界去雾数据集？",
+        "page": 5,
+        "start": 2824,
+        "size": 172,
+        "digest": "0d77296bd66503e027a9c1fd7ee848a427b8ffda7ee7fbb52cb293e4a92615a1"
+      },
+      {
+        "en": "What batch size, image resolution and epoch count are used to train PHATNet?",
+        "zh": "PHATNet 的训练批量大小、图像分辨率和轮数各是多少？",
+        "page": 5,
+        "start": 3905,
+        "size": 165,
+        "digest": "7e10831bf3ecc31186c6efb54ee44a505327d9a3cea8ad1a3425155283795774"
+      },
+      {
+        "en": "What average PSNR gains does PHATNet bring to FocalNet and SGDN?",
+        "zh": "PHATNet 给 FocalNet 和 SGDN 带来多少平均 PSNR 增益？",
+        "page": 6,
+        "start": 2995,
+        "size": 172,
+        "digest": "de557febda50a9ff1035f5bd3d7ac93cabadc451c3633644949773e1cb3a40b9"
+      }
+    ]
+  },
+  "a13": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Zhu_Blind_Video_Super-Resolution_based_on_Implicit_Kernels_ICCV_2025_paper.pdf",
+    "sha256": "99e596249d3fa29d52664693d9f42a358ba041b48e9e489cf24ce8edf1b8252f",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "Which metrics distinguish restoration quality from temporal consistency?",
+        "zh": "复原质量和时间一致性分别用哪些指标衡量？",
+        "page": 5,
+        "start": 2999,
+        "size": 180,
+        "digest": "516a43c0c679e6196591e75fb2ce86292490e5359e7b6d1dc19225940786825a"
+      },
+      {
+        "en": "What frame size and GPU are used to measure runtime and FLOPs?",
+        "zh": "计算量和运行时间用什么帧尺寸和 GPU 测量？",
+        "page": 5,
+        "start": 4897,
+        "size": 119,
+        "digest": "928c0db54c6176fc6446f12d97d4efa47fc260e8f7c526e04bd3305ba53363eb"
+      },
+      {
+        "en": "How much PSNR does bidirectional propagation contribute compared to correction loss?",
+        "zh": "双向传播和校正损失分别贡献多少 PSNR 增益？",
+        "page": 6,
+        "start": 4692,
+        "size": 136,
+        "digest": "afc6b846a58ce09558f498ee033cadb7239aaca6fc5d81cd040653d075329725"
+      }
+    ]
+  },
+  "a14": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Liao_GM-MoE_Low-Light_Enhancement_with_Gated-Mechanism_Mixture-of-Experts_ICCV_2025_paper.pdf",
+    "sha256": "c0deffc19b30b0259c83ba04ca7a394a5f9e054129771f00e34b9f27ad1a5e52",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "What type of architecture does GM-MoE introduce into low-light enhancement?",
+        "zh": "GM-MoE 将哪种网络架构引入低光增强？",
+        "page": 1,
+        "start": 621,
+        "size": 175,
+        "digest": "cd9d4a4923a41c11573317a6562736a48d28bbf477ef748570c5b58150393dd2"
+      },
+      {
+        "en": "How do the LOLv2 real and synthetic subsets differ in size and construction?",
+        "zh": "LOLv2 真实和合成子集的规模与构造有何区别？",
+        "page": 6,
+        "start": 2087,
+        "size": 263,
+        "digest": "948098c8e5a30536391764d0d6fe1a7cbb2d427e7105e09c67bf0cab5f341d4a"
+      },
+      {
+        "en": "How does adding SFEB change PSNR and SSIM on the synthetic dataset?",
+        "zh": "增加 SFEB 后合成数据集上的 PSNR 和 SSIM 变化多少？",
+        "page": 8,
+        "start": 776,
+        "size": 196,
+        "digest": "805d2d9df6d93fdc515cb625fe8b922943c8183e2e8d3f26141dadf00667512f"
+      }
+    ]
+  },
+  "a15": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Chen_Generalized_and_Efficient_2D_Gaussian_Splatting_for_Arbitrary-scale_Super-Resolution_ICCV_2025_paper.pdf",
+    "sha256": "0768e89cf4bd096c5ba73f7341771eff2525554970060e7fd17c8aa770d840d9",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How are Gaussian embeddings converted to Gaussian properties?",
+        "zh": "如何把高斯嵌入转换为高斯属性？",
+        "page": 5,
+        "start": 5793,
+        "size": 165,
+        "digest": "1cb764179501de913cbfbd637539d6677d2f0777da7572b373d5996953e88774"
+      },
+      {
+        "en": "How many GPUs and training iterations are used for GSASR?",
+        "zh": "GSASR 训练使用多少 GPU 和迭代步？",
+        "page": 6,
+        "start": 1715,
+        "size": 80,
+        "digest": "2c6f7fda3bbfbc4145f9d8ea2853f156af4ba773866669a6aec255a4442bf83e"
+      },
+      {
+        "en": "How are inference time and memory usage reported and on what hardware?",
+        "zh": "推理时间与显存占用采用哪些单位和硬件测量？",
+        "page": 7,
+        "start": 3214,
+        "size": 96,
+        "digest": "e985021233dde4bbc1155c6827bab35972515873c184d509498d71422aab020d"
+      }
+    ]
+  },
+  "a16": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Yuan_LightBSR_Towards_Lightweight_Blind_Super-Resolution_via_Discriminative_Implicit_Degradation_Representation_ICCV_2025_paper.pdf",
+    "sha256": "33b8665a803698d5acb909c599d17c4aeea1e8dc5f8079c511c2f36aee1fdaf4",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "How many training images come from DIV2K and Flickr2K?",
+        "zh": "DIV2K 和 Flickr2K 各提供多少训练图像？",
+        "page": 5,
+        "start": 3115,
+        "size": 123,
+        "digest": "ddcbf17f6172ada4a91cd6793c5518b37451c43d1923147418223bd9db079e3c"
+      },
+      {
+        "en": "What data augmentation and LR patch size are used in preprocessing?",
+        "zh": "预处理中的数据增强和 LR 图块大小如何设置？",
+        "page": 5,
+        "start": 4315,
+        "size": 116,
+        "digest": "82d446019efe2f82ac4bf72198ae71cacdec92f2067e9a845cf2aab9fa1a85a5"
+      },
+      {
+        "en": "Which blur kernel widths are tested on the four benchmarks?",
+        "zh": "四个基准上测试了哪些模糊核宽度？",
+        "page": 7,
+        "start": 3363,
+        "size": 139,
+        "digest": "dcb0752576dc67b78ac698d388af63ac604556c9e4831b977844640b6c7c6fdb"
+      }
+    ]
+  },
+  "a17": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Thaker_Frequency-Guided_Posterior_Sampling_for_Diffusion-Based_Image_Restoration_ICCV_2025_paper.pdf",
+    "sha256": "58e9853d217544c6d60e5ed6513cb0f585e06c5db815d399e7831377c68e8a84",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "What frequency domain assumption motivates the new approximation?",
+        "zh": "新近似采用了什么频域假设？",
+        "page": 3,
+        "start": 2599,
+        "size": 150,
+        "digest": "24bb5a69d7cf00d6c043f8dc009b779031721e19a0fae6e1940c56b6f924ae76"
+      },
+      {
+        "en": "Which two datasets are used for evaluation?",
+        "zh": "评估用了哪两个数据集？",
+        "page": 6,
+        "start": 961,
+        "size": 167,
+        "digest": "9620af408bce6899275e8d2d5545b4fe8c57a6352361728954d49f56a9d7df2e"
+      },
+      {
+        "en": "What failure occurs when the forward operator is a high-pass filter?",
+        "zh": "前向算子为高通滤波器时出现了什么失败现象？",
+        "page": 6,
+        "start": 4154,
+        "size": 220,
+        "digest": "71662d8a9c68bd38c863b1d74741aedfb6086b14be68f98f5cb362abe062686e"
+      }
+    ]
+  },
+  "a18": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2025/papers/Wei_Perceive_Understand_and_Restore_Real-World_Image_Super-Resolution_with_Autoregressive_Multimodal_ICCV_2025_paper.pdf",
+    "sha256": "1dd5e9d7255ff68872810421943c3e31eccfdcf6ccf0761d2eb7e1dd98e54f31",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "What normalization and activation choices are used in the Transformer?",
+        "zh": "Transformer 使用哪些归一化方法与激活函数？",
+        "page": 3,
+        "start": 2096,
+        "size": 260,
+        "digest": "a12fd94df1c4b54b5dd0205a6153598d6e4e2490bc0d78600ed0b9e594625bf5"
+      },
+      {
+        "en": "What are the initial learning rate and decay schedule for PURE?",
+        "zh": "PURE 训练的初始学习率和衰减策略是什么？",
+        "page": 5,
+        "start": 3484,
+        "size": 133,
+        "digest": "05ec174bd84694b8a472a95bd7976afa27023c01a8c9006306bb44ed3cc93133"
+      },
+      {
+        "en": "Which input size and GPU are used for inference timing?",
+        "zh": "推理计时使用什么输入尺寸和 GPU？",
+        "page": 6,
+        "start": 2127,
+        "size": 112,
+        "digest": "4714025ef4e34987e6c698d06f6717cec5bcc8bb090f404963d6310671378d71"
+      }
+    ]
+  },
+  "b01": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Liu_FAPE-IR_Frequency-Aware_Planning_and_Execution_Framework_for_All-in-One_Image_Restoration_CVPR_2026_paper.pdf",
+    "sha256": "20ef30a4dca0ccb4fe924b1069ef0de9459596a948d6e1962514aba5dd4fad67",
+    "pages": 13,
+    "questions": [
+      {
+        "en": "How does the gating path separate the high and low frequency components?",
+        "zh": "门控路径如何分离高频和低频分量？",
+        "page": 4,
+        "start": 2177,
+        "size": 235,
+        "digest": "ddd6e6614f644b050416290925cc0027520f1cb15aa78459d2fbc2b5adfcc1f9"
+      },
+      {
+        "en": "Which optimizers are used for the main model and discriminator?",
+        "zh": "主模型与判别器分别用什么优化器？",
+        "page": 6,
+        "start": 2442,
+        "size": 125,
+        "digest": "166d4d02542d4d5624f5f55a9b33657da70b2e821d3c1b9a8c13df048ea6f51a"
+      },
+      {
+        "en": "What metric tradeoff appears for FAPE-IR in denoising and low light enhancement?",
+        "zh": "FAPE-IR 去噪与低光增强时不同指标表现有何取舍？",
+        "page": 6,
+        "start": 4610,
+        "size": 288,
+        "digest": "3d45e101cd485a8c84ee1a74e8aa1abf043749418359c66328f3a326bf30f588"
+      }
+    ]
+  },
+  "b02": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Cho_MR._Illuminate_Zero-Shot_Low-Light_Image_Enhancement_with_Diffusion_Prior_CVPR_2026_paper.pdf",
+    "sha256": "921172d2b45aeeef47f87ebf19a64635b960b5410758ed24aec41705c64d50ff",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "What input resolution, hardware and run count are used in the timing evaluation?",
+        "zh": "计时评估的输入分辨率、硬件和运行次数是什么？",
+        "page": 6,
+        "start": 3053,
+        "size": 222,
+        "digest": "7b25feae4242ef46d43bc485e41fca5057560cc0b3324359eb82ec262f432153"
+      },
+      {
+        "en": "How many images are in each of DICM, LIME and MEF?",
+        "zh": "DICM、LIME 和 MEF 各有多少图像？",
+        "page": 6,
+        "start": 4110,
+        "size": 141,
+        "digest": "5e82fb8c03144479ee99fbbefd18925eb51f614145a3b09935159492c73b11d0"
+      },
+      {
+        "en": "Why is the QuadPrior decoder preferred to the default Stable Diffusion decoder?",
+        "zh": "为什么采用 QuadPrior 解码器而非默认的 Stable Diffusion 解码器？",
+        "page": 6,
+        "start": 4659,
+        "size": 210,
+        "digest": "8b41b23e3fea4ec2e7894806c7f3298407c709699b31b306f15b366498281033"
+      }
+    ]
+  },
+  "b03": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Zhao_Zero-Shot_Image_Denoising_via_Hybrid_Prior-Guided_Pseudo_Sample_Generation_CVPR_2026_paper.pdf",
+    "sha256": "bcbde8429fd1aa3d39755a2d7b99db1b57af6be4dc7c61c8b5e8a2dfff44cdbc",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "Which samplers generate the pseudo samples for training?",
+        "zh": "哪些采样器负责生成训练伪样本？",
+        "page": 2,
+        "start": 298,
+        "size": 212,
+        "digest": "a955f1e36e09201a270f46739412ab2bbd746db28635b87708c5dbcf4fe00b9a"
+      },
+      {
+        "en": "What optimizer and total iteration count are used?",
+        "zh": "采用哪种优化器，训练多少次迭代？",
+        "page": 6,
+        "start": 4753,
+        "size": 92,
+        "digest": "f8067c7d4dbc299c1708f331d706fe2b1654a871c824cd095d354cafa59994a9"
+      },
+      {
+        "en": "What is the patch size for similarity measurement?",
+        "zh": "相似度计算的图块大小是多少？",
+        "page": 6,
+        "start": 5279,
+        "size": 49,
+        "digest": "1314032d3e9294512094e34752a64e02dc73913b2337bcd0186b12fd85dbb3bb"
+      }
+    ]
+  },
+  "b04": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Pochimireddy_Efficient_Real-Time_Raw-to-Raw_Denoising_for_Extreme_Low-Light_Ultra_HD_Video_CVPR_2026_paper.pdf",
+    "sha256": "20a3d92f0dcab382090fa6eac4d85f5e221ec1196d931107e53a5704eee79f48",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "What are the training batch size and packed raw patch dimensions?",
+        "zh": "训练批量和打包 RAW 图块尺寸各是多少？",
+        "page": 7,
+        "start": 107,
+        "size": 79,
+        "digest": "478ceec3785a5abc005463210bbe45aa47c1a63ab82ad1dddcd83f312fd01bd4"
+      },
+      {
+        "en": "Why are the PSNR values so high in extreme low light?",
+        "zh": "极低照度下 PSNR 很高的原因是什么？",
+        "page": 7,
+        "start": 4694,
+        "size": 157,
+        "digest": "86df587699d2a734d12710df109749ea0f2f29ceee91d2375cd7c1ca6b9040e8"
+      },
+      {
+        "en": "How much runtime and power are saved by distillation and restructuring?",
+        "zh": "蒸馏和结构调整分别节省多少运行时间与功耗？",
+        "page": 8,
+        "start": 1466,
+        "size": 190,
+        "digest": "34b435782177b059e14994da67904a88f31bc1ed897dbdc25de0bad64ace6ad1"
+      }
+    ]
+  },
+  "b05": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Yao_BiEvLight_Bi-level_Learning_of_Task-Aware_Event_Refinement_for_Low-Light_Image_CVPR_2026_paper.pdf",
+    "sha256": "f5cd80e843defa84fb337d6d9ec35edce99b48f075bb29986bb0354467e92389",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "What are the two core modules of BiEvLight?",
+        "zh": "BiEvLight 的两个核心模块是什么？",
+        "page": 4,
+        "start": 1775,
+        "size": 226,
+        "digest": "7ba7d2987b651aef807a2a10ca2d591ad84ae1ba415a116d002db2363cb60a03"
+      },
+      {
+        "en": "Which metrics are used for evaluating image restoration performance?",
+        "zh": "用哪些指标评估图像复原效果？",
+        "page": 7,
+        "start": 356,
+        "size": 190,
+        "digest": "5d1e700dfcf3d990664910af158a9a0356b42a31d30ef1f1a9d9f8f81879dc45"
+      },
+      {
+        "en": "What are the PSNR gains over Evlight on SDSD-in and SDSD-out?",
+        "zh": "两个 SDSD 任务上相对 Evlight 的 PSNR 增益各是多少？",
+        "page": 8,
+        "start": 1653,
+        "size": 135,
+        "digest": "5383204fedbec75fd69db12e118ae458723eeb6f845ef511399313b11902b5ae"
+      }
+    ]
+  },
+  "b06": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Kumar_L2DGS_Low-Light_Dynamic_Gaussian_Splatting_CVPR_2026_paper.pdf",
+    "sha256": "1bb84dbd71b76eb8346eb90a6681ac8ec243390cd52dfc052c0a229c2c3bcbce",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How many iterations are allocated to coarse and fine training?",
+        "zh": "粗训练与精细训练各有多少轮迭代？",
+        "page": 6,
+        "start": 1711,
+        "size": 150,
+        "digest": "e91741375df71a732708752a74d9adc973158716b96caf6c4a64b312861d84c5"
+      },
+      {
+        "en": "How are the low-light frames generated for quantitative evaluation?",
+        "zh": "定量评估的低光帧怎样生成？",
+        "page": 6,
+        "start": 3246,
+        "size": 340,
+        "digest": "fcba2adc235e21fe7144283c0d111191446cd00fcee736a0ea906ee6fa37500b"
+      },
+      {
+        "en": "What lighting conditions remain a limitation of the approach?",
+        "zh": "什么光照条件仍然是该方法的局限？",
+        "page": 8,
+        "start": 4664,
+        "size": 84,
+        "digest": "f734008fbf9d92468217144abc4c81d46dea734715b220f4f77ae86358306015"
+      }
+    ]
+  },
+  "b07": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Xu_SelfHVD_Self-Supervised_Handheld_Video_Deblurring_CVPR_2026_paper.pdf",
+    "sha256": "8369e2337e1fd0312e9dcefbfdaba106b18d71cd8d99f8689c0e88a0ba377a2c",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "How accurate is sharp frame selection on GoProShake and HVD?",
+        "zh": "GoProShake 与 HVD 上清晰帧选择的准确率分别是多少？",
+        "page": 3,
+        "start": 4877,
+        "size": 215,
+        "digest": "a4991d9859586ccfc7a8efc2c4405f4f0dff9a7b653599253588f46bfaac5407"
+      },
+      {
+        "en": "Why does SEVD reuse the deblurring ability of the model?",
+        "zh": "SEVD 为何重用模型已有的去模糊能力？",
+        "page": 4,
+        "start": 2935,
+        "size": 188,
+        "digest": "51fdd02b22380a1bfdbae633b0105452ddede4dbfeeead93951c85cfa567d590"
+      },
+      {
+        "en": "How is the synthetic GoProShake dataset evaluated?",
+        "zh": "合成 GoProShake 数据集采用什么评估指标？",
+        "page": 6,
+        "start": 2818,
+        "size": 85,
+        "digest": "4ba5260d605a8a89b198abe148a30d2bc3aa0936e85c908409a9abdc1725da91"
+      }
+    ]
+  },
+  "b08": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Han_DNF-SR_Dual-Input_and_Negative-Aware_Feature_Fine-Tuning_for_Real-World_Image_Super-Resolution_CVPR_2026_paper.pdf",
+    "sha256": "3e06f06531a489dbb0b052a92eff7d263a6655ffa940ff7b7271e852cc2de186",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "Which real world datasets include reference HR images and which lack them?",
+        "zh": "哪些真实数据集提供或缺少 HR 参考图？",
+        "page": 6,
+        "start": 1106,
+        "size": 145,
+        "digest": "c0a0162b926723f13615c2c25b3f61343778135f10b339aed97eb0695d3c75dc"
+      },
+      {
+        "en": "How many training steps and GPUs are used with AdamW?",
+        "zh": "AdamW 训练使用多少步和多少块 GPU？",
+        "page": 7,
+        "start": 2790,
+        "size": 129,
+        "digest": "162a8a474a49cc73b13cb0ddb96a8aab6295e209324401daaee9ec1ac51dc140"
+      },
+      {
+        "en": "What aspects of DNF-SR are studied in the ablations?",
+        "zh": "DNF-SR 的消融实验考查哪些方面？",
+        "page": 8,
+        "start": 821,
+        "size": 127,
+        "digest": "a65d388baee8684947c4361bcc319255f8903683d821653463b7bd924a7f8fdb"
+      }
+    ]
+  },
+  "b09": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Lin_ELVIS_Enhance_Low-Light_for_Video_Instance_Segmentation_in_the_Dark_CVPR_2026_paper.pdf",
+    "sha256": "31a6304c61bba02078c9400501a3ec4a3d256fcde54deb318831cb323626918d",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How does the heteroscedastic noise model approximate read and shot noise?",
+        "zh": "异方差噪声模型如何近似读出和散粒噪声？",
+        "page": 2,
+        "start": 1933,
+        "size": 213,
+        "digest": "3867dc045bc066d1c24b1516530c18bad2fd0a8f8e682529702fa5510a87bbd6"
+      },
+      {
+        "en": "How large is the maximum intensity difference compared with the traditional method?",
+        "zh": "和传统方法相比最大强度差是多少？",
+        "page": 4,
+        "start": 760,
+        "size": 164,
+        "digest": "18aa8325fb004a114ba236284c84bb9eafc334957499c96870a6e903c6245522"
+      },
+      {
+        "en": "How many frames and what patch size form each input video?",
+        "zh": "每个输入视频有多少帧，图块尺寸多大？",
+        "page": 7,
+        "start": 3702,
+        "size": 74,
+        "digest": "7c2993440f73ea5c611dad1bc426cdd0133f93ddc9b1a0233ec86b6823e7f872"
+      }
+    ]
+  },
+  "b10": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Xu_Event-Illumination_Collaborative_Low-light_Image_Enhancement_with_a_High-resolution_Real-world_Dataset_CVPR_2026_paper.pdf",
+    "sha256": "3f02fe07739ed783adeac24a3825b67f9a66876d990903dfd293bb1850965f5d",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How does the SBT representation organize events in time?",
+        "zh": "SBT 表示如何按时间组织事件？",
+        "page": 4,
+        "start": 1136,
+        "size": 167,
+        "digest": "2ace37e130492f7f7d25d2865b8a89425ae9053b8d6bc83cb0c7a04374567b83"
+      },
+      {
+        "en": "What do spatial offsets allow the filter to do with neighboring events?",
+        "zh": "空间偏移量怎样帮助滤波器处理邻近事件？",
+        "page": 5,
+        "start": 3917,
+        "size": 273,
+        "digest": "bfc59d1b6a1ed4af9f8a8e838b0315f469729c89f1797eac59726dcfa8c1b231"
+      },
+      {
+        "en": "How is light divided between the low-light RGB and event cameras at the second beam splitter?",
+        "zh": "第二个分光器如何分配低光 RGB 相机和事件相机的光照？",
+        "page": 6,
+        "start": 3893,
+        "size": 170,
+        "digest": "30784b2aa260b1b46ead261a65399116ec2cad48ec81eac9e8d134d8ae578f20"
+      }
+    ]
+  },
+  "b11": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Brateanu_Multinex_Lightweight_Low-light_Image_Enhancement_via_Multi-prior_Retinex_CVPR_2026_paper.pdf",
+    "sha256": "9463615e12c3583412ba0cf19e58714e9201979d591fd2dd2085283cf0e889a3",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "What quantities are estimated by the two networks fL and fR?",
+        "zh": "两个网络 fL 和 fR 分别估计什么？",
+        "page": 5,
+        "start": 3111,
+        "size": 132,
+        "digest": "4161ececbd67268ef3cdd7838022dec65f62b036141601ea25c2b51473479569"
+      },
+      {
+        "en": "How does the design reduce the number of learnable convolution weights?",
+        "zh": "该设计如何减少卷积的可学习权重？",
+        "page": 6,
+        "start": 1876,
+        "size": 188,
+        "digest": "03a441ee778be8f8deca7ab2dc3cdc5c0ae59ae8cbc71915d4b55634447a5034"
+      },
+      {
+        "en": "Which metrics are used on reference and no-reference datasets respectively?",
+        "zh": "有参考与无参考数据集分别使用哪些指标？",
+        "page": 6,
+        "start": 4463,
+        "size": 155,
+        "digest": "a76965f3d058eaa85b8da5fa03c07fb217fbcb4f1f5c61bbc7645bbde5610510"
+      }
+    ]
+  },
+  "b12": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Li_Physics-Consistent_Diffusion_for_Efficient_Fluid_Super-Resolution_via_Multiscale_Residual_Correction_CVPR_2026_paper.pdf",
+    "sha256": "f50a02f46be1fe9d215a38cf3336b7d602b5958f229a17493a48f35599a6a481",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "How are the SR factors set for NS, ERA5 and Ocean?",
+        "zh": "NS、ERA5 与 Ocean 各采用什么超分倍数？",
+        "page": 5,
+        "start": 3115,
+        "size": 79,
+        "digest": "803ac3c905cda958def43c5a7070a515dc7a6e7896bc80c86bc1d9f60ee12247"
+      },
+      {
+        "en": "What optimizer, batch size and learning rate are used to train ReMD?",
+        "zh": "ReMD 训练的优化器、批量大小和学习率如何设置？",
+        "page": 5,
+        "start": 3499,
+        "size": 168,
+        "digest": "0ed7440fa5f8218a1092717af3f3f9b22b5ec7d3df07789f676080551cc01f4b"
+      },
+      {
+        "en": "Which accuracy measures and time costs are reported?",
+        "zh": "报告哪些精度指标与时间开销？",
+        "page": 8,
+        "start": 31,
+        "size": 117,
+        "digest": "1346158d23270d3badea91e264e6e318e923af4fbdde0d61c156f5fe78674073"
+      }
+    ]
+  },
+  "b13": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Fang_One-Step_Diffusion_Transformer_for_Controllable_Real-World_Image_Super-Resolution_CVPR_2026_paper.pdf",
+    "sha256": "a2320616bbb7d25498432c68de21558a009cccc155b8e9321a10b42cabd48665",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "Which two streams make up the base model?",
+        "zh": "基础模型由哪两条流构成？",
+        "page": 4,
+        "start": 2919,
+        "size": 131,
+        "digest": "05199a3eca62e3a59ac5e39de20b25baa745e7fc983aaf085af430ce8d656ec6"
+      },
+      {
+        "en": "What tradeoff does the level of noise in the LQ latent introduce?",
+        "zh": "LQ 潜变量的噪声水平会引入什么权衡？",
+        "page": 4,
+        "start": 3083,
+        "size": 297,
+        "digest": "1599e1e60b0542060e335f675231500f79c7f012887da8472beb21a4b387547a"
+      },
+      {
+        "en": "How are the full reference metrics grouped by evaluation level?",
+        "zh": "全参考指标按评估层次如何划分？",
+        "page": 7,
+        "start": 727,
+        "size": 141,
+        "digest": "3bb4bb98a9ade498134ed288002958cb35337cf59cb85f449965f0b7c8f059b6"
+      }
+    ]
+  },
+  "b14": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Wang_From_Events_to_Clarity_The_Event-Guided_Diffusion_Framework_for_Dehazing_CVPR_2026_paper.pdf",
+    "sha256": "6e78bddc85982d46ce199cbd8824a836bb860533c53615192d3f2b121210d700",
+    "pages": 12,
+    "questions": [
+      {
+        "en": "What representation is used to construct the event feature map?",
+        "zh": "使用什么表示来构造事件特征图？",
+        "page": 4,
+        "start": 2885,
+        "size": 199,
+        "digest": "f0c3708666dc5bb5f6da49cd6b256b9356bcc6ea9130e73233babf2e2ae086ba"
+      },
+      {
+        "en": "What optimizer and fixed learning rate are used?",
+        "zh": "用什么优化器和固定学习率？",
+        "page": 5,
+        "start": 4387,
+        "size": 68,
+        "digest": "dcb1da4b9b924aae65e8c6a63d076c7b326d70511c9bac5f241897c7de367338"
+      },
+      {
+        "en": "Why might the frozen VQ-VAE backbone limit adaptability?",
+        "zh": "冻结的 VQ-VAE 主干在哪种场景下会限制适应性？",
+        "page": 8,
+        "start": 3125,
+        "size": 135,
+        "digest": "2e9933f7939b2827350040d6f55d2effce201c7bdd757666e5eecdcb93333b4d"
+      }
+    ]
+  },
+  "b15": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Luo_Restore_Text_First_Enhance_Image_Later_Two-Stage_Scene_Text_Image_CVPR_2026_paper.pdf",
+    "sha256": "db1e12bd8589a96df2398f5bd033977f246f6096d14d12219fb4a449174c2d07",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "What does the two stage TiGeSR framework decouple?",
+        "zh": "TiGeSR 两阶段框架解耦了什么任务？",
+        "page": 2,
+        "start": 3984,
+        "size": 219,
+        "digest": "66ddf2f766ce87e31aa8c4c1c63c687f77356552e3c1bdf364362e801e7b1423"
+      },
+      {
+        "en": "Which metrics measure perceptual similarity in feature space?",
+        "zh": "特征空间中哪些指标衡量感知相似度？",
+        "page": 5,
+        "start": 3478,
+        "size": 287,
+        "digest": "0150521cbaa1824f9c9fe97f0b90e3e1b91eb4820bffb46d63ac2bb91431f201"
+      },
+      {
+        "en": "How large is the reported OCR-A drop compared to TiGeSR?",
+        "zh": "与 TiGeSR 相比，OCR-A 从多少下降到多少？",
+        "page": 8,
+        "start": 1530,
+        "size": 138,
+        "digest": "e9834c01846f88f368f0500ec589e408107dbb5b40a0b9cf35d9145c8c66a3e8"
+      }
+    ]
+  },
+  "b16": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Xu_IAFMNet_Information-Aware_Feature_Modulation_for_Efficient_Super-Resolution_CVPR_2026_paper.pdf",
+    "sha256": "8c24f419f62430140398c4145af28afe175f6589f3e0bdd3ea4d3218661f2614",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "Which image regions are skipped to reduce FLOPs?",
+        "zh": "为了减少 FLOPs，跳过哪些图像区域？",
+        "page": 5,
+        "start": 864,
+        "size": 171,
+        "digest": "e366a15da512aeaa8111ec2d83b08a3a4c650e45147568c5eac3fd74ace0ccc3"
+      },
+      {
+        "en": "Which color channel is used to calculate PSNR and SSIM?",
+        "zh": "计算 PSNR 与 SSIM 时采用哪个颜色通道？",
+        "page": 5,
+        "start": 3154,
+        "size": 176,
+        "digest": "c305c98c7ecf237adcf5f7f14f0a29934d0485d92b19a6bd0ae23d1656b66dac"
+      },
+      {
+        "en": "Which framework and GPUs are used for the experiments?",
+        "zh": "实验用了什么软件框架和哪些 GPU？",
+        "page": 6,
+        "start": 3921,
+        "size": 91,
+        "digest": "791e833cad994a29f1e5a537c8729547e329f5436a1c3beba2c96bda2275cf99"
+      }
+    ]
+  },
+  "b17": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Guo_LF-BVN_Blind-View_Network_for_Self-Supervised_Light_Field_Denoising_CVPR_2026_paper.pdf",
+    "sha256": "67b738e783b53f3e812217466e8a39cedf593eb1658718205e58c64540c1df36",
+    "pages": 10,
+    "questions": [
+      {
+        "en": "Which framework and optimizer parameters are used to train the network?",
+        "zh": "网络训练使用什么框架和优化器参数？",
+        "page": 6,
+        "start": 1805,
+        "size": 105,
+        "digest": "f60ed0b5bc2e28d502f08326f49cf6d75eebb9c6a3cd7c88e11658c90af37484"
+      },
+      {
+        "en": "How are HCI scenes divided between training and evaluation?",
+        "zh": "HCI 场景如何划分训练和评估集？",
+        "page": 6,
+        "start": 2708,
+        "size": 118,
+        "digest": "12d833e28db8f11b33d8a087972a07b364ed2f2c30749dda7f2a22684e68c744"
+      },
+      {
+        "en": "What additional masking ratios are evaluated in Table 5?",
+        "zh": "表 5 额外评估了哪些掩码比例？",
+        "page": 8,
+        "start": 2444,
+        "size": 65,
+        "digest": "83d6298f1aa076933dbb2f80d4597265605afeb1f9ab1a9201116fadf9427946"
+      }
+    ]
+  },
+  "b18": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2026/papers/Sanyal_NanoSD_Edge_Efficient_Foundation_Model_for_Real_Time_Image_Restoration_CVPR_2026_paper.pdf",
+    "sha256": "7d005db2e179a9820694fa6fec9eb5d82facd29bc45cb6d033d88d5c9980387b",
+    "pages": 11,
+    "questions": [
+      {
+        "en": "How many candidate architectures does the search space contain?",
+        "zh": "搜索空间中有多少个候选架构？",
+        "page": 3,
+        "start": 3259,
+        "size": 178,
+        "digest": "e4390c87704828e063bccab629913789b1f2696ea9d9f8cd41efb553c70a494e"
+      },
+      {
+        "en": "What happens to latency and taFID for the hand-tuned model?",
+        "zh": "手工调整模型的延迟与 taFID 表现如何？",
+        "page": 5,
+        "start": 4496,
+        "size": 166,
+        "digest": "0c5887a55cfd36a0d0679e5bbcf2285c2140e0250baee06eeeaba1e7278f33bb"
+      },
+      {
+        "en": "Which backbone is adopted for the subsequent generalization evaluation?",
+        "zh": "后续泛化评估采用哪个主干？",
+        "page": 6,
+        "start": 1616,
+        "size": 196,
+        "digest": "be519710bc949f63abbe07ca73353cfa651826941a6006f47b8baddc8ba88bfb"
+      }
+    ]
+  }
+}
