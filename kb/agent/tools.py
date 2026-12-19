@@ -26,7 +26,7 @@ from kb.reference_context import lookup_cited_reference
 from kb.reference_index import load_reference_index, resolve_reference_entry
 from kb.render_computation_cache import with_render_computation_cache
 from kb.multi_evidence_retrieval import (
-    complementary_excerpts, excerpt_relevance, search_hits_with_fallback,
+    complementary_excerpts, excerpt_relevance, independent_lookup, search_hits_with_fallback,
 )
 from kb.retrieval_source_scope import scoped_source_groups
 from kb.retrieval_terms import literal_term_pattern, local_term_expansion
@@ -963,6 +963,8 @@ def _fallback_grounded_answer(
     named = (agent_notes or {}).get("title_resolved") and split_title(query)
     if named:
         query = named[1]
+    elif (agent_notes or {}).get("use_probe_order"):
+        query = independent_lookup(query)
     prefer_zh = _has_cjk(query)
     if not hits:
         gate = (agent_notes or {}).get("evidence_gate")

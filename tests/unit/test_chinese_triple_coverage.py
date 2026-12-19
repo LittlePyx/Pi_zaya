@@ -200,3 +200,42 @@ def test_only_independent_questions_share_an_internal_probe(monkeypatch):
                     {"current_paper": True, "source_slots": {"study.md": (0, 2)}}):
         mer.search_hits_with_fallback(prompt, index, 6, None, **options)
     assert calls == [prompt, expected, prompt, prompt, prompt]
+
+
+def test_six_orders_reuse_the_same_local_probe_for_preview_and_display(tmp_path, monkeypatch):
+    from itertools import permutations
+
+    from kb.agent import tools
+    from kb.store import save_docs_index, write_doc_chunks
+    from tools.research_qa.visible_evidence_control import ask
+
+    clauses = ["Nova 相机的曝光时间是多少？", "Vega 传感器的温度是多少？", "Orion 光源的波长是多少？"]
+    phrases = [
+        "The Nova camera exposure time was 25 ms.", "We maintained a Vega sensor temperature of 18 °C.",
+        "The Orion light source wavelength was 852 nm.", "Each Nova camera has an exposure time of 30 ms.",
+        "The Vega sensor temperature was 35 °C outdoors.", "A Orion light source at a wavelength of 750 nm was added.",
+    ]
+    rows = [_hit(i, line) for i, line in enumerate(phrases, 1)]
+    for h in rows:
+        del h["meta"]["local_evidence_excerpt"]
+    write_doc_chunks(tmp_path, "study", rows)
+    save_docs_index(tmp_path, {"study": {"num_chunks": len(rows), "index_status": "ready"}})
+    seen = {"preview": [], "display": [], "question": []}
+
+    def observe(module, name, stage, position):
+        original = getattr(module, name)
+
+        def wrapped(*args, **kwargs):
+            seen[stage].append(args[position])
+            return original(*args, **kwargs)
+
+        monkeypatch.setattr(module, name, wrapped)
+
+    observe(runner, "prepare_local_passages", "preview", 1)
+    observe(tools, "complementary_excerpts", "display", 0)
+    observe(runner, "generate_grounded_answer", "question", 0)
+    questions = ["".join(order) for order in permutations(clauses)]
+    results = [ask(tmp_path, "study", q).displayed for q in questions]
+    assert results[0] and all(r == results[0] for r in results)
+    assert seen["question"] == questions
+    assert seen["preview"] == seen["display"] == ["".join(sorted(clauses))] * 6

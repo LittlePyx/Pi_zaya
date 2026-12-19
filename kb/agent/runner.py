@@ -11,6 +11,7 @@ from dataclasses import fields
 from pathlib import Path
 from typing import Any
 
+from kb.multi_evidence_retrieval import independent_lookup
 from kb.reference_query_family import prompt_requests_answer_audit
 from kb.claim_verification_observability import record_production_claim_verification
 from kb.render_computation_cache import with_render_computation_cache
@@ -388,6 +389,14 @@ def _assess_retrieval_confidence(
     }
 
 
+def _use_probe_order(query: str, result: dict, scope: dict, settings: Any) -> bool:
+    """Reuse the order only when this exact offline lookup actually ran."""
+    probe = result.get("used_query")
+    return bool(probe and probe != query and not getattr(settings, "text_api_key", None)
+                and scope.get("query_scope") == "current_paper"
+                and probe == independent_lookup(query))
+
+
 @with_render_computation_cache
 def _prepare_scoped_evidence(
     query: str, scoped_hits: list[dict], result: dict, scope_context: dict,
@@ -395,6 +404,8 @@ def _prepare_scoped_evidence(
 ) -> tuple[list[dict], dict]:
     """Shared by live turns and the evidence funnel so citation positions agree."""
     aliases, exact_lookup = local_term_expansion(db_dir, query)
+    if not aliases and not exact_lookup and _use_probe_order(query, result, scope_context, settings):
+        query = result["used_query"]
     # The source has already been resolved against this exact index.
     # Keep the original public scope, but score only the actual question
     # against that paper, as for the same question in the reader.
@@ -1068,6 +1079,7 @@ def run_research_agent(
             else {}
         ),
     }
+    use_probe_order = False
     for idx, plan_step in enumerate(list(trace.plan)[: max(1, int(max_steps or 6))]):
         if plan_step.tool == "retrieve_evidence":
             retrieval_kwargs: dict[str, Any] = {
@@ -1086,6 +1098,7 @@ def run_research_agent(
                 query,
                 **retrieval_kwargs,
             )
+            use_probe_order = _use_probe_order(query, result, scope_context, settings)
             raw_hits = [hit for hit in list(result.get("hits") or []) if isinstance(hit, dict)]
             scoped_hits, scope_filter = _filter_hits_by_scope(
                 raw_hits,
@@ -1159,7 +1172,8 @@ def run_research_agent(
                 context["hits"],
                 settings=settings,
                 history=history,
-                agent_notes=context["agent_notes"],
+                agent_notes=({**context["agent_notes"], "use_probe_order": True}
+                             if use_probe_order else context["agent_notes"]),
                 temperature=temperature,
                 max_tokens=max_tokens,
             )
