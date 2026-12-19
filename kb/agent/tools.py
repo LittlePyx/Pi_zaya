@@ -863,7 +863,9 @@ def _extract_readable_evidence_sentence(hit: dict[str, Any], *, max_chars: int |
     text = re.sub(r"\[Source passage\s*\d+:[^\]]*\]", " ", raw_text, flags=re.IGNORECASE)
     text = re.sub(r"\(\s*refs?\.?\s*[0-9,\-–\s]+\)", " ", text, flags=re.IGNORECASE)
     text = re.sub(r"(?<=[A-Za-z]{3})\$\^\{\s*\d+(?:\s*[,–-]\s*\d+)+\s*\}\$", " ", text)
-    text = re.sub(r"\[[0-9][0-9,\-–\s]*\]", " ", text)
+    from .printed_references import PRINTED, preserves_numbers
+    if not preserves_numbers(hit):
+        text = PRINTED.sub(" ", text)
     text = re.sub(r"(?:^|\n)\s*#{1,6}\s+[^\n]+", " ", text)
     # Keep literal hashtags, rank markers and identifiers in quoted prose.
     text = re.sub(r"(?:^|\s)#{1,6}(?=\s|$)", " ", text)

@@ -4,7 +4,7 @@ import { installAppShellMocks, installEmptyCitationShelfMock, installIdleReferen
 
 type ExtraPage = 'other' | 'wrong-paper' | 'wrong-owner' | 'cited' | 'stale-link' | 'same-page' | 'same-text' | 'duplicate-slot' | 'duplicate-marker' | 'missing-marker' | 'wrong-text'
 
-async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty', extra?: ExtraPage) {
+async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty' | 'printed', extra?: ExtraPage) {
   const id = 'local-subquestions'
   const prompt = 'What is the latency? How often was the detector sampled? What was the wavelength?'
   await installAppShellMocks(page, {
@@ -13,7 +13,8 @@ async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty', 
   await installIdleReferenceMocks(page)
   await installEmptyCitationShelfMock(page)
   const cards = mode === 'empty' ? [] : [
-    'Detector latency was 10 ms during the experiment.',
+    mode === 'printed' ? 'Detector latency [1] was measured at 10 ms using two clocks [3, 17–20].'
+      : 'Detector latency was 10 ms during the experiment.',
     'Calibration used a nominal sample frequency of 250 Hz.',
     ...(extra ? ['Light levels varied during calibration.', 'The test involved three research groups.'] : []),
   ].map((quote, i) => ({
@@ -86,6 +87,16 @@ test('subquestion review uses the exact occurrence even when citations share a p
   const evidence = page.getByTestId('citation-popover-system-a-evidence')
   await expect(evidence).toContainText('250 Hz')
   await expect(evidence).not.toContainText('10 ms')
+})
+
+test('numbers printed inside an excerpt are plain text even when they coincide with a clickable paper number', async ({ page }) => {
+  await openExcerptReview(page, 'printed')
+  const body = page.locator('.kb-markdown-chat').last()
+  await expect(body).toContainText('Detector latency [1] was measured at 10 ms using two clocks [3, 17–20].')
+  await expect(body.locator('.kb-cite-chip')).toHaveCount(2)
+  await expect(body.locator('.kb-cite-chip-sysb, .kb-cite-link-orphan')).toHaveCount(0)
+  await body.locator('.kb-cite-chip').first().click()
+  await expect(page.getByTestId('citation-popover-system-a-evidence')).toContainText('10 ms')
 })
 
 test('review never substitutes a same-number citation for a stale anchor', async ({ page }) => {

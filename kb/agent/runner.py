@@ -37,6 +37,7 @@ from .types import AgentExecutionStep, AgentTrace, AgentVerification, EvidenceSt
 from .claim_review import verify_answer_citations as verify_completed_answer
 from .companion_passages import companion_passages
 from .paragraph_context import retain_context
+from .printed_references import mark_printed_numbers
 from .local_passage import bilingual_overlap, local_method_statement, prepare_local_passages
 
 
@@ -437,7 +438,7 @@ def _prepare_scoped_evidence(
         # can supply two distinct citation targets within the same budget.
         usable = companion_passages(query, retrieval_confidence["usable_hits"],
                                     full_library=scope_context.get("query_scope") == "library")
-        retrieval_confidence["usable_hits"] = retain_context(query, usable)
+        retrieval_confidence["usable_hits"] = mark_printed_numbers(retain_context(query, usable))
     return scoped_hits, retrieval_confidence
 
 

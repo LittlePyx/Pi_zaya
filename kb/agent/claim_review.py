@@ -16,6 +16,7 @@ from kb.evidence_precision import cited_passage, claim_granularity, opposite_pro
 from kb.numeric_condition_guard import check_claim_numeric_and_condition_support
 from kb.retrieval_terms import active_terms_dir
 
+from .printed_references import verification_text
 from .types import AgentVerification
 from .verifier import (
     _claim_terms,
@@ -62,6 +63,7 @@ def verify_answer_citations(
     db_dir: Path | str | None = None,
 ) -> AgentVerification:
     hits = [h for h in evidence_hits or [] if isinstance(h, dict)]
+    answer = verification_text(answer, hits)
     report = _lexical_verification(answer, hits, answer_mode=answer_mode)
     if not hits:
         return report

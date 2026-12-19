@@ -11,6 +11,7 @@ from api.local_paragraph_locations import bind_paragraph
 from api.local_sentence_context import complete_sentences
 from api.message_render_contract import project_render_packet_to_record
 from api.source_card_contract import card_with_literal_excerpt
+from kb.agent.printed_references import PRINTED, preserves_numbers
 from kb.citation_card import compose_citation_card
 from kb.evidence_tables import (
     implicit_table_query, link_table_questions, page_key, prose_mentions, table_request, verified_table_row,
@@ -295,6 +296,9 @@ def render_local_excerpts(
         and (not previous or previous.get("role") != "user" or previous.get("id") == owner)
     )
     answer = str(rec.get("content") or "")
+    # The shared reconciler drops unbound [n] markers. Protect only literal
+    # numbers in a fully verified excerpt. Keep the final application link live.
+    printed = {}
     numbers, cards, lines, visible = {}, [], [], []
     bound = {}
     for position, line in enumerate(answer.splitlines()):
@@ -315,7 +319,17 @@ def render_local_excerpts(
                 cards.append(_direct_card(expected[n - 1], hits[n - 1], n, number, anchor, locale))
                 visible.append(VisibleExcerpt(anchor, _extract_readable_evidence_sentence(hits[n - 1]), n))
                 bound[anchor] = hits[n - 1]
-                line = f"{line[:marker.start()]} [{number}](#{anchor})."
+                prose = line[:marker.start()]
+                excerpt = visible[-1].text
+                if preserves_numbers(hits[n - 1]) and excerpt and prose.endswith(excerpt):
+                    def protect(match):
+                        token = f"KBPrinted{len(printed)}End"
+                        while token in answer or token in printed:
+                            token += "X"
+                        printed[token] = match[0]
+                        return token
+                    prose = prose[:-len(excerpt)] + PRINTED.sub(protect, excerpt)
+                line = f"{prose} [{number}](#{anchor})."
             else:
                 line = line[:marker.start()] + "."
         lines.append(line)
@@ -327,6 +341,9 @@ def render_local_excerpts(
         refs_user_msg_id=owner, locale=locale,
     )
     packet = reconcile_render_packet(_paper_guide_model_dump(model), local_answer=True)
+    for token, literal in printed.items():
+        for field in ("rendered_body", "rendered_content", "copy_markdown", "copy_text"):
+            packet[field] = packet[field].replace(token, literal)
     anchors = {d.get("anchor") for d in packet.get("cite_details", []) if isinstance(d, dict)}
     verified = [v for v in visible if v.anchor in anchors and f"](#{v.anchor})" in packet["rendered_body"]]
     if owned and verified and (sentences := complete_sentences(meta, verified, bound, slots)):
