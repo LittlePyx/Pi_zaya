@@ -1,0 +1,416 @@
+{
+  "e01": [
+    {
+      "zh": "分组时空移位模块怎样处理相邻帧的特征来建立时间对应关系？",
+      "page": 3,
+      "start": 2145,
+      "size": 198,
+      "digest": "06c70aeed75c0bfbe26df638f0893d77a5dbd3b14571c10c6dad01605d2645aa"
+    },
+    {
+      "zh": "训练采用哪种优化器，学习率的起止值和调整策略是什么？",
+      "page": 6,
+      "start": 2520,
+      "size": 140,
+      "digest": "a99fdcafc9eb9d7d1a554c65a9d32088643dff4fc34c0b4375d6934596432dd9"
+    },
+    {
+      "zh": "相比 VRT，增强版方法在 GoPro 和 DVD 上分别带来多少 PSNR 增益，计算量占比多大？",
+      "page": 6,
+      "start": 3075,
+      "size": 173,
+      "digest": "3874fc7b7c3d4244a301fa09f807963a6ac7c958e8d87041597e08abac743d58"
+    }
+  ],
+  "e02": [
+    {
+      "zh": "AlignFormer 的两个对齐模块分别是什么？",
+      "page": 2,
+      "start": 1830,
+      "size": 171,
+      "digest": "f6dc4af4d74bb1d9cce6a23e92964a9dcafc2602e19585993984b0e79516cedf"
+    },
+    {
+      "zh": "模型用什么框架实现，训练时用了几张什么型号的显卡？",
+      "page": 6,
+      "start": 2836,
+      "size": 89,
+      "digest": "8dac6fea1f884047f94bc497182ba0841ea48f9ac2960ff4d4042e0a97cae168"
+    },
+    {
+      "zh": "DISCNet 和 BNUDC 预训练模型的哪些评估结果反映了域差异？",
+      "page": 7,
+      "start": 4227,
+      "size": 229,
+      "digest": "ee4a7de5f7d7ab3aff926cebb89b2aea1a176fe564d55325a729d4e13138a5ed"
+    }
+  ],
+  "e03": [
+    {
+      "zh": "为什么高光谱图像的解码器可以简化，具体采用了怎样的网络结构？",
+      "page": 5,
+      "start": 375,
+      "size": 107,
+      "digest": "4e69585b61869b3f7ef7f99cf913ca59888c0abee2f89358019f052328c62b59"
+    },
+    {
+      "zh": "构造训练集时怎样对 LR-HSI 和 HR-MSI 做空间下采样，用什么作为高分辨率真值？",
+      "page": 7,
+      "start": 2520,
+      "size": 142,
+      "digest": "44e7c069fc2a91a12dedd93748173845d4ada20cc7c8adcd1379523d71502187"
+    },
+    {
+      "zh": "定量评估使用了哪四种图像质量指标？",
+      "page": 7,
+      "start": 1071,
+      "size": 262,
+      "digest": "04247075bee6f456f7f3377c33a12dbe33b9c31c652232cce5707bc9dd22a329"
+    }
+  ],
+  "e04": [
+    {
+      "zh": "语义感知框架在损失和特征两个层面分别引入了哪些组件？",
+      "page": 3,
+      "start": 3096,
+      "size": 196,
+      "digest": "cf79b6be69c4eb746d82b1a58ba1bedd1b31ae91dfaec06a9771edd64e03b085"
+    },
+    {
+      "zh": "实验使用哪些 GPU，训练设置与基线网络有什么关系？",
+      "page": 6,
+      "start": 3437,
+      "size": 161,
+      "digest": "83012ed02100242e4d19e98e6cf4a1d074ac0142048a902e48eca18194ed78b0"
+    },
+    {
+      "zh": "LLFlow-L-SKF 在 LOL 和 LOL-v2 上的 PSNR 各是多少？",
+      "page": 6,
+      "start": 4438,
+      "size": 115,
+      "digest": "19d49657bccabd304e462fb905ab7679523f0286983d5b2dd8ba505d45f707c6"
+    }
+  ],
+  "e05": [
+    {
+      "zh": "研究采用哪类方法去除噪声相关性，灵感来自哪些网络处理环节？",
+      "page": 4,
+      "start": 3677,
+      "size": 179,
+      "digest": "5b4226382f8e94680fb9c1e1785c73c172292119abf997ba552fa472054074ef"
+    },
+    {
+      "zh": "DAVIS 的彩色视频序列有多少段、分辨率多大，训练时如何裁剪？",
+      "page": 7,
+      "start": 3570,
+      "size": 135,
+      "digest": "2963c215027853f7f3b57a7273a9310344e7cb04dd8a8ac0a3610291504676be"
+    },
+    {
+      "zh": "开启 RCD 可控去噪可能损失多少分贝，作者认为原因是什么？",
+      "page": 7,
+      "start": 2349,
+      "size": 273,
+      "digest": "cd25bdcb255706aa6421d5013fdb087f24d9d627dc3dab37c86e83b8938d7159"
+    }
+  ],
+  "e06": [
+    {
+      "zh": "为将多平面表示转到特征空间，作者对变形算子和合成算子分别做了什么调整？",
+      "page": 3,
+      "start": 3181,
+      "size": 194,
+      "digest": "71d148c8534625382be8308eeef0921bf1a8ea76909f6f3c22a8af8231d6a01f"
+    },
+    {
+      "zh": "训练到哪一步降低学习率，调到多少，批量大小是多少？",
+      "page": 5,
+      "start": 2370,
+      "size": 81,
+      "digest": "e67c62992290ba63f35e80b5ac2c2d433f2d8e440a6aef5e514ba37c971972f0"
+    },
+    {
+      "zh": "MPFER 比 MPINet-dw-it 和 DeepView 的 PSNR 最多各提高多少，计算开销有何不同？",
+      "page": 6,
+      "start": 1033,
+      "size": 251,
+      "digest": "ddd0a2da20c5685965d4b5c35eee1b0d834e675718147c2b6c51ed81c262b978"
+    }
+  ],
+  "e07": [
+    {
+      "zh": "粗匹配流与源特征图是用什么方法上采样到怎样的空间尺寸的？",
+      "page": 4,
+      "start": 2895,
+      "size": 119,
+      "digest": "3eb1749d8c43d089e90d680d0e6a4a891b40c9f66d2eafb67191221af9a626a9"
+    },
+    {
+      "zh": "两种输入分辨率各自对应的训练批量大小是多少？",
+      "page": 5,
+      "start": 2789,
+      "size": 96,
+      "digest": "c9040e226ba00caf37cb6408ed904fc65967c79d900722d756abc212e0af2974"
+    },
+    {
+      "zh": "在 256×256 分辨率下，基础模型 ACTR 在 SPair-71K 和 PF-PASCAL 的 PCK 结果分别如何？",
+      "page": 6,
+      "start": 2923,
+      "size": 209,
+      "digest": "2899eb7d42d8ac77f17378f7eafefdea95945be11e4c2499f7c4e7021f283d77"
+    }
+  ],
+  "e08": [
+    {
+      "zh": "为减少可训练参数，作者怎样对卷积核进行稀疏表示？",
+      "page": 4,
+      "start": 3592,
+      "size": 133,
+      "digest": "23943b88dee318d55c774a6a2bdf56ffb730f249b6f0820ad8b3e396e11fdf0e"
+    },
+    {
+      "zh": "DPD-blur 中用于训练和测试的图像对各有多少？",
+      "page": 5,
+      "start": 3915,
+      "size": 58,
+      "digest": "f44734e953a5f3ac6708754dfd8680b2c247fbaa663b032ed5582e3edebbd3d2"
+    },
+    {
+      "zh": "轻量模型的参数量、浮点运算量和总体排名分别是多少？",
+      "page": 6,
+      "start": 3604,
+      "size": 129,
+      "digest": "2360a35e0e1dc5d22a379b8c89cfe7be8959c50b2aa4f2a52325f6668a5c4571"
+    }
+  ],
+  "e09": [
+    {
+      "zh": "为处理复杂运动，作者借鉴视频超分中的 PCD 对齐模块采用了哪些操作？",
+      "page": 5,
+      "start": 1108,
+      "size": 163,
+      "digest": "93cc64ff931548b2ada05148ddcdf2b779e6eb55e5e4c32c500d97e2f1c16c9b"
+    },
+    {
+      "zh": "训练的批量大小和初始学习率是多少，学习率何时减半？",
+      "page": 6,
+      "start": 2697,
+      "size": 95,
+      "digest": "3a7edc26403518cdb4df9145903ae73dec7c72ff8e9e8019f706641b7774ede3"
+    },
+    {
+      "zh": "去掉对齐模块中的注意力传递后，PSNR-l 有什么变化？",
+      "page": 8,
+      "start": 3259,
+      "size": 186,
+      "digest": "41125fe6f110702aa6a3d36e6221bb16e2f7c5f21b5a3d95633e661db452b8db"
+    }
+  ],
+  "e10": [
+    {
+      "zh": "空间域中的矩形自注意力如何划分特征图？",
+      "page": 3,
+      "start": 3484,
+      "size": 142,
+      "digest": "3a4070de2fa0bfa108baa5b4855c318d7ce8d0c6e06260414d198f75c0966c9f"
+    },
+    {
+      "zh": "训练所提模型采用什么优化器和学习率？",
+      "page": 6,
+      "start": 708,
+      "size": 77,
+      "digest": "1101a93e87d65a5da638f3d9b4bc81f559c45ef04360cb8bd953a073f2181f6f"
+    },
+    {
+      "zh": "处理真实噪声时，SERT 比其他高光谱图像去噪方法领先多少分贝？",
+      "page": 7,
+      "start": 1496,
+      "size": 153,
+      "digest": "61f7500a2dc7e1d5e0772090416793029814b593d52213f378cea5f59d3fdef6"
+    }
+  ],
+  "e11": [
+    {
+      "zh": "EGACA 模块在循环结构中融合了哪些输入？",
+      "page": 5,
+      "start": 2482,
+      "size": 171,
+      "digest": "5c778477c14d27ddfcd0be76d34d9f934aa5f44ff9e8213074639fde19b55cb6"
+    },
+    {
+      "zh": "在 HighREV 实验中，微调的模型来自哪个数据集，初始学习率和迭代次数是多少？",
+      "page": 6,
+      "start": 2536,
+      "size": 127,
+      "digest": "6d7a0030bd40c2b80364922b3002feb2635238821095f06e796ab73f2ce94009"
+    },
+    {
+      "zh": "整合全部改进后，相对基线的 PSNR 和 SSIM 分别提高多少？",
+      "page": 7,
+      "start": 3516,
+      "size": 127,
+      "digest": "d54a74ecc0ba57bc08b0d7b0379346cf798747ecea35b97e3ba5da9cd1aab128"
+    }
+  ],
+  "e12": [
+    {
+      "zh": "再模糊损失如何利用原子核和预测系数约束散焦核预测？",
+      "page": 2,
+      "start": 2427,
+      "size": 236,
+      "digest": "643513952f98d2d335ca6d5a46865751e0e81f1cd913eece1e6714cec6d34a07"
+    },
+    {
+      "zh": "训练使用什么优化器、多少轮和多大批量？",
+      "page": 5,
+      "start": 3768,
+      "size": 88,
+      "digest": "04d6a2b34617430a55f081ef739e8681114eba4f6b49c6fd2aef7f7adb6d10ae"
+    },
+    {
+      "zh": "NRKNet 在 DPDD、RealDOF 和 RTF 上相对其他深度网络的 PSNR 增益各是多少？",
+      "page": 6,
+      "start": 2404,
+      "size": 123,
+      "digest": "55ef94ccdde0e4cda8779a6a0c1d6040408b5f971ad70dd056c5f54a99f79140"
+    }
+  ],
+  "e13": [
+    {
+      "zh": "针对解码图像偏色和块移位，补偿与对齐框架分哪两个阶段？",
+      "page": 2,
+      "start": 2992,
+      "size": 242,
+      "digest": "815e09bd32b1809afb9f1723d8a2bf5dbd4cd7c43cf707a473f583388028f28a"
+    },
+    {
+      "zh": "使用 Adam 时的批量大小、学习率和第 100 轮之后的指数衰减率是多少？",
+      "page": 6,
+      "start": 4176,
+      "size": 150,
+      "digest": "88f8d6fe9577975887bcb7be766c808279e62846588c9bf553f0ec7bf5c1396a"
+    },
+    {
+      "zh": "相较 USRNet 和 SRMD，六倍缩放下 PSNR 和 SSIM 分别改善多少？",
+      "page": 7,
+      "start": 3473,
+      "size": 147,
+      "digest": "c4bbfa5994c6a9c56fda8f345bcd29b5028af82773ba1cafa7ba013d9cb258b2"
+    }
+  ],
+  "e14": [
+    {
+      "zh": "AWP 模块怎样利用射线采样点的深度特征减轻颜色合成误差？",
+      "page": 5,
+      "start": 1764,
+      "size": 198,
+      "digest": "1b1159692952fcc38b4c128743b437a8791558aba3758786aaaf909baa739838"
+    },
+    {
+      "zh": "每个批次有多少条射线，每条射线的粗采样和精采样数分别是多少？",
+      "page": 6,
+      "start": 3194,
+      "size": 90,
+      "digest": "17bb05aa05d64776d9da75d3fe679d832de2c167eca412f9555b8f5f78dae621"
+    },
+    {
+      "zh": "刚体运动个数增加时，两种配置的表现怎样变化，RBK 加入 AWP 后的 LPIPS 如何？",
+      "page": 7,
+      "start": 4407,
+      "size": 197,
+      "digest": "c62ebd374198875de951360eb2bbf880f51f2ff7dedfdffd35097a1a40278722"
+    }
+  ],
+  "e15": [
+    {
+      "zh": "为确保无标签数据的伪标签可靠，样本库依据什么标准保存教师模型的哪些输出？",
+      "page": 4,
+      "start": 447,
+      "size": 147,
+      "digest": "c1b1f5537354f68a100886f5a21a2fbf7fb54be8967818337a4cae7789739785"
+    },
+    {
+      "zh": "训练时一个小批量有多少样本，其中带标签和不带标签的各占多少？",
+      "page": 6,
+      "start": 694,
+      "size": 104,
+      "digest": "999f8cf643ec6a8032acbf557be0db47b26c19ad8cc9a64ab9a9f5137c2774ba"
+    },
+    {
+      "zh": "在 testR 上，本文方法的 PSNR 比排名第二的方法高多少？",
+      "page": 6,
+      "start": 3328,
+      "size": 123,
+      "digest": "783c99020653fadae9af95bbe60fc79c9293e52f081b94039ea4a400da2c7796"
+    }
+  ],
+  "e16": [
+    {
+      "zh": "针对真实 sRGB 图像中的空间相关噪声，作者提到哪种下采样方法可以打破相关性？",
+      "page": 3,
+      "start": 4370,
+      "size": 160,
+      "digest": "3dad4a12b0d66b247130a1bff290121c9ae1e1b6d903af39d5715b011950c3ac"
+    },
+    {
+      "zh": "学习率从多少开始，采用什么调度方式降至多少？",
+      "page": 5,
+      "start": 4965,
+      "size": 107,
+      "digest": "0a6e35366c97dee68bcfa640dd306be53ae342e4360f9206092ca4522887533c"
+    },
+    {
+      "zh": "融合策略相对单张图像效果如何，距离本文方法还差多少分贝？",
+      "page": 7,
+      "start": 3571,
+      "size": 116,
+      "digest": "8592315596be92963e02968dce307ec6be792d7f4267e88677a90413c5888bde"
+    }
+  ],
+  "e17": [
+    {
+      "zh": "估计各项图像编辑操作的参数时，主干网络和解码器分别采用什么结构？",
+      "page": 5,
+      "start": 270,
+      "size": 134,
+      "digest": "2e0d8425e71fe174b4715bdd47d20ca340f1277d759dad1d86a87615bafcf794"
+    },
+    {
+      "zh": "实验中允许真实感轻微下降而不受惩罚的容差由什么决定，具体设为多少？",
+      "page": 4,
+      "start": 3749,
+      "size": 134,
+      "digest": "182f4b925206ab348a09c70fc76d9d3652da83a6f82cf8f33b369b6785906d46"
+    },
+    {
+      "zh": "在增强区域显著性方面，本文方法与 GazeShift 的效果和真实感有什么差别？",
+      "page": 7,
+      "start": 1323,
+      "size": 171,
+      "digest": "1dd4d2ad7b8bd68088ec4200d6bd06b8396d11d1862f46ba1265b2a22ad9528c"
+    }
+  ],
+  "e18": [
+    {
+      "zh": "OSRT 为适应与纬度有关的畸变专门设计了哪两个模块？",
+      "page": 2,
+      "start": 1234,
+      "size": 168,
+      "digest": "4263dbc84d0d37a25229f7b150c4d538eb93f878f91b09dab1b9089f1de693ce"
+    },
+    {
+      "zh": "训练的损失函数、优化器、初始学习率、总批量和输入图块尺寸分别是什么？",
+      "page": 6,
+      "start": 1970,
+      "size": 161,
+      "digest": "9b81a89706f8b699b9b8f8ea685e61370888de3c2b11c1e22c0eb96b6817deed"
+    },
+    {
+      "zh": "与仅扩大 SwinIR 特征维度相比，OSRT 在相同网络复杂度下的性能增益是多少？",
+      "page": 8,
+      "start": 635,
+      "size": 170,
+      "digest": "c86328be18cb3857c3d8790706d7f2d3448c009f75fc5460eff7dc6694504c5c"
+    }
+  ]
+}
