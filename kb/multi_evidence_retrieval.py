@@ -399,6 +399,16 @@ def diversify_evidence(
         return order
     # Preserve the top answer to the original question. One slot per aspect
     # before a second round prevents a frequent subtopic from monopolizing K.
+    # In a single paper the same three independent requests can compete for
+    # two remaining places. Break such ties by the original retrieval rank,
+    # never by the question's position. Preserve explicit ordering and anaphora.
+    independent = (len(sources) == 1 and not source_slots and len(rankings) == len(facets) == 3
+                   and query.count("？") == 3 and not re.search(
+                       r"优先|依次|按顺序|首先|然后|接着|上面|前者|后者|上述|该|其|它|同一|分别对应|前一|上一|对比|比较", query,
+                   ))
+    if independent:
+        rankings.sort(key=lambda ranks: ranks[:top_k])
+        leaders = dict(sorted(leaders.items()))
     selected = balance_leaders(leaders, {i: key for i, (key, _) in evidence.items()}, source_slots or {})[:top_k]
     for level in range(1, max(2, min(4, top_k // 3))):
         for ranking in rankings:

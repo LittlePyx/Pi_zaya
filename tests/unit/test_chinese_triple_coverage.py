@@ -121,3 +121,24 @@ def test_named_task_can_replace_a_related_task_but_not_an_independent_value():
         protected[2]["meta"].update(extra)
         _complete_named_part(parts, protected, selected, cues, candidates)
         assert selected == original
+
+
+def test_independent_chinese_requests_compete_for_six_slots_without_order_bias():
+    from itertools import permutations
+
+    from kb.multi_evidence_retrieval import diversify_evidence
+
+    questions = ["相机的曝光时间是多少？", "传感器的温度是多少？", "光源的波长是多少？"]
+    sentences = [
+        "The overall system performed successfully.", "The camera exposure time was 25 ms.",
+        "We maintained a sensor temperature of 18 °C.", "The light source wavelength was 852 nm.",
+        "Each camera has an exposure time of 30 ms.", "The sensor temperature was 35 °C outdoors.",
+        "A light source at a wavelength of 750 nm was added.",
+    ]
+    hits = [_hit(i, sentence) for i, sentence in enumerate(sentences, 1)]
+    before = deepcopy(hits)
+    results = {tuple(diversify_evidence("".join(order), hits, top_k=6)[:6]) for order in permutations(questions)}
+    assert results == {(0, 1, 2, 3, 4, 5)}
+    assert before == hits
+    ordered = "按顺序" + "".join(reversed(questions))
+    assert diversify_evidence(ordered, hits, top_k=6)[:4] == [0, 3, 2, 1]
