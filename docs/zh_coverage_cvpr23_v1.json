@@ -1,0 +1,92 @@
+{
+  "e01": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Li_A_Simple_Baseline_for_Video_Restoration_With_Grouped_Spatial-Temporal_Shift_CVPR_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "f1953f0f5ac3594ec3033e22218f0cd939e5a13f97021ef11b5b8e1be2efa3e9"
+  },
+  "e02": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Feng_Generating_Aligned_Pseudo-Supervision_From_Non-Aligned_Data_for_Image_Restoration_in_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "74ecb65b8b509751b70c3ba386232d5c1e718ac379b9531a5170c34d8315c7ef"
+  },
+  "e03": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Xie_Toward_Stable_Interpretable_and_Lightweight_Hyperspectral_Super-Resolution_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "69494914bcdcbe57918e641b6b7e849115afcf7796ecd36229fe3759bc8e0335"
+  },
+  "e04": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Wu_Learning_Semantic-Aware_Knowledge_Guidance_for_Low-Light_Image_Enhancement_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "eb9b6edfa849a2552b9986967e588ade8cfa2d0ccbb2e189e6fc7b40b9d6e6d9"
+  },
+  "e05": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Zhang_Real-Time_Controllable_Denoising_for_Image_and_Video_CVPR_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "5b09e24879a047afa8daca06caa139f0e785668543c191b883547a2c0399b83f"
+  },
+  "e06": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Tanay_Efficient_View_Synthesis_and_3D-Based_Multi-Frame_Denoising_With_Multiplane_Feature_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "02ee237b524021834da3baed52610d69928cea4c11f7dca84aa6da73e2b681c4"
+  },
+  "e07": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Sun_Correspondence_Transformers_With_Asymmetric_Feature_Learning_and_Matching_Flow_Super-Resolution_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "66d977449dffc790e393b2ded71d6b979b35e8db37d246fb94e5cf73739778ab"
+  },
+  "e08": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Yang_K3DN_Disparity-Aware_Kernel_Estimation_for_Dual-Pixel_Defocus_Deblurring_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "77144ae60f910849763a867faafc6bcbb9a19e17d319980b3af1edd535b84ece"
+  },
+  "e09": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Liu_Joint_HDR_Denoising_and_Fusion_A_Real-World_Mobile_HDR_Image_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "ae27a0940b78f91187126697349f369a82afaeb3fa1902b90f1246bc8f9caeb1"
+  },
+  "e10": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Li_Spectral_Enhanced_Rectangle_Transformer_for_Hyperspectral_Image_Denoising_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "1d57d2b4ad141e98b31c89f84fec6c9dfdcb625748e31a49dc33dc7764f4c503"
+  },
+  "e11": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Sun_Event-Based_Frame_Interpolation_With_Ad-Hoc_Deblurring_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "0cceac788488323f5e7001f8f94c852ba22bb540aa27b10bc9dd4f52cafa2b88"
+  },
+  "e12": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Quan_Neumann_Network_With_Recursive_Kernels_for_Single_Image_Defocus_Deblurring_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "9665f85022ed44582aa73c3d825556528a99bb337870539b501f9c3e9e5c044a"
+  },
+  "e13": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Liu_Bitstream-Corrupted_JPEG_Images_Are_Restorable_Two-Stage_Compensation_and_Alignment_Framework_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "7ea9c6d086bcf181f565633fef530acaf7cec5c3737532a5c8a59f4cfa3a0cf5"
+  },
+  "e14": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Lee_DP-NeRF_Deblurred_Neural_Radiance_Field_With_Physical_Scene_Priors_CVPR_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "9f68094f5eddc0fd28ae821a01cc89458474ecffbd5d84f4a37c594b848b3e31"
+  },
+  "e15": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Huang_Contrastive_Semi-Supervised_Learning_for_Underwater_Image_Restoration_via_Reliable_Bank_CVPR_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "d904d17d2ab77797b4840800227ee600964b4913416db35c0cf8f0efe128cd72"
+  },
+  "e16": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Li_Spatially_Adaptive_Self-Supervised_Learning_for_Real-World_Image_Denoising_CVPR_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "3838d2b15b3cf9bc0db1c7ef4aedb65ba63fddac375f8e808844ed747c4ca8f1"
+  },
+  "e17": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Miangoleh_Realistic_Saliency_Guided_Image_Enhancement_CVPR_2023_paper.pdf",
+    "pages": 9,
+    "sha256": "c9f37aa628695a760676abd6104e5a6f38a9e4894ab02bc92ca7117481321e68"
+  },
+  "e18": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2023/papers/Yu_OSRT_Omnidirectional_Image_Super-Resolution_With_Distortion-Aware_Transformer_CVPR_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "45d6dab09021edfe0fc5f6db103f6151f31134e0057f874953e2820644498bf1"
+  }
+}

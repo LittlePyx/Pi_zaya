@@ -26,6 +26,9 @@ QUESTIONS = SOURCES.with_name("zh_coverage_cvpr25_questions_v1.json")
 REPEAT_SOURCES = SOURCES.with_name("zh_coverage_cvpr24_v1.json")
 REPEAT_DIGEST = "333879f0331a2e722b3ea8033334c1f2784dd2ae82498fa1a0a685fef1c0a35d"
 REPEAT_QUESTIONS = SOURCES.with_name("zh_coverage_cvpr24_questions_v1.json")
+METHOD_SOURCES = SOURCES.with_name("zh_coverage_cvpr23_v1.json")
+METHOD_DIGEST = "31c1458d2c3e612947895401d03eaf7d25e97cfb971ea0c921a3a39359990169"
+METHOD_QUESTIONS = SOURCES.with_name("zh_coverage_cvpr23_questions_v1.json")
 ORDERS = tuple("".join(order) for order in itertools.permutations("123"))
 
 
@@ -36,11 +39,15 @@ def _read(path: Path, digest: str) -> dict:
     return json.loads(data)
 
 
-def _papers(questions_digest: str | None, *, repeat: bool = False) -> dict:
+def _papers(questions_digest: str | None, *, repeat: bool = False, methods: bool = False) -> dict:
     if not questions_digest:
         return {k: v for k, v in _read(FIXTURE, DIGEST).items() if k.startswith("a")}
-    sources = _read(REPEAT_SOURCES, REPEAT_DIGEST) if repeat else _read(SOURCES, SOURCE_DIGEST)
-    labels = _read(REPEAT_QUESTIONS if repeat else QUESTIONS, questions_digest)
+    if methods:
+        sources = _read(METHOD_SOURCES, METHOD_DIGEST)
+        labels = _read(METHOD_QUESTIONS, questions_digest)
+    else:
+        sources = _read(REPEAT_SOURCES, REPEAT_DIGEST) if repeat else _read(SOURCES, SOURCE_DIGEST)
+        labels = _read(REPEAT_QUESTIONS if repeat else QUESTIONS, questions_digest)
     if labels.keys() != sources.keys():
         raise ValueError("Incorrect paper selection")
     return {key: {**spec, "questions": labels[key]} for key, spec in sources.items()}
@@ -64,14 +71,15 @@ def summarize(details: dict, key: str) -> dict:
 
 
 def evaluate(
-    pdfs: Path, root: Path, digest: str | None, register: bool, *, repeat: bool = False, replay_links: bool = False,
+    pdfs: Path, root: Path, digest: str | None, register: bool, *, repeat: bool = False,
+    methods: bool = False, replay_links: bool = False,
 ) -> dict:
     from kb.retriever_cache import clear_retriever_cache
     from kb.store import save_docs_index, write_doc_chunks
     from tools.research_qa.audit_multi_evidence import _chunks, _pages
 
-    papers = _papers(digest, repeat=repeat)
-    source_digest = REPEAT_DIGEST if repeat else SOURCE_DIGEST
+    papers = _papers(digest, repeat=repeat, methods=methods)
+    source_digest = METHOD_DIGEST if methods else REPEAT_DIGEST if repeat else SOURCE_DIGEST
     if len(papers) != 18 or len({p["sha256"] for p in papers.values()}) != len(papers):
         raise ValueError("Invalid paper count")
     details = {}
@@ -114,6 +122,7 @@ def main() -> None:
     mode.add_argument("--dev", action="store_true", help="Previous ICCV development set only")
     mode.add_argument("--holdout", metavar="SHA256", help="Frozen question file digest, LF normalized")
     mode.add_argument("--repeat", metavar="SHA256", help="CVPR 2024 replication question digest")
+    mode.add_argument("--methods", metavar="SHA256", help="CVPR 2023 method question digest")
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--register-only", action="store_true")
     checks.add_argument("--replay-links", action="store_true", help="Verify citation page and text after API rendering")
@@ -121,8 +130,9 @@ def main() -> None:
     with TemporaryDirectory(prefix="pi-zaya-order-") as temp:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
-            result = evaluate(args.pdfs.resolve(), root, args.holdout or args.repeat,
-                              args.register_only, repeat=bool(args.repeat), replay_links=args.replay_links)
+            result = evaluate(args.pdfs.resolve(), root, args.holdout or args.repeat or args.methods,
+                              args.register_only, repeat=bool(args.repeat), methods=bool(args.methods),
+                              replay_links=args.replay_links)
     print(json.dumps(result, indent=2))
 
 
