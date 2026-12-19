@@ -1,0 +1,416 @@
+{
+  "d01": [
+    {
+      "zh": "新的对齐模块受哪类图像表示启发并采用怎样的重采样方式？",
+      "page": 2,
+      "start": 492,
+      "size": 121,
+      "digest": "277ad9049be20e271b4348e4b878618e36685e494b2fe16669894222969aa7a0"
+    },
+    {
+      "zh": "Sintel 的训练视频如何划分为训练集和测试集？",
+      "page": 5,
+      "start": 3186,
+      "size": 160,
+      "digest": "c527324f2b0115af5f613236097ad8fd2fc86bfa8598afa5bdd67f7b8e12b39e"
+    },
+    {
+      "zh": "在 BI 退化下相较 PSRT-recurrent 在 REDS4 和 Vid4 上的 PSNR 和 SSIM 分别提高多少？",
+      "page": 6,
+      "start": 3500,
+      "size": 185,
+      "digest": "faf9bf235f4b774dfb90bbd9969ce0fc616d1ce090636edb2da428a80d9c3624"
+    }
+  ],
+  "d02": [
+    {
+      "zh": "为训练异常指示器对多尺度去噪得分匹配做了什么改动？",
+      "page": 2,
+      "start": 2063,
+      "size": 162,
+      "digest": "1d192707bcf7cf6fc7de0c667990323c80e5f14a9796a78fd5a231c1238fd3bc"
+    },
+    {
+      "zh": "以物体和以帧为中心的实验各用多大学习率？",
+      "page": 6,
+      "start": 3609,
+      "size": 102,
+      "digest": "0809597ecbeb1481d75a2ab8ee49a8edd426dcd9c2faa79f927d769c2db9a339"
+    },
+    {
+      "zh": "在 UBnormal 上以帧为中心的方法在微平均得分上领先多少个百分点？",
+      "page": 7,
+      "start": 1782,
+      "size": 146,
+      "digest": "00399d51bba6a5701422338b2daa252b477c6433b3bde1c10b2543f6b447ca18"
+    }
+  ],
+  "d03": [
+    {
+      "zh": "大规模适配器里引入了什么新的连接组件？",
+      "page": 2,
+      "start": 1635,
+      "size": 146,
+      "digest": "c32b88d840e904cdebb47598dceb5f635fc55405daa789adc73d37d6fda28396"
+    },
+    {
+      "zh": "训练用了多长时间、多少块什么型号的 GPU 和多大批量？",
+      "page": 5,
+      "start": 4797,
+      "size": 102,
+      "digest": "07b917c382395d1fe69d208e4f45dc6a8717b80779824ca45cc807b283ea4ab4"
+    },
+    {
+      "zh": "持续加强复原引导对 PSNR 和图像细节有什么影响？",
+      "page": 8,
+      "start": 3030,
+      "size": 165,
+      "digest": "d30f32f44d2c21bd7347ec1eef58552ef361d079f556759e61434445f84c9bf2"
+    }
+  ],
+  "d04": [
+    {
+      "zh": "DiffSCI 由哪三个模块组成？",
+      "page": 3,
+      "start": 3981,
+      "size": 172,
+      "digest": "9dc2d284103e5d30107f6b893958902a41138f60ef992ac70a3e884d7187914f"
+    },
+    {
+      "zh": "KAIST 模拟数据集选了多少场景、什么空间尺寸和多少波段？",
+      "page": 6,
+      "start": 3912,
+      "size": 164,
+      "digest": "88cf9341978cd72cc2d3e7cd2cd4e5d6f658c44dbb0c23f965ef8dc7a9f352d4"
+    },
+    {
+      "zh": "采样步数固定时哪个 tstart 值使 PSNR 和 SSIM 最好？",
+      "page": 8,
+      "start": 844,
+      "size": 147,
+      "digest": "4e4b9dd1fa78a0ed2454b2df698ebe96a37d2b0ffc4be3391bd926461dcc48ed"
+    }
+  ],
+  "d05": [
+    {
+      "zh": "在更密集的视角上用什么技术细化纹理图？",
+      "page": 2,
+      "start": 1794,
+      "size": 146,
+      "digest": "91c7f1dd323ea82991ec29201a898fb17161eb75cf1114dfb035025075c94e53"
+    },
+    {
+      "zh": "所有采样器的迭代步数和 CFG 引导强度各是多少？",
+      "page": 6,
+      "start": 991,
+      "size": 120,
+      "digest": "50e0298b7ba6a136a1186fb3481cd8724cb17b45e006fc52c16676212371d596"
+    },
+    {
+      "zh": "FID 和 KID 衡量什么差异并用哪个网络提取特征？",
+      "page": 7,
+      "start": 728,
+      "size": 139,
+      "digest": "dd79d924981a44099f4dd0242bf64d43aa58206be600be395ba3b1bb37b015d6"
+    }
+  ],
+  "d06": [
+    {
+      "zh": "手物交互去噪框架结合了哪两类先验？",
+      "page": 2,
+      "start": 2677,
+      "size": 174,
+      "digest": "712788d391893171f5c7b5c1edb8d8469e633c33b03954c9340572fc6f895d73"
+    },
+    {
+      "zh": "去噪网络和两个神经损失项在哪个数据集上训练并包含多少物体？",
+      "page": 6,
+      "start": 4662,
+      "size": 158,
+      "digest": "cafb5ff0c5d11b21012bd82f9b10d377080209243eec775778c068e0212eb38b"
+    },
+    {
+      "zh": "在 HO-3D 上为什么只采用第二个评估条件？",
+      "page": 7,
+      "start": 2208,
+      "size": 82,
+      "digest": "d740efcfceddf93e9b7f8bff6f603bf9bd3fe8aab50ef90434c3076ecfd757c9"
+    }
+  ],
+  "d07": [
+    {
+      "zh": "FRFN 替代哪类网络以增强什么表征？",
+      "page": 2,
+      "start": 2678,
+      "size": 193,
+      "digest": "2e4c164215225a99327a56d7be5769fd844f8323ab2375ebe46421a38823f333"
+    },
+    {
+      "zh": "学习率的初值、终值和衰减策略是什么？",
+      "page": 5,
+      "start": 4515,
+      "size": 118,
+      "digest": "e6ecd00f8c5cd387be52c8410b4c35c38f0c14cbfd972ea9afbaf75b5f05583a"
+    },
+    {
+      "zh": "ASSA 相对 Swin SA 的 PSNR 增益和额外计算量是多少？",
+      "page": 6,
+      "start": 3681,
+      "size": 128,
+      "digest": "c93ff2f727d8c8f76efb9289b83888aed7968b6b0f54a3e818059f68bc7d4d1b"
+    }
+  ],
+  "d08": [
+    {
+      "zh": "作者提出哪种正则化来增强盲超分模型的泛化能力？",
+      "page": 8,
+      "start": 4369,
+      "size": 163,
+      "digest": "01095e6e5da110f2942cf9751a4d0cc2d1d258183e21b145b949ae4988e0f1f5"
+    },
+    {
+      "zh": "模型在哪个数据集训练并按 Real-ESRGAN 设置在哪些基准上测试？",
+      "page": 4,
+      "start": 3411,
+      "size": 250,
+      "digest": "2c2d38bed3e5fad5f49f7bc1146ed21a36a348a9a057f755922b7dbf96abdf58"
+    },
+    {
+      "zh": "四倍超分的 PSNR 评估覆盖哪些退化类型？",
+      "page": 6,
+      "start": 9,
+      "size": 200,
+      "digest": "4eaf438ccd3c04f16e43de47752b79d04c87f68f6f73e0748015e74236344804"
+    }
+  ],
+  "d09": [
+    {
+      "zh": "DiffuScene 学习的三维室内场景分布包含物体的哪些信息？",
+      "page": 3,
+      "start": 2815,
+      "size": 203,
+      "digest": "e3e3e132e4fd82a1a25b9a4a2f72807578ebe91b8074244400b391d20c44b309"
+    },
+    {
+      "zh": "训练使用什么 GPU、批量大小和轮数？",
+      "page": 5,
+      "start": 3211,
+      "size": 87,
+      "digest": "5a7c204be6ae27eed4f4366839aaf2b1dd1ab59333006ebf321e9c36e943f0cc"
+    },
+    {
+      "zh": "SCA 得分接近多少表示生成场景和真实场景难以区分？",
+      "page": 5,
+      "start": 4756,
+      "size": 110,
+      "digest": "5f457260f3bd35bcbbf9cd5a579609cdca085e12ce7c856de5a5682eaee5fd1f"
+    }
+  ],
+  "d10": [
+    {
+      "zh": "自训练中如何利用不确定性估计处理伪标签？",
+      "page": 5,
+      "start": 4316,
+      "size": 169,
+      "digest": "77f87ed9697242af25936506ccfe02acee487db0fdcc902b51533b387ee42c9e"
+    },
+    {
+      "zh": "Adam 优化器的两个参数和固定学习率是多少？",
+      "page": 6,
+      "start": 3181,
+      "size": 88,
+      "digest": "55e32cd7c1e7d805352b66ab8f8ce711a65d64c84ea117765f0dc296fae2529e"
+    },
+    {
+      "zh": "六个真实到真实任务中 PSNR、SSIM 和 LPIPS 的排名如何？",
+      "page": 6,
+      "start": 4874,
+      "size": 124,
+      "digest": "7fa61c59e20cf514c9d2a324c9890f000ddafd96d5c4335f57b133039b49a421"
+    }
+  ],
+  "d11": [
+    {
+      "zh": "两分支之间如何自适应调节 CNN 和 Transformer 特征？",
+      "page": 4,
+      "start": 1384,
+      "size": 160,
+      "digest": "c6fec2dd1c473cf2673da637a22ea83c74daaa4292b0dc64b5b35e5beddca2f4"
+    },
+    {
+      "zh": "初始学习率是多少且每隔多少轮减半？",
+      "page": 5,
+      "start": 3848,
+      "size": 75,
+      "digest": "9f29fb4a65e103944df49158104e631b55be9e2110b6fcb3450b4a8a65067d5a"
+    },
+    {
+      "zh": "相较扩散方法，CDFormer 改善了哪些客观和主观指标？",
+      "page": 6,
+      "start": 3897,
+      "size": 179,
+      "digest": "9204dd0b52d07205bbc5e52325fc23961e0eb4c842fc510ba1e713debea5dad1"
+    }
+  ],
+  "d12": [
+    {
+      "zh": "如何利用 Stiefel 流形上的优化实现特征的正交分解？",
+      "page": 4,
+      "start": 1766,
+      "size": 185,
+      "digest": "2394cc28ccd8e354ca508d4de64f9525fb2cc2bc9ad1c0d26f71c9aeaf186093"
+    },
+    {
+      "zh": "RESIDE 的 ITS 训练集和 SOTS 测试集分别有多少室内或室外图像对？",
+      "page": 6,
+      "start": 1892,
+      "size": 140,
+      "digest": "0e90af813afcce569de56b0b27696ae31472367d6106a3637bf1bc12e2a4aa7c"
+    },
+    {
+      "zh": "Stiefel 流形优化与其他方法相比去雾性能如何？",
+      "page": 7,
+      "start": 815,
+      "size": 152,
+      "digest": "0d3fe723da68a34dcfc416fab41d87b1eeab400a720c4100764e147c1cd269ce"
+    }
+  ],
+  "d13": [
+    {
+      "zh": "使用哪种主干架构并把 Omni MoE 层插入什么位置？",
+      "page": 5,
+      "start": 3203,
+      "size": 130,
+      "digest": "5f5d2d93fdb170de0aba92e47d077ef56df9bd79db82fbaee2db8d32cbe7ebc6"
+    },
+    {
+      "zh": "模型通过什么框架实现并使用多大显存的哪款 GPU 训练？",
+      "page": 6,
+      "start": 2064,
+      "size": 95,
+      "digest": "31496973c62b70b03641c32e7620baf5e4cf81a158d95f9df5b6d072d8ded362"
+    },
+    {
+      "zh": "Psychometry 在四个高层指标上比 MindEye 和 Mind-Vis 各提高多少？",
+      "page": 7,
+      "start": 1347,
+      "size": 148,
+      "digest": "852d396dfb06d922120f48d23a27c8a6329775c04b0b0ce9abf133cdd28e1f12"
+    }
+  ],
+  "d14": [
+    {
+      "zh": "学生网络要从教师扩散模型学到怎样的确定性映射？",
+      "page": 4,
+      "start": 4046,
+      "size": 192,
+      "digest": "9b8b59714cffbc537ca96d7e4d6b361aa2338899f3a3305fea8902b0fef6ad2c"
+    },
+    {
+      "zh": "单张图像的运行时间用什么硬件和超分任务测试并如何取平均？",
+      "page": 7,
+      "start": 1203,
+      "size": 115,
+      "digest": "2137dc0cb7e5c4d39e081309ce7d3d94704b2de9e80e63f10bdc71ee9746c6cf"
+    },
+    {
+      "zh": "推理步数从十五降至一步时 PSNR、SSIM 和 LPIPS 的表现如何？",
+      "page": 7,
+      "start": 1495,
+      "size": 260,
+      "digest": "d8be3876cd391825d62151c2e1132e7128ae3559110db1770ace0a7cc11e18b2"
+    }
+  ],
+  "d15": [
+    {
+      "zh": "深度估计网络用什么差异信号引导对去雾不佳区域的关注？",
+      "page": 1,
+      "start": 1465,
+      "size": 189,
+      "digest": "fad4dd4bafb46ae46fb3ce4e9d40a7494e539c1a9d9034e33c184aa23c0ee28a"
+    },
+    {
+      "zh": "初始学习率和后续调整策略是什么？",
+      "page": 6,
+      "start": 3997,
+      "size": 106,
+      "digest": "8946e41bc72b0f703efdc21a5c5bd616d95217e43c80cd9d549ca5f9e00f07cd"
+    },
+    {
+      "zh": "加入 LEGM 后相对基线的 PSNR 增益是多少？",
+      "page": 7,
+      "start": 2455,
+      "size": 97,
+      "digest": "32f132babde83e67a18b8679b27b1ed4588af33ce4817044b553aee9347c471a"
+    }
+  ],
+  "d16": [
+    {
+      "zh": "SPD 中的 SGR 模块要在哪个表征空间保证一致性？",
+      "page": 2,
+      "start": 2125,
+      "size": 144,
+      "digest": "0ad5983dc2932adb419170e5a422feac49d2b52dc8968f65a5299ebe2f349777"
+    },
+    {
+      "zh": "训练采用多大学习率、批量大小和多少轮？",
+      "page": 5,
+      "start": 3662,
+      "size": 90,
+      "digest": "44c833c7ef0e6c988684020f2be89f20f12b75ca01305c716f30e4f873d678dd"
+    },
+    {
+      "zh": "相对 RCDNet 和 Efficientderain 的 PSNR 平均提高多少？",
+      "page": 5,
+      "start": 4655,
+      "size": 146,
+      "digest": "e8842d5be57fcb2d7c3843449ec2a724cdf60ad821d06d930a09c90992461477"
+    }
+  ],
+  "d17": [
+    {
+      "zh": "可学习的单透镜光学模型要提取哪些特征并去除什么信息？",
+      "page": 2,
+      "start": 345,
+      "size": 180,
+      "digest": "e065b8687691e4aa387399050f566493a8e0e41cbf1cc10f710e7b8549d3749b"
+    },
+    {
+      "zh": "预训练 SANet 时用什么图像识别面部特征？",
+      "page": 4,
+      "start": 805,
+      "size": 95,
+      "digest": "7b4ecca09348105b1f176cb665ba6d988b52381318388f338b9d07aa0ffc51e1"
+    },
+    {
+      "zh": "透镜提取的身份特征和 SANet 提取的情绪特征分别带来多少性能提升？",
+      "page": 6,
+      "start": 4298,
+      "size": 214,
+      "digest": "1d3033bd95fad4e3078d7763d5623697c3c8d9354f57368549aaf976448c310d"
+    }
+  ],
+  "d18": [
+    {
+      "zh": "在光谱解混环节设计 STU 网络的目的是什么？",
+      "page": 2,
+      "start": 2053,
+      "size": 197,
+      "digest": "56a84771ddd7fda668363f52f9dc8e12cbde243cddce6777e88e169c4adf47ba"
+    },
+    {
+      "zh": "所有实验使用什么框架、操作系统和几块什么型号的 GPU？",
+      "page": 6,
+      "start": 4166,
+      "size": 97,
+      "digest": "b96a404ad69b32b8f7672a714236a3471407142478c774cfd87689ad3120a7a6"
+    },
+    {
+      "zh": "Diff-Unmix 的生成特性可能引入什么局限？",
+      "page": 8,
+      "start": 3965,
+      "size": 183,
+      "digest": "a1fdbc7c77f0175667caad0470ba0c8efd4c5fad307e6d015b6ab6a466ebdcaa"
+    }
+  ]
+}
