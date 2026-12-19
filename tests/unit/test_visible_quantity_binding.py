@@ -186,3 +186,18 @@ def test_reopening_an_answer_rebuilds_the_numeric_review_from_visible_citations(
     assert [(r["status"], r["anchors"]) for r in meta["local_evidence_review"]] == [
         ("matched", [anchors[2]]), ("matched", [anchors[1]]),
     ]
+
+
+@pytest.mark.parametrize("good,bad,source", [
+    ("微调训练了12轮吗", "微调训练了50轮吗", "We trained for 50 epochs and fine-tuned for 12 epochs."),
+    ("微调训练了12轮吗", "微调训练了50轮吗", "The network was fine-tuned for 12 epochs."),
+    ("中心区域帧率是12 Hz吗", "中心区域帧率是6 Hz吗",
+     "The central region had a frame rate of 12 Hz, with the full scene delivered at a frame rate of 6 Hz."),
+    ("全局帧率是3 Hz吗", "全局帧率是9 Hz吗", "The local frame rate was 9 Hz and the global frame rate was 3 Hz."),
+    ("峰值电压是5 V吗", "峰值电压是7 V吗", "The peak voltage was 5 V and the current was 7 mA."),
+    ("温度是280 K吗", "温度是200 K吗", "At a temperature of 280 K we performed 200 trials."),
+])
+def test_chinese_questions_keep_english_conditions_and_units(good, bad, source):
+    rows = [review_visible_excerpts(q + "？用的是什么数据集？", [VisibleExcerpt("ref", source)])[0]
+            for q in (good, bad)]
+    assert [(r["status"], r["anchors"]) for r in rows] == [("matched", ["ref"]), ("partial", ["ref"])]

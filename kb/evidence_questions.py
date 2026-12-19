@@ -25,6 +25,9 @@ _STOP = DIRECT_PROMPT_STOP_TOKENS | {
 _ROLES = tuple((re.compile(pattern, re.I), tokens) for pattern, tokens in (
     (r"多少|数值|取值|大小|多大|多久|多远|频率|温度|不确定度|尺寸|评估结果|得分|\b(?:how (?:many|much|far|fast|long)|(?:bit|frame)?rates?|interval|fraction|accuracy|size|inferred|estimated|measured|value|magnitude|error|delay|width|duration|distance)\b", "quantity"),
     (r"步数|步长|迭代步", "step"), (r"预热", "warmup"), (r"预训练", "pretraining"), (r"训练", "training"),
+    (r"微调训练", "finetuning"), (r"(?<=\d)轮|训练轮数", "epoch"),
+    (r"温度", "temperature"), (r"电压", "voltage"), (r"功率", "power"),
+    (r"中心区", "central"), (r"全局", "global"), (r"局部", "local"),
     (r"时间|时刻|日期", "time date"), (r"时长|多久|(?<!应)用时", "duration time"), (r"延迟|时延", "delay latency"),
     (r"不确定|误差|精度", "uncertainty error accuracy"), (r"振幅|幅度", "amplitude"),
     (r"\bhow far\b|距离|多远", "distance"), (r"偏差|偏置", "bias"), (r"频率|频段", "frequency"),
@@ -107,7 +110,7 @@ def _roles(part: str) -> tuple[list[str], bool]:
 _PHASES = {
     "pretraining": (r"pre[ -]?train(?:ing|ed)?", r"预训练"),
     "finetuning": (r"fine[ -]?tun(?:e[ds]?|ing)", r"微调"),
-    "training": (r"(?<!pre[ -])train(?:ing|ed)?", r"(?<!预)训练"),
+    "training": (r"(?<!pre[ -])train(?:ing|ed)?", r"(?<!预)(?<!微调)训练"),
     "inference": (r"inference", r"推理阶段"),
     "validation": (r"validation", r"验证集"),
     "test": (r"test(?:ing)?", r"测试集"),
