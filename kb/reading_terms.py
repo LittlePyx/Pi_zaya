@@ -10,6 +10,13 @@ READING_TERMS = (
     (r"编码器", "encoder"), (r"解码器", "decoder"), (r"主干", "backbone"),
     (r"分支", "branch"), (r"残差", "residual"), (r"跳跃连接|跳连", "skip connection"),
     (r"上采样", "upsampling"), (r"下采样", "downsampling"), (r"池化", "pooling"),
+    (r"重建", "reconstruction"), (r"对齐|配准", "alignment"), (r"校准|标定", "calibration"),
+    (r"插值", "interpolation"), (r"重采样", "resampling"), (r"偏移", "offset"),
+    (r"变换", "transform"), (r"矩阵", "matrix"), (r"分解", "decomposition"),
+    (r"掩码|掩膜", "mask"), (r"遮挡", "occlusion"), (r"相关性", "correlation"),
+    (r"噪声", "noise"), (r"细节", "detail"), (r"伪影", "artifact"), (r"失真", "distortion"),
+    (r"结构", "structure"), (r"阶段", "stage"), (r"自适应", "adaptive"),
+    (r"动态", "dynamic"), (r"局部", "local"), (r"全局", "global"),
     (r"融合", "fusion"), (r"映射", "mapping"), (r"转换", "convert"),
     (r"属性", "attribute"), (r"表征", "representation"), (r"提取", "extract"),
     (r"判别器?", "discriminator"), (r"生成器", "generator"), (r"潜在空间|潜空间", "latent space"),
@@ -40,6 +47,8 @@ _FORMS = {
     "iteration": "iterations", "epoch": "epochs", "step": "steps", "benchmark": "benchmarks",
     "kernel": "kernels", "patch": "patches", "parameter": "parameters", "loss": "losses",
     "training": "trained", "pretraining": "pretrained", "evaluation": "evaluate",
+    "reconstruction": "reconstruct", "alignment": "align", "transform": "transformation",
+    "artifact": "artifacts", "detail": "details", "stage": "stages", "offset": "offsets",
     "reduce": "reduced", "crop": "cropped", "embedding": "embeddings", "attribute": "attributes",
 }
 
