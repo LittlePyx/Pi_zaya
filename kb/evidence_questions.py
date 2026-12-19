@@ -81,7 +81,7 @@ _EXPERIMENT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,9}\d{3,10}(?![A-Za-z0-9])"
 _ESTIMATE = re.compile(r"\d\s*(?:±|\+/-)\s*\d")
 _WORD_DROP = frozenset(t for t in _STOP if t.isascii()) | frozenset("abcdefghijklmnopqrstuvwxyz")
 _WORD = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
-_JOINED_TERM = re.compile(r"\b(?:crowd[ -]sourc(?:ing|ed|e)|pre[ -]train(?:ing|ed)?|warm[ -]up|fine[ -]tun(?:ing|e))\b")
+_JOINED_TERM = re.compile(r"\b(?:crowd[ -]sourc(?:ing|ed|e)|pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b")
 _CJK_STOP = re.compile(r"什么|多少|分别|如何|为何|怎么|怎样|哪些|哪个|是否|为什么|什么样|[的与和及是为在了]")
 _INSTRUCTION = re.compile(
     r"^(?:请(?:核对|注意|区分|勿)|不要|不能用|若无|如果没有|"
@@ -216,9 +216,6 @@ _FORMS = (
     ("corpus", "corpora"), ("ad", "ads"), ("score", "scoring"),
     ("class", "classes"), ("require", "requiring", "required"), ("pair", "paired"),
     ("recover", "recovering", "recovered", "recovery"), ("compare", "compared", "comparing", "comparison"),
-    ("convert", "converts", "converted", "conversion"), ("crop", "cropped", "cropping"),
-    ("discriminator", "discrimination", "discriminative"), ("extract", "extracted", "extracting", "extraction"),
-    ("evaluation", "evaluate", "evaluating", "evaluated"), ("patch", "patches"),
     ("optimized", "optimize", "optimizing", "optimised", "optimise", "optimising"),
 )
 _ROOT = {form: group[0] for group in _FORMS for form in group}

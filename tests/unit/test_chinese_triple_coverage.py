@@ -6,7 +6,7 @@ from copy import deepcopy
 import pytest
 
 from kb.agent import runner
-from kb.evidence_questions import concepts, excerpt_words
+from kb.agent.local_passage import bilingual_overlap
 from kb.multi_evidence_retrieval import _fanout_subquestion_hits
 from kb.retriever import BM25Retriever
 from tools.research_qa.audit_chinese_triples import ORDERS, summarize
@@ -29,8 +29,9 @@ def test_local_forms_use_one_bounded_probe_per_question(monkeypatch):
     assert [k for q, k in probes] == [12] * 3
     assert "datasets" in probes[0][0] and "metrics" not in probes[0][0]
     assert "metrics" in probes[1][0] and "datasets" not in probes[1][0]
-    assert "pretraining" in concepts(excerpt_words("A pre-trained encoder."))
-    assert "train" not in concepts(excerpt_words("A pre-trained encoder."))
+    prompt = "预训练编码器如何判别？数据集有几个场景？"
+    assert bilingual_overlap(prompt, _hit(1, "A pre-trained encoder supplies the discriminator.")) == 3
+    assert bilingual_overlap(prompt, _hit(1, "A trained encoder supplies the discriminator.")) == 2
 
 
 def _usable(hit, scope="current_paper"):

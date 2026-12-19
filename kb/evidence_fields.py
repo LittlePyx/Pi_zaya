@@ -273,7 +273,7 @@ def _dataset_detail(part: QuestionPart, common: frozenset[str], sentence: str) -
 def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int:
     """Give locality and distinguishing actions more weight than a repeated model name."""
     score = 5 if _dataset_detail(part, common, region) else 0
-    if ("component" in common and part.names and common.intersection(part.names)
+    if ("component" in common and "组件" in part.text and part.names and common.intersection(part.names)
             and re.search(r"\b(?:comprises?|consists? of|includes?|contains?)\b.{0,45}\bcomponents\b", region, re.I)
             and (":" in region or " and " in region)):
         score += 3

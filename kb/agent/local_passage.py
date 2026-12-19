@@ -84,7 +84,10 @@ def bilingual_support(query: str, hit: dict, *, check_detail: bool) -> tuple[int
         "structured_kind", "local_table_row", "local_figure_tag", "excerpt_left_clipped", "excerpt_right_clipped",
     ))
     for s in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
-        words = set(concepts(_words(s)))
+        # Normalize only for this bilingual check. The English sentence scorer
+        # distinguishes participation in a stage from the schedule itself.
+        normalized = re.sub(r"\bpre[ -]trained\b", "pretrained", s, flags=re.I)
+        words = set(concepts(_words(normalized)))
         for part, group in groups:
             matched = sum(bool(words & terms) for terms in group)
             best = max(best, matched)
