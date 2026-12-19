@@ -1,0 +1,416 @@
+{
+  "c01": [
+    {
+      "zh": "为何用 Swin 而不用标准 ViT 来提取图像特征？",
+      "page": 5,
+      "start": 4604,
+      "size": 218,
+      "digest": "eec27c6e62918e35abde95a7d96fef9e396980b8af4762681d2fb16e7f8cce79"
+    },
+    {
+      "zh": "用于生成退化图像的训练数据大约包含多少不同场景？",
+      "page": 5,
+      "start": 2547,
+      "size": 95,
+      "digest": "9194b421b5d856ecbbf50d996814aafb199c3ed58dd539dd1a681e4835d41533"
+    },
+    {
+      "zh": "哪些模型在 GenDS 上训练后分布外表现有明显改善？",
+      "page": 6,
+      "start": 3282,
+      "size": 160,
+      "digest": "e9c9c8e00bf2025309135ef35a16fd1db3a269e87fc196f11dec391f6228d2fd"
+    }
+  ],
+  "c02": [
+    {
+      "zh": "作者怎样把控制信号传到所有 MM-DiT 块？",
+      "page": 5,
+      "start": 415,
+      "size": 110,
+      "digest": "2c8e0d000338c79ad0403f9e9313c5d6b9404cee4c61fb22e61f8684aed0bf7b"
+    },
+    {
+      "zh": "FluxIR 训练用了多大批量和多少块 GPU，耗时多久？",
+      "page": 6,
+      "start": 2908,
+      "size": 88,
+      "digest": "3e7e5b59e4b0471d8ad20dc66f8c596d090a4673296c9aa441a303819a2eea4b"
+    },
+    {
+      "zh": "在 RealLQ250 上 MANIQA 超过第二名多少？",
+      "page": 7,
+      "start": 623,
+      "size": 176,
+      "digest": "caf7b6e12a466a20e8588ef95eab637931685efbcb95e7bdacb71a2b3cfe1126"
+    }
+  ],
+  "c03": [
+    {
+      "zh": "对语义特征进行判别想让超分网络学到什么？",
+      "page": 2,
+      "start": 524,
+      "size": 148,
+      "digest": "5d8dd76247522a6db81bfb98d28dbd0336339f9bb474fb145e111b6971f62c47"
+    },
+    {
+      "zh": "训练网络所用的优化器和学习率是什么？",
+      "page": 5,
+      "start": 4356,
+      "size": 77,
+      "digest": "284f353f0eafddfcbce2e71e5d3cdcc401aacef0d4401b79807ac018e60897f1"
+    },
+    {
+      "zh": "在各个基准上 PSNR 和 SSIM 表现怎样，保真度与感知质量如何权衡？",
+      "page": 6,
+      "start": 1877,
+      "size": 273,
+      "digest": "567247f83bc8f3df14ba258d35e74de30f107d42840fc816968317a7f1a37530"
+    }
+  ],
+  "c04": [
+    {
+      "zh": "瓶颈模块里的 THDiT 怎样处理时序特征图？",
+      "page": 4,
+      "start": 3287,
+      "size": 132,
+      "digest": "97a9991d4ab660dd5f3d622704bcc35300e1bbd772072517f0ba6e8c68f98fd1"
+    },
+    {
+      "zh": "关键模块消融实验的采样器、训练轮数和参数怎样设置？",
+      "page": 7,
+      "start": 1542,
+      "size": 211,
+      "digest": "e8b34615c2b7bca8d671e2815b59354abcfd9c2c5e3e113527ee0ea809513ca1"
+    },
+    {
+      "zh": "哪种采样器的 PSNR 更好，哪些设置效果突出？",
+      "page": 8,
+      "start": 1756,
+      "size": 187,
+      "digest": "cf7a3b2ba026221a28da5b2587919c0e26edd9e0957d3e7582257b1c4fe51a03"
+    }
+  ],
+  "c05": [
+    {
+      "zh": "ERR 用什么思路处理超高清图像的复杂性？",
+      "page": 2,
+      "start": 2178,
+      "size": 159,
+      "digest": "08c3fb993576021150c90b0a91b140140dda45251ffd2d9c5cbfe5eb0a2832d9"
+    },
+    {
+      "zh": "初始学习率是多少，训练中采用了怎样的衰减策略？",
+      "page": 6,
+      "start": 1483,
+      "size": 172,
+      "digest": "504549f4222e2a2f5ef6208d4c85165155ef40555d21f08abcc517f9a4ccd8bf"
+    },
+    {
+      "zh": "参数量较小的模型带来了多少 PSNR 提升，SSIM 排名怎样？",
+      "page": 7,
+      "start": 1597,
+      "size": 129,
+      "digest": "7076dc005f64979691dd9d0c8028ee9e67b1230879d6c758b8195523d2c72eda"
+    }
+  ],
+  "c06": [
+    {
+      "zh": "FPN 如何把多尺度信息用于局部表征？",
+      "page": 5,
+      "start": 2720,
+      "size": 144,
+      "digest": "9f16d3fc2666c21b0244a678774929ca68e99dab3702aa8108f3196495dcdc67"
+    },
+    {
+      "zh": "新的物体级和场景级点云基准分别基于哪些数据集？",
+      "page": 6,
+      "start": 1280,
+      "size": 216,
+      "digest": "2d592ab888e14524013685aa2a61a3ee80173971e009bcb97c717b4e448856fc"
+    },
+    {
+      "zh": "为什么用 DCD 替代传统 CD 来评价结果？",
+      "page": 6,
+      "start": 1862,
+      "size": 169,
+      "digest": "c10fbf80e02800e3023506c0f4264f9e02f58d88de15a155cb91ba49ad5320c2"
+    }
+  ],
+  "c07": [
+    {
+      "zh": "为什么在训练中保留原始 3DGS 的 SSIM 项？",
+      "page": 5,
+      "start": 483,
+      "size": 138,
+      "digest": "5910aa37baf7e35155f8ba8e160675a77796d68ac547839b8c52d300f920d4fb"
+    },
+    {
+      "zh": "实验使用哪款 GPU，为什么不用显存较小的设备？",
+      "page": 6,
+      "start": 2845,
+      "size": 166,
+      "digest": "22f8538cd93ffbb9a224f37e768b220cdf00c49a5177d0753c954fc969ee714e"
+    },
+    {
+      "zh": "HyperGS 训练多少次迭代后评估，精度与光谱保真度使用哪些指标？",
+      "page": 6,
+      "start": 3100,
+      "size": 280,
+      "digest": "f7924d6076262bb4a6925e35124eaad3b8902662eb92068c7f077b6ef573e83a"
+    }
+  ],
+  "c08": [
+    {
+      "zh": "BlurKernelNet 的网络结构和预测目标是什么？",
+      "page": 3,
+      "start": 8,
+      "size": 282,
+      "digest": "65ccbbc6a98c6550144784c71601dbc2c17afe25ca47dbb3a39e954ebb2046ad"
+    },
+    {
+      "zh": "BlurKernelNet 的学习率和指数衰减率是多少？",
+      "page": 6,
+      "start": 4637,
+      "size": 95,
+      "digest": "29f3d68be020493de97f1e1b5aea10273545691bee5363a8e8f2f82c7933ecfa"
+    },
+    {
+      "zh": "改变尺寸后每组视频报告了哪些指标和轨迹对比结果？",
+      "page": 8,
+      "start": 1068,
+      "size": 153,
+      "digest": "6ff833b78ba0704d3305c6b2ebb0a36919dffea065d6fa36ead260ba17953ad1"
+    }
+  ],
+  "c09": [
+    {
+      "zh": "双头交互模块如何协调去噪和重建任务？",
+      "page": 4,
+      "start": 857,
+      "size": 187,
+      "digest": "9baaf5dc0102690c3fc4e60946ce9aeead0f2fe6d845b5eaff206da7a71d7439"
+    },
+    {
+      "zh": "实现采用了什么框架和 GPU？",
+      "page": 4,
+      "start": 3659,
+      "size": 95,
+      "digest": "d9f11a59b6ea19560da4fc4d549be8e1661c1b923d9377bb09cbb73ac38ce9a3"
+    },
+    {
+      "zh": "噪声增大时 CANS 和 CANS++ 的表现与 SID 和 LRD 有何区别？",
+      "page": 5,
+      "start": 3132,
+      "size": 183,
+      "digest": "ef0eba6497fb169a29e8c63b929f0bdfc18da28ed5f2aa4ebf80dc3153dcc5a8"
+    }
+  ],
+  "c10": [
+    {
+      "zh": "作者怎样嵌入陀螺仪数据来处理复杂的相机抖动？",
+      "page": 3,
+      "start": 2000,
+      "size": 178,
+      "digest": "5570c416dccaa4e8332e0bd9b5f2ac4cbcfbfd95d69835c84ff0792cd0a86e3d"
+    },
+    {
+      "zh": "GyroBlur-Synth 上采用的图块大小、训练轮数和批量是多少？",
+      "page": 6,
+      "start": 2007,
+      "size": 136,
+      "digest": "436db8ec02659e706a0a541efcb5cf27f281ae58f1ce8855ad12fe8a75861b58"
+    },
+    {
+      "zh": "GyroBlur-Real-S 上采用哪些无参考指标？",
+      "page": 6,
+      "start": 908,
+      "size": 129,
+      "digest": "9d6379f42fff409006e583686c03d7572d7e6ff59aa55738bef64d29c8dcfaae"
+    }
+  ],
+  "c11": [
+    {
+      "zh": "EBlock 利用什么信息改善低光图像，结构参考了哪些工作？",
+      "page": 4,
+      "start": 129,
+      "size": 176,
+      "digest": "498a582389cbde9db85f09ec2ea5a228e3c637feb740618453dd587ba8648113"
+    },
+    {
+      "zh": "对比实验中的去模糊基线各用哪些数据集训练？",
+      "page": 5,
+      "start": 3064,
+      "size": 175,
+      "digest": "73d30a781d43755d2a51600b7affacd0f8b0866a05b25e259a5370709f48c4ad"
+    },
+    {
+      "zh": "与 LEDNet 和 Restormer 相比参数量分别少了多少？",
+      "page": 5,
+      "start": 140,
+      "size": 131,
+      "digest": "1dec2fa88dee3aad2b677fde2d1211ee5cb065d7dbd1009f81932cc180d6c334"
+    }
+  ],
+  "c12": [
+    {
+      "zh": "反向步图中的边如何初始化？",
+      "page": 4,
+      "start": 405,
+      "size": 123,
+      "digest": "4444607e20db8b7687438de44f2c82ba47f8de1ff0f710907fa9fe0eb88efd51"
+    },
+    {
+      "zh": "实验沿用了谁的代码配置，在哪种 GPU 上实现？",
+      "page": 5,
+      "start": 4036,
+      "size": 110,
+      "digest": "eece0549866248bbb04f6e5a77a929a756d3cd0eff9f91206d292a9854f0d637"
+    },
+    {
+      "zh": "评估用了哪些基准和图像分辨率？",
+      "page": 5,
+      "start": 3771,
+      "size": 184,
+      "digest": "9949ca3d05ef6d24416b7bc097c260b93a1e4d1633dd40efe2aee12f98e46b3c"
+    }
+  ],
+  "c13": [
+    {
+      "zh": "表征网络加入多头自注意力是为了什么？",
+      "page": 2,
+      "start": 1535,
+      "size": 168,
+      "digest": "20af64415ba5655e65e0010af2351d019bb043950143941d4938669ab975832f"
+    },
+    {
+      "zh": "EDSR、RDN 和 SwinIR 模型的训练轮数与批量大小有何区别？",
+      "page": 6,
+      "start": 4050,
+      "size": 195,
+      "digest": "8853b0d4a85c56edd03e4d9657c71e567a458cce46fac1d90744f2dc886ddec0"
+    },
+    {
+      "zh": "HIIF 在定量比较中最多带来了多少 PSNR 提升？",
+      "page": 8,
+      "start": 2945,
+      "size": 171,
+      "digest": "34a08d74fd44ba6cdf6e53277074fac358f7d84e398f2967b3e664f36c716e82"
+    }
+  ],
+  "c14": [
+    {
+      "zh": "MDD 被提出用来解决 LiDAR 特征的什么问题？",
+      "page": 5,
+      "start": 2061,
+      "size": 119,
+      "digest": "d0d7d5fd8874fb0e8f8844514efdd6044588075e1cb3576294e1c9b5d23c680f"
+    },
+    {
+      "zh": "SA2MA 和 SM2MM 两种融合策略各在哪些模型上实现？",
+      "page": 6,
+      "start": 4420,
+      "size": 200,
+      "digest": "0a78e0fcf74b44b79a4a3ca3e2fcec99d14a21c087290e7f1237bf0da2c7722d"
+    },
+    {
+      "zh": "相比仅用 LiDAR，AttFuse 在雪天和正常天气的 3D mAP 各提升多少？",
+      "page": 8,
+      "start": 962,
+      "size": 154,
+      "digest": "4c0db96cd0418728a8eaeb16ffa5d04af37c0049ffd11771b28c37bcd073b916"
+    }
+  ],
+  "c15": [
+    {
+      "zh": "MPG-Diff 实际生成的内容与原始事件有什么区别？",
+      "page": 2,
+      "start": 1011,
+      "size": 93,
+      "digest": "e581456812336c893f51792fb65007ee23ad150466aa0b1f40e959a581cd4285"
+    },
+    {
+      "zh": "训练的批量大小、优化器和初始学习率分别是什么？",
+      "page": 5,
+      "start": 3611,
+      "size": 113,
+      "digest": "cba1cb5f5c3d784cef882dd7e330a3ca9fd677af73c28c14e4868f24b1104d70"
+    },
+    {
+      "zh": "与第二名相比 PSNR 提升了多少？",
+      "page": 7,
+      "start": 1186,
+      "size": 120,
+      "digest": "3cb038840231011a3a92ea165b7bbb50b3ec3221f8adc52beb6820ccb0625991"
+    }
+  ],
+  "c16": [
+    {
+      "zh": "RATR 模块通过什么方式缩小推理差距？",
+      "page": 4,
+      "start": 3245,
+      "size": 124,
+      "digest": "1f127e44fc2900621301f7a83a0bb0cacb79785b6e3538f423a075ebf00de40d"
+    },
+    {
+      "zh": "在未配对的真实图像上测试时直接采用了哪个数据集训练的模型？",
+      "page": 5,
+      "start": 3535,
+      "size": 105,
+      "digest": "7ec21196c1970ece6182a5b61b794c9490bfac9ebbc0f5974e049d855f0e0981"
+    },
+    {
+      "zh": "在 SID 和 SDSD 数据集上的 PSNR 各是多少？",
+      "page": 5,
+      "start": 3328,
+      "size": 103,
+      "digest": "82110b8c2c85e358028a2d5f1d45fa08a391e62d371e9f980daed24263e707bf"
+    }
+  ],
+  "c17": [
+    {
+      "zh": "如何让图像的不同频率部分能分别优化？",
+      "page": 2,
+      "start": 1847,
+      "size": 115,
+      "digest": "f4355910c1fcdc048371bc60f6c9e901b1eef3dbf57febb009215a325d62b9a5"
+    },
+    {
+      "zh": "分数蒸馏采样的迭代次数是多少？",
+      "page": 4,
+      "start": 2483,
+      "size": 75,
+      "digest": "88fdd3d41955a9b819c8338a729120d7929d47430705755d0ec2c1e612fed1c7"
+    },
+    {
+      "zh": "与 CDS 和 DDS 对比时平均有多少用户更喜欢本文的编辑结果？",
+      "page": 7,
+      "start": 1110,
+      "size": 121,
+      "digest": "aff8bb48d38b657a315245e39d339f6812a67e964a14070f1518b5426c6757e5"
+    }
+  ],
+  "c18": [
+    {
+      "zh": "MDM 在哪种坐标系里用了什么卷积网络？",
+      "page": 3,
+      "start": 5199,
+      "size": 169,
+      "digest": "c3ece35c44ab6ddd6a5b7dbc2a2d8ad8083ed8f3ff5e71c74ea3dee80e62f7d1"
+    },
+    {
+      "zh": "初始学习率、最终学习率和衰减日程怎样设置？",
+      "page": 5,
+      "start": 4105,
+      "size": 135,
+      "digest": "5454e6bcce79f194d44881dff81b650fc87d69b711495fb9fca8deab6143c787"
+    },
+    {
+      "zh": "不同方向数量的方案在感知指标和全参考指标上有什么区别？",
+      "page": 8,
+      "start": 2045,
+      "size": 186,
+      "digest": "4715b162ab75d3169367af47095f1f6dd64ac194c0f90bea5987f7afcd3afff8"
+    }
+  ]
+}
