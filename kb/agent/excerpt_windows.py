@@ -5,6 +5,7 @@ import math
 import re
 from dataclasses import dataclass
 
+from kb.chinese_method_evidence import method_targets
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_BINDING, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, measurement_window, safe_gap,
 )
@@ -33,6 +34,8 @@ _ANSWER = re.compile(
     re.I,
 )
 _UNITS = re.compile(r"(?i:\b(?:step|epoch|batch|size|weight|ratio|count|delay|error|width|scale|value|default|decay)\b)|取值|多远|设置|初始")
+_PURPOSE = re.compile(r"\b(?:designed|intended|aims?|built|trained) to [a-z]+\b", re.I)
+_PHASE_ACTION = re.compile(r"\bwe (?:pre[ -]?train(?:ed)?|fine[ -]?tuned?)\b", re.I)
 _FOLLOW_UP = re.compile(
     r"^(?:(?:for|after|in|with|from|under|using) (?:this|that|these|those|the same)|this (?:is|gives|means)|"
     r"we (?:therefore|thus)|these|therefore|consequently|specifically|respectively|the corresponding)\b|"
@@ -156,6 +159,7 @@ class ExcerptFocus:
 
     def __init__(self, query: str):
         self.questions = question_parts(query)
+        self.method_targets = [(self.questions.index(t.part), t) for t in method_targets(query)]
         self.roles = [requested_role(part) for part in self.questions]
         self.methods = method_requests(query)
         if not any(any(request) or "data" in part.keywords or asks_crowd_use(part)
@@ -187,7 +191,9 @@ class ExcerptFocus:
         self.subjects = {w.lower() for w in re.findall(r"\b[A-Z][a-zA-Z0-9]{2,}\b", query)
                          if any(c.isupper() for c in w[1:]) or query.count(w) > 1}
 
-    def _sentence(self, text: str, start: int, end: int, seen: set[str], clipped: tuple[bool, bool]) -> _Sentence | None:
+    def _sentence(
+        self, text: str, start: int, end: int, seen: set[str], clipped: tuple[bool, bool], *, same_page: bool = False,
+    ) -> _Sentence | None:
         sentence = text[start:end]
         if not 10 <= len(sentence) <= MAX_PREVIEW or BLOCK_BOUNDARY.search(sentence):
             return None
@@ -202,6 +208,20 @@ class ExcerptFocus:
                 if self.requested_dimensions and "=" in plain else frozenset())
         statements = declared_roles(sentence) if any(self.roles) and not any(clipped) else set()
         answers = method_answers(self.questions, self.methods if not any(clipped) else [], plain)
+        if same_page and self.method_targets and not any(clipped):
+            # Keep a direct account of the method competitive with topic mentions.
+            # Use only this sentence and this question's column.
+            for index, target in self.method_targets:
+                strength = target.score(sentence)
+                if not strength:
+                    continue
+                if (target.names and target.part.conditions and (stage := _PHASE_ACTION.search(sentence))
+                        and target.part.conditions & settings(stage[0])
+                        and all(name.search(sentence, stage.end()) for name in target.names)):
+                    strength += 1
+                if re.search(r"目的|目标|作用|用来", target.part.text) and _PURPOSE.search(sentence):
+                    strength += 1
+                answers[index] = max(answers[index], min(3.5, strength * 0.5))
         if not matched and not additional and not dims and not statements and not any(answers):
             return None
         pairs = set(zip(words, words[1:]))
@@ -308,7 +328,7 @@ class ExcerptFocus:
                         b = space
                     a, b = measurement_window(value, a, b, MAX_PREVIEW)
                     clipped = (a > 0, b < len(value) or cut_by_object(text, offset + b))
-                    if item := self._sentence(text, offset + a, offset + b, seen, clipped):
+                    if item := self._sentence(text, offset + a, offset + b, seen, clipped, same_page=same_page):
                         candidates.append(item)
 
         if not candidates:

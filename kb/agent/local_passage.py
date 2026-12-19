@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from kb.chinese_method_evidence import method_targets
 from kb.evidence_fields import specific_detail
 from kb.evidence_page_spans import PageSpan
 from kb.evidence_method_statements import declared_roles, requested_role
@@ -111,6 +112,10 @@ def local_method_statement(query: str, hit: dict) -> str:
         return ""
     roles = [requested_role(part) for part in question_parts(query)]
     if not any(roles):
+        if any(t.score(raw) >= 5 for t in method_targets(query)) and any(
+            raw == s.strip() for s in SENTENCE_SPLIT.split(hit["text"][:32_000])
+        ):
+            return "method"
         return ""
     statements = declared_roles(raw)
     if not statements or not any(raw == s.strip() for s in SENTENCE_SPLIT.split(hit["text"][:32_000])):

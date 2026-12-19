@@ -187,7 +187,30 @@ _CONFLICT = re.compile(r"\b(?:not|except|but|instead|unlike|rather than|whereas|
 _FACTOR = re.compile(
     r"\b(?:reduc\w*|decay\w*|decreas\w*)\s+(?:the\s+)?learning[ -]rate\s+by\s+(?:a factor of\s+)?\d", re.I,
 )
-_METRIC_NAME = re.compile(r"\b[A-Z][A-Z0-9]{1,10}\b")
+_METRIC_NAME = re.compile(r"\b[A-Z][A-Z0-9]{1,10}(?:-[A-Z0-9]+)*\b")
+_METRIC_INTRO = re.compile(
+    r"\bmetrics\b\s*[,:(—-]?\s*(?:(?:(?:are|were)(?:\s+used)?|include|including|such as|namely|i\.e\.|e\.g\.)"
+    r"\s*[,:(]?\s*)?$", re.I,
+)
+_METRIC_ROLE = re.compile(
+    r"\s+(?:(?:are|were)\s+(?:used\s+)?)?(?:as\s+)?"
+    r"(?:(?:the|our|two|three|four|full-reference|perceptual|image|quality|evaluation)\s+)*metrics\b", re.I,
+)
+_METRIC_JOIN = re.compile(r"\s*(?:,\s*(?:and\s+)?|and|&|/)\s*", re.I)
+
+
+def _metric_list(sentence: str) -> bool:
+    """Only count a list attached to 'metrics', not nearby device or dataset names."""
+    if _CONFLICT.search(sentence) or re.search(r"\b(?:omitted|unreported|unavailable)\b", sentence, re.I):
+        return False
+    text = re.sub(r"\s*\[\s*\d+[\d,\s–-]*\]", "", sentence)
+    names = list(_METRIC_NAME.finditer(text))
+    for first, second in zip(names, names[1:]):
+        if first[0] == second[0] or not _METRIC_JOIN.fullmatch(text[first.end():second.start()]):
+            continue
+        if _METRIC_INTRO.search(text[:first.start()]) or _METRIC_ROLE.match(text, second.end()):
+            return True
+    return False
 
 
 def specific_detail(part: QuestionPart, words: set[str], sentence: str) -> bool:
@@ -197,7 +220,7 @@ def specific_detail(part: QuestionPart, words: set[str], sentence: str) -> bool:
     common = words & part.keywords
     if ("metric" in common and common & {"quality", "perceptual", "fidelity", "evaluation"}
             and re.search(r"哪些|什么|哪几", part.text) and re.search(r"\bmetrics\b", sentence, re.I)):
-        return len(set(_METRIC_NAME.findall(sentence))) >= 2
+        return _metric_list(sentence)
     if "reduce" in common and "learning" in common and _FACTOR.search(sentence):
         return True
     fields = requested_fields(part)

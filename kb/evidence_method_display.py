@@ -5,6 +5,8 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from kb.chinese_method_evidence import method_targets
+from kb.evidence_excerpt_cues import fixed_selection
 from kb.evidence_coverage import (
     Excerpt, _BROAD, _CAPTION, _NUMERIC, _label_block, bibliography_fragment, covered_aspects, excerpt_cues,
 )
@@ -14,7 +16,7 @@ from kb.evidence_methods import (
     MethodHints, is_method_statement, matches_method_subject, method_answers, method_requests,
 )
 from kb.evidence_questions import QuestionPart, _EXPERIMENT_ID, question_parts
-from kb.excerpt_boundaries import BLOCK_BOUNDARY, SENTENCE_SPLIT, numbered_labels, single_page
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, ELLIPSIS, SENTENCE_SPLIT, numbered_labels, single_page
 from kb.retrieval_source_scope import source_path_key
 
 
@@ -227,3 +229,58 @@ def prefer_visible_statement(
         old, new = change
         index = indices[new]
         result[old] = index, hits[index - 1]
+
+
+def prefer_visible_method(
+    query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
+) -> list[tuple[int, dict]]:
+    """Trade one redundant citation for a complete method sentence already in the six."""
+    targets = method_targets(query)
+    if (not targets or len(selected) != 4 or not 4 < len(hits) <= 6 or numbered_labels(query)
+            or _EXPERIMENT_ID.search(query) or any(fixed_selection(hit) for hit in hits)):
+        return selected
+    sources = {source_path_key((h.get("meta") or {}).get("source_path")) for h in hits}
+    if len(sources) != 1 or not all(sources):
+        return selected
+    parts = question_parts(query)
+    quotes = {i: preview(h) for i, h in enumerate(hits, 1)}
+    rows = {i: excerpt_cues(parts, s) for i, s in quotes.items()}
+    shown = {i for i, _ in selected}
+    swaps = []
+    for target in targets:
+        j = parts.index(target.part)
+        strengths = {}
+        for i, quote in quotes.items():
+            meta = hits[i - 1]["meta"]
+            if (not single_page(meta) or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped")
+                    or not quote or bibliography_fragment(quote)):
+                continue
+            # Score a single unedited sentence. Context either side of an
+            # omission cannot supply a subject missing from that sentence.
+            text = " ".join(str(hits[i - 1].get("text") or "").split())
+            for sentence in SENTENCE_SPLIT.split(quote.replace(ELLIPSIS, "\n\n")):
+                s = sentence.strip()
+                # The display strips a final full stop. Restore it for scoring
+                # only if the exact punctuated sentence occurs in this source.
+                if s and not s.endswith(".") and s + "." in text:
+                    s += "."
+                if s and s in text and (strength := target.score(s)):
+                    strengths[i] = max(strengths.get(i, 0.0), strength)
+        peak = max((strengths.get(i, 0) for i in shown), default=0)
+        for i, value in strengths.items():
+            if i in shown or value <= peak:
+                continue
+            for pos, (old, _) in enumerate(selected[1:], 1):
+                if any(c.value for c in rows[old]) or _SETTING.search(quotes[old]):
+                    continue
+                others = (shown - {old}) | {i}
+                if any(c.score >= 2 and not any(rows[k][col].score >= c.score for k in others)
+                       for col, c in enumerate(rows[old]) if col != j):
+                    continue
+                swaps.append((value - peak, -max(c.score for c in rows[old]), -i, pos))
+    if not swaps:
+        return selected
+    _, _, neg, pos = max(swaps)
+    result = selected.copy()
+    result[pos] = (-neg, hits[-neg - 1])
+    return result

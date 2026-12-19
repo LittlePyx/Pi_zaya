@@ -103,3 +103,17 @@ def test_replay_detects_swapped_occurrences_and_missing_text():
     first["anchor"] = second["anchor"]
     with pytest.raises(ValueError, match="duplicate"):
         validate_links(turn, packet)
+
+
+def test_printed_numbers_before_another_parenthetical_citation_remain_bound():
+    rows = _hits()
+    text = "We used Lake [33] (and Hill [19]) to evaluate each model."
+    rows[0]["text"] = rows[0]["meta"]["local_evidence_excerpt"] = text
+    marked = mark_printed_numbers(rows)
+    answer = tools._fallback_grounded_answer(QUESTION, marked)
+    packet = _packet(marked, answer)
+    assert text.rstrip(".") in packet["rendered_body"]
+    assert [c["page_start"] for c in packet["cite_details"]] == [1, 2]
+    for suffix in ("(and Hill [19])", " (https://example.org)", " (and link/path [19])", " (and Hill [19](url))"):
+        rows[0]["text"] = rows[0]["meta"]["local_evidence_excerpt"] = "Use Lake [33]" + suffix + "."
+        assert not mark_printed_numbers(rows)[0]["meta"].get("local_printed_numbers")

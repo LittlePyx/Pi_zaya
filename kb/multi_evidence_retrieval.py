@@ -466,15 +466,22 @@ def independent_lookup(prompt: str) -> str:
     clauses = [s.strip() for s in prompt[:-1].split("？")]
     # A comma can separate a condition from its question. Keep the whole
     # question together here, even when the facet scorer splits it further.
-    if len(set(clauses)) != 3:
+    if len(set(clauses)) != 3 or any(clause.endswith("呢") for clause in clauses):
         return prompt
+    subjects = set()
     for clause in clauses:
         if any(_INSTRUCTION.match(piece.strip()) for piece in re.split("[，,]", clause)):
             return prompt
         roles, _ = _roles(clause)
+        names = _names(clause)
+        subjects.add(names)
         if (not re.search(r"[\u4e00-\u9fff]", clause) or len(_words(clause)) < 2
-                or not (roles or _names(clause))):
+                or not (roles or names)):
             return prompt
+    # An unnamed follow-up can inherit a subject from its left neighbour.
+    # Moving it past a second named subject would change that binding.
+    if () in subjects and len(subjects) == 3:
+        return prompt
     return "".join(part + "？" for part in sorted(clauses))
 
 
@@ -646,6 +653,7 @@ def search_hits_with_fallback(
     if focus:
         hits, scores, order = focused_candidates(
             prompt_text, retriever, hits, scores, order, top_k=top_k, slots=source_slots or {}, full_library=full_library,
+            current_paper=current_paper and not getattr(settings, "text_api_key", None),
         )
     if labels:
         variants = list(dict.fromkeys([*variants, *labels]))

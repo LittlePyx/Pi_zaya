@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from kb.chinese_method_evidence import prioritize_method_claim
 from kb.evidence_coverage import bibliography_fragment, ranking_body
 from kb.evidence_incidental_matches import prefer_report
 from kb.evidence_page_spans import PageSpan, rank_page_spans
@@ -447,7 +448,7 @@ def _prefer_comparison_prose(
 
 def focused_candidates(
     query: str, retriever: BM25Retriever, hits: list[dict], scores: list[float], order: list[int], *,
-    top_k: int, slots: dict[str, tuple[int, int]], full_library: bool = False,
+    top_k: int, slots: dict[str, tuple[int, int]], full_library: bool = False, current_paper: bool = False,
 ) -> tuple[list[dict], list[float], list[int]]:
     """A supplement can compete for a slot but may not increase the external result limit."""
     parts = question_parts(query)
@@ -481,6 +482,8 @@ def focused_candidates(
         _prefer_comparison_prose(comparisons, rows, ranked, values, top_k, retriever.passage_features)
     if not slots and len(hints[0]) == 1 and all(candidate_identity(row)[0] in hints[0] for row in rows):
         ranked = balance_methods(parts, method_requests(query), rows, ranked, top_k)
+        if current_paper and not full_library and not spans and not columns:
+            ranked = prioritize_method_claim(query, rows, ranked, top_k, values)
     if full_library and not slots and not spans and not _TABLE_INTENT.search(query):
         ranked = prefer_named_settings(query, parts, rows, values, ranked, top_k, hints)
         if not columns:

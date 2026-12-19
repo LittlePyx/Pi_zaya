@@ -22,7 +22,12 @@ def _eligible(hit: dict) -> bool:
                                      "local_figure_tag", "local_numbered_estimate", "local_symbol_sentence")):
         return False
     # A Markdown link, a label definition or an existing UI anchor is not plain prose.
-    if re.search(r"\]\s*[(\[]|\]\s*:|!\[|#kb-cite-|\\\[", quote):
+    # A spaced parenthetical containing another printed citation is prose.
+    # Never allow a compact link, URL or an arbitrary destination through.
+    guarded = re.sub(
+        r"(?<=\]) +\((?:and|or|see|also|including) [\w ,\-]{1,64}\[\d{1,4}\]\)", " ", quote, flags=re.I,
+    )
+    if re.search(r"\]\s*[(\[]|\]\s*:|!\[|#kb-cite-|\\\[", guarded):
         return False
     return " ".join(quote.split()) in " ".join(str(hit.get("text") or "").split())
 

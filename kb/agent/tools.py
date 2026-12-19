@@ -23,6 +23,7 @@ from kb.llm import DeepSeekChat
 from kb.turn_performance import measure_phase
 from kb.rag import build_messages
 from kb.reference_context import lookup_cited_reference
+from kb.evidence_method_display import prefer_visible_method
 from kb.reference_index import load_reference_index, resolve_reference_entry
 from kb.render_computation_cache import with_render_computation_cache
 from kb.multi_evidence_retrieval import (
@@ -1017,6 +1018,8 @@ def _fallback_grounded_answer(
             query, hits, selected_hits, full_library=full_library, rendered=rendered,
             render_preview=_extract_readable_evidence_sentence,
         )
+        if isinstance(run, dict) and run.get("query_scope") == "current_paper":
+            selected_hits = prefer_visible_method(query, hits, selected_hits, _extract_readable_evidence_sentence)
         selected_hits = visible_companions(query, hits, selected_hits, full_library=full_library)
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)
         if full_library and any(_hit_meta(h).get("local_symbol_sentence") for h in hits):
