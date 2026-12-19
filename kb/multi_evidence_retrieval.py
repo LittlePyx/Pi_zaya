@@ -16,7 +16,7 @@ from kb.evidence_page_repeats import replace_page_repeat
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
     _ESTIMATE, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _RANGE, _ROLES, _facets, _parts, _roles, _words,
-    _CJK_STOP, _names, excerpt_words,
+    _CJK_STOP, _INSTRUCTION, _names, excerpt_words,
 )
 from kb.evidence_rank_slots import balance_leaders, coordinated_topics, first_subject_passage, paired_setting_slot
 from kb.excerpt_boundaries import (
@@ -464,9 +464,13 @@ def independent_lookup(prompt: str) -> str:
             or "`" in prompt or _ORDERED.search(prompt)):
         return prompt
     clauses = [s.strip() for s in prompt[:-1].split("？")]
-    if len(set(clauses)) != 3 or _parts(prompt) != clauses:
+    # A comma can separate a condition from its question. Keep the whole
+    # question together here, even when the facet scorer splits it further.
+    if len(set(clauses)) != 3:
         return prompt
     for clause in clauses:
+        if any(_INSTRUCTION.match(piece.strip()) for piece in re.split("[，,]", clause)):
+            return prompt
         roles, _ = _roles(clause)
         if (not re.search(r"[\u4e00-\u9fff]", clause) or len(_words(clause)) < 2
                 or not (roles or _names(clause))):

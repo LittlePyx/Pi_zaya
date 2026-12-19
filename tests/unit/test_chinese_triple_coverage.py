@@ -181,6 +181,12 @@ def test_only_independent_questions_share_an_internal_probe(monkeypatch):
     probes = {"".join(order) for order in permutations(clauses)}
     expected = "".join(sorted(clauses))
     assert {mer.independent_lookup(q) for q in probes} == {expected}
+    conditioned = ["在阴天，" + clauses[0], "传感器启动后，温度是多少？", clauses[2]]
+    assert {mer.independent_lookup("".join(p)) for p in permutations(conditioned)} == {
+        "".join(sorted(conditioned))
+    }
+    constrained = clauses[0] + "请核对原文，" + clauses[1] + clauses[2]
+    assert mer.independent_lookup(constrained) == constrained
     prompt = "".join(clauses)
     for prefix in ("按顺序", "先问", "第一问", "其", "上述", "再问", "“原文”", "1. ", "与此前比较"):
         assert mer.independent_lookup(prefix + prompt) == prefix + prompt
@@ -209,7 +215,7 @@ def test_six_orders_reuse_the_same_local_probe_for_preview_and_display(tmp_path,
     from kb.store import save_docs_index, write_doc_chunks
     from tools.research_qa.visible_evidence_control import ask
 
-    clauses = ["Nova 相机的曝光时间是多少？", "Vega 传感器的温度是多少？", "Orion 光源的波长是多少？"]
+    clauses = ["Nova 相机拍照时，曝光时间是多少？", "Vega 传感器的温度是多少？", "Orion 光源的波长是多少？"]
     phrases = [
         "The Nova camera exposure time was 25 ms.", "We maintained a Vega sensor temperature of 18 °C.",
         "The Orion light source wavelength was 852 nm.", "Each Nova camera has an exposure time of 30 ms.",
