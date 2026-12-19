@@ -7,6 +7,7 @@ import itertools
 import json
 import os
 import sys
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -62,7 +63,9 @@ def summarize(details: dict, key: str) -> dict:
     }
 
 
-def evaluate(pdfs: Path, root: Path, digest: str | None, register: bool, *, repeat: bool = False) -> dict:
+def evaluate(
+    pdfs: Path, root: Path, digest: str | None, register: bool, *, repeat: bool = False, replay_links: bool = False,
+) -> dict:
     from kb.retriever_cache import clear_retriever_cache
     from kb.store import save_docs_index, write_doc_chunks
     from tools.research_qa.audit_multi_evidence import _chunks, _pages
@@ -72,6 +75,7 @@ def evaluate(pdfs: Path, root: Path, digest: str | None, register: bool, *, repe
     if len(papers) != 18 or len({p["sha256"] for p in papers.values()}) != len(papers):
         raise ValueError("Invalid paper count")
     details = {}
+    replay = Counter()
     for name, spec in papers.items():
         pages = _pages(pdfs / f"{name}.pdf", spec)
         goals = _goals(pages, spec)
@@ -90,9 +94,15 @@ def evaluate(pdfs: Path, root: Path, digest: str | None, register: bool, *, repe
             for order in ORDERS:
                 prompt = "".join(prompts[int(i) - 1] for i in order)
                 details[name][order] = _trace(ask(db, name, prompt), rows, goals)
+                if replay_links:
+                    from tools.research_qa.audit_compound_links import _replay
+
+                    replay.update(_replay(db, name, prompt))
         finally:
             clear_retriever_cache()
-    return {"papers": len(papers), "pages": sum(p["pages"] for p in papers.values()),
+    if replay_links and (replay["turns"] != len(papers) * len(ORDERS) or replay["empty"] or not replay["links"]):
+        raise ValueError(f"Incomplete citation replay: {dict(replay)}")
+    return {**({"replay": dict(replay)} if replay_links else {}), "papers": len(papers), "pages": sum(p["pages"] for p in papers.values()),
             "questions_digest": digest or DIGEST, "source_digest": source_digest if digest else DIGEST,
             "totals": {k: summarize(details, k) for k in STAGES} if details else {}, "details": details}
 
@@ -104,13 +114,15 @@ def main() -> None:
     mode.add_argument("--dev", action="store_true", help="Previous ICCV development set only")
     mode.add_argument("--holdout", metavar="SHA256", help="Frozen question file digest, LF normalized")
     mode.add_argument("--repeat", metavar="SHA256", help="CVPR 2024 replication question digest")
-    parser.add_argument("--register-only", action="store_true")
+    checks = parser.add_mutually_exclusive_group()
+    checks.add_argument("--register-only", action="store_true")
+    checks.add_argument("--replay-links", action="store_true", help="Verify citation page and text after API rendering")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pi-zaya-order-") as temp:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
             result = evaluate(args.pdfs.resolve(), root, args.holdout or args.repeat,
-                              args.register_only, repeat=bool(args.repeat))
+                              args.register_only, repeat=bool(args.repeat), replay_links=args.replay_links)
     print(json.dumps(result, indent=2))
 
 
