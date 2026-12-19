@@ -5,10 +5,10 @@ import re
 from dataclasses import dataclass
 
 from kb.evidence_coverage import _BROAD, _REFERENCE, excerpt_cues
-from kb.evidence_fields import parameter_support, requested_fields
-from kb.evidence_questions import DIMENSIONS, QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
+from kb.evidence_questions import QuestionPart, _words, concepts, question_parts, settings
 from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT
 from kb.retrieval_source_scope import source_path_key
+from kb.visible_quantities import quantity_issue
 
 _NEGATIVE = re.compile(
     r"\b(?:not|no|never|cannot|without|failed|fails|except|unavailable|unknown|unclear)\b|n['’]t\b|"
@@ -96,18 +96,8 @@ def _check(part: QuestionPart, text: str) -> tuple[int, float, str]:
         return 1, cue.score, "qualification"
     if not part.conditions <= settings(text):
         return 1, cue.score, "condition"
-    quantities = re.findall(r"(?<![\w.-])\d+(?:[.,]\d+)*%?(?![\w-])", part.text)
-    if any(not re.search(r"(?<![\d.])" + re.escape(n) + r"(?!\d|\.\d)", text) for n in quantities):
-        return 1, cue.score, "value"
-    if part.asks_for_value:
-        if not cue.number:
-            return 1, cue.score, "value"
-        fields = requested_fields(part)
-        if fields and parameter_support(fields, text) < len(fields):
-            return 1, cue.score, "value"
-        for kinds, pattern in _MEASURE_TYPES:
-            if DIMENSIONS & kinds & part.keywords and not pattern.search(text):
-                return 1, cue.score, "unit"
+    if issue := quantity_issue(part, text, has_number=cue.number):
+        return 1, cue.score, issue
     # Require a real topic, not a name, article number or unit alone. Local
     # bilingual cues can match English even when CJK n-grams do not.
     literal = {w for w in requested if w.isascii() and not w.isdecimal()}

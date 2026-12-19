@@ -85,8 +85,15 @@ export function LocalEvidenceReview(props: ReviewProps) {
   )
   if (!Array.isArray(rows) || rows.length < 2 || rows.length > 6
       || !rows.every(row => isBoundRow(row, entries))) return context
-  const linked = rows.filter(r => r.anchors.length > 0).length
-  const count = S.local_review_count.replace('{linked}', String(linked)).replace('{total}', String(rows.length))
+  const matched = rows.filter(row => row.status === 'matched').length
+  const partial = rows.filter(row => row.status === 'partial').length
+  const missing = rows.length - matched - partial
+  const count = [
+    S.local_review_count.replace('{total}', String(rows.length)),
+    matched && S.local_review_matches.replace('{n}', String(matched)),
+    partial && S.local_review_checks.replace('{n}', String(partial)),
+    missing && S.local_review_gaps.replace('{n}', String(missing)),
+  ].filter(Boolean).join(' · ')
   return (
     <>
       {context}

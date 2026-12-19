@@ -126,6 +126,8 @@ _GENERIC = frozenset("compare contrast describe explain according given using gi
                      "which when who in on if at under for did during the and this use is was were are does do can "
                      "from after before with table figure section model training data learning".split())
 _NAME_STOP = _GENERIC | _STOP
+_CASE_UNIT = re.compile(r"[mkKMGT]?(?:Hz|[WV])")
+_NUMERIC_DISTINCTIONS = re.compile(r"[+-](?=\d)|[%‰]|(?<=\d)\s*" + _CASE_UNIT.pattern + r"(?![a-zA-Z0-9_])")
 _SETTING = re.compile(
     r"\b(?:steps?|epochs?|batch|size|weights?|ratio|count|delay|error|width|scale|values?|default|decay|"
     r"momentum|warm[ -]?up|lr|limit|speed|resolution|dimension(?:s|ality)?|heads?|channels?|gain|threshold|pairs?|how large)\b"
@@ -223,6 +225,8 @@ _NEW_SUBJECT = re.compile(
 def _names(text: str) -> tuple[str, ...]:
     return tuple(dict.fromkeys(
         m[0].casefold() for m in _NAME.finditer(text)
+        # A unit must not become the subject of the next question.
+        if not (_CASE_UNIT.fullmatch(m[0]) and re.search(r"\d\s*$", text[:m.start()]))
         if m[0].casefold() not in _NAME_STOP and (m.start() or not m[0].istitle() or
             re.match(r"(?:['’]s|[ \t]*[\u4e00-\u9fff]| [A-Z])", text[m.end():]))
     ))
@@ -285,9 +289,11 @@ def _analyze(query: str) -> tuple[QuestionPart, ...]:
             continue
         labels, quantity = _roles(part)
         terms = tuple(dict.fromkeys([*words, *labels]))[:26]
-        if (terms, quantity) in seen:
+        # Word tokens alone collapse -3 and +3, or mHz and MHz.
+        key = terms, quantity, tuple(t.strip() for t in _NUMERIC_DISTINCTIONS.findall(part.replace("−", "-")))
+        if key in seen:
             continue
-        seen.add((terms, quantity))
+        seen.add(key)
         names = _names(part)
         # Carry an unambiguous subject over an ellipsis. A new name or
         # comparison ends that hint. It never becomes a mandatory paper filter.

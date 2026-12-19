@@ -72,7 +72,9 @@ async function openExcerptReview(page: Page, mode: 'valid' | 'stale' | 'empty', 
 
 test('subquestion review uses the exact occurrence even when citations share a paper number', async ({ page }) => {
   const review = await openExcerptReview(page, 'valid')
-  await expect(review.locator('summary')).toContainText(/共 3 问 · 2 问|2 of 3/)
+  await expect(review.locator('summary')).toContainText(
+    /共 3 问 · 词项匹配 1 · 待核对 1 · 未见线索 1|3 questions · 1 with matching terms · 1 to review · 1 with no clues/,
+  )
   await expect(review.locator('ol')).not.toBeVisible()
   await review.locator('summary').press('Enter')
   await expect(review.getByRole('listitem')).toHaveCount(3)
@@ -93,6 +95,8 @@ test('review never substitutes a same-number citation for a stale anchor', async
 test('an empty review contains no source actions even on a narrow screen', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 812 })
   const review = await openExcerptReview(page, 'empty')
+  await expect(review.locator('summary')).toContainText(/共 2 问 · 未见线索 2|2 questions · 2 with no clues/)
+  await expect(review.locator('summary')).not.toContainText(/词项匹配|matching terms|待核对|to review/)
   await review.locator('summary').click()
   await expect(review.locator('[data-review-status="missing"]')).toHaveCount(2)
   await expect(review.getByRole('button')).toHaveCount(0)
