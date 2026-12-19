@@ -542,6 +542,7 @@ def _retrieve_evidence_impl(
         query, retriever, limit, settings,
         allow_translate=True, allow_expand=False, local_terms=aliases, local_db_dir=db_root,
         source_slots=basket_slots(groups, limit), full_library=source_paths is None and not title_resolved,
+        current_paper=len(requested_paths) == len(groups) == 1 and selection is None and not exact_lookup,
     )
     local = not getattr(settings, "text_api_key", None) and not aliases
     single_scope = len(requested_paths) <= 1 and len(groups) <= 1

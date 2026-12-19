@@ -170,3 +170,33 @@ def test_plain_chinese_detail_can_share_a_chunk_without_erasing_another_question
         assert companion_passages(query, altered, current_paper=True) == altered
     blocked = [*rows[:2], _hit(3, "The training batch size was 4."), _hit(4, "We used a learning rate of 0.2.")]
     assert companion_passages(query, blocked, current_paper=True) == blocked
+
+
+def test_only_independent_questions_share_an_internal_probe(monkeypatch):
+    from itertools import permutations
+
+    from kb import multi_evidence_retrieval as mer
+
+    clauses = ["相机的曝光时间是多少？", "传感器的温度是多少？", "光源的波长是多少？"]
+    probes = {"".join(order) for order in permutations(clauses)}
+    expected = "".join(sorted(clauses))
+    assert {mer.independent_lookup(q) for q in probes} == {expected}
+    prompt = "".join(clauses)
+    for prefix in ("按顺序", "先问", "第一问", "其", "上述", "再问", "“原文”", "1. ", "与此前比较"):
+        assert mer.independent_lookup(prefix + prompt) == prefix + prompt
+    for suffix in ("再提高多少？", "它的呢？", "为什么？", "有多少？", "What about the sensor?"):
+        q = "".join(clauses[:2]) + suffix
+        assert mer.independent_lookup(q) == q
+    index = BM25Retriever([_hit(1, "The camera was calibrated.")])
+    calls = []
+
+    def record(q, *args, **kwargs):
+        calls.append(q)
+        return [], [], q, False, []
+
+    monkeypatch.setattr(mer, "_product_search", record)
+    for options in ({}, {"current_paper": True}, {"full_library": True},
+                    {"current_paper": True, "local_terms": ["subject"]},
+                    {"current_paper": True, "source_slots": {"study.md": (0, 2)}}):
+        mer.search_hits_with_fallback(prompt, index, 6, None, **options)
+    assert calls == [prompt, expected, prompt, prompt, prompt]

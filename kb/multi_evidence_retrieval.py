@@ -403,9 +403,7 @@ def diversify_evidence(
     # two remaining places. Break such ties by the original retrieval rank,
     # never by the question's position. Preserve explicit ordering and anaphora.
     independent = (len(sources) == 1 and not source_slots and len(rankings) == len(facets) == 3
-                   and query.count("？") == 3 and not re.search(
-                       r"优先|依次|按顺序|首先|然后|接着|上面|前者|后者|上述|该|其|它|同一|分别对应|前一|上一|对比|比较", query,
-                   ))
+                   and query.count("？") == 3 and not _ORDERED.search(query) and "`" not in query)
     if independent:
         rankings.sort(key=lambda ranks: ranks[:top_k])
         leaders = dict(sorted(leaders.items()))
@@ -450,6 +448,30 @@ def diversify_evidence(
                     selected.append(first)
     result = selected + [rank for rank in order if rank not in selected]
     return prioritize_methods(requests, bodies, pools, result) if requests else result
+
+
+_ORDERED = re.compile(
+    r"""["“”「」『』‘’'\n\r?！!；;。]|优先|依次|按顺序|首先|然后|接着|上面|前者|后者|上述|该|其|它|同一|分别对应|前一|上一"""
+    r"|对比|比较|再问|先问|继续|之前|接下来|在此|相比|这些|这一|这个|那些|以上|此时|此处|后续|两者|同样|另外"
+    r"|第[一二三123]|(?:^|？)\s*(?:[\d（一二三]|先|再|那|还|又|并|而|此|其中|前|后|有多少|多少|为何如此)"
+    r"|\b(?:first|then|previous|latter|former|above|these|those|it|that|this|respectively)\b", re.I,
+)
+
+
+def independent_lookup(prompt: str) -> str:
+    """Canonicalize only the internal BM25 probe for self-contained Chinese questions."""
+    if (len(prompt) > 1600 or prompt.count("？") != 3 or not prompt.endswith("？")
+            or "`" in prompt or _ORDERED.search(prompt)):
+        return prompt
+    clauses = [s.strip() for s in prompt[:-1].split("？")]
+    if len(set(clauses)) != 3 or _parts(prompt) != clauses:
+        return prompt
+    for clause in clauses:
+        roles, _ = _roles(clause)
+        if (not re.search(r"[\u4e00-\u9fff]", clause) or len(_words(clause)) < 2
+                or not (roles or _names(clause))):
+            return prompt
+    return "".join(part + "？" for part in sorted(clauses))
 
 
 def split_subquestions(query: str, *, max_parts: int = 4) -> list[str]:
@@ -593,7 +615,8 @@ def _fanout_subquestion_hits(
 def search_hits_with_fallback(
     prompt_text: str, retriever: CandidateRetriever, top_k: int, settings: Any,
     *, local_db_dir: str | Path | None = None,
-    source_slots: dict[str, tuple[int, int]] | None = None, full_library: bool = False, **options: Any,
+    source_slots: dict[str, tuple[int, int]] | None = None, full_library: bool = False,
+    current_paper: bool = False, **options: Any,
 ) -> tuple[list[dict], list[float], str, bool, list[str]]:
     db_dir = local_db_dir or getattr(settings, "db_dir", None)
     labels = numbered_labels(prompt_text)
@@ -602,6 +625,9 @@ def search_hits_with_fallback(
         if aliases is None:
             aliases = local_term_queries(db_dir, prompt_text)
         options["local_terms"] = [*aliases, *local_contextual_term_queries(db_dir, prompt_text), *labels]
+    if (current_paper and not full_library and not source_slots and not options.get("local_terms")
+            and not getattr(settings, "text_api_key", None) and isinstance(retriever, BM25Retriever)):
+        prompt_text = independent_lookup(prompt_text)
     hits, scores, query, translated, variants = _product_search(
         prompt_text, retriever, top_k, settings, compound=bool(_facets(prompt_text)), **options,
     )
