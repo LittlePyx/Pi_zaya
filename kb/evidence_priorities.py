@@ -15,7 +15,7 @@ from kb.evidence_library_topics import prefer_introduced_subject, prefer_named_s
 from kb.evidence_method_balance import balance_methods
 from kb.evidence_methods import method_requests
 from kb.evidence_phase_assignments import lead_with_phases, phase_columns
-from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, question_parts, settings
+from kb.evidence_questions import QuestionPart, _MEASURE_TYPES, _words, concepts, local_concepts, question_parts, settings
 from kb.evidence_rank_slots import paired_measurement_subjects
 from kb.evidence_source_focus import linked_measurements
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, EXPLICIT_IDENTIFIER, SENTENCE_SPLIT
@@ -53,6 +53,7 @@ class Objective:
     measures: tuple[re.Pattern, ...]
     details: frozenset[str]
     fields: frozenset[str]
+    translated: tuple[frozenset[str], ...]
 
     @classmethod
     def from_part(cls, part: QuestionPart) -> Objective:
@@ -60,7 +61,7 @@ class Objective:
         return cls(part, terms, frozenset(zip(part.direct, part.direct[1:])),
                    tuple(rx for kinds, rx in _MEASURE_TYPES if kinds & terms
                          and ("modulation" not in terms or part.asks_for_value)), terms & _SETTING,
-                   requested_fields(part))
+                   requested_fields(part), local_concepts(part) if not part.text.isascii() else ())
 
 
 _DIGIT = re.compile(r"\d")
@@ -129,6 +130,12 @@ def _score_region(goal: Objective, region: str, common: frozenset[str], pairs: s
             and not SENTENCE_SPLIT.search(region)
             and re.search(r"\b(?:compare|contrast)\b|比较|对比", part.text, re.I)):
         value += 3
+    # Unlike the query, the English sentence cannot repeat Chinese bigrams.
+    # Reward independent translated concepts together, not a union over the block.
+    if len(common) >= 3 and len(goal.translated) >= 3 and not SENTENCE_SPLIT.search(region):
+        count = sum(bool(g & common) for g in goal.translated)
+        if count >= 3:
+            value += count
     if part.conditions & phases:
         value += 2
     for family in (_STAGES, _DIFFERENCE):

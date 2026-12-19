@@ -184,6 +184,27 @@ _FOLLOWING = re.compile(r"^(?:following|as in|according to|based on)\b|^(?:沿�
 _CONFLICT = re.compile(r"\b(?:not|except|but|instead|unlike|rather than|whereas|without)\b|除外|但|而非|不同|没有", re.I)
 
 
+_FACTOR = re.compile(
+    r"\b(?:reduc\w*|decay\w*|decreas\w*)\s+(?:the\s+)?learning[ -]rate\s+by\s+(?:a factor of\s+)?\d", re.I,
+)
+_METRIC_NAME = re.compile(r"\b[A-Z][A-Z0-9]{1,10}\b")
+
+
+def specific_detail(part: QuestionPart, words: set[str], sentence: str) -> bool:
+    """A positive fused rank is not a BM25 score. Require a concrete local answer as well."""
+    if part.conditions - settings(sentence) or not sentence.rstrip().endswith((".", "!", "。", "！")):
+        return False
+    common = words & part.keywords
+    if ("metric" in common and common & {"quality", "perceptual", "fidelity", "evaluation"}
+            and re.search(r"哪些|什么|哪几", part.text) and re.search(r"\bmetrics\b", sentence, re.I)):
+        return len(set(_METRIC_NAME.findall(sentence))) >= 2
+    if "reduce" in common and "learning" in common and _FACTOR.search(sentence):
+        return True
+    fields = requested_fields(part)
+    return bool(part.asks_for_value and fields and field_value(fields, sentence)
+                and common & {"optimizer", "scheduler", "initial", "default", "decay", "warmup"})
+
+
 def repeated_assignment(part: QuestionPart, old: str, new: str) -> bool:
     """Require the same parameter, stage, literal value and immediate context."""
     if (not _FOLLOWING.search(old) or _FOLLOWING.search(new) or _CONFLICT.search(old + " " + new)

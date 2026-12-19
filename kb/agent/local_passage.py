@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import re
 
+from kb.evidence_fields import specific_detail
 from kb.evidence_page_spans import PageSpan
 from kb.evidence_method_statements import declared_roles, requested_role
 from kb.evidence_questions import _words, concepts, local_concepts, question_parts
@@ -64,30 +65,36 @@ def local_evidence_quote(hit: dict) -> str:
     return str(excerpt or hit.get("text") or "")[:900]
 
 
-def bilingual_overlap(query: str, hit: dict) -> int:
-    """Count independently matched local concepts in one literal sentence.
-
-    A short, all-Chinese part may have no Latin tokens in the BM25 query.
-    Don't use a different sentence, a hidden span, or a private alias.
-    """
+def bilingual_support(query: str, hit: dict, *, check_detail: bool) -> tuple[int, bool]:
+    """Match independent local concepts in one literal sentence of one question."""
     meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
     raw = str(meta.get("local_evidence_excerpt") or "")
     if (not re.search(r"[\u4e00-\u9fff]", query) or meta.get("local_phrase_match")
             or meta.get("citation_plan_evidence_quote") or not single_page(meta) or not raw
             or raw not in str(hit.get("text") or "") or meta.get("evidence_ready") is False):
-        return 0
+        return 0, False
     if not meta.get("local_excerpt_joined") and len(raw) > MAX_PREVIEW:
-        return 0
+        return 0, False
     shown = displayed_excerpt(raw, meta) if meta.get("local_excerpt_joined") else raw
     if not shown:
-        return 0
-    groups = [local_concepts(p) for p in question_parts(query) if not any(w.isascii() for w in p.direct)]
-    best = 0
+        return 0, False
+    groups = [(p, local_concepts(p)) for p in question_parts(query) if not any(w.isascii() for w in p.direct)]
+    best, detail = 0, False
+    check_detail = check_detail and not any(meta.get(k) for k in (
+        "structured_kind", "local_table_row", "local_figure_tag", "excerpt_left_clipped", "excerpt_right_clipped",
+    ))
     for s in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
         words = set(concepts(_words(s)))
-        for group in groups:
-            best = max(best, sum(bool(words & terms) for terms in group))
-    return best
+        for part, group in groups:
+            matched = sum(bool(words & terms) for terms in group)
+            best = max(best, matched)
+            if check_detail and matched >= 2 and specific_detail(part, words, s):
+                detail = True
+    return best, detail
+
+
+def bilingual_overlap(query: str, hit: dict) -> int:
+    return bilingual_support(query, hit, check_detail=False)[0]
 
 
 def local_method_statement(query: str, hit: dict) -> str:

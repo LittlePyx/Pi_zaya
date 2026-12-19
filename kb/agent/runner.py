@@ -38,7 +38,7 @@ from .claim_review import verify_answer_citations as verify_completed_answer
 from .companion_passages import companion_passages
 from .paragraph_context import retain_context
 from .printed_references import mark_printed_numbers
-from .local_passage import bilingual_overlap, local_method_statement, prepare_local_passages
+from .local_passage import bilingual_support, local_method_statement, prepare_local_passages
 
 
 _RESEARCH_OBJECT_RE = re.compile(
@@ -268,6 +268,7 @@ def _hit_confidence_row(
     *,
     scoped_source_requested: bool = False,
     local_overlap: int = 0,
+    local_detail: bool = False,
     local_statement: str = "",
 ) -> dict[str, Any]:
     meta = hit.get("meta") if isinstance(hit.get("meta"), dict) else {}
@@ -282,7 +283,7 @@ def _hit_confidence_row(
         or score >= 8.0
         or meta_signal
         or scope_signal
-        or (local_overlap >= 3 and score > 0.0)
+        or ((local_overlap >= 3 or local_detail) and score > 0.0)
         or (local_statement and score > 0.0)
     )
     return {
@@ -295,6 +296,7 @@ def _hit_confidence_row(
         "metadata_signal": meta_signal,
         "scope_signal": scope_signal,
         "local_concept_count": local_overlap,
+        **({"local_detail": True} if local_detail else {}),
         **({"local_method_statement": local_statement} if local_statement else {}),
         "useful": useful,
     }
@@ -329,16 +331,17 @@ def _assess_retrieval_confidence(
 
     scope = str((scope_context or {}).get("query_scope") or "").strip()
     scoped_source_requested = scope in {"current_paper", "basket"}
-    rows = [
-        _hit_confidence_row(
+    rows = []
+    for hit in candidate_hits:
+        overlap, detail = (bilingual_support(query, hit, check_detail=scope == "current_paper")
+                           if local_passages else (0, False))
+        rows.append(_hit_confidence_row(
             query_terms,
             hit,
             scoped_source_requested=scoped_source_requested,
-            local_overlap=bilingual_overlap(query, hit) if local_passages else 0,
+            local_overlap=overlap, local_detail=detail,
             local_statement=local_method_statement(query, hit) if local_passages and scope == "current_paper" else "",
-        )
-        for hit in candidate_hits
-    ]
+        ))
     usable_pairs = [(hit, row) for hit, row in zip(candidate_hits, rows) if row.get("useful")]
     usable_hits = [hit for hit, _row in usable_pairs]
     top_score = max((_safe_float(row.get("score")) for row in rows), default=0.0)

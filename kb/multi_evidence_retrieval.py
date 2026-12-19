@@ -24,6 +24,7 @@ from kb.excerpt_boundaries import (
     statement_sources, statement_start,
 )
 from kb.product_query_policy import candidate_identity, merge_expanded_results, search_hits_with_fallback as _product_search
+from kb.reading_terms import probe_forms
 from kb.render_computation_cache import with_render_computation_cache
 from kb.retrieval_source_scope import source_path_key
 from kb.retrieval_terms import local_contextual_term_queries, local_term_queries
@@ -528,6 +529,9 @@ def _fanout_subquestion_hits(
         role_terms, _ = _roles(part)
         given = set(_words(part))
         supplements = [w for w in role_terms if w not in given]
+        if (supplements and not full_library and isinstance(retriever, BM25Retriever)
+                and not re.search(r"""["“”「」『』‘’'`]""", part)):
+            supplements = probe_forms(supplements)
         probes = [_role_probe(part, supplements, library_bm25=full_library and isinstance(retriever, BM25Retriever))]
         if db_dir:
             probes.extend([*local_contextual_term_queries(db_dir, part), *local_term_queries(db_dir, part)][:2])

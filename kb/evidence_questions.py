@@ -6,6 +6,7 @@ import unicodedata
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
+from kb.reading_terms import READING_TERMS
 from kb.render_computation_cache import memoize_render_computation
 from kb.retrieval_query_terms import DATA_ORIGIN, DIRECT_PROMPT_STOP_TOKENS
 
@@ -50,7 +51,7 @@ _ROLES = tuple((re.compile(pattern, re.I), tokens) for pattern, tokens in (
     (r"组件", "component"), (r"模块", "module"), (r"架构|框架", "architecture framework"), (r"网络", "network"),
     (r"注意力", "attention"), (r"窗口", "window"), (r"特征", "feature"), (r"嵌入", "embedding"),
     (r"预处理", "preprocessing"), (r"数据增强", "augmentation"), (r"调度", "scheduler"),
-    (r"学习策略", "learning strategy"), (r"判别", "discrimination"), (r"近似", "approximation"),
+    (r"学习策略", "learning strategy"), (r"近似", "approximation"),
     (r"子集", "subset"), (r"频域", "frequency domain"), (r"时域", "time domain"), (r"空间域", "spatial domain"),
     (r"降低|减少", "reduce"), (r"推理", "inference"), (r"显存|内存", "memory"),
     (r"假设", "assumption"), (r"高斯", "gaussian"), (r"扩散", "diffusion"), (r"退化", "degradation"),
@@ -58,6 +59,7 @@ _ROLES = tuple((re.compile(pattern, re.I), tokens) for pattern, tokens in (
     (r"模糊核|卷积核", "kernel"), (r"(?<!去)模糊", "blur"), (r"超分辨率", "super resolution"),
     (r"复原|图像恢复", "restoration"), (r"去雾", "dehazing"), (r"去噪", "denoising"),
     (r"去模糊", "deblurring"), (r"低光|弱光", "low light"),
+    *READING_TERMS,
     (r"学习率", "learning rate"), (r"消融", "ablation"), (r"实验|测试|评估", "experiment test evaluation"),
 ))
 _MEASUREMENT = re.compile(
@@ -79,7 +81,7 @@ _EXPERIMENT_ID = re.compile(r"(?<![A-Za-z0-9])[A-Z]{2,9}\d{3,10}(?![A-Za-z0-9])"
 _ESTIMATE = re.compile(r"\d\s*(?:±|\+/-)\s*\d")
 _WORD_DROP = frozenset(t for t in _STOP if t.isascii()) | frozenset("abcdefghijklmnopqrstuvwxyz")
 _WORD = re.compile(r"[a-zA-Z0-9]+|[\u4e00-\u9fff]+")
-_JOINED_TERM = re.compile(r"\b(?:crowd[ -]sourc(?:ing|ed|e)|pre[ -]train(?:ing)?|warm[ -]up|fine[ -]tun(?:ing|e))\b")
+_JOINED_TERM = re.compile(r"\b(?:crowd[ -]sourc(?:ing|ed|e)|pre[ -]train(?:ing|ed)?|warm[ -]up|fine[ -]tun(?:ing|e))\b")
 _CJK_STOP = re.compile(r"什么|多少|分别|如何|为何|怎么|怎样|哪些|哪个|是否|为什么|什么样|[的与和及是为在了]")
 _INSTRUCTION = re.compile(
     r"^(?:请(?:核对|注意|区分|勿)|不要|不能用|若无|如果没有|"
@@ -163,26 +165,26 @@ _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
     (r"最高|最大", "maximum higher"), (r"速率", "rate"), (r"核大小", "kernel size"),
     (r"投影|投射", "projection"), (r"顺序|交替", "alternate order"),
     (r"正负|正和负", "positive negative"), (r"哪种|类型", "type"),
-    (r"通道", "channel"), (r"掩码", "mask"), (r"稳定", "stable"),
+    (r"掩码", "mask"), (r"稳定", "stable"),
     (r"尺寸", "size"), (r"训练集", "training data dataset"),
     (r"验证集", "validation dataset"), (r"测试集", "test dataset"), (r"数据", "data"),
     (r"年份|哪一年|多少年|哪些年|时间划分", "year"), (r"何时|结束", "end"),
-    (r"加权", "weighted"), (r"目标", "objective"), (r"划分", "split"), (r"样本外", "sample"),
+    (r"加权", "weighted"), (r"目标", "objective"), (r"样本外", "sample"),
     (r"量化", "quantizer"), (r"应用时|应用阶段", "apply"),
     (r"失真", "distortion"), (r"衡量", "measure quantify"),
     (r"总时长", "total time"), (r"衰减|降低", "decay reduce"), (r"默认", "default"),
     (r"阶段", "stage"), (r"两种|三种", "different"), (r"限制", "limit"),
-    (r"总步数", "total step"), (r"对比|比较", "comparison"), (r"调整", "adjust"),
+    (r"总步数", "total step"), (r"调整", "adjust"),
     (r"初始化", "initial"), (r"(?<!应)用时|总时长", "duration"), (r"参数", "parameter"),
     (r"准确率", "accuracy"), (r"改进|提升", "improvement"),
     (r"第一|首次", "first"), (r"相邻", "adjacent neighboring"),
-    (r"输入", "input"), (r"输出", "output"), (r"上下文", "context"),
+    (r"上下文", "context"),
     (r"(?i:\bclass (?:scores?|probabilities|predictions?)\b)|类别(?:得分|概率|分数)", "classifier softmax logit"),
     (r"\b(?:removed|removal|remove)\b|去除|移除", "mitigation mitigate subtracted"),
     (r"一阶矩|二阶矩", "moment"), (r"正负|有符号|\bsigned\b", "negative positive"),
     (r"(\b(?:extra|additional)\s+measurements?\b|额外测量)", "additional require more"),
     (r"实验设置|训练设置", "setup configuration"), (r"负例|标签|标注", "label"),
-    (r"配对|成对", "pair"), (r"光照|\billumination\b", "illuminate light"),
+    (r"光照|\billumination\b", "illuminate light"),
     (r"比较|对比|\bcompared\b", "comparison"),
     (r"文集|语料库", "corpus"), (r"峰值|\bpeak\b", "maximum"),
     (r"基线|最初", "baseline"), (r"最优|优化后", "optimized"),
@@ -214,6 +216,9 @@ _FORMS = (
     ("corpus", "corpora"), ("ad", "ads"), ("score", "scoring"),
     ("class", "classes"), ("require", "requiring", "required"), ("pair", "paired"),
     ("recover", "recovering", "recovered", "recovery"), ("compare", "compared", "comparing", "comparison"),
+    ("convert", "converts", "converted", "conversion"), ("crop", "cropped", "cropping"),
+    ("discriminator", "discrimination", "discriminative"), ("extract", "extracted", "extracting", "extraction"),
+    ("evaluation", "evaluate", "evaluating", "evaluated"), ("patch", "patches"),
     ("optimized", "optimize", "optimizing", "optimised", "optimise", "optimising"),
 )
 _ROOT = {form: group[0] for group in _FORMS for form in group}
@@ -273,7 +278,8 @@ class QuestionPart:
         return self.numeric or bool(dimensions)
 
 
-def local_concepts(part: QuestionPart) -> list[set[str]]:
+@memoize_render_computation
+def local_concepts(part: QuestionPart) -> tuple[frozenset[str], ...]:
     """Count an English expansion such as 'learning rate' only once."""
     generic = {"test", "time", "date", "data", "evaluation", "experiment", "model", "size", "train", "source"}
     groups: list[set[str]] = []
@@ -287,7 +293,7 @@ def local_concepts(part: QuestionPart) -> list[set[str]]:
             continue
         covered.update(letters)
         groups.append(terms)
-    return groups
+    return tuple(map(frozenset, groups))
 
 
 def question_parts(query: str) -> list[QuestionPart]:
