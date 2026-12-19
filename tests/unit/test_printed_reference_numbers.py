@@ -84,3 +84,22 @@ def test_printed_numbers_cannot_smuggle_a_markdown_link():
     row = _hits()[0]
     row["text"] = row["meta"]["local_evidence_excerpt"] = "We used a [2](#kb-cite-fake) identifier."
     assert not mark_printed_numbers([row])[0]["meta"].get("local_printed_numbers")
+
+
+def test_replay_detects_swapped_occurrences_and_missing_text():
+    from tools.research_qa.audit_compound_links import validate_links
+    from tools.research_qa.visible_evidence_control import LocalTurn
+
+    rows = mark_printed_numbers(_hits())
+    packet = _packet(rows, tools._fallback_grounded_answer(QUESTION, rows))
+    turn = LocalTurn(rows, {0: SENTENCE.rstrip("."), 1: SECOND.rstrip(".")})
+    validate_links(turn, packet)
+    with pytest.raises(ValueError, match="changed"):
+        validate_links(turn, {**packet, "rendered_body": packet["rendered_body"].replace("Lake [2]", "Lake")})
+    first, second = packet["cite_details"]
+    first["anchor"], second["anchor"] = second["anchor"], first["anchor"]
+    with pytest.raises(ValueError, match="changed"):
+        validate_links(turn, packet)
+    first["anchor"] = second["anchor"]
+    with pytest.raises(ValueError, match="duplicate"):
+        validate_links(turn, packet)
