@@ -221,9 +221,37 @@ def direct_multiplier(part: QuestionPart, region: str) -> bool:
             and bool(_MULTIPLIER.search(region)))
 
 
+_ASK_DATASETS = re.compile(
+    r"\b(?:which|what)\b[^?!.]{0,65}\bdata ?sets\b|哪(?:些|几|两)[^。？]{0,26}(?:数据集|训练集|测试集|评估集)", re.I,
+)
+_DATA_LIST = re.compile(r"\bdata ?sets\b.{0,48}?(?:[:：]|\binclud(?:e|es|ing)\b|\bnamely\b|\bsuch as\b)", re.I)
+_MEMBER = re.compile(r"(?:^|,\s*(?:and\s+)?|\band\s+)(?:the\s+)?([A-Z][A-Za-z0-9-]+)\b")
+_SUBSET_COUNT = re.compile(r"\b\d[\d,]*\s+(training|test|validation)\s+(?:images|pairs|samples|examples|instances)\b", re.I)
+_SPLIT_DATA = re.compile(r"\b(?:split|divide[ds]?|partition(?:ed)?)\b|划分|拆分|分配", re.I)
+
+
+def _dataset_detail(part: QuestionPart, common: frozenset[str], sentence: str) -> bool:
+    """Distinguish an explicit list or split from a generic dataset mention."""
+    if not common or len(common) < 2 and "dataset" not in common:
+        return False
+    if "dataset" in common and _ASK_DATASETS.search(part.text):
+        if listing := _DATA_LIST.search(sentence):
+            members = _MEMBER.findall(sentence[listing.end():].strip())
+            if len(set(members)) >= 2:
+                return True
+    if len(common) < 2:
+        return False
+    if "split" in part.keywords or _SPLIT_DATA.search(part.text):
+        if _SPLIT_DATA.search(sentence) and len(_PERCENT.findall(sentence)) >= 2:
+            return True
+    return (bool(common & {"dataset", "subset", "train", "synthetic", "validation", "test", "real"})
+            and bool(re.search(r"\b(?:size|count|how many)\b|规模|多少|数量", part.text, re.I))
+            and len(set(_SUBSET_COUNT.findall(sentence.lower()))) >= 2)
+
+
 def detail_bonus(part: QuestionPart, common: frozenset[str], region: str) -> int:
     """Give locality and distinguishing actions more weight than a repeated model name."""
-    score = 0
+    score = 5 if _dataset_detail(part, common, region) else 0
     if "year" in part.keywords and _COUNT_YEARS.search(part.text):
         if _YEARS.search(region) and common - {"year"}:
             score += 6

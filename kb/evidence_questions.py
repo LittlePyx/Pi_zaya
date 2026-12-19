@@ -28,7 +28,7 @@ _ROLES = tuple((re.compile(pattern, re.I), tokens) for pattern, tokens in (
     (r"微调训练", "finetuning"), (r"(?<=\d)轮|训练轮数", "epoch"),
     (r"温度", "temperature"), (r"电压", "voltage"), (r"功率", "power"),
     (r"中心区", "central"), (r"全局", "global"), (r"局部", "local"),
-    (r"时间|时刻|日期", "time date"), (r"时长|多久|(?<!应)用时", "duration time"), (r"延迟|时延", "delay latency"),
+    (r"时间(?!一致性)|时刻|日期", "time date"), (r"时长|多久|(?<!应)用时", "duration time"), (r"延迟|时延", "delay latency"),
     (r"不确定|误差|精度", "uncertainty error accuracy"), (r"振幅|幅度", "amplitude"),
     (r"\bhow far\b|距离|多远", "distance"), (r"偏差|偏置", "bias"), (r"频率|频段", "frequency"),
     (r"测量|测得", "measurement"), (r"波长", "wavelength"), (r"光源", "light source"),
@@ -40,6 +40,24 @@ _ROLES = tuple((re.compile(pattern, re.I), tokens) for pattern, tokens in (
     (r"批量|批次", "batch size"), (r"权重", "weight"), (r"衰减", "decay"), (r"动量", "momentum"),
     (r"迭代", "iteration"), (r"初始化", "initialization"), (r"优化器", "optimizer"), (r"默认", "default"),
     (r"统计|方差|均值", "statistics variance mean"), (r"估计|估算", "estimate"),
+    # Keep the subject of a Chinese follow-up when the paper uses English.
+    # Share these noun phrases between the bounded probe and the sentence scorer.
+    (r"数据集|训练集|测试集|验证集|评估集", "dataset"), (r"基准", "benchmark"),
+    (r"指标", "metric"), (r"保真度", "fidelity"), (r"感知", "perceptual"), (r"质量", "quality"),
+    (r"时间一致性|时序一致性", "temporal consistency"), (r"真实", "real"), (r"合成", "synthetic"),
+    (r"参考图", "reference"), (r"查询图", "query"), (r"图像|(?:参考|查询)图(?!块)", "image"),
+    (r"匹配", "matching"), (r"图块|补丁", "patch"), (r"标注", "annotation"),
+    (r"组件", "component"), (r"模块", "module"), (r"架构|框架", "architecture framework"), (r"网络", "network"),
+    (r"注意力", "attention"), (r"窗口", "window"), (r"特征", "feature"), (r"嵌入", "embedding"),
+    (r"预处理", "preprocessing"), (r"数据增强", "augmentation"), (r"调度", "scheduler"),
+    (r"学习策略", "learning strategy"), (r"判别", "discrimination"), (r"近似", "approximation"),
+    (r"子集", "subset"), (r"频域", "frequency domain"), (r"时域", "time domain"), (r"空间域", "spatial domain"),
+    (r"降低|减少", "reduce"), (r"推理", "inference"), (r"显存|内存", "memory"),
+    (r"假设", "assumption"), (r"高斯", "gaussian"), (r"扩散", "diffusion"), (r"退化", "degradation"),
+    (r"前向算子", "forward operator"), (r"滤波器", "filter"), (r"高通", "high pass"),
+    (r"模糊核|卷积核", "kernel"), (r"(?<!去)模糊", "blur"), (r"超分辨率", "super resolution"),
+    (r"复原|图像恢复", "restoration"), (r"去雾", "dehazing"), (r"去噪", "denoising"),
+    (r"去模糊", "deblurring"), (r"低光|弱光", "low light"),
     (r"学习率", "learning rate"), (r"消融", "ablation"), (r"实验|测试|评估", "experiment test evaluation"),
 ))
 _MEASUREMENT = re.compile(
@@ -146,11 +164,11 @@ _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
     (r"投影|投射", "projection"), (r"顺序|交替", "alternate order"),
     (r"正负|正和负", "positive negative"), (r"哪种|类型", "type"),
     (r"通道", "channel"), (r"掩码", "mask"), (r"稳定", "stable"),
-    (r"尺寸", "size"), (r"补丁|图块", "patch"), (r"训练集", "training data dataset"),
+    (r"尺寸", "size"), (r"训练集", "training data dataset"),
     (r"验证集", "validation dataset"), (r"测试集", "test dataset"), (r"数据", "data"),
     (r"年份|哪一年|多少年|哪些年|时间划分", "year"), (r"何时|结束", "end"),
     (r"加权", "weighted"), (r"目标", "objective"), (r"划分", "split"), (r"样本外", "sample"),
-    (r"近似", "approximation"), (r"量化", "quantizer"), (r"应用时|应用阶段", "apply"), (r"图像", "image"),
+    (r"量化", "quantizer"), (r"应用时|应用阶段", "apply"),
     (r"失真", "distortion"), (r"衡量", "measure quantify"),
     (r"总时长", "total time"), (r"衰减|降低", "decay reduce"), (r"默认", "default"),
     (r"阶段", "stage"), (r"两种|三种", "different"), (r"限制", "limit"),
@@ -165,7 +183,7 @@ _CUES = tuple((re.compile(pattern), phrase) for pattern, phrase in (
     (r"(\b(?:extra|additional)\s+measurements?\b|额外测量)", "additional require more"),
     (r"实验设置|训练设置", "setup configuration"), (r"负例|标签|标注", "label"),
     (r"配对|成对", "pair"), (r"光照|\billumination\b", "illuminate light"),
-    (r"数据集", "dataset"), (r"比较|对比|\bcompared\b", "comparison"),
+    (r"比较|对比|\bcompared\b", "comparison"),
     (r"文集|语料库", "corpus"), (r"峰值|\bpeak\b", "maximum"),
     (r"基线|最初", "baseline"), (r"最优|优化后", "optimized"),
 ))
@@ -249,7 +267,10 @@ class QuestionPart:
 
     @property
     def asks_for_value(self) -> bool:
-        return self.numeric or not DIMENSIONS.isdisjoint(self.keywords)
+        dimensions = DIMENSIONS & self.keywords
+        if "domain" in self.keywords and "频域" in self.text and "频率" not in self.text:
+            dimensions = dimensions - {"frequency"}
+        return self.numeric or bool(dimensions)
 
 
 def local_concepts(part: QuestionPart) -> list[set[str]]:
