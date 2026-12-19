@@ -439,8 +439,10 @@ def _prepare_scoped_evidence(
     if not (aliases or exact_lookup or getattr(settings, "text_api_key", None)):
         # The gate has already counted the independent retrievals. One page
         # can supply two distinct citation targets within the same budget.
-        usable = companion_passages(query, retrieval_confidence["usable_hits"],
-                                    full_library=scope_context.get("query_scope") == "library")
+        usable = companion_passages(
+            query, retrieval_confidence["usable_hits"], full_library=scope_context.get("query_scope") == "library",
+            current_paper=scope_context.get("query_scope") == "current_paper",
+        )
         retrieval_confidence["usable_hits"] = mark_printed_numbers(retain_context(query, usable))
     return scoped_hits, retrieval_confidence
 

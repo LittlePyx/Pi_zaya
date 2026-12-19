@@ -22,7 +22,7 @@ from kb.evidence_questions import (
     QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, concepts, excerpt_words, question_parts, settings,
 )
 from kb.evidence_visible_details import restore_detail
-from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER, numbered_labels
+from kb.excerpt_boundaries import EXPLICIT_IDENTIFIER, numbered_labels, single_page
 
 
 _BOUND = re.compile(r"(?:[<>≤≥]=?|\\[lg]eq?)\s*[-+−]?\d+(?:[.]\d+)?")
@@ -260,6 +260,48 @@ def _restore_statement(
                 return
 
 
+def _complete_named_part(
+    parts: list[QuestionPart], hits: list[dict], selected: list[tuple[int, dict]], cues: dict[int, list[Cue]],
+    candidates: dict[int, Excerpt],
+) -> None:
+    """Prefer the requested task and its subject together over a related task."""
+    if (not 3 <= len(parts) <= 6 or not len(selected) == 4 < len(hits) <= 6
+            or len(cues) != len(hits) or len({v.source for v in candidates.values()}) != 1):
+        return
+    targets = [(j, set(p.names)) for j, p in enumerate(parts)
+               if p.names and re.search(r"[\u4e00-\u9fff]", p.text)]
+    if not targets:
+        return
+    fixed = ("local_companion_of", "local_page_context_of", "local_table_row", "local_figure_tag",
+             "local_numbered_estimate", "local_symbol_sentence", "structured_kind")
+    if any(any(h["meta"].get(key) for key in fixed) for h in hits):
+        return
+    shown = {i for i, _ in selected}
+    peaks = [max(cues[i][j].score for i in shown) for j in range(len(parts))]
+    choices = []
+    for i, item in candidates.items():
+        meta = hits[i - 1]["meta"]
+        if (i in shown or item.diagram or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped")
+                or not single_page(meta) or bibliography_fragment(item.quote) or _label_block(item.quote)):
+            continue
+        for j, names in targets:
+            new = cues[i][j]
+            if not names <= new.terms or new.score < max(6, peaks[j] + 2):
+                continue
+            for pos, (k, _) in enumerate(selected[1:], 1):
+                old = cues[k][j]
+                if (old.score != peaks[j] or not names <= old.terms < new.terms or candidates[k].identifiers
+                        or candidates[k].measured or any(c.value for c in cues[k])):
+                    continue
+                others = (shown - {k}) | {i}
+                if all(any(cues[n][col].score >= c.score and c.terms <= cues[n][col].terms for n in others)
+                       for col, c in enumerate(cues[k]) if col != j and c.terms):
+                    choices.append((new.score - old.score, -i, pos))
+    if choices:
+        _, neg, pos = max(choices)
+        selected[pos] = (-neg, hits[-neg - 1])
+
+
 def prioritize_coverage(
     prompt: str, hits: list[dict], result: list[tuple[int, dict]], candidates: dict[int, Excerpt],
     *, original: list[tuple[int, dict]], full_library: bool,
@@ -445,6 +487,8 @@ def prioritize_coverage(
                 _recover_phrase(parts, hits, result, candidates, cues, counts)
     if _REFERENCE_REQUEST.search(prompt):
         return
+    if not full_library and not table_query and not numbered_labels(prompt):
+        _complete_named_part(parts, hits, result, cues, candidates)
     # A bibliography can repeat both target phrases in unrelated article
     # titles. Prefer real prose from this same paper when it is available.
     for pos, (index, _) in enumerate(result):

@@ -29,6 +29,9 @@ def _supports(sentence: str, parts: list[QuestionPart]) -> set[tuple[int, str]]:
         common = (part.keywords & terms) - _TRIVIAL
         if len(common) < 2:
             continue
+        if (len(parts) >= 3 and part.names and set(part.names) <= common and len(common) >= 3
+                and not part.text.isascii()):
+            kinds.add((j, "named"))
         if part.keywords & {"uncertainty", "error", "accuracy"} and _UNCERTAINTY.search(sentence):
             # A different parameter, or the same name under a different
             # condition, must not replace the noun phrase the question uses.
@@ -75,6 +78,22 @@ def _additional(text: str, quote: str, parts: list[QuestionPart]) -> Iterator[tu
                     if part.keywords & {"fraction", "percentage", "percent"} and shared & part.keywords:
                         yield (j, "distribution"), text[previous[0]:b].strip()
         previous = a, b
+
+
+def _named_followup(
+    extra: str, column: int, parts: list[QuestionPart], strengths: list[list[Cue]], parent: list[Cue],
+) -> bool:
+    """A second answer in this same chunk must cover a different named question."""
+    part = parts[column]
+    if parent[column].score == max(c.score for c in parent):
+        return False
+    cue = excerpt_cues([part], extra)[0]
+    subject = set(part.names)
+    # A list of nouns from other sentences cannot establish a connection.
+    if not subject or not subject <= cue.terms or len(cue.terms - subject) < 2 or cue.score < 5:
+        return False
+    previous = max((row[column].score for row in strengths if subject <= row[column].terms), default=0)
+    return cue.score >= previous + 1 and not any(row[column].value for row in strengths)
 
 
 def _redundant(
@@ -191,7 +210,9 @@ def _incidental_match(
     )
 
 
-def companion_passages(query: str, hits: list[dict], *, full_library: bool = False) -> list[dict]:
+def companion_passages(
+    query: str, hits: list[dict], *, full_library: bool = False, current_paper: bool = False,
+) -> list[dict]:
     """Reassign an unused or repetitive same-source slot, never count it as another retrieval.
 
     The caller has already evaluated retrieval confidence. Preserve both the real
@@ -205,7 +226,9 @@ def companion_passages(query: str, hits: list[dict], *, full_library: bool = Fal
         p.keywords & {"error", "uncertainty", "fraction", "percentage", "percent"}
         or p.conditions & {"actual", "rated"} for p in parts
     )
-    if not (check_adjacent or split):
+    named = (current_paper and len(hits) >= 4 and len(parts) >= 3
+             and any(p.names and re.search(r"[\u4e00-\u9fff]", p.text) for p in parts))
+    if not (check_adjacent or split or named):
         return hits
     passages, sources, strengths, known = {}, {}, {}, set()
     for i, hit in enumerate(hits):
@@ -225,7 +248,7 @@ def companion_passages(query: str, hits: list[dict], *, full_library: bool = Fal
         for sentence in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
             known.update((source, key) for key in _supports(sentence, parts))
     result = _adjacent_page_context(hits, parts, passages, strengths) if check_adjacent else hits.copy()
-    if not split:
+    if not (split or named):
         return result
     protected = set()
     for i, (text, raw, _) in passages.items():
@@ -234,8 +257,12 @@ def companion_passages(query: str, hits: list[dict], *, full_library: bool = Fal
         source = sources[i]
         peers = [k for k in passages if sources[k] == source]
         for key, extra in _additional(text, raw, parts):
-            if ((source, key) in known or any(extra in passages[k][2] for k in peers)
+            if ((key[1] != "named" and (source, key) in known) or any(extra in passages[k][2] for k in peers)
                     or len(protected) >= 4):
+                continue
+            if key[1] == "named" and not (named and _named_followup(
+                extra, key[0], parts, [strengths[n] for n in peers], strengths[i],
+            )):
                 continue
             alternatives = []
             for k in peers:

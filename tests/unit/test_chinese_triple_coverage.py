@@ -71,3 +71,53 @@ def test_stability_tracks_goal_identity_even_when_counts_do_not_change():
     totals = summarize({"demo": rows}, "shown")
     assert totals["varying_papers"] == totals["lost_from_single"] == 1
     assert totals["all_orders"] == 12 and not totals["always_complete"]
+
+
+def test_same_block_can_supply_two_separately_bound_answers():
+    from kb.agent.companion_passages import companion_passages
+
+    prompt = "Atlas 的训练批量和学习率是多少？Orchid 测量运行时间用什么 GPU 和帧尺寸？成像温度如何标定？"
+    primary = "Atlas was trained with a batch size of 16 and a learning rate of 0.025."
+    detail = "Orchid measured the runtime on a single GPU using video frames of size 256 × 256."
+    parent = _hit(1, primary)
+    parent["text"] = primary + " " + detail
+    rows = [parent, _hit(2, "The temperature was measured as 18 °C."),
+            _hit(3, "Atlas is a deep model."), _hit(4, "An overview of the training procedure follows.")]
+    before = deepcopy(rows)
+    assert companion_passages(prompt, rows, full_library=True) == rows
+    result = companion_passages(prompt, rows, current_paper=True)
+    assert rows == before and len(result) == len(rows) and result[0] == parent
+    child, = [h for h in result if h["meta"].get("local_companion_of") == 1]
+    assert child["meta"]["local_evidence_excerpt"] == detail
+    assert child["id"] == parent["id"] and child["meta"]["page_start"] == 1
+    for change in ({"page_end": 2}, {"structured_kind": "table"}, {"evidence_ready": False}):
+        blocked = deepcopy(rows)
+        blocked[0]["meta"].update(change)
+        assert companion_passages(prompt, blocked, current_paper=True) == blocked
+
+
+def test_named_task_can_replace_a_related_task_but_not_an_independent_value():
+    from kb.evidence_coverage import _complete_named_part
+    from kb.evidence_excerpt_cues import Excerpt, excerpt_cues
+    from kb.evidence_questions import question_parts
+
+    parts = question_parts("怎样标定曝光？多少轮训练？Delta 去噪实验使用哪些数据集？")
+    rows = [_hit(i, text) for i, text in enumerate([
+        "The image exposure was calibrated.", "We used 30 epochs of training.",
+        "We used Delta on deblurring datasets for evaluation.", "The calibration follows a fixed protocol.",
+        "We evaluated Delta on two denoising datasets: Sound and Lake.",
+    ], 1)]
+    text = {i: h["text"] for i, h in enumerate(rows, 1)}
+    cues = {i: excerpt_cues(parts, t) for i, t in text.items()}
+    candidates = {i: Excerpt("study.md", t, set(), set(), 0, False, (), False, False, False, frozenset())
+                  for i, t in text.items()}
+    original = list(enumerate(rows[:4], 1))
+    selected = original.copy()
+    _complete_named_part(parts, rows, selected, cues, candidates)
+    assert [i for i, _ in selected] == [1, 2, 5, 4]
+    for extra in ({"local_table_row": True}, {"local_companion_of": 1}):
+        selected = original.copy()
+        protected = deepcopy(rows)
+        protected[2]["meta"].update(extra)
+        _complete_named_part(parts, protected, selected, cues, candidates)
+        assert selected == original
