@@ -1,0 +1,92 @@
+{
+  "d01": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Xu_Enhancing_Video_Super-Resolution_via_Implicit_Resampling-based_Alignment_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "e4bfdb256c018a6153f1afe70f32f732f9c68f1227dbe6f9aafb09fc39bd5337"
+  },
+  "d02": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Micorek_MULDE_Multiscale_Log-Density_Estimation_via_Denoising_Score_Matching_for_Video_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "e873433aca20b58ee2a6bf37bf0f668e30890f05ebcdf20dc158e0f7a1168d53"
+  },
+  "d03": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Yu_Scaling_Up_to_Excellence_Practicing_Model_Scaling_for_Photo-Realistic_Image_CVPR_2024_paper.pdf",
+    "pages": 12,
+    "sha256": "6f7fd8b9de6f7e830450781442c716549c2f939da632bb8fa9207911f11ece7c"
+  },
+  "d04": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Pan_DiffSCI_Zero-Shot_Snapshot_Compressive_Imaging_via_Iterative_Spectral_Diffusion_Model_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "2a46c981ecef946329dc71ea6a28c7081aaf2053d0c19b008160a9152e1e8f27"
+  },
+  "d05": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Gao_GenesisTex_Adapting_Image_Denoising_Diffusion_to_Texture_Space_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "a84baa945fad0ba3317d7d76f863d892fee9ffc5beb8693bf408f0304ff34686"
+  },
+  "d06": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Luo_Physics-Aware_Hand-Object_Interaction_Denoising_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "c7b9163384dfdf587b2c7e126c86bbd8142bd71705e4c2a44f354014016a6be0"
+  },
+  "d07": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Zhou_Adapt_or_Perish_Adaptive_Sparse_Transformer_with_Attentive_Feature_Refinement_CVPR_2024_paper.pdf",
+    "pages": 12,
+    "sha256": "328e001291396a2315fd24fe756c0a652b93f9f495706e45a1a633623fbb15df"
+  },
+  "d08": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Wang_Navigating_Beyond_Dropout_An_Intriguing_Solution_towards_Generalizable_Image_Super_CVPR_2024_paper.pdf",
+    "pages": 12,
+    "sha256": "3280dfff6d02cfa106365872bf5022eca7b8763b733ddffeeb239e064bbbddf6"
+  },
+  "d09": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Tang_DiffuScene_Denoising_Diffusion_Models_for_Generative_Indoor_Scene_Synthesis_CVPR_2024_paper.pdf",
+    "pages": 12,
+    "sha256": "c2da26d90b6c5c13ec916720162e0527f036dc646d96d9561245e771029e4286"
+  },
+  "d10": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Ai_Uncertainty-Aware_Source-Free_Adaptive_Image_Super-Resolution_with_Wavelet_Augmentation_Transformer_CVPR_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "3e8f91145183ea46a2509ae763cb8c72609448bad5e704ea13b258bcbc89acba"
+  },
+  "d11": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Liu_CDFormer_When_Degradation_Prediction_Embraces_Diffusion_Model_for_Blind_Image_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "06c3b6f5ff15c9c8b5b5f9c10cb64cda298656d97a1c6112b41ea7c48075f183"
+  },
+  "d12": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Wang_ODCR_Orthogonal_Decoupling_Contrastive_Regularization_for_Unpaired_Image_Dehazing_CVPR_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "8c1cf5cec6ca83f351e75790ad2cd0f4a626e55cd501af260a358282287cd7f7"
+  },
+  "d13": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Quan_Psychometry_An_Omnifit_Model_for_Image_Reconstruction_from_Human_Brain_CVPR_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "0c0d9fe14cad7e87cf074e64922ddda9c35f705bbe8bd0569f5d561324dff4f5"
+  },
+  "d14": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Wang_SinSR_Diffusion-Based_Image_Super-Resolution_in_a_Single_Step_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "6ab3ca1b7f0e2824ebf42801d8d8402aaf6d88a952ccd698ef87d1359566530f"
+  },
+  "d15": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Zhang_Depth_Information_Assisted_Collaborative_Mutual_Promotion_Network_for_Single_Image_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "824b9e12704b7042ae6189c1d07247a8df32e47934a2bba685b3de90f2f421c1"
+  },
+  "d16": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Zhang_Distilling_Semantic_Priors_from_SAM_to_Efficient_Image_Restoration_Models_CVPR_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "a357c3cdd5e14cedd6037e610a45a503cb630e2a406ede31a1d24408b77d5ef7"
+  },
+  "d17": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Pan_OpticalDR_A_Deep_Optical_Imaging_Model_for_Privacy-Protective_Depression_Recognition_CVPR_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "9d72136233dfa179a3293b80acff2dd43066a6feef68113e1a117d6a3325e855"
+  },
+  "d18": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2024/papers/Zeng_Unmixing_Diffusion_for_Self-Supervised_Hyperspectral_Image_Denoising_CVPR_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "36d23c418a57a298f7dcc8eac4058de3560047f8d6ecdf1bda81de8d41dd4693"
+  }
+}

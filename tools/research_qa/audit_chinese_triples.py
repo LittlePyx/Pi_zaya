@@ -22,6 +22,9 @@ from tools.research_qa.visible_evidence_control import ask
 SOURCES = ROOT / "docs" / "zh_coverage_cvpr25_v1.json"
 SOURCE_DIGEST = "a871bde77da2c8318b92eeb3662e6770888b6dae137806888045b6368f144bbe"
 QUESTIONS = SOURCES.with_name("zh_coverage_cvpr25_questions_v1.json")
+REPEAT_SOURCES = SOURCES.with_name("zh_coverage_cvpr24_v1.json")
+REPEAT_DIGEST = "333879f0331a2e722b3ea8033334c1f2784dd2ae82498fa1a0a685fef1c0a35d"
+REPEAT_QUESTIONS = SOURCES.with_name("zh_coverage_cvpr24_questions_v1.json")
 ORDERS = tuple("".join(order) for order in itertools.permutations("123"))
 
 
@@ -32,11 +35,11 @@ def _read(path: Path, digest: str) -> dict:
     return json.loads(data)
 
 
-def _papers(questions_digest: str | None) -> dict:
+def _papers(questions_digest: str | None, *, repeat: bool = False) -> dict:
     if not questions_digest:
         return {k: v for k, v in _read(FIXTURE, DIGEST).items() if k.startswith("a")}
-    sources = _read(SOURCES, SOURCE_DIGEST)
-    labels = _read(QUESTIONS, questions_digest)
+    sources = _read(REPEAT_SOURCES, REPEAT_DIGEST) if repeat else _read(SOURCES, SOURCE_DIGEST)
+    labels = _read(REPEAT_QUESTIONS if repeat else QUESTIONS, questions_digest)
     if labels.keys() != sources.keys():
         raise ValueError("Incorrect paper selection")
     return {key: {**spec, "questions": labels[key]} for key, spec in sources.items()}
@@ -59,12 +62,13 @@ def summarize(details: dict, key: str) -> dict:
     }
 
 
-def evaluate(pdfs: Path, root: Path, digest: str | None, register: bool) -> dict:
+def evaluate(pdfs: Path, root: Path, digest: str | None, register: bool, *, repeat: bool = False) -> dict:
     from kb.retriever_cache import clear_retriever_cache
     from kb.store import save_docs_index, write_doc_chunks
     from tools.research_qa.audit_multi_evidence import _chunks, _pages
 
-    papers = _papers(digest)
+    papers = _papers(digest, repeat=repeat)
+    source_digest = REPEAT_DIGEST if repeat else SOURCE_DIGEST
     if len(papers) != 18 or len({p["sha256"] for p in papers.values()}) != len(papers):
         raise ValueError("Invalid paper count")
     details = {}
@@ -89,7 +93,7 @@ def evaluate(pdfs: Path, root: Path, digest: str | None, register: bool) -> dict
         finally:
             clear_retriever_cache()
     return {"papers": len(papers), "pages": sum(p["pages"] for p in papers.values()),
-            "questions_digest": digest or DIGEST, "source_digest": SOURCE_DIGEST if digest else DIGEST,
+            "questions_digest": digest or DIGEST, "source_digest": source_digest if digest else DIGEST,
             "totals": {k: summarize(details, k) for k in STAGES} if details else {}, "details": details}
 
 
@@ -99,12 +103,14 @@ def main() -> None:
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dev", action="store_true", help="Previous ICCV development set only")
     mode.add_argument("--holdout", metavar="SHA256", help="Frozen question file digest, LF normalized")
+    mode.add_argument("--repeat", metavar="SHA256", help="CVPR 2024 replication question digest")
     parser.add_argument("--register-only", action="store_true")
     args = parser.parse_args()
     with TemporaryDirectory(prefix="pi-zaya-order-") as temp:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
-            result = evaluate(args.pdfs.resolve(), root, args.holdout, args.register_only)
+            result = evaluate(args.pdfs.resolve(), root, args.holdout or args.repeat,
+                              args.register_only, repeat=bool(args.repeat))
     print(json.dumps(result, indent=2))
 
 
