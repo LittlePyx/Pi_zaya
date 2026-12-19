@@ -1,0 +1,92 @@
+{
+  "c01": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Rajagopalan_GenDeg_Diffusion-based_Degradation_Synthesis_for_Generalizable_All-In-One_Image_Restoration_CVPR_2025_paper.pdf",
+    "pages": 11,
+    "sha256": "3ec37f4976084cd21e57286f665ecc9647380d8cb5708d926a0a96096f384a3d"
+  },
+  "c02": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Deng_Acquire_and_then_Adapt_Squeezing_out_Text-to-Image_Model_for_Image_CVPR_2025_paper.pdf",
+    "pages": 12,
+    "sha256": "da0cb930749b047709acef188fdc4c2c763aff923ec29a9dbd140769f01d52de"
+  },
+  "c03": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Dong_Exploring_Semantic_Feature_Discrimination_for_Perceptual_Image_Super-Resolution_and_Opinion-Unaware_CVPR_2025_paper.pdf",
+    "pages": 12,
+    "sha256": "a1ae87a42d989405416cdc2c4983db38761aa46d132841334890eb36e35c3147"
+  },
+  "c04": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Liu_Effective_Cloud_Removal_for_Remote_Sensing_Images_by_an_Improved_CVPR_2025_paper.pdf",
+    "pages": 11,
+    "sha256": "405a45d4c58d0f148efda0152bb5b54337e4a75f275f5f3aebe00042bb3d6170"
+  },
+  "c05": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Zhao_From_Zero_to_Detail_Deconstructing_Ultra-High-Definition_Image_Restoration_from_Progressive_CVPR_2025_paper.pdf",
+    "pages": 12,
+    "sha256": "f8a929946261e4ad9564a7a6cb732d62000862a338a84bb10b9d74dcc129a2f1"
+  },
+  "c06": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Du_SuperPC_A_Single_Diffusion_Model_for_Point_Cloud_Completion_Upsampling_CVPR_2025_paper.pdf",
+    "pages": 12,
+    "sha256": "680ed621ac42e39494bddf7938a24c6aaf545deb6060721a9419b4729dc25de4"
+  },
+  "c07": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Thirgood_HyperGS_Hyperspectral_3D_Gaussian_Splatting_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "3ac079111c7e309a4fd496af26a92f54643f3a462e62b1bdacd385bfb0c7ac57"
+  },
+  "c08": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Kumar_DynaMoDe-NeRF_Motion-aware_Deblurring_Neural_Radiance_Field_for_Dynamic_Scenes_CVPR_2025_paper.pdf",
+    "pages": 11,
+    "sha256": "e4726d6d562dbd5f1dc403ce5af7d60a53f363687485fc4c87e492395cc97a17"
+  },
+  "c09": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Ma_Rethinking_Reconstruction_and_Denoising_in_the_Dark_New_Perspective_General_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "92aaad788d9dc2a012dfd1d3e63f2892210f3f67e65515ac98ced6b58cce313d"
+  },
+  "c10": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Yang_Gyro-based_Neural_Single_Image_Deblurring_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "14d0ed195cad8a281273aaba55ec44baa1d7e4543433a9e250c19e8e46da8066"
+  },
+  "c11": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Feijoo_DarkIR_Robust_Low-Light_Image_Restoration_CVPR_2025_paper.pdf",
+    "pages": 11,
+    "sha256": "f2b5e3e5705b0a893c2a4a34da3d03a414d040c5519312225bde2eea11af9c77"
+  },
+  "c12": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Chen_Optimizing_for_the_Shortest_Path_in_Denoising_Diffusion_Model_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "2eadf94b4f4542399d44745877ac6837d796f7073622e36f1b35e57ac5e67088"
+  },
+  "c13": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Jiang_HIIF_Hierarchical_Encoding_based_Implicit_Image_Function_for_Continuous_Super-resolution_CVPR_2025_paper.pdf",
+    "pages": 11,
+    "sha256": "13b26ee0ad337a9705c58e01adcfbc7785be6b316d8b0be9e3213b4a91cef523"
+  },
+  "c14": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Huang_V2X-R_Cooperative_LiDAR-4D_Radar_Fusion_with_Denoising_Diffusion_for_3D_CVPR_2025_paper.pdf",
+    "pages": 11,
+    "sha256": "4078b2c88602ae2e6d27bc37dd3ed2c5d6c8e6c045be0d78bccb588683d78c5f"
+  },
+  "c15": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Xie_Diffusion-based_Event_Generation_for_High-Quality_Image_Deblurring_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "c3626c394a079ab14d79dad2b753ff389865d5315bc40eaa9f0a5a214511d0a8"
+  },
+  "c16": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Lan_Efficient_Diffusion_as_Low_Light_Enhancer_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "4ed86640a62a620680058ddd9383b93044d56913bd405b346c6b19f122a70e93"
+  },
+  "c17": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Ren_FDS_Frequency-Aware_Denoising_Score_for_Text-Guided_Latent_Diffusion_Image_Editing_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "bf47608e2a73b29b245ef196a01948d91566b7df7711fb1ad0a9c3ba4f87b141"
+  },
+  "c18": {
+    "url": "https://openaccess.thecvf.com/content/CVPR2025/papers/Chen_A_Polarization-Aided_Transformer_for_Image_Deblurring_via_Motion_Vector_Decomposition_CVPR_2025_paper.pdf",
+    "pages": 10,
+    "sha256": "2175ab77dfd479782626b5d9ef2afbcca9f3745d1356e2600f858c38f4083c9f"
+  }
+}
