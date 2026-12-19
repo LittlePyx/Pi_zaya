@@ -143,3 +143,30 @@ def test_independent_chinese_requests_compete_for_six_slots_without_order_bias()
     assert before == hits
     ordered = "按顺序" + "".join(reversed(questions))
     assert diversify_evidence(ordered, hits, top_k=6)[:4] == [0, 3, 2, 1]
+
+
+def test_plain_chinese_detail_can_share_a_chunk_without_erasing_another_question():
+    from kb.agent.companion_passages import companion_passages, visible_companions
+
+    query = "训练批量和学习率是多少？质量评估使用什么指标？相机曝光如何标定？"
+    primary = "We set the training batch size to 16 and the learning rate to 0.025."
+    detail = "The quality metrics are RMSE and MAE."
+    rows = [_hit(1, primary), _hit(2, "We calibrated the camera exposure in daylight."),
+            _hit(3, "The camera exposure settings are shown below."), _hit(4, "A detailed overview follows.")]
+    rows[0]["text"] += " " + detail
+    before = deepcopy(rows)
+    result = companion_passages(query, rows, current_paper=True)
+    assert rows == before and result[:3] == rows[:3]
+    assert result[-1]["meta"]["local_evidence_excerpt"] == detail
+    assert result[-1]["meta"]["local_companion_of"] == 1
+    assert result[-1]["id"] == rows[0]["id"]
+    selected = visible_companions(query, result, list(enumerate(result[:3], 1)))
+    assert {i for i, _ in selected} == {1, 2, 4}
+    assert companion_passages(query, rows) == rows
+    for tail in ("The quality metrics are in the appendix. RMSE and MAE improved.",
+                 "The quality metrics include RMSE.", "<!-- kb_page: 2 -->\n" + detail):
+        altered = deepcopy(rows)
+        altered[0]["text"] = primary + "\n" + tail
+        assert companion_passages(query, altered, current_paper=True) == altered
+    blocked = [*rows[:2], _hit(3, "The training batch size was 4."), _hit(4, "We used a learning rate of 0.2.")]
+    assert companion_passages(query, blocked, current_paper=True) == blocked

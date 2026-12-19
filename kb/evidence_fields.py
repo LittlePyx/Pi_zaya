@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import re
 
-from kb.evidence_questions import QuestionPart, settings
+from kb.evidence_questions import QuestionPart, local_concepts, settings
 from kb.excerpt_boundaries import MAX_PREVIEW, SENTENCE_SPLIT
 
 _RATE_FIELDS = {
@@ -203,6 +203,15 @@ def specific_detail(part: QuestionPart, words: set[str], sentence: str) -> bool:
     fields = requested_fields(part)
     return bool(part.asks_for_value and fields and field_value(fields, sentence)
                 and common & {"optimizer", "scheduler", "initial", "default", "decay", "warmup"})
+
+
+def translated_detail(part: QuestionPart, words: set[str], sentence: str) -> bool:
+    """Require two distinct concepts and their answer in one unqualified sentence."""
+    if (part.names or part.conditions - settings(sentence) or not sentence.endswith((".", "。"))
+            or _CONFLICT.search(sentence) or any(t.isascii() for t in part.direct)
+            or sum(bool(words & group) for group in local_concepts(part)) < 2):
+        return False
+    return specific_detail(part, words, sentence) or complete_settings(requested_fields(part), sentence)
 
 
 def repeated_assignment(part: QuestionPart, old: str, new: str) -> bool:

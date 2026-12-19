@@ -5,6 +5,8 @@ import re
 from collections.abc import Iterator
 
 from kb.evidence_coverage import Cue, bibliography_fragment, excerpt_cues
+from kb.evidence_excerpt_cues import _NUMERIC, _REFERENCE, fixed_selection
+from kb.evidence_fields import translated_detail, without_references
 from kb.evidence_questions import QuestionPart, _MEASUREMENT, _words, concepts, question_parts, settings
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page,
@@ -32,6 +34,8 @@ def _supports(sentence: str, parts: list[QuestionPart]) -> set[tuple[int, str]]:
         if (len(parts) >= 3 and part.names and set(part.names) <= common and len(common) >= 3
                 and not part.text.isascii()):
             kinds.add((j, "named"))
+        if len(parts) == 3 and not part.names and translated_detail(part, terms, sentence):
+            kinds.add((j, "detail"))
         if part.keywords & {"uncertainty", "error", "accuracy"} and _UNCERTAINTY.search(sentence):
             # A different parameter, or the same name under a different
             # condition, must not replace the noun phrase the question uses.
@@ -94,6 +98,13 @@ def _named_followup(
         return False
     previous = max((row[column].score for row in strengths if subject <= row[column].terms), default=0)
     return cue.score >= previous + 1 and not any(row[column].value for row in strengths)
+
+
+def _repeated_terms(cues: list[Cue], others: list[list[Cue]], excerpt: str) -> bool:
+    if _NUMERIC.search(without_references(_REFERENCE, excerpt, " ")):
+        return False
+    return all(not cue.terms or any(cue.terms <= row[j].terms and cue.score <= row[j].score for row in others)
+               for j, cue in enumerate(cues))
 
 
 def _redundant(
@@ -228,7 +239,9 @@ def companion_passages(
     )
     named = (current_paper and len(hits) >= 4 and len(parts) >= 3
              and any(p.names and re.search(r"[\u4e00-\u9fff]", p.text) for p in parts))
-    if not (check_adjacent or split or named):
+    detail = (current_paper and len(hits) >= 4 and len(parts) == 3 and query.count("？") == 3
+              and not any(fixed_selection(h) for h in hits))
+    if not (check_adjacent or split or named or detail):
         return hits
     passages, sources, strengths, known = {}, {}, {}, set()
     for i, hit in enumerate(hits):
@@ -248,7 +261,7 @@ def companion_passages(
         for sentence in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
             known.update((source, key) for key in _supports(sentence, parts))
     result = _adjacent_page_context(hits, parts, passages, strengths) if check_adjacent else hits.copy()
-    if not (split or named):
+    if not (split or named or detail):
         return result
     protected = set()
     for i, (text, raw, _) in passages.items():
@@ -260,6 +273,11 @@ def companion_passages(
             if ((key[1] != "named" and (source, key) in known) or any(extra in passages[k][2] for k in peers)
                     or len(protected) >= 4):
                 continue
+            if key[1] == "detail":
+                j = key[0]
+                if (not detail or strengths[i][j].score == max(c.score for c in strengths[i])
+                        or any(strengths[k][j].value for k in peers)):
+                    continue
             if key[1] == "named" and not (named and _named_followup(
                 extra, key[0], parts, [strengths[n] for n in peers], strengths[i],
             )):
@@ -271,6 +289,8 @@ def companion_passages(
                 cues = strengths[k]
                 # Never evict unique strong matches or a measured answer.
                 remaining = [strengths[n] for n in peers if n != k]
+                if key[1] == "detail" and not _repeated_terms(cues, remaining, passages[k][2]):
+                    continue
                 if not _redundant(cues, remaining, key, extra):
                     continue
                 alternatives.append((max(c.score for c in cues), -k))
@@ -350,6 +370,7 @@ def visible_companions(
             continue
         new = n if parent in shown else parent
         source = hits[new - 1]["meta"]["source_path"]
+        detail = any(k == "detail" for _, k in _supports(hits[n - 1]["meta"]["local_evidence_excerpt"], parts))
         peers = [i for i in shown & cues.keys() if hits[i - 1]["meta"].get("source_path") == source]
         options = []
         for pos, (i, hit) in enumerate(result):
@@ -359,7 +380,9 @@ def visible_companions(
             if meta.get("local_phrase_match") or meta.get("structured_kind") or meta.get("citation_plan_evidence_quote"):
                 continue
             others = [cues[k] for k in [*peers, new] if k != i]
-            if _redundant(cues[i], others):
+            if _redundant(cues[i], others) and (not detail or _repeated_terms(
+                cues[i], others, str(meta.get("local_evidence_excerpt") or ""),
+            )):
                 options.append((max(c.score for c in cues[i]), -pos))
         if not options and full_library and len(_PERCENT.findall(hits[n - 1]["meta"]["local_evidence_excerpt"])) >= 2:
             for pos, (i, hit) in enumerate(result):
