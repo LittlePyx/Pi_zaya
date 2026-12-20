@@ -121,3 +121,14 @@ def test_device_model_must_describe_the_requested_processor(sentence):
     slot = next(s for s in answer_slots(_QUERY) if "GPU" in s.text)
     assert not slot.matches(sentence)
     assert slot.matches("We used an NVIDIA 4090 GPU to run the experiment.")
+
+
+def test_an_evaluation_action_alone_does_not_answer_why():
+    query = "网络使用哪两种先验？训练批量是多少？在 Atlas-3D 上为什么只采用第二个评估条件？"
+    slot = next(s for s in answer_slots(query) if "Atlas" in s.text)
+    action = "We use Atlas-3D to evaluate the model as a baseline."
+    assert not slot.matches(action)
+    assert slot.matches("We use Atlas-3D because the evaluation requires a clean depth image.")
+    rows = _rows()
+    rows[0] = _hit(1, "The training batch size is set to 32.", action)
+    assert companion_passages(query, rows, current_paper=True) == rows

@@ -14,13 +14,16 @@ from kb.render_computation_cache import memoize_render_computation
 # One cue in Chinese must have its English counterpart in the same sentence
 # as the requested subject. A bare identifier in a table does not qualify.
 _RELATIONS = (
-    (r"为什么|为何|原因", r"\b(?:because|since|as|due to|instead of|attribut\w* to|reason)\b"),
+    (r"原因", r"\b(?:because|since|as|due to|instead of|attribut\w* to|reason|result of)\b"),
     (r"提升|改善|超过|高于|优于|效果|表现|降低|下降|损失多少|排名|差多少",
      r"\b(?:improv\w+|outperform\w*|boost\w*|gain\w*|decreas\w+|drop\w*|fall\w*|worse|better|higher|lower)\b"),
     (r"采用|使用|实现|选用|选了|选取", r"\bwe (?:\w+ly )?(?:use[ds]?|adopt\w*|employ\w*|implement\w*|"
      r"apply|applied|select\w*|choose|chose)\b"),
     (r"评估|评价|测试|衡量", r"\b(?:evaluat\w+|measur\w+|test(?:ed|ing)?|metric\w*)\b"),
 )
+_QUESTION = re.compile(r"(?P<why>为什么|为何)|哪|几种|什么|如何|怎样|多少")
+_REASON = re.compile(r"\b(?:because|since|due to|instead of|attribut\w* to|reason|result of)\b|"
+                     r"\bas\s+(?!a\b|an\b|the\b)[\w-]+\s+(?:is|was|are|were|requires?|has|have)\b", re.I)
 _RULES = tuple((re.compile(a), re.compile(b, re.I)) for a, b in _RELATIONS)
 _SKIP = re.compile(r"^(?:fig(?:ure)?|table|tab)\.?\s*\d|\b(?:may not|not|never|neither|would|could be|"
                    r"future work|prior work|without|cannot|no|et al|unlikely)\b", re.I)
@@ -103,7 +106,9 @@ def answer_slots(query: str) -> tuple[AnswerSlot, ...]:
         group = [p for p in parts if p.text in text and sum(p.text in c for c in clauses) == 1]
         if not group or not re.search(r"[\u4e00-\u9fff]", text):
             return ()
-        relations = tuple(b for a, b in _RULES if a.search(text))
+        # When the primary request is a reason, require a causal explanation.
+        ask = _QUESTION.search(text)
+        relations = (_REASON,) if ask and ask["why"] else tuple(b for a, b in _RULES if a.search(text))
         if not relations and not ("优化器" in text and "学习率" in text):
             continue
         names = {n for p in group for n in p.names}
