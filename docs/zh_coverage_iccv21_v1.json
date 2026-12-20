@@ -1,0 +1,92 @@
+{
+  "g01": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Wang_Unsupervised_Real-World_Super-Resolution_A_Domain_Adaptation_Perspective_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "fd5812d7e11ae5227de30a4aaed42bc3ad1c1281da3137e7cd0fc08f6fc36646"
+  },
+  "g02": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Zhan_Achieving_On-Mobile_Real-Time_Super-Resolution_With_Neural_Architecture_and_Pruning_Search_ICCV_2021_paper.pdf",
+    "pages": 11,
+    "sha256": "bd411e21465cdf10f732ca549b685b5d8441749a10b18d4eaf93f6a17f1f28f4"
+  },
+  "g03": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Song_Matching_in_the_Dark_A_Dataset_for_Matching_Image_Pairs_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "06b2b3abf35c5e5377756b620aad5789253d9b85f6faabd75a11c34401817cc2"
+  },
+  "g04": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Cho_Rethinking_Coarse-To-Fine_Approach_in_Single_Image_Deblurring_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "5a36c0e271d1837df227b22b14a361d6ff9ce61d4fda39f1cdc1763310a6e285"
+  },
+  "g05": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Luo_Score-Based_Point_Cloud_Denoising_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "68cbef28d2e541b55fbff8a0e39b124287dd2381b550ec3e55194385a7b42223"
+  },
+  "g06": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Yi_Structure-Preserving_Deraining_With_Residue_Channel_Prior_Guidance_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "014319200e3ad90eb46a908d225b3dc3e10c211be8e8b98701415b0d459c47fb"
+  },
+  "g07": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Guo_Image_Inpainting_via_Conditional_Texture_and_Structure_Dual_Generation_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "e7cebc9650850b151dbf4d37c9e2b635eaaea6755c607040fb72ef9706c07f40"
+  },
+  "g08": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Vaksman_Patch_Craft_Video_Denoising_by_Deep_Modeling_and_Patch_Matching_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "14784eadd6bfee938e3ad6b4df9073ab0ccda8144d759a0c0c9b5e31c37e2258"
+  },
+  "g09": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Pan_Deep_Blind_Video_Super-Resolution_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "8510ccb08a3a2c17062ed91c12b4c9abb6fcfd56dfd5fd93e793b9dcecbba3f1"
+  },
+  "g10": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Deng_Multi-Scale_Separable_Network_for_Ultra-High-Definition_Video_Deblurring_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "fd73bee8ffbebd00c42e0c7a495f249e0c575f7b0d5e1bacfae8aa0e8f6be988"
+  },
+  "g11": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Yi_Omniscient_Video_Super-Resolution_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "73214da65ecd6015fcda9a6503992fee4243ebfbbe47ea776bcbfacf62490264"
+  },
+  "g12": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Cao_Learning_a_Sketch_Tensor_Space_for_Image_Inpainting_of_Man-Made_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "9341add6e36ea3d1370e12004d453e13c1db1be481c3f42d9a751fe02f92e081"
+  },
+  "g13": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Wang_Parallel_Multi-Resolution_Fusion_Network_for_Image_Inpainting_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "760e94f738abe7c6902dd895e2821592d4894b33b22289d1b3752d1db6ab6971"
+  },
+  "g14": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Narayan_D2-Net_Weakly-Supervised_Action_Localization_via_Discriminative_Embeddings_and_Denoised_Activations_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "a3de9156b213c7f14d29e05681c450cabde57362a9ee564b0a73a28cd91a6da7"
+  },
+  "g15": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Vargas_Time-Multiplexed_Coded_Aperture_Imaging_Learned_Coded_Aperture_and_Pixel_Exposures_ICCV_2021_paper.pdf",
+    "pages": 11,
+    "sha256": "51172870f7345258223e0f736f829ce26bdca4340da995e2de21cca381f3ba53"
+  },
+  "g16": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Yang_Real-World_Video_Super-Resolution_A_Benchmark_Dataset_and_a_Decomposition_Based_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "697642be36cebab50a871f3491d7a782d33e8250c04894391d9e695119614ee0"
+  },
+  "g17": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Kim_Representative_Color_Transform_for_Image_Enhancement_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "0e79e7a2b79ecbedaf99e205540bbe187a7b486d01c16520bb450339f59cfb08"
+  },
+  "g18": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2021/papers/Hu_Pyramid_Architecture_Search_for_Real-Time_Image_Deblurring_ICCV_2021_paper.pdf",
+    "pages": 10,
+    "sha256": "3ec108e36cf79e8f7c26bac3269803ba28642dc7e14890311899895cf4135081"
+  }
+}
