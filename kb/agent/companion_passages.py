@@ -4,6 +4,8 @@ from __future__ import annotations
 import re
 from collections.abc import Iterator
 
+from kb.chinese_answer_slots import AnswerSlot, answer_slots
+from kb.chinese_method_evidence import method_targets
 from kb.evidence_coverage import Cue, bibliography_fragment, excerpt_cues
 from kb.evidence_excerpt_cues import _NUMERIC, _REFERENCE, fixed_selection
 from kb.evidence_fields import translated_detail, without_references
@@ -54,7 +56,9 @@ def _supports(sentence: str, parts: list[QuestionPart]) -> set[tuple[int, str]]:
     return kinds
 
 
-def _additional(text: str, quote: str, parts: list[QuestionPart]) -> Iterator[tuple[tuple[int, str], str]]:
+def _additional(
+    text: str, quote: str, parts: list[QuestionPart], slots: tuple[AnswerSlot, ...] = (),
+) -> Iterator[tuple[tuple[int, str], str]]:
     pos = text.index(quote)
     previous = None
     for a, b in prose_ranges(text):
@@ -68,6 +72,9 @@ def _additional(text: str, quote: str, parts: list[QuestionPart]) -> Iterator[tu
         if BLOCK_BOUNDARY.search(between):
             previous = None
             continue
+        for j, slot in enumerate(slots):
+            if slot.matches(sentence):
+                yield (j, "answer"), sentence
         for key in sorted(_supports(sentence, parts)):
             yield key, sentence
         # A conditional distribution needs the preceding sampling rule.
@@ -221,6 +228,11 @@ def _incidental_match(
     )
 
 
+def _contains_answer(query: str, slots: tuple[AnswerSlot, ...], text: str) -> bool:
+    targets = (*slots, *method_targets(query))
+    return any(t.score(s.strip()) for s in SENTENCE_SPLIT.split(text.replace(ELLIPSIS, "\n\n")) for t in targets)
+
+
 def companion_passages(
     query: str, hits: list[dict], *, full_library: bool = False, current_paper: bool = False,
 ) -> list[dict]:
@@ -241,7 +253,9 @@ def companion_passages(
              and any(p.names and re.search(r"[\u4e00-\u9fff]", p.text) for p in parts))
     detail = (current_paper and len(hits) >= 4 and len(parts) == 3 and query.count("？") == 3
               and not any(fixed_selection(h) for h in hits))
-    if not (check_adjacent or split or named or detail):
+    slots = (answer_slots(query) if current_paper and not full_library and len(hits) >= 4
+             and not any(fixed_selection(h) for h in hits) else ())
+    if not (check_adjacent or split or named or detail or slots):
         return hits
     passages, sources, strengths, known = {}, {}, {}, set()
     for i, hit in enumerate(hits):
@@ -259,19 +273,31 @@ def companion_passages(
         sources[i] = source
         strengths[i] = excerpt_cues(parts, shown)
         for sentence in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
+            known.update((source, (j, "answer")) for j, slot in enumerate(slots) if slot.matches(sentence.strip()))
             known.update((source, key) for key in _supports(sentence, parts))
     result = _adjacent_page_context(hits, parts, passages, strengths) if check_adjacent else hits.copy()
-    if not (split or named or detail):
+    if not (split or named or detail or slots):
         return result
     protected = set()
+    if slots:
+        protected.update(i for i, (_, _, shown) in passages.items() if _contains_answer(query, slots, shown))
+    pairs = 0
     for i, (text, raw, _) in passages.items():
-        if i >= 4 or max(c.score for c in strengths[i]) < 6 or result[i] is not hits[i]:
+        strong = i < 4 and max(c.score for c in strengths[i]) >= 6
+        if (not strong and not slots) or result[i] is not hits[i]:
             continue
         source = sources[i]
         peers = [k for k in passages if sources[k] == source]
-        for key, extra in _additional(text, raw, parts):
+        for key, extra in _additional(text, raw, parts, slots):
+            if key[1] == "answer":
+                slot = slots[key[0]]
+                j = parts.index(slot.part)
+                if strengths[i][j].score >= max(c.score for c in strengths[i]) and i in protected:
+                    continue
+            elif not strong:
+                continue
             if ((key[1] != "named" and (source, key) in known) or any(extra in passages[k][2] for k in peers)
-                    or len(protected) >= 4):
+                    or pairs >= 2):
                 continue
             if key[1] == "detail":
                 j = key[0]
@@ -312,6 +338,7 @@ def companion_passages(
             meta.update(local_evidence_excerpt=extra, local_companion_of=i + 1)
             result[k] = {**hits[i], "meta": meta}
             protected.update((i, k))
+            pairs += 1
             strengths[k] = excerpt_cues(parts, extra)
             known.add((source, key))
             break
@@ -337,6 +364,7 @@ def _order_page_context(selected: list[tuple[int, dict]]) -> list[tuple[int, dic
 
 def visible_companions(
     query: str, hits: list[dict], selected: list[tuple[int, dict]], *, full_library: bool = False,
+    current_paper: bool = False,
 ) -> list[tuple[int, dict]]:
     """Replace only a weaker same-source repeat. Keep each real citation index."""
     selected = _order_page_context(selected)
@@ -364,20 +392,28 @@ def visible_companions(
             cues[i] = excerpt_cues(parts, displayed_excerpt(raw, meta) or raw)
     if not parts or not required <= cues.keys():
         return selected
+    slots = answer_slots(query) if current_paper and not full_library else ()
     for parent, n in pairs:
         shown = {i for i, _ in result}
-        if len({parent, n} & shown) != 1:
+        # A distinct answer can stand on its own even if the parent lost
+        # the four-way display selection. Keep ordinary paired context intact.
+        standalone = not {parent, n} & shown and any(
+            t.matches(hits[n - 1]["meta"]["local_evidence_excerpt"]) for t in slots
+        )
+        if not standalone and len({parent, n} & shown) != 1:
             continue
-        new = n if parent in shown else parent
+        new = n if standalone or parent in shown else parent
         source = hits[new - 1]["meta"]["source_path"]
         detail = any(k == "detail" for _, k in _supports(hits[n - 1]["meta"]["local_evidence_excerpt"], parts))
         peers = [i for i in shown & cues.keys() if hits[i - 1]["meta"].get("source_path") == source]
         options = []
         for pos, (i, hit) in enumerate(result):
-            if i in required or i not in peers:
+            if i in required or i not in peers or (standalone and pos == 0):
                 continue
             meta = hit["meta"]
             if meta.get("local_phrase_match") or meta.get("structured_kind") or meta.get("citation_plan_evidence_quote"):
+                continue
+            if slots and _contains_answer(query, slots, meta.get("local_evidence_excerpt", "")):
                 continue
             others = [cues[k] for k in [*peers, new] if k != i]
             if _redundant(cues[i], others) and (not detail or _repeated_terms(

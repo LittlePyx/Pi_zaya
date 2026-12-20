@@ -5,6 +5,7 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from kb.chinese_answer_slots import reserve_answer
 from kb.chinese_method_evidence import prioritize_method_claim
 from kb.evidence_coverage import bibliography_fragment, ranking_body
 from kb.evidence_incidental_matches import prefer_report
@@ -483,7 +484,9 @@ def focused_candidates(
     if not slots and len(hints[0]) == 1 and all(candidate_identity(row)[0] in hints[0] for row in rows):
         ranked = balance_methods(parts, method_requests(query), rows, ranked, top_k)
         if current_paper and not full_library and not spans and not columns:
+            before = set(ranked[:top_k])
             ranked = prioritize_method_claim(query, rows, ranked, top_k, values)
+            spans = reserve_answer(query, rows, ranked, top_k, values, set(ranked[:top_k]) - before)
     if full_library and not slots and not spans and not _TABLE_INTENT.search(query):
         ranked = prefer_named_settings(query, parts, rows, values, ranked, top_k, hints)
         if not columns:

@@ -5,6 +5,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
+from kb.chinese_answer_slots import answer_slots
 from kb.chinese_method_evidence import method_targets
 from kb.evidence_excerpt_cues import fixed_selection
 from kb.evidence_coverage import (
@@ -234,8 +235,8 @@ def prefer_visible_statement(
 def prefer_visible_method(
     query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
 ) -> list[tuple[int, dict]]:
-    """Trade one redundant citation for a complete method sentence already in the six."""
-    targets = method_targets(query)
+    """Trade one redundant citation for a complete answer already in the six."""
+    targets = (*method_targets(query), *answer_slots(query))
     if (not targets or len(selected) != 4 or not 4 < len(hits) <= 6 or numbered_labels(query)
             or _EXPERIMENT_ID.search(query) or any(fixed_selection(hit) for hit in hits)):
         return selected

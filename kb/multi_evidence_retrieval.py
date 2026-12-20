@@ -297,7 +297,7 @@ def _abbreviations(facets: list[tuple[list[str], bool]], bodies: list[str]) -> N
 
 def diversify_evidence(
     query: str, hits: list[dict], *, top_k: int, source_slots: dict[str, tuple[int, int]] | None = None,
-    methods: bool = False,
+    methods: bool = False, stable_subparts: bool = False,
 ) -> list[int]:
     """Return source-preserving indices. Unmatched questions keep the original order."""
     order = list(range(len(hits)))
@@ -402,9 +402,12 @@ def diversify_evidence(
     # In a single paper the same three independent requests can compete for
     # two remaining places. Break such ties by the original retrieval rank,
     # never by the question's position. Preserve explicit ordering and anaphora.
-    independent = (len(sources) == 1 and not source_slots and len(rankings) == len(facets) == 3
-                   and query.count("？") == 3 and not _ORDERED.search(query) and "`" not in query)
-    if independent:
+    independent = (len(facets) == 3 and query.count("？") == 3
+                   and not _ORDERED.search(query) and "`" not in query)
+    # Commas can add facets to an otherwise complete question. When the
+    # wording has to stay in place, settle only the competition for slots.
+    stable = independent or (stable_subparts and 4 <= len(facets) <= 6)
+    if stable and len(sources) == 1 and not source_slots and len(rankings) == len(facets):
         rankings.sort(key=lambda ranks: ranks[:top_k])
         leaders = dict(sorted(leaders.items()))
     selected = balance_leaders(leaders, {i: key for i, (key, _) in evidence.items()}, source_slots or {})[:top_k]
@@ -453,36 +456,50 @@ def diversify_evidence(
 _ORDERED = re.compile(
     r"""["“”「」『』‘’'\n\r?！!；;。]|优先|依次|按顺序|首先|然后|接着|上面|前者|后者|上述|该|其|它|同一|分别对应|前一|上一"""
     r"|对比|比较|再问|先问|继续|之前|接下来|在此|相比|这些|这一|这个|那些|以上|此时|此处|后续|两者|同样|另外"
+    r"|二者|这两|那两|前述|上文|依序|按序|顺次|原序|(?:按|依照|保持)[^，？]{0,10}(?:顺序|次序)"
     r"|第[一二三123]|(?:^|？)\s*(?:[\d（一二三]|先|再|那|还|又|并|而|此|其中|前|后|有多少|多少|为何如此)"
     r"|\b(?:first|then|previous|latter|former|above|these|those|it|that|this|respectively)\b", re.I,
 )
 
 
-def independent_lookup(prompt: str) -> str:
-    """Canonicalize only the internal BM25 probe for self-contained Chinese questions."""
+def _lookup_order(prompt: str) -> tuple[str, bool]:
+    """Return the internal probe and whether to break ties only after splitting the original."""
     if (len(prompt) > 1600 or prompt.count("？") != 3 or not prompt.endswith("？")
-            or "`" in prompt or _ORDERED.search(prompt)):
-        return prompt
+            or "`" in prompt):
+        return prompt, False
+    comparison = bool(_ORDERED.search(prompt))
+    if comparison:
+        # Check ordering instructions and anaphora even inside a comparison.
+        # Only the guard sees these substitutions. Keep both subjects intact.
+        guard = re.sub(r"对比(?=实验)|其他(?=[^，？]{0,14}(?:方法|模型|算法))", "", prompt)
+        guard = re.sub(r"([与和跟][^，？]{1,48})相比", r"\1", guard)
+        if _ORDERED.search(guard):
+            return prompt, False
     clauses = [s.strip() for s in prompt[:-1].split("？")]
     # A comma can separate a condition from its question. Keep the whole
     # question together here, even when the facet scorer splits it further.
     if len(set(clauses)) != 3 or any(clause.endswith("呢") for clause in clauses):
-        return prompt
+        return prompt, False
     subjects = set()
     for clause in clauses:
         if any(_INSTRUCTION.match(piece.strip()) for piece in re.split("[，,]", clause)):
-            return prompt
+            return prompt, False
         roles, _ = _roles(clause)
         names = _names(clause)
         subjects.add(names)
         if (not re.search(r"[\u4e00-\u9fff]", clause) or len(_words(clause)) < 2
                 or not (roles or names)):
-            return prompt
+            return prompt, False
     # An unnamed follow-up can inherit a subject from its left neighbour.
     # Moving it past a second named subject would change that binding.
-    if () in subjects and len(subjects) == 3:
-        return prompt
-    return "".join(part + "？" for part in sorted(clauses))
+    if comparison or (() in subjects and len(subjects) == 3):
+        return prompt, True
+    return "".join(part + "？" for part in sorted(clauses)), False
+
+
+def independent_lookup(prompt: str) -> str:
+    """Canonicalize only the internal BM25 probe for self-contained Chinese questions."""
+    return _lookup_order(prompt)[0]
 
 
 def split_subquestions(query: str, *, max_parts: int = 4) -> list[str]:
@@ -636,9 +653,10 @@ def search_hits_with_fallback(
         if aliases is None:
             aliases = local_term_queries(db_dir, prompt_text)
         options["local_terms"] = [*aliases, *local_contextual_term_queries(db_dir, prompt_text), *labels]
+    stable_subparts = False
     if (current_paper and not full_library and not source_slots and not options.get("local_terms")
             and not getattr(settings, "text_api_key", None) and isinstance(retriever, BM25Retriever)):
-        prompt_text = independent_lookup(prompt_text)
+        prompt_text, stable_subparts = _lookup_order(prompt_text)
     hits, scores, query, translated, variants = _product_search(
         prompt_text, retriever, top_k, settings, compound=bool(_facets(prompt_text)), **options,
     )
@@ -649,7 +667,8 @@ def search_hits_with_fallback(
         probes_used=[*variants, query, *(options.get("local_terms") or [])], full_library=full_library,
     )
     focus = not labels and not options.get("local_terms") and isinstance(retriever, BM25Retriever)
-    order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots, methods=focus)
+    order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots, methods=focus,
+                               stable_subparts=stable_subparts)
     if focus:
         hits, scores, order = focused_candidates(
             prompt_text, retriever, hits, scores, order, top_k=top_k, slots=source_slots or {}, full_library=full_library,

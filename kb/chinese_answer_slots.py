@@ -1,0 +1,152 @@
+"""Reserve a citation for a distinct, sentence-local match in a single paper."""
+from __future__ import annotations
+
+import re
+from dataclasses import dataclass
+
+from kb.chinese_method_evidence import method_targets
+from kb.evidence_excerpt_cues import bibliography_fragment, fixed_selection, ranking_body
+from kb.evidence_page_spans import PageSpan
+from kb.evidence_questions import QuestionPart, _words, concepts, question_parts, settings
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, numbered_labels, single_page
+from kb.render_computation_cache import memoize_render_computation
+
+# One cue in Chinese must have its English counterpart in the same sentence
+# as the requested subject. A bare identifier in a table does not qualify.
+_RELATIONS = (
+    (r"为什么|为何|原因", r"\b(?:because|since|as|due to|instead of|attribut\w* to|reason)\b"),
+    (r"提升|改善|超过|高于|优于|效果|表现|降低|下降|损失多少|排名|差多少",
+     r"\b(?:improv\w+|outperform\w*|boost\w*|gain\w*|decreas\w+|drop\w*|fall\w*|worse|better|higher|lower)\b"),
+    (r"采用|使用|实现|选用|选了|选取", r"\bwe (?:\w+ly )?(?:use[ds]?|adopt\w*|employ\w*|implement\w*|"
+     r"apply|applied|select\w*|choose|chose)\b"),
+    (r"评估|评价|测试|衡量", r"\b(?:evaluat\w+|measur\w+|test(?:ed|ing)?|metric\w*)\b"),
+)
+_RULES = tuple((re.compile(a), re.compile(b, re.I)) for a, b in _RELATIONS)
+_SKIP = re.compile(r"^(?:fig(?:ure)?|table|tab)\.?\s*\d|\b(?:may not|not|never|neither|would|could be|"
+                   r"future work|prior work|without|cannot|no|et al|unlikely)\b", re.I)
+_DB = re.compile(r"\d\s*dB\b", re.I)
+_DEVICE = re.compile(r"\b(?:[A-Z]{1,5}\d{2,5}\w*|\d+\s*[GM]B)\b")
+_TRAINER = re.compile(
+    r"\b(?:adamw?|sgd|rmsprop|adagrad|adadelta)\b.{0,60}\boptimizer\b|"
+    r"\boptimizer\b.{0,40}\b(?:adamw?|sgd|rmsprop|adagrad|adadelta)\b", re.I,
+)
+_RATE = re.compile(r"\blearning rate\b(?:\s+(?:is|was|of|set|to|at|fixed|=)){0,5}\s*\d", re.I)
+_VALUE = re.compile(r"(?<![\w\[])\d+(?:[.×]\d+)*\s*(?:%|dB\b|[GM]B\b|[a-z]{2,}\b)", re.I)
+
+
+@dataclass(frozen=True)
+class AnswerSlot:
+    text: str
+    part: QuestionPart
+    names: tuple[re.Pattern, ...]
+    keywords: frozenset[str]
+    phases: frozenset[str]
+    relations: tuple[re.Pattern, ...]
+
+    def score(self, sentence: str) -> float:
+        return 5.0 if self.matches(sentence) else 0.0
+
+    def matches(self, sentence: str) -> bool:
+        if (not 25 <= len(sentence) <= MAX_PREVIEW or not sentence.endswith(".")
+                or any(not name.search(sentence) for name in self.names)
+                or BLOCK_BOUNDARY.search(sentence) or SENTENCE_SPLIT.search(sentence)
+                or _SKIP.search(sentence) or bibliography_fragment(sentence)):
+            return False
+        if "优化器" in self.text and "学习率" in self.text:
+            # A named optimizer plus its explicit learning rate describes
+            # training. It cannot establish a requested initial/final phase.
+            return bool(_TRAINER.search(sentence) and _RATE.search(sentence)
+                        and not self.phases - settings(sentence) - {"training"})
+        if self.phases - settings(sentence):
+            return False
+        if re.search(r"哪(?:款|种|些|个|台)\s*(?:GPU|CPU)", self.text, re.I):
+            return bool(_DEVICE.search(sentence) and re.search(
+                r"\b(?:run|conducted|performed|use[ds]?|trained)\b", sentence, re.I,
+            ))
+        if "哪些模型" in self.text and len(re.findall(r"\b\w*[A-Z]\w+", sentence)) < 3:
+            return False
+        if not any(r.search(sentence) for r in self.relations):
+            return False
+        if "分贝" in self.text:
+            if not _DB.search(sentence):
+                return False
+        elif "多少" in self.text and not _VALUE.search(sentence):
+            return False
+        common = self.keywords.intersection(concepts(_words(sentence)))
+        if len(self.names) >= 2:
+            return True
+        if self.names:
+            return len(common) >= 2 or "分贝" in self.text
+        return len(common) >= 3 or ("分贝" in self.text and len(common) >= 2)
+
+
+@memoize_render_computation
+def answer_slots(query: str) -> tuple[AnswerSlot, ...]:
+    if (len(query) > 1600 or query.count("？") != 3 or not query.strip().endswith("？")
+            or re.search(r'["“”「」『』`]|依次|顺序|先问|优先|上一个|前者|后者|上述|该模型|它|原文|引用编号|参考文献', query)
+            or numbered_labels(query)):
+        return ()
+    parts = question_parts(query)
+    slots = []
+    clauses = [q.strip() for q in query.strip().split("？")[:-1]]
+    for text in sorted(clauses):
+        # A repeated fragment cannot safely supply a subject to two questions.
+        group = [p for p in parts if p.text in text and sum(p.text in c for c in clauses) == 1]
+        if not group or not re.search(r"[\u4e00-\u9fff]", text):
+            return ()
+        relations = tuple(b for a, b in _RULES if a.search(text))
+        if not relations and not ("优化器" in text and "学习率" in text):
+            continue
+        names = sorted({n for p in group for n in p.names})
+        patterns = tuple(re.compile(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", re.I) for n in names)
+        words = frozenset(w for p in group for w in p.keywords if w.isascii())
+        phases = frozenset(t for p in group for t in p.conditions)
+        if patterns or len(words) >= 2:
+            anchor = max(group, key=lambda p: (len(p.names), len(p.keywords)))
+            slots.append(AnswerSlot(text, anchor, patterns, words, phases, relations))
+    return tuple(slots)
+
+
+def reserve_answer(
+    query: str, rows: list[dict], ranked: list[int], top_k: int, values: list[list[float]],
+    protected: set[int],
+) -> dict[int, PageSpan]:
+    """Exchange at most one spare candidate for an unrepresented, unambiguous answer."""
+    slots = answer_slots(query)
+    if not slots or top_k < 4 or len(ranked) <= top_k:
+        return {}
+    primary = ranked[:top_k]
+    if any(fixed_selection(rows[i]) or "_page_span" in rows[i] for i in primary):
+        return {}
+    protected = protected | {primary[0]}
+    for j in range(len(values[primary[0]])):
+        protected.add(max(primary, key=lambda i: values[i][j]))
+    # Keep the strongest method claim even when it entered via ordinary BM25.
+    methods = method_targets(query)
+    options: list[dict[str, tuple[int, str]]] = [{} for _ in slots]
+    for i in ranked[:48]:
+        hit = rows[i]
+        if (not single_page(hit.get("meta") or {}) or fixed_selection(hit)
+                or "_page_span" in hit or float(hit.get("score") or 0) <= 0):
+            continue
+        for raw in SENTENCE_SPLIT.split(ranking_body(hit, query)):
+            s = raw.strip()
+            if i in primary and any(t.score(s) for t in methods):
+                protected.add(i)
+            for slot, candidates in zip(slots, options):
+                if slot.matches(s):
+                    candidates.setdefault(s, (i, s))
+                    if i in primary:
+                        protected.add(i)
+    spare = [i for i in reversed(primary[1:]) if i not in protected]
+    unique = [next(iter(c.values())) for c in options if len(c) == 1]
+    if not spare or not (missing := [(i, s) for i, s in unique if i not in primary]):
+        return {}
+    new, sentence = min(missing, key=lambda row: ranked.index(row[0]))
+    start = rows[new]["text"].find(sentence)
+    if start < 0:
+        return {}
+    old = min(spare, key=lambda i: max(values[i], default=0))
+    a, b = ranked.index(old), ranked.index(new)
+    ranked[a], ranked[b] = new, old
+    return {new: PageSpan(start, start + len(sentence))}
