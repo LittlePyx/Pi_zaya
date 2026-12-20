@@ -93,3 +93,31 @@ def test_display_uses_both_fields_without_assuming_an_initial_rate():
     slot = next(s for s in answer_slots(_QUERY.replace("学习率", "初始学习率")) if "优化器" in s.text)
     assert not slot.matches(_CONFIG)
     assert not slot.matches("The initial learning rate is set to 0.003 without the Adam optimizer.")
+
+
+def test_inherited_subject_cannot_be_replaced_by_another_named_model():
+    query = "Alpha 的模型用什么架构？训练使用什么优化器和学习率？Zeta 的模型如何评价？"
+    config = next(s for s in answer_slots(query) if "优化器" in s.text)
+    wrong = "Zeta was trained with the AdamW optimizer and a learning rate of 0.004."
+    assert config.part.context == ("alpha",)
+    assert not config.matches(wrong)
+    assert config.matches(wrong.replace("Zeta", "Alpha"))
+    rows = _rows()
+    rows[0] = _hit(1, "Alpha uses a sequence of convolutional blocks.", wrong)
+    assert companion_passages(query, rows, current_paper=True) == rows
+    rows[0] = _hit(1, "Alpha uses a sequence of convolutional blocks.")
+    rows.append(_hit(7, wrong))
+    order = list(range(7))
+    assert not reserve_answer(query, rows, order, 6, [[0, 0, 0]] * 7, set())
+    assert order == list(range(7))
+
+
+@pytest.mark.parametrize("sentence", [
+    "We conducted all GPU experiments using 16 GB of host memory.",
+    "We used a GPU to train the A256 model with 16 GB of memory.",
+    "We trained on an A100 CPU while reporting the GPU results separately.",
+])
+def test_device_model_must_describe_the_requested_processor(sentence):
+    slot = next(s for s in answer_slots(_QUERY) if "GPU" in s.text)
+    assert not slot.matches(sentence)
+    assert slot.matches("We used an NVIDIA 4090 GPU to run the experiment.")

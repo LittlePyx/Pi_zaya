@@ -25,7 +25,10 @@ _RULES = tuple((re.compile(a), re.compile(b, re.I)) for a, b in _RELATIONS)
 _SKIP = re.compile(r"^(?:fig(?:ure)?|table|tab)\.?\s*\d|\b(?:may not|not|never|neither|would|could be|"
                    r"future work|prior work|without|cannot|no|et al|unlikely)\b", re.I)
 _DB = re.compile(r"\d\s*dB\b", re.I)
-_DEVICE = re.compile(r"\b(?:[A-Z]{1,5}\d{2,5}\w*|\d+\s*[GM]B)\b")
+_DEVICE = re.compile(
+    r"\b(?:[A-Z]{1,6}[ -]?\d{2,5}\w*|(?:NVIDIA|AMD|Intel)\s+\d{3,5}\w*)"
+    r"(?:\s+\d+\s*[GM]B)?\s+(GPU|CPU)s?\b"
+)
 _TRAINER = re.compile(
     r"\b(?:adamw?|sgd|rmsprop|adagrad|adadelta)\b.{0,60}\boptimizer\b|"
     r"\boptimizer\b.{0,40}\b(?:adamw?|sgd|rmsprop|adagrad|adadelta)\b", re.I,
@@ -39,6 +42,7 @@ class AnswerSlot:
     text: str
     part: QuestionPart
     names: tuple[re.Pattern, ...]
+    conflicts: tuple[re.Pattern, ...]
     keywords: frozenset[str]
     phases: frozenset[str]
     relations: tuple[re.Pattern, ...]
@@ -49,6 +53,7 @@ class AnswerSlot:
     def matches(self, sentence: str) -> bool:
         if (not 25 <= len(sentence) <= MAX_PREVIEW or not sentence.endswith(".")
                 or any(not name.search(sentence) for name in self.names)
+                or any(name.search(sentence) for name in self.conflicts)
                 or BLOCK_BOUNDARY.search(sentence) or SENTENCE_SPLIT.search(sentence)
                 or _SKIP.search(sentence) or bibliography_fragment(sentence)):
             return False
@@ -59,8 +64,8 @@ class AnswerSlot:
                         and not self.phases - settings(sentence) - {"training"})
         if self.phases - settings(sentence):
             return False
-        if re.search(r"哪(?:款|种|些|个|台)\s*(?:GPU|CPU)", self.text, re.I):
-            return bool(_DEVICE.search(sentence) and re.search(
+        if device := re.search(r"哪(?:款|种|些|个|台)\s*(GPU|CPU)", self.text, re.I):
+            return bool(any(m[1] == device[1].upper() for m in _DEVICE.finditer(sentence)) and re.search(
                 r"\b(?:run|conducted|performed|use[ds]?|trained)\b", sentence, re.I,
             ))
         if "哪些模型" in self.text and len(re.findall(r"\b\w*[A-Z]\w+", sentence)) < 3:
@@ -80,6 +85,10 @@ class AnswerSlot:
         return len(common) >= 3 or ("分贝" in self.text and len(common) >= 2)
 
 
+def _identifiers(names: set[str]) -> tuple[re.Pattern, ...]:
+    return tuple(re.compile(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", re.I) for n in sorted(names))
+
+
 @memoize_render_computation
 def answer_slots(query: str) -> tuple[AnswerSlot, ...]:
     if (len(query) > 1600 or query.count("？") != 3 or not query.strip().endswith("？")
@@ -97,13 +106,18 @@ def answer_slots(query: str) -> tuple[AnswerSlot, ...]:
         relations = tuple(b for a, b in _RULES if a.search(text))
         if not relations and not ("优化器" in text and "学习率" in text):
             continue
-        names = sorted({n for p in group for n in p.names})
-        patterns = tuple(re.compile(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", re.I) for n in names)
+        names = {n for p in group for n in p.names}
+        # An ellipsis can inherit a subject. A sentence about another named
+        # model cannot win the slot just because it states a concrete value.
+        inherited = set(group[0].context) if not names else set()
+        other = {n for p in parts for n in p.names} - inherited if inherited else set()
+        patterns = _identifiers(names)
+        conflicts = _identifiers(other)
         words = frozenset(w for p in group for w in p.keywords if w.isascii())
         phases = frozenset(t for p in group for t in p.conditions)
         if patterns or len(words) >= 2:
             anchor = max(group, key=lambda p: (len(p.names), len(p.keywords)))
-            slots.append(AnswerSlot(text, anchor, patterns, words, phases, relations))
+            slots.append(AnswerSlot(text, anchor, patterns, conflicts, words, phases, relations))
     return tuple(slots)
 
 
