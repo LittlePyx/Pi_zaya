@@ -15,26 +15,63 @@ _SETTING = re.compile(
     r"\b(?:psnr|ssim|lpips|gpu|fps)\b", re.I,
 )
 _DECLARE = re.compile(
-    r"\bwe (?:\w+ly )?(?:propos\w*|design\w*|develop\w*|introduc\w*|formulate\w*|construct\w*|"
+    r"\bwe (?:(?:\w+ly|further|then|first) )?(?:propos\w*|design\w*|develop\w*|introduc\w*|formulate\w*|construct\w*|"
+    r"updat(?:e|ed)|parameteri[sz](?:e|ed)|decompos(?:e|ed)|replac(?:e|ed)|refin(?:e|ed)|"
     r"devise\w*|incorporate\w*|build|built|combin\w*|leverage\w*|choose|chose|pre[ -]?train(?:ed)?|fine[ -]?tun(?:e|ed)|adopt\w*|employ\w*|use[ds]?)\b"
     r"|\bour (?:\w+[ -]){0,3}(?:method|framework|network|module|model|approach) "
     r"(?:consists?|comprises?|uses?|integrates?|combines?|employs?|introduces?)\b", re.I,
 )
 _EXCLUDE = re.compile(
     r"\b(?:might|could|would|should|future|without|never|not|rather than using|plan to|intend to|"
-    r"prior work|previous work|related work|hypothes\w*|ablation|baseline|supplementary)\b"
+    r"prior work|previous work|related work|corresponding authors?|hypothes\w*|ablation|baseline|supplementary)\b"
     r"|^(?:fig(?:ure)?|table|tab)\.?\s+\d", re.I,
 )
+_CHANGE = re.compile(r"\s+(?:changes|varies|evolves|adapts|increases|decreases)\s+(?:during|as|with|over|at)\b", re.I)
+_FREQUENCY = re.compile(r"\b(high|low)[ -]frequenc(?:y|ies)\b", re.I)
 _PURPOSE = re.compile(r"\b(?:to [a-z]{3,}|for [a-z]+ing|which|where|in order|because|instead of|by [a-z]+ing)\b", re.I)
 # These variants apply only to local method matches. Preserve compound identifiers
 # in the original text and never change the source used to bind a citation.
 _VARIANTS = {
     "discrimination": "discriminator", "dehazed": "dehazing", "adaptor": "adapter",
     "extraction": "extract", "refinement": "refine", "enhancement": "enhance", "generation": "generate",
+    "upsampling": "upsample", "downsampling": "downsample", "warping": "warp", "warped": "warp",
+    "parameterized": "parameterize", "parameterization": "parameterize", "parameterise": "parameterize",
+    "align": "alignment", "aligned": "alignment", "optimizing": "optimize", "optimized": "optimize",
     "generated": "generate", "interaction": "interact", "optimization": "optimize",
 }
 _GENERIC = frozenset("type different example new general main approach model framework architecture method network "
                      "module image feature component information structure extract generate process".split())
+
+
+# Local to the method statement. Sampling a dataset and resampling a
+# signal must not vote for each other. Correlated terms count only once.
+_PROCEDURES = (
+    (r"上采样", "upsample"), (r"下采样", "downsample"), (r"变形|扭曲", "warp"),
+    (r"算子", "operator"), (r"字典", "dictionary"), (r"参数化", "parameterize"),
+    (r"过拟合", "overfitting"), (r"逆核|逆滤波", "inverse"), (r"优化(?!器|后)", "optimize"),
+    (r"分布", "distribution"), (r"亮度", "brightness"), (r"振动", "vibration"),
+    (r"高频", "highfrequency"), (r"低频", "lowfrequency"), (r"轻量", "lightweight"), (r"稀疏", "sparse"),
+    (r"多平面", "multiplane"), (r"匹配流|光流", "flow"), (r"一致性", "consistency"),
+)
+
+
+def _method_groups(part: QuestionPart) -> tuple[frozenset[str], ...]:
+    text = part.text
+    groups = list(local_concepts(part))
+    if re.search(r"[上下]采样", text):
+        groups = [g for g in groups if "sample" not in g]
+    if "高光谱" in text:
+        groups = [g for g in groups if "spectral" not in g]
+        groups.append(frozenset({"hyperspectral", "hsi", "hsis"}))
+    if "参数化" in text:
+        groups = [g for g in groups if "parameter" not in g]
+    if re.search(r"去相关|(?:移除|去除|消除).{0,8}相关性", text):
+        groups = [g for g in groups if "correlation" not in g]
+        groups.append(frozenset({"decorrelation", "decorrelate"}))
+    for pattern, term in _PROCEDURES:
+        if re.search(pattern, text) and not any(term in g for g in groups):
+            groups.append(frozenset({term}))
+    return tuple(groups)
 
 
 @dataclass(frozen=True)
@@ -46,15 +83,24 @@ class MethodTarget:
 
     def score(self, sentence: str) -> float:
         """Require the action, named subjects and independent topics in one sentence."""
-        if (not 30 <= len(sentence) <= MAX_PREVIEW or not sentence.endswith(".") or not _DECLARE.search(sentence)
+        if (not 30 <= len(sentence) <= MAX_PREVIEW or not sentence.endswith(".")
                 or _EXCLUDE.search(sentence) or BLOCK_BOUNDARY.search(sentence) or SENTENCE_SPLIT.search(sentence)
                 or self.conditions - settings(sentence)
                 or any(not pattern.search(sentence) for pattern in self.names)):
             return 0.0
+        declared = bool(_DECLARE.search(sentence))
+        if not declared:
+            # A named process can describe its own change in the active voice.
+            # A mention of that name in another clause is insufficient.
+            if len(self.names) != 1 or not re.search(r"变化|改变|调整", self.part.text):
+                return 0.0
+            if not any(_CHANGE.match(sentence, m.end()) for m in self.names[0].finditer(sentence)):
+                return 0.0
         normalized = re.sub(r"\bde[ -]noising\b", "denoising", sentence, flags=re.I)
         terms = {_VARIANTS.get(t, t) for t in concepts(_words(normalized))}
+        terms.update(m[1].lower() + "frequency" for m in _FREQUENCY.finditer(sentence))
         matched = [group for group in self.groups if terms & group]
-        if not matched or (not self.names and (len(matched) < 2 or not any(g - _GENERIC for g in matched))):
+        if not matched or ((not self.names or not declared) and (len(matched) < 2 or not any(g - _GENERIC for g in matched))):
             return 0.0
         return 3.0 + len(matched) + len(self.names) + 0.75 * bool(_PURPOSE.search(sentence))
 
@@ -82,15 +128,29 @@ def method_targets(query: str) -> tuple[MethodTarget, ...]:
         prefix = contexts.get(part.text)
         text = prefix.text + "，" + part.text if prefix else part.text
         subjects = tuple(dict.fromkeys((*prefix.names, *part.names))) if prefix else part.names
-        groups = local_concepts(replace(part, text=text)) if prefix else local_concepts(part)
+        groups = _method_groups(replace(part, text=text) if prefix else part)
         if not groups or (not subjects and len(groups) < 2):
             continue
         names = tuple(re.compile(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", re.I) for n in subjects)
         # Initialization and trainability denote operations or properties,
         # not an experiment's initial condition or training phase.
-        conditions = settings(re.sub(r"初始化|可训练(?=参数|权重|变量)", " ", text))
+        conditions = settings(re.sub(r"初始化|可训练(?=参数|权重|变量)|实际(?=生成|输出)", " ", text))
         targets.append(MethodTarget(part, names, groups, conditions))
     return tuple(targets)
+
+
+def _measurement_claims(parts: list[QuestionPart], text: str) -> bool:
+    """Do not evict a direct named measurement just because its regional score is zero."""
+    requests = [part for part in parts if part.numeric and len(part.names) >= 2]
+    if not requests:
+        return False
+    for raw in SENTENCE_SPLIT.split(text):
+        if len(raw) > MAX_PREVIEW or not re.search(r"(?:=|:|\bis\b|\bof\b)\s*[+-]?\d", raw):
+            continue
+        for part in requests:
+            if all(re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", raw, re.I) for name in part.names):
+                return True
+    return False
 
 
 def prioritize_method_claim(
@@ -121,7 +181,7 @@ def prioritize_method_claim(
         body = ranking_body(hit, query)
         for raw in SENTENCE_SPLIT.split(body):
             sentence = raw.strip()
-            if not _DECLARE.search(sentence) or bibliography_fragment(sentence):
+            if not (_DECLARE.search(sentence) or _CHANGE.search(sentence)) or bibliography_fragment(sentence):
                 continue
             for j, target in enumerate(targets):
                 if value := target.score(sentence):
@@ -135,6 +195,10 @@ def prioritize_method_claim(
         return order
     # A low initial rank is not a reason to evict a strong answer to a
     # different question. Keep the lead and the highest regional score for each.
+    # A result can have no regional vote when its page also contains a table.
+    available = [i for i in available if not _measurement_claims(parts, ranking_body(hits[i], query))]
+    if not available:
+        return order
     replace = min(available, key=lambda i: max(strengths[i], default=0))
     promoted = best[-1]
     result = order.copy()

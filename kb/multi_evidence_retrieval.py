@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from kb.candidate_retriever import CandidateRetriever
+from kb.chinese_method_evidence import method_targets
 from kb.evidence_coverage import Excerpt as _Excerpt, prioritize_coverage, ranking_body
 from kb.evidence_method_display import prefer_visible_statement
 from kb.evidence_methods import method_requests, prioritize_methods
@@ -544,6 +545,17 @@ def _covered(part: str, pool: list[tuple[set[str], str]]) -> bool:
 _PROBE_WORDS = re.compile(r"使用|可以|采用|达到|用来|作者|文中|提到|解释|描述")
 
 
+def _covered_by_sentence(probe: str, pool: list[tuple[set[str], str]]) -> bool:
+    """Adjacent statements in a 400-character retrieval window cannot jointly skip a method probe."""
+    for tokens, window in pool:
+        if not _covered(probe, [(tokens, window)]):
+            continue
+        sentences = [(set(_words(s)), s) for s in SENTENCE_SPLIT.split(window) if s.strip()]
+        if _covered(probe, sentences):
+            return True
+    return False
+
+
 def _role_probe(part: str, supplements: list[str], *, library_bm25: bool) -> str:
     """Keep a short bilingual follow-up from matching on individual question particles."""
     if not re.search(r"[\u4e00-\u9fff]", part):
@@ -566,6 +578,7 @@ def _fanout_subquestion_hits(
     db_dir: str | Path | None,
     probes_used: list[str],
     full_library: bool = False,
+    check_methods: bool = False,
 ) -> tuple[list[dict], list[float]]:
     subquestions = split_subquestions(prompt_text)
     if not subquestions:
@@ -585,6 +598,8 @@ def _fanout_subquestion_hits(
             pool.append((set(_words(window)), window))
     extra = []
     per_sub_k = max(6, min(16, top_k * 2))
+    method_parts = ({t.part.text for t in method_targets(prompt_text)}
+                    if check_methods and prompt_text.count("？") == 3 else set())
     for part in subquestions:
         role_terms, _ = _roles(part)
         given = set(_words(part))
@@ -597,7 +612,8 @@ def _fanout_subquestion_hits(
             probes.extend([*local_contextual_term_queries(db_dir, part), *local_term_queries(db_dir, part)][:2])
         for probe in probes:
             key = probe.strip().casefold()
-            if not key or key in queried or _covered(probe, pool):
+            check = _covered_by_sentence if part in method_parts and probe == probes[0] else _covered
+            if not key or key in queried or check(probe, pool):
                 continue
             queried.add(key)
             try:
@@ -654,8 +670,9 @@ def search_hits_with_fallback(
             aliases = local_term_queries(db_dir, prompt_text)
         options["local_terms"] = [*aliases, *local_contextual_term_queries(db_dir, prompt_text), *labels]
     stable_subparts = False
-    if (current_paper and not full_library and not source_slots and not options.get("local_terms")
-            and not getattr(settings, "text_api_key", None) and isinstance(retriever, BM25Retriever)):
+    local_triple = (current_paper and not full_library and not source_slots and not options.get("local_terms")
+                    and not getattr(settings, "text_api_key", None) and isinstance(retriever, BM25Retriever))
+    if local_triple:
         prompt_text, stable_subparts = _lookup_order(prompt_text)
     hits, scores, query, translated, variants = _product_search(
         prompt_text, retriever, top_k, settings, compound=bool(_facets(prompt_text)), **options,
@@ -665,6 +682,7 @@ def search_hits_with_fallback(
     hits, scores = _fanout_subquestion_hits(
         prompt_text, retriever, hits, scores, top_k=top_k, db_dir=db_dir,
         probes_used=[*variants, query, *(options.get("local_terms") or [])], full_library=full_library,
+        check_methods=local_triple,
     )
     focus = not labels and not options.get("local_terms") and isinstance(retriever, BM25Retriever)
     order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots, methods=focus,
