@@ -32,12 +32,56 @@ _DEVICE = re.compile(
     r"\b(?:[A-Z]{1,6}[ -]?\d{2,5}\w*|(?:NVIDIA|AMD|Intel)\s+\d{3,5}\w*)"
     r"(?:\s+\d+\s*[GM]B)?\s+(GPU|CPU)s?\b"
 )
+_HARDWARE_ASK = re.compile(
+    r"(?P<count>几[块台个张]|多少[块台个张]?)(?:什么型号的?)?\s*(?P<kind>GPU|CPU)"
+    r"|(?:哪[款种些个台]|什么型号的?)\s*(?P<model>GPU|CPU)", re.I,
+)
+_DEVICE_COUNT = re.compile(
+    r"\b(?:one|single|two|three|four|five|six|seven|eight|[1-9]\d?)\s+"
+    r"(?:(?:NVIDIA|AMD|Intel|GeForce|Tesla|Quadro|Radeon)[ -]+){0,3}$", re.I,
+)
+_DEVICE_USE = re.compile(
+    r"\b(?:train(?:ed|ing)?|run|ran|conducted|performed|implemented|use[ds]?)\b[^,;:.]{0,72}"
+    r"\b(?:with|on|using)\s*$|\buse[ds]?\s*$", re.I,
+)
 _TRAINER = re.compile(
     r"\b(?:adamw?|sgd|rmsprop|adagrad|adadelta)\b.{0,60}\boptimizer\b|"
     r"\boptimizer\b.{0,40}\b(?:adamw?|sgd|rmsprop|adagrad|adadelta)\b", re.I,
 )
 _RATE = re.compile(r"\blearning rate\b(?:\s+(?:is|was|of|set|to|at|fixed|=)){0,5}\s*\d", re.I)
 _VALUE = re.compile(r"(?<![\w\[])\d+(?:[.×]\d+)*\s*(?:%|dB\b|[GM]B\b|[a-z]{2,}\b)", re.I)
+
+
+def _device_matches(
+    device: re.Match, sentence: str, names: tuple[re.Pattern, ...], phases: frozenset[str],
+) -> bool:
+    kind = (device["kind"] or device["model"]).upper()
+    model = _DEVICE.search(sentence)
+    if not device["count"]:
+        # The authors may explain why they used one device over another.
+        return bool(any(m[1] == kind for m in _DEVICE.finditer(sentence)) and re.search(
+            r"\b(?:run|conducted|performed|use[ds]?|trained)\b", sentence, re.I,
+        ))
+    if (not model or model[1] != kind or len(re.findall(r"\b(?:GPU|CPU)s?\b", sentence, re.I)) != 1
+            or re.match(r"(?:[GMT]B|VRAM|RAM)\b", model[0], re.I)):
+        return False
+    # Count, optional vendor, model and processor form a single noun phrase.
+    # Training in another clause cannot license test hardware here.
+    before = sentence[:model.start()]
+    count = _DEVICE_COUNT.search(before)
+    if not count or not _DEVICE_USE.search(before[:count.start()]):
+        return False
+    plural = count[0].split()[0].lower() not in {"1", "one", "single"}
+    if model[0].endswith("s") != plural:
+        return False
+    clause = re.split(r"[,;:]|\b(?:whereas|while|but|then)\b|\band\s+(?=(?:we\s+)?(?:train|test|run|use))", before, flags=re.I)[-1]
+    if "training" in phases and re.search(
+        r"\b(?:testing|test|inference|evaluat\w*|benchmark\w*|validation)\b", sentence, re.I,
+    ):
+        return False
+    # A device count cannot borrow its model name from another clause.
+    subjects = [name for name in names if not name.fullmatch(kind)]
+    return not phases - settings(clause) and all(name.search(clause) for name in subjects)
 
 
 @dataclass(frozen=True)
@@ -67,10 +111,8 @@ class AnswerSlot:
                         and not self.phases - settings(sentence) - {"training"})
         if self.phases - settings(sentence):
             return False
-        if device := re.search(r"哪(?:款|种|些|个|台)\s*(GPU|CPU)", self.text, re.I):
-            return bool(any(m[1] == device[1].upper() for m in _DEVICE.finditer(sentence)) and re.search(
-                r"\b(?:run|conducted|performed|use[ds]?|trained)\b", sentence, re.I,
-            ))
+        if device := _HARDWARE_ASK.search(self.text):
+            return _device_matches(device, sentence, self.names, self.phases)
         if "哪些模型" in self.text and len(re.findall(r"\b\w*[A-Z]\w+", sentence)) < 3:
             return False
         if not any(r.search(sentence) for r in self.relations):
@@ -88,8 +130,10 @@ class AnswerSlot:
         return len(common) >= 3 or ("分贝" in self.text and len(common) >= 2)
 
 
-def _identifiers(names: set[str]) -> tuple[re.Pattern, ...]:
-    return tuple(re.compile(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", re.I) for n in sorted(names))
+def _identifiers(names: set[str], *, device: bool = False) -> tuple[re.Pattern, ...]:
+    return tuple(re.compile(r"(?<![\w-])" + re.escape(n)
+                            + (r"s?" if device and n in {"gpu", "cpu"} else "") + r"(?![\w-])", re.I)
+                 for n in sorted(names))
 
 
 @memoize_render_computation
@@ -116,7 +160,7 @@ def answer_slots(query: str) -> tuple[AnswerSlot, ...]:
         # model cannot win the slot just because it states a concrete value.
         inherited = set(group[0].context) if not names else set()
         other = {n for p in parts for n in p.names} - inherited if inherited else set()
-        patterns = _identifiers(names)
+        patterns = _identifiers(names, device=bool(_HARDWARE_ASK.search(text)))
         conflicts = _identifiers(other)
         words = frozenset(w for p in group for w in p.keywords if w.isascii())
         phases = frozenset(t for p in group for t in p.conditions)

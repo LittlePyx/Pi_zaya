@@ -5,8 +5,8 @@ import re
 from dataclasses import dataclass
 from typing import Callable
 
-from kb.chinese_answer_slots import answer_slots
-from kb.chinese_method_evidence import method_targets
+from kb.chinese_answer_slots import AnswerSlot, answer_slots
+from kb.chinese_method_evidence import MethodTarget, _EXCLUDE, method_targets
 from kb.evidence_excerpt_cues import fixed_selection
 from kb.evidence_coverage import (
     Excerpt, _BROAD, _CAPTION, _NUMERIC, _label_block, bibliography_fragment, covered_aspects, excerpt_cues,
@@ -16,8 +16,8 @@ from kb.evidence_method_statements import declared_roles, requested_role, sample
 from kb.evidence_methods import (
     MethodHints, is_method_statement, matches_method_subject, method_answers, method_requests,
 )
-from kb.evidence_questions import QuestionPart, _EXPERIMENT_ID, question_parts
-from kb.excerpt_boundaries import BLOCK_BOUNDARY, ELLIPSIS, SENTENCE_SPLIT, numbered_labels, single_page
+from kb.evidence_questions import QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, question_parts, settings
+from kb.excerpt_boundaries import BLOCK_BOUNDARY, ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, numbered_labels, single_page
 from kb.retrieval_source_scope import source_path_key
 
 
@@ -232,6 +232,24 @@ def prefer_visible_statement(
         result[old] = index, hits[index - 1]
 
 
+_WEIGHT_RATIO = re.compile(
+    r"\b(?:are|were|is|was) weighted (?:by )?\d+(?:\.\d+)? times (?:more|less|higher|lower) than\b", re.I,
+)
+
+
+def _weighted_contrast(target: MethodTarget, sentence: str) -> bool:
+    """Rank an explicit weight comparison only in the existing visible candidates."""
+    part = target.part
+    if ("权重" not in part.text or target.names or target.conditions - {"training"}
+            or len(sentence) > MAX_PREVIEW or _EXCLUDE.search(sentence)
+            or not sentence.endswith(".") or BLOCK_BOUNDARY.search(sentence) or _CAPTION.search(sentence)
+            or not _WEIGHT_RATIO.search(sentence) or settings(sentence) - {"training"}
+            or re.search(r"\b(?:if|may|previous|prior|cannot|et al|inference|testing|evaluation)\b", sentence, re.I)):
+        return False
+    cue = excerpt_cues([part], sentence)[0]
+    return len(cue.terms - {"weight", "train"}) >= 3
+
+
 def prefer_visible_method(
     query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
 ) -> list[tuple[int, dict]]:
@@ -265,7 +283,13 @@ def prefer_visible_method(
                 # only if the exact punctuated sentence occurs in this source.
                 if s and not s.endswith(".") and s + "." in text:
                     s += "."
-                if s and s in text and (strength := target.score(s)):
+                if not s or s not in text:
+                    continue
+                strength = target.score(s)
+                if not strength and isinstance(target, MethodTarget) and _weighted_contrast(target, s):
+                    # Explicit subject/action statements always win a tie in topic coverage.
+                    strength = 3.0
+                if strength:
                     strengths[i] = max(strengths.get(i, 0.0), strength)
         peak = max((strengths.get(i, 0) for i in shown), default=0)
         for i, value in strengths.items():
@@ -275,7 +299,17 @@ def prefer_visible_method(
                 if any(c.value for c in rows[old]) or _SETTING.search(quotes[old]):
                     continue
                 others = (shown - {old}) | {i}
-                if any(c.score >= 2 and not any(rows[k][col].score >= c.score for k in others)
+                # A weak contextual fragment and the named comparison belong
+                # to one question. Never trade another question's own subject.
+                shared = set()
+                if (isinstance(target, AnswerSlot) and target.names and target.text.count("，") == 1
+                        and re.search(r"相比|相较|对比|差别|差异", target.text)
+                        and not _MEASUREMENT.search(quotes[old])):
+                    prefix = target.text.partition("，")[0].strip()
+                    shared = {col for col, p in enumerate(parts)
+                              if p.text == prefix and not p.names and not p.numeric and not p.conditions
+                              and rows[old][col].score <= 2 and rows[old][col].terms & rows[i][col].terms}
+                if any(c.score >= 2 and col not in shared and not any(rows[k][col].score >= c.score for k in others)
                        for col, c in enumerate(rows[old]) if col != j):
                     continue
                 swaps.append((value - peak, -max(c.score for c in rows[old]), -i, pos))
