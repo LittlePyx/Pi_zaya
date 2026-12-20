@@ -1,0 +1,92 @@
+{
+  "f01": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Miao_DDS2M_Self-Supervised_Denoising_Diffusion_Spatio-Spectral_Model_for_Hyperspectral_Image_Restoration_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "1ed14534b1bbd0e6f092c62058fc58d75ea15d211111c0e195be0d669cd8d949"
+  },
+  "f02": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Varghese_Self-supervised_Monocular_Underwater_Depth_Recovery_Image_Restoration_and_a_Real-sea_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "6d12a395ad270d362a8b6a64a904017c3f65534aa3ee48f252df379bdc995e1f"
+  },
+  "f03": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Cheng_Score_Priors_Guided_Deep_Variational_Inference_for_Unsupervised_Real-World_Single_ICCV_2023_paper.pdf",
+    "pages": 12,
+    "sha256": "dfa3e84042b5f3644bd05f46fbf7ac47594d88afd4012cea32a933275c1de341"
+  },
+  "f04": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Guo_From_Sky_to_the_Ground_A_Large-scale_Benchmark_and_Simple_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "9de740e6d46b861dafaf280d736a1cbcecd380f50c98b970bc6d52e2263378ec"
+  },
+  "f05": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Zheng_Unfolding_Framework_with_Prior_of_Convolution-Transformer_Mixture_and_Uncertainty_Estimation_ICCV_2023_paper.pdf",
+    "pages": 12,
+    "sha256": "270a227659599b20eca8f279e10e59e3ca4df0673717e54e9b7d27d8f831b28a"
+  },
+  "f06": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Wang_Iterative_Soft_Shrinkage_Learning_for_Efficient_Image_Super-Resolution_ICCV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "79423e1943e5d1f9eb03e6837d0f361eb2db54eebba037b84c72d7ddd1cb73d0"
+  },
+  "f07": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Wu_HSR-Diff_Hyperspectral_Image_Super-Resolution_via_Conditional_Diffusion_Models_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "e12a6de871d70648dbb2f11cd733e1bf1cf0cd39fdc1aaaf27b79cb74f2c71bd"
+  },
+  "f08": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Ren_Multiscale_Structure_Guided_Diffusion_for_Image_Deblurring_ICCV_2023_paper.pdf",
+    "pages": 13,
+    "sha256": "8a8dfb1ed5334268eac467a4e274f68d33691e577ac797443c2b319fc2b5b1a9"
+  },
+  "f09": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Dong_Multi-Scale_Residual_Low-Pass_Filter_Network_for_Image_Deblurring_ICCV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "6c545f91d5acde8b30bf6cb43e06b006ffa14cb4abebad73cfd2b04a6ae3dd71"
+  },
+  "f10": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Quan_Single_Image_Defocus_Deblurring_via_Implicit_Neural_Inverse_Kernels_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "e56c6a58087779031488978675d8754914c35ec7756cb2d980439ec0f8976052"
+  },
+  "f11": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Sargsyan_MI-GAN_A_Simple_Baseline_for_Image_Inpainting_on_Mobile_Devices_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "dd31ce638a528507952d8d26a655785fd68292515e6a003f24dbd5f3edbf8476"
+  },
+  "f12": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Cai_Retinexformer_One-stage_Retinex-based_Transformer_for_Low-light_Image_Enhancement_ICCV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "89d092ade6cf8becde861d589dd772301beb3d98523e828778d895569fbc20d4"
+  },
+  "f13": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Sun_Spatially-Adaptive_Feature_Modulation_for_Efficient_Image_Super-Resolution_ICCV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "b7086f25c3f582bf0270cd20cff58383b13cf20082be6aeac9b13b43a4578a30"
+  },
+  "f14": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Ko_Continuously_Masked_Transformer_for_Image_Inpainting_ICCV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "8f0ec6e1cc93486cab31f74076ec45483a205846ad1aa5f3b4b12751a6a6c7cf"
+  },
+  "f15": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Chen_MoTIF_Learning_Motion_Trajectories_with_Local_Implicit_Neural_Functions_for_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "094d246c875555dc75f6bd4045975c255fd3373762f6ad54c0e30c0bea7025c0"
+  },
+  "f16": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Liang_Coherent_Event_Guided_Low-Light_Video_Enhancement_ICCV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "c0493612798cbc1dc203d98eec535bcdc21d18fe016abf6fc183a2d6c11d017e"
+  },
+  "f17": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Ji_Single_Image_Deblurring_with_Row-dependent_Blur_Magnitude_ICCV_2023_paper.pdf",
+    "pages": 12,
+    "sha256": "89464359cb119ef1f7f806144e9aaf58c755305d8751bd8ecb2dd824819166ad"
+  },
+  "f18": {
+    "url": "https://openaccess.thecvf.com/content/ICCV2023/papers/Wang_Noise2Info_Noisy_Image_to_Information_of_Noise_for_Self-Supervised_Image_ICCV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "c5c2924cd9b373332498195f141ed1536ef841c2528aa53bd575a61e51925f82"
+  }
+}
