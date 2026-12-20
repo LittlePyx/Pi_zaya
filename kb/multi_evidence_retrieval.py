@@ -579,8 +579,12 @@ def _fanout_subquestion_hits(
     probes_used: list[str],
     full_library: bool = False,
     check_methods: bool = False,
+    stable_subparts: bool = False,
 ) -> tuple[list[dict], list[float]]:
-    subquestions = split_subquestions(prompt_text)
+    # When subject binding requires the original order, commas may push
+    # the last question past the usual four probes. Keep the glossary budget.
+    complete = stable_subparts and not full_library and isinstance(retriever, BM25Retriever)
+    subquestions = split_subquestions(prompt_text, max_parts=6 if complete else 4)
     if not subquestions:
         return hits, scores
     original = {candidate_identity(h): i for i, h in reversed(list(enumerate(hits)))}
@@ -600,7 +604,7 @@ def _fanout_subquestion_hits(
     per_sub_k = max(6, min(16, top_k * 2))
     method_parts = ({t.part.text for t in method_targets(prompt_text)}
                     if check_methods and prompt_text.count("？") == 3 else set())
-    for part in subquestions:
+    for index, part in enumerate(subquestions):
         role_terms, _ = _roles(part)
         given = set(_words(part))
         supplements = [w for w in role_terms if w not in given]
@@ -608,7 +612,7 @@ def _fanout_subquestion_hits(
                 and not re.search(r"""["“”「」『』‘’'`]""", part)):
             supplements = probe_forms(supplements)
         probes = [_role_probe(part, supplements, library_bm25=full_library and isinstance(retriever, BM25Retriever))]
-        if db_dir:
+        if db_dir and index < 4:
             probes.extend([*local_contextual_term_queries(db_dir, part), *local_term_queries(db_dir, part)][:2])
         for probe in probes:
             key = probe.strip().casefold()
@@ -670,9 +674,9 @@ def search_hits_with_fallback(
             aliases = local_term_queries(db_dir, prompt_text)
         options["local_terms"] = [*aliases, *local_contextual_term_queries(db_dir, prompt_text), *labels]
     stable_subparts = False
-    local_triple = (current_paper and not full_library and not source_slots and not options.get("local_terms")
+    local_bm25 = (current_paper and not full_library and not source_slots and not options.get("local_terms")
                     and not getattr(settings, "text_api_key", None) and isinstance(retriever, BM25Retriever))
-    if local_triple:
+    if local_bm25:
         prompt_text, stable_subparts = _lookup_order(prompt_text)
     hits, scores, query, translated, variants = _product_search(
         prompt_text, retriever, top_k, settings, compound=bool(_facets(prompt_text)), **options,
@@ -682,7 +686,7 @@ def search_hits_with_fallback(
     hits, scores = _fanout_subquestion_hits(
         prompt_text, retriever, hits, scores, top_k=top_k, db_dir=db_dir,
         probes_used=[*variants, query, *(options.get("local_terms") or [])], full_library=full_library,
-        check_methods=local_triple,
+        check_methods=local_bm25, stable_subparts=stable_subparts,
     )
     focus = not labels and not options.get("local_terms") and isinstance(retriever, BM25Retriever)
     order = diversify_evidence(prompt_text, hits, top_k=top_k, source_slots=source_slots, methods=focus,
