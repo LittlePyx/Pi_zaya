@@ -33,7 +33,7 @@ FAIR_SOURCES = SOURCES.with_name("zh_coverage_iccv23_v1.json")
 FAIR_DIGEST = "c750550e8eb1d4ba0e8b42d8b2b96ec062df7d2bbff411fb8f545ecaa67ec7a9"
 FAIR_QUESTIONS = SOURCES.with_name("zh_coverage_iccv23_questions_v1.json")
 RECALL_SOURCES = SOURCES.with_name("zh_coverage_iccv21_v1.json")
-RECALL_DIGEST = "5af911b2ce23f57c2ea4e2961bdb7863182e7cc8e9fdcb40dcfdb0825df2c4ee"
+RECALL_DIGEST = "c463a348230b5dc331cc5fc8d9b316cae609005d559cf479ab177e2a1b3a9b23"
 RECALL_QUESTIONS = SOURCES.with_name("zh_coverage_iccv21_questions_v1.json")
 ORDERS = tuple("".join(order) for order in itertools.permutations("123"))
 
