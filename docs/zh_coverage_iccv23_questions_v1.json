@@ -1,0 +1,416 @@
+{
+  "f01": [
+    {
+      "zh": "对丰度图建模时，作者给 U-Net 加入了什么机制，希望增强 VS2M 的哪种能力？",
+      "page": 5,
+      "start": 78,
+      "size": 249,
+      "digest": "fd1ea73ea3fa00d991d289a14e532ab3cf0d75ef82f36e632038e9c28ab4b45a"
+    },
+    {
+      "zh": "DDS2M 的总扩散步数有哪些候选值，反向扩散从哪一步开始？",
+      "page": 6,
+      "start": 1489,
+      "size": 152,
+      "digest": "a5b9452222244f430072da8bda982e480add673d1d31704b5ab3f9ba5def02be"
+    },
+    {
+      "zh": "与 DDRM 相比，在补全、去噪和超分辨率任务上的 PSNR 平均各提高了多少？",
+      "page": 7,
+      "start": 2071,
+      "size": 204,
+      "digest": "9829d6e48a6256cd9c1e6f89ae1fa95b397ab93d78236056a31fe3b93b1ffae5"
+    }
+  ],
+  "f02": [
+    {
+      "zh": "估计水下全局背景光时，GBL 模块如何处理输入图像？",
+      "page": 4,
+      "start": 1816,
+      "size": 182,
+      "digest": "42ce99284c0c11457d3d1a0ba55d7536711594e3b4c66c0aec7512743f6218f3"
+    },
+    {
+      "zh": "训练时裁剪的图块有多大，批量大小、学习率和训练轮数分别是多少？",
+      "page": 6,
+      "start": 3580,
+      "size": 142,
+      "digest": "d536b8967ae522af84001abc559472c08e19c2ab45f706980c34c6ecdd115b97"
+    },
+    {
+      "zh": "评估模块与损失函数作用的消融实验中，水下图像增强和深度估计各用哪个数据集？",
+      "page": 8,
+      "start": 3655,
+      "size": 178,
+      "digest": "b4847596ed5512c095b2033752eb691028d159a6e4651097444e4124062d5f61"
+    }
+  ],
+  "f03": [
+    {
+      "zh": "图中四个卷积网络分别叫什么，共用什么输入，输出哪类参数？",
+      "page": 4,
+      "start": 4381,
+      "size": 151,
+      "digest": "6063e72eda8aff9eecdcaea8041defd7e7eb8dad89a7c68ef762a9f824ba2291"
+    },
+    {
+      "zh": "四个网络共用哪种优化器和多大的固定学习率？",
+      "page": 6,
+      "start": 4289,
+      "size": 83,
+      "digest": "cd4236db958cf858256ece86f95f97014801eb3d9169882b5bf9030f33be1dd1"
+    },
+    {
+      "zh": "在噪声较重的 SIDD 和 FMDD 上，ScoreDVI 的定量和定性表现与其他单图像方法相比如何？",
+      "page": 7,
+      "start": 2127,
+      "size": 162,
+      "digest": "dd84e9a1be9a8ee615f909a3a7ffc84255995546f006c175faa20e21de59b87e"
+    }
+  ],
+  "f04": [
+    {
+      "zh": "风引发相机轻微振动时，作者用什么操作实现逐帧像素级对齐？",
+      "page": 5,
+      "start": 1496,
+      "size": 172,
+      "digest": "62b51912ffe5031c728ac16977102afae617acd9b534ae9d55a656e7abdae657"
+    },
+    {
+      "zh": "LHP-Rain 在训练、验证和测试三个子集里各分配多少段序列？",
+      "page": 3,
+      "start": 4906,
+      "size": 121,
+      "digest": "b9282d7c39c8c913dd31825189444459549e18d5eae33bc54f6b63008b2b8442"
+    },
+    {
+      "zh": "SCD-Former 在全部基准上的表现说明了哪两种注意力机制组合的有效性？",
+      "page": 8,
+      "start": 1132,
+      "size": 177,
+      "digest": "db2100aa059a862c54d69d8e6da730487ec2a69d3f87639dc192c4ba674b3610"
+    }
+  ],
+  "f05": [
+    {
+      "zh": "为什么要在每个阶段的开头加入初始化特征提取块？",
+      "page": 5,
+      "start": 3415,
+      "size": 148,
+      "digest": "f4ac0d1c68f9ab4861b6db0d07319da79b6359c7ffecd7d9ac0f2df8a3d39c44"
+    },
+    {
+      "zh": "前十轮和最后十轮训练的学习率分别是多少？",
+      "page": 6,
+      "start": 404,
+      "size": 100,
+      "digest": "3c4500c4f32eb6a31e84fb228e5e4913f2635b64ece2aa33736c4dc9193452c5"
+    },
+    {
+      "zh": "在 256×256×8 的基准数据上，用 BDA 替换 DSA 会让 PSNR 变化多少？",
+      "page": 7,
+      "start": 5170,
+      "size": 102,
+      "digest": "92b28ff6c115a00d5e043969ad47e5f61bc44ba855c43032fe7f86d5deb9c063"
+    }
+  ],
+  "f06": [
+    {
+      "zh": "相比使用静态掩码，IHT 的稀疏结构在优化时有什么变化，这样做有何好处？",
+      "page": 3,
+      "start": 4351,
+      "size": 189,
+      "digest": "f662622566104cdfc50632e35b425a390335f367e09411e5bc92f4379b3d0f04"
+    },
+    {
+      "zh": "Adam 优化器的两个动量参数和稳定项 ε 分别设置为多少？",
+      "page": 5,
+      "start": 3511,
+      "size": 88,
+      "digest": "0e7df4580280b819b8c9095467969a7b7318321525919297a741ca6ac75ca6cf"
+    },
+    {
+      "zh": "评估采用什么指标，取哪个颜色空间的哪一通道计算？",
+      "page": 5,
+      "start": 2563,
+      "size": 93,
+      "digest": "f095409e0ca0139d0871e803e0c33e89dce5103ec4731b8600dcb2423818156a"
+    }
+  ],
+  "f07": [
+    {
+      "zh": "NC-S2TL 接收哪些输入，哪些输入的空间分辨率相同？",
+      "page": 5,
+      "start": 2709,
+      "size": 160,
+      "digest": "183301908995b74a3a06385e472e703653920c39c8292abab14ee108d6e4eac8"
+    },
+    {
+      "zh": "CDFormer 的可学习参数如何初始化，训练使用几张什么型号的显卡？",
+      "page": 6,
+      "start": 4093,
+      "size": 132,
+      "digest": "f0b91576076df6626ffde70b66b3b4f5a568a4558eb750053597ab8d2b7d1ec6"
+    },
+    {
+      "zh": "CAVE 和 Chikusei 的性能指标分别是对多少个测试样本取平均得到的？",
+      "page": 8,
+      "start": 1539,
+      "size": 173,
+      "digest": "5b9592b996b3c2b7eda5e75ada740ea28ceca2d0d6f1213fd4ea721202b84e52"
+    }
+  ],
+  "f08": [
+    {
+      "zh": "多尺度引导是如何加到扩散 UNet 编码器各尺度特征图上的？",
+      "page": 4,
+      "start": 1862,
+      "size": 219,
+      "digest": "1992f4386cbdbff3e4ea55cb0c6f53331afaed60b16303c46178ffcc1d222c6d"
+    },
+    {
+      "zh": "用 Adam 训练时两个动量参数、批量大小和随机裁剪尺寸分别是多少？",
+      "page": 5,
+      "start": 254,
+      "size": 118,
+      "digest": "4225f5561ff36094a7cbacf86513d331205af6dbe35619ae7d726d824e085ffd"
+    },
+    {
+      "zh": "给 icDPM-L 分别配上 Guide-S 和 Guide-L 后，域内和域外表现相比原模型如何？",
+      "page": 6,
+      "start": 2358,
+      "size": 171,
+      "digest": "c1f46c9d12b2da930a8fb1f793d8220f7ff87721605afb9b4b4580fe79fff3de"
+    }
+  ],
+  "f09": [
+    {
+      "zh": "过滤器权重矩阵 S 是用 Transformer 中的哪种注意力机制估计的？",
+      "page": 4,
+      "start": 3228,
+      "size": 133,
+      "digest": "73d2ac7daccab1298275d44aede2a67b699aece2ded63bab7ca2665ba044e7c9"
+    },
+    {
+      "zh": "网络从头训练时采用什么框架，使用几块什么型号的 GPU？",
+      "page": 5,
+      "start": 3755,
+      "size": 135,
+      "digest": "fbafea48a6a591120c36eebe68f5e44a6abd083feb46d5084321d2786196705b"
+    },
+    {
+      "zh": "MRLPFNet 的 PSNR 比没有可学习低通滤波器的基线高多少？",
+      "page": 7,
+      "start": 1660,
+      "size": 152,
+      "digest": "f6634a3fd01f894104d5a22cb01e392773ee0ecb356830a30263e7bd0ec4a8e6"
+    }
+  ],
+  "f10": [
+    {
+      "zh": "为避免逆核自由度过高造成过拟合，作者如何用字典对逆核进行参数化？",
+      "page": 3,
+      "start": 2077,
+      "size": 246,
+      "digest": "9b0f722614069587d45137dd24d916af3bc587ea14172be39d5d759541f46f99"
+    },
+    {
+      "zh": "测量模型复杂度时，推理时间测试用的图像尺寸和显卡型号是什么？",
+      "page": 5,
+      "start": 3089,
+      "size": 141,
+      "digest": "ddb8867e024ba5bc11517efb833912a2414b28050acd4294bd5ccfae8806b146"
+    },
+    {
+      "zh": "INIKNet 相比 MRPNet 在 DPDD 上提升了多少 PSNR，需要学习的参数约为对方的多少？",
+      "page": 6,
+      "start": 1519,
+      "size": 159,
+      "digest": "d4e627393f5d053fdc32db03f8dc560854e29ef86078663d9db402455c603d9c"
+    }
+  ],
+  "f11": [
+    {
+      "zh": "MI-GAN 生成器由哪两个分支组成，主分支采用什么类型的卷积层？",
+      "page": 3,
+      "start": 2464,
+      "size": 243,
+      "digest": "a4df325cf1a338e9515adfcc544296ca0640fd9b926dd5e0ad10bc40de1c4e6c"
+    },
+    {
+      "zh": "训练 256 和 512 分辨率的模型各要多少天，分别使用了哪些显卡？",
+      "page": 5,
+      "start": 2779,
+      "size": 149,
+      "digest": "0512721208fc7ea668a8e7310e90ae53f9022d5f4f880505270284d3358ec42d"
+    },
+    {
+      "zh": "对比 HiFill，MI-GAN 的参数量、计算效率和两种分辨率下的定量表现有何差别？",
+      "page": 7,
+      "start": 782,
+      "size": 212,
+      "digest": "7c372d77a6f8726ab1f4ab94ebbdaf631765baa77583c611869722c4197069d3"
+    }
+  ],
+  "f12": [
+    {
+      "zh": "用来指导自注意力计算的提亮特征编码了哪些信息？",
+      "page": 4,
+      "start": 5011,
+      "size": 179,
+      "digest": "28e03c6c7841e590e52af8b07b0c6106bf78ae43c6d4e4d138a451e5a94811f5"
+    },
+    {
+      "zh": "训练采用哪种学习率调度方法，学习率从多少降到多少？",
+      "page": 5,
+      "start": 3204,
+      "size": 147,
+      "digest": "b3c95a6c9704857457e671a6b3f8a6b3d83177884bfaac1ba296191fefc9dd00"
+    },
+    {
+      "zh": "使用提亮特征 Flu 引导恢复器 R 后，PSNR 和 SSIM 进一步提高了多少？",
+      "page": 8,
+      "start": 2308,
+      "size": 112,
+      "digest": "4f93fcb5166baa1bfb49fed479c8b17b9b4bb9e67743170bf016491e3e634b0a"
+    }
+  ],
+  "f13": [
+    {
+      "zh": "为重建高分辨率图像，作者怎样学习高频细节，轻量上采样层由什么组成？",
+      "page": 3,
+      "start": 1902,
+      "size": 242,
+      "digest": "74bb172d9ecddca4b9ab63d005ce875ec3d2d4557c382766e31050dc20c512f0"
+    },
+    {
+      "zh": "从低分辨率图像随机裁剪多少个多大尺寸的图块作为基本训练输入？",
+      "page": 4,
+      "start": 3592,
+      "size": 108,
+      "digest": "18c4a2d77f9e0f78aa44bc3d115b81ea9dce857d9b890e88be54efbe29210348"
+    },
+    {
+      "zh": "SAFMN 的显存消耗分别是 CARN 系列和 LAPAR-A 的多少？",
+      "page": 6,
+      "start": 1802,
+      "size": 255,
+      "digest": "2f64c2834020e5b184e956ade61c732a506dcef3797fccf63a623334baffe67f"
+    }
+  ],
+  "f14": [
+    {
+      "zh": "如何在水平和垂直方向移动窗口来提取移位的图像词元？",
+      "page": 3,
+      "start": 3078,
+      "size": 119,
+      "digest": "728e12c10d7bae93d8e0f40b418d148a3c6e565584d2098e7201984357fa122c"
+    },
+    {
+      "zh": "训练时利用空洞掩码怎样调整空洞与非空洞像素的预测误差权重？",
+      "page": 5,
+      "start": 2281,
+      "size": 127,
+      "digest": "da34f6beceded626f97229556617a1e8bdb5b6f8c714a00cc5398980bdf8a00f"
+    },
+    {
+      "zh": "图 5 的定性比较中，RN、ICT、BAT 和 MAT 各自出现了哪些视觉问题？",
+      "page": 6,
+      "start": 1790,
+      "size": 159,
+      "digest": "9cdd9c172de344b747a3ccf3455bc0e7061587ec1168be285c0ea2942b23c65f"
+    }
+  ],
+  "f15": [
+    {
+      "zh": "多个特征向前变形到同一位置时，作者采用什么技术处理冲突？",
+      "page": 5,
+      "start": 2116,
+      "size": 179,
+      "digest": "2ee9e074140f0b52d5c766814ad8c9b9340528e9d601a03262f2c4880f924bdd"
+    },
+    {
+      "zh": "训练的批量大小是多少，同一批次的各帧如何下采样和裁剪？",
+      "page": 6,
+      "start": 2946,
+      "size": 136,
+      "digest": "5e3dfe92298697a50d493c9eda7cc1d98ca55dcc000e3819e7640b9af6b1a6bc"
+    },
+    {
+      "zh": "视频插帧任务中，当时间尺度为 6、空间尺度为 1 时，MoTIF 的 PSNR 比 VideoINR 高多少？",
+      "page": 7,
+      "start": 2704,
+      "size": 153,
+      "digest": "6e986acf5f3f8e1f0400c93b8614202ff8f1e1736116d3eb9c89b129c8650719"
+    }
+  ],
+  "f16": [
+    {
+      "zh": "作者使用什么曲线和参数值近似相机响应函数？",
+      "page": 5,
+      "start": 3808,
+      "size": 193,
+      "digest": "bde2b56c25079a72904bd4bb20746900161073089f3e8c5937372db0d9675ec5"
+    },
+    {
+      "zh": "训练集包含多少对合成的正常光照与低光视频，总共多少帧？",
+      "page": 6,
+      "start": 540,
+      "size": 175,
+      "digest": "454c84180e0bb4fcc84a7911f90d2336a89a82235e6feeef6ffe8b4b4831dbbf"
+    },
+    {
+      "zh": "全部实验用哪三个指标定量评估不同方法？",
+      "page": 6,
+      "start": 4240,
+      "size": 149,
+      "digest": "f02914ffc50b74b942c85e4e9d20ac655d04f60d6b83a5543aa4861aad800805"
+    }
+  ],
+  "f17": [
+    {
+      "zh": "为适应随图像行变化的模糊和亮度，作者如何改变原来的窗口形状？",
+      "page": 5,
+      "start": 1212,
+      "size": 103,
+      "digest": "91785802ca6d8be211d790a17b3efae869eae171dfcb4fc07fb5a7dacc56fac0"
+    },
+    {
+      "zh": "考虑计算成本后，作者选择了哪四种水平窗口尺寸？",
+      "page": 5,
+      "start": 1804,
+      "size": 141,
+      "digest": "87750db489731d3e828ff016c187cd333f87cde4c8d53f0a652708d3df73c0cf"
+    },
+    {
+      "zh": "相较 LeFFN 和 AFF，使用 Se-FNN 和 CFF-SE 模块使 PSNR 进一步提高了多少？",
+      "page": 8,
+      "start": 1668,
+      "size": 132,
+      "digest": "d70f2cd0facb5d4b74ba2ba3606b0e980efa0318fe04ad70a2c43e7ebc919575"
+    }
+  ],
+  "f18": [
+    {
+      "zh": "作者认为去噪模型 F 表现好时，残差 X − F(X) 的分布应具有什么特点？",
+      "page": 4,
+      "start": 2771,
+      "size": 171,
+      "digest": "aca715c9da22685e6780c659996f802000b1cb4a5414d31a03cdfa741d80e4f5"
+    },
+    {
+      "zh": "沿用 Noise2Same 的实验设置时，作者选了哪种神经网络来去噪？",
+      "page": 7,
+      "start": 1441,
+      "size": 96,
+      "digest": "c8306cce582e09dd86c3f4f0e08b70a2e89573aea1d726e20715a59a25b467d5"
+    },
+    {
+      "zh": "在 ImageNet 上，Noise2Info 和 Noise2Same 各报告了哪两个 PSNR 数值？",
+      "page": 8,
+      "start": 1456,
+      "size": 131,
+      "digest": "a29fb02ca1eded8eda7ff9751c5405e9e2a4a74e1d972e48c82cc3fd96be5f92"
+    }
+  ]
+}
