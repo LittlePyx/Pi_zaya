@@ -144,10 +144,10 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
         # a measured gain when the question asks how two stages connect.
         if not (_ACTION.search(sentence) and (owned or part.names)):
             return 0
-    elif _RESULT.search(part.text) and not re.search("取了多少|选取|抽取", part.text):
+    elif (_RESULT.search(part.text) or relation == 3) and not re.search("取了多少|选取|抽取", part.text):
         if not result_matches(part.text, sentence):
             return 0
-        if not _RELATION.search(sentence) or (part.quantity and not cue.number):
+        if relation != 3 and (not _RELATION.search(sentence) or (part.quantity and not cue.number)):
             return 0
         if not (cue.value or owned or part.names or re.search(r"\b(?:best|highest|lowest)\b", sentence, re.I)):
             return 0
@@ -201,7 +201,8 @@ def rank_sentences(
                 continue
             text = ranking_body(block.hit, query)
             for sentence, span in _sentences(text, allow_qualified=True):
-                if not (_ACTION.search(sentence) or _RELATION.search(sentence) or _SETTING.search(sentence)):
+                if not (_ACTION.search(sentence) or _RELATION.search(sentence) or _SETTING.search(sentence)
+                        or "respectively" in sentence):
                     continue
                 preceding = _preceding(text, span)
                 for part, cue in zip(active, excerpt_cues(active, sentence)):

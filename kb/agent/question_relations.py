@@ -52,6 +52,35 @@ def result_matches(prompt: str, sentence: str) -> bool:
     return True
 
 
+def paired_readout(prompt: str, sentence: str) -> int:
+    """Recognize a measured pair, distinct from a single metric plus a table number."""
+    if "分别" not in prompt:
+        return 0
+    metrics = requested_metrics(prompt)
+    if len(metrics) != 2 or not re.search("达到|分别为|分别是多少", prompt):
+        return 0
+    names = list(_METRIC.finditer(sentence))
+    if len(names) != 2 or {m[0].lower() for m in names} != metrics:
+        return -1
+    if re.search(r"\b(?:or|only|respectively for|versus)\b", sentence, re.I):
+        return -1
+    left, right = names
+    unit = r"(?<![\w.])\d+(?:\.\d+)?(?:\s*(?:dB|%))?(?!\w|\.\d)"
+    if re.search(r"\b(?:without|unless|not|might|may|could)\b", sentence, re.I):
+        return -1
+    first = sentence[left.end():right.start()]
+    last = sentence[right.end():]
+    # Both metrics may precede the two values or be interleaved with them.
+    if (re.fullmatch(r"\s*(?:and|,|/)\s*", first, re.I)
+            and re.match(r"\s*(?:(?:scores?|values?) )?(?:of|to|are|reach|were|=)\s+" + unit
+                         + r"\s*(?:and|,|/)\s*" + unit, last, re.I)):
+        return 3
+    reading = r"\s*(?:of|to|is|was|=|:)\s*" + unit
+    if re.match(reading, first, re.I) and re.match(reading, last, re.I):
+        return 3
+    return -1
+
+
 def qualified_result(prompt: str, sentence: str) -> bool:
     """A bounded exception must answer an explicit question about that exception."""
     if not sentence.endswith(".") or re.search(r"\b(?:no|unlikely|hardly|unreported|unavailable)\b|n['’]t\b", sentence, re.I):
@@ -81,6 +110,10 @@ def qualified_result(prompt: str, sentence: str) -> bool:
 
 def method_relation(prompt: str, sentence: str) -> int:
     """Confirm both an explicit operation and its object, without adding terms to retrieval."""
+    if "分别" in prompt:
+        pair = paired_readout(prompt, sentence)
+        if pair:
+            return pair
     if _SUBSTITUTION.search(prompt):
         link = _SUBSTITUTE.search(sentence)
         if not link or re.search(r"[\n•●◆]", sentence):

@@ -95,3 +95,70 @@ def test_restore_exact_tail_only_once_and_on_the_original_page(page, copies, exp
     result = _restore_whole(selection, [0], hits, [h["text"] for h in hits], [[0]] + [[5]] * copies)
     assert result[0][0] == expected
     assert selection == [(1, hits[0])]
+
+
+_ARCH = "Atlas 的高频和低频分支中，编码器和解码器各用几个模块？"
+_ANCHOR = "Atlas has an encoder and a decoder with several parallel paths."
+_COUNT = "The encoder and decoder of the high-frequency and low-frequency branches each use three modules."
+
+
+def _extend(first, text, raw, **flags):
+    from kb.agent.question_continuations import retain_single_answers
+
+    hit = _hit(text)
+    hit["meta"].update(local_evidence_excerpt=raw, **flags)
+    peers = [_hit("The test images were chosen by independent readers.", str(i)) for i in range(3)]
+    result = retain_single_answers(first + "本文用了哪种优化器？训练集里一共有多少张图像？", [hit, *peers])
+    assert hit["meta"]["local_evidence_excerpt"] == raw
+    return result[0]["meta"]
+
+
+@pytest.mark.parametrize("count, keep", [
+    (_COUNT, True),
+    (_COUNT.replace("each", "together"), False),
+    (_COUNT.replace("each", "may each"), False),
+    (_COUNT.replace("low-frequency", "other"), False),
+    (_COUNT.replace("decoder", "projection head"), False),
+    (_COUNT.replace("modules", "epochs"), False),
+])
+def test_encoder_decoder_count_must_apply_to_both(count, keep):
+    from kb.excerpt_boundaries import displayed_excerpt
+
+    text = _ANCHOR + " Intermediate representations are shared. " + count
+    meta = _extend(_ARCH, text, _ANCHOR)
+    raw = meta["local_evidence_excerpt"]
+    visible = displayed_excerpt(raw, meta) or raw
+    assert _ANCHOR in visible and (count in visible) == keep
+
+
+@pytest.mark.parametrize("change", ["Other", "Atlas2", "Prior work on Atlas"])
+def test_missing_or_wrong_architecture_is_not_inherited(change):
+    anchor = _ANCHOR.replace("Atlas", change)
+    assert _extend(_ARCH, anchor + " " + _COUNT, anchor)["local_evidence_excerpt"] == anchor
+
+
+@pytest.mark.parametrize("count, restored", [("两", True), ("三", False)])
+def test_restore_elided_metrics_only_when_count_agrees(count, restored):
+    from kb.excerpt_boundaries import displayed_excerpt
+
+    lead = "We test Atlas on the Sea and Coast benchmarks."
+    target = "For both datasets, our model achieves the best PSNR and SSIM metrics."
+    tail = "We also measure the time needed for inference."
+    raw = " ".join((lead, target, tail))
+    meta = _extend("Atlas 在 Sea 和 Coast 上的哪" + count + "项评价指标最佳？", raw, raw,
+                   local_excerpt_joined=True, local_excerpt_gaps=[[len(lead), raw.index(tail)]])
+    visible = displayed_excerpt(raw, meta)
+    assert lead in visible and tail in visible and (target in visible) == restored
+
+
+@pytest.mark.parametrize(("result", "bound"), [
+    ("PSNR and SSIM scores to 29.1dB and 0.81", True),
+    ("SSIM of 0.81 and PSNR of 29.1 dB", True),
+    ("PSNR and SSIM scores to 29.1dB on Set5", False),
+    ("PSNR and SSIM scores to 29.1dB in Table 3", False),
+    ("PSNR and RMSE scores to 29.1dB and 0.81", False),
+])
+def test_paired_metrics_need_two_actual_readings(result, bound):
+    from kb.agent.question_relations import paired_readout
+
+    assert (paired_readout("模型的 PSNR 和 SSIM 分别达到了多少", "Our model improves " + result + ".") > 0) == bound

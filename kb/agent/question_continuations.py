@@ -14,9 +14,76 @@ from .question_relations import _METRIC, requested_metrics, result_matches
 from .question_sentences import _sentences
 
 
-_REVIEW = re.compile("迭代|训练轮|步数|多少轮|指标|平均|计算|通道|得分")
+_REVIEW = re.compile("迭代|训练轮|步数|多少轮|指标|平均|计算|通道|得分|编码器.*解码器|解码器.*编码器")
 _TRAINING = re.compile(r"\b\d+(?:\.\d+)?[mk]?\s+(?:iterations?|epochs?|steps?)\b", re.I)
 _SCORE = re.compile(r"\b([A-Za-z]) score (?:of|to) \d+(?:\.\d+)?\b", re.I)
+
+
+_SHARED = re.compile(
+    r"\b(?:encoders? and (?:the )?decoders?|decoders? and (?:the )?encoders?)\b"
+    r"[^.;:]{0,115}?\beach (?:employ|use|contain|include|have|comprise)s? "
+    r"(?:\d{1,3}|one|two|three|four|five|six|seven|eight|nine|ten) "
+    r"(?:[A-Za-z][\w-]* ){0,2}(blocks?|modules?|layers?)\b", re.I,
+)
+_SWITCH = re.compile(r"\b(?:another|instead|unlike|rather than|versus|replaced?|prior|baseline|different model)\b", re.I)
+
+
+def _mentions(name: str, text: str) -> bool:
+    return bool(re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", text, re.I))
+
+
+def _shared_count(part: QuestionPart, sentence: str, anchor: str) -> bool:
+    """Only an explicit distributive count can apply to both components."""
+    match = _SHARED.search(sentence)
+    if (not match or _SWITCH.search(sentence) or "编码器" not in part.text or "解码器" not in part.text
+            or re.search(r"\b(?:but|while|whereas|or|except|other|only|not)\b|[,;:]", match[0], re.I)):
+        return False
+    if not re.search("各|分别|每个", part.text) or _SWITCH.search(anchor):
+        return False
+    for zh, en in (("高频", r"high[ -]frequency"), ("低频", r"low[ -]frequency"),
+                   ("分支", r"branch(?:es)?"), ("模块", r"(?:modules?|blocks?)"), ("层数|几层", r"layers?")):
+        if re.search(zh, part.text) and not re.search(r"\b" + en + r"\b", match[0], re.I):
+            return False
+    # Keep the named architecture visible, not just somewhere in the chunk.
+    missing = [n for n in part.names if not _mentions(n, sentence)]
+    return not missing or bool(
+        len(missing) == 1 and _mentions(missing[0], anchor)
+        and re.search(r"\bencoder\b", anchor, re.I) and re.search(r"\bdecoder\b", anchor, re.I)
+        and safe_gap(anchor)
+    )
+
+
+def _restore_metrics(parts, query, hit):
+    """Undo an unnecessary elision when the entire three-sentence quote fits."""
+    meta = hit["meta"]
+    raw = meta.get("local_evidence_excerpt")
+    gaps = meta.get("local_excerpt_gaps")
+    if (not gaps or not raw or not meta.get("chunk_id") or meta.get("structured_kind")
+            or not displayed_excerpt(raw, meta) or not _METRIC.search(raw)
+            or ranking_body(hit, query).count(raw) != 1):
+        return hit
+    if not any("指标" in p.text and all(_mentions(n, raw[:b]) for n in p.names)
+               and _metric_list(p, raw[a:b].strip(), restore=True)
+               for a, b in gaps for p in parts):
+        return hit
+    full = dict(meta)
+    full.pop("local_excerpt_gaps")
+    if displayed_excerpt(raw, full) != raw:
+        return hit
+    return {**hit, "meta": full}
+
+
+def _metric_list(part: QuestionPart, sentence: str, *, restore: bool = False) -> bool:
+    prompt = part.text
+    metrics = {m.lower() for m in _METRIC.findall(sentence)}
+    if "指标" in prompt and len(metrics) >= 2:
+        count = re.search(r"([两二三四五\d])(?:个|项|种)?(?:评价|评估|质量)?指标", prompt)
+        if count and len(metrics) != int(count[1].translate(str.maketrans("两二三四五", "22345"))):
+            return False
+        if restore:
+            return result_matches(prompt, sentence) and bool(re.search(r"\bmetrics?\b", sentence, re.I))
+        return bool(re.search(r"\b(?:evaluat\w*|measur\w*|us(?:e|ing)|report\w*)\b", sentence, re.I))
+    return False
 
 
 def _matches(part: QuestionPart, sentence: str, text: str) -> bool:
@@ -44,12 +111,8 @@ def _matches(part: QuestionPart, sentence: str, text: str) -> bool:
             return False
         unit = "epoch" if "轮" in prompt else "step" if "步数" in prompt else "iteration"
         return unit in units[0].lower()
-    metrics = {m.lower() for m in _METRIC.findall(sentence)}
-    if "指标" in prompt and len(metrics) >= 2:
-        count = re.search(r"([两二三四五\d])(?:个|项|种)?指标", prompt)
-        if count and len(metrics) != int(count[1].translate(str.maketrans("两二三四五", "22345"))):
-            return False
-        return bool(re.search(r"\b(?:evaluat\w*|measur\w*|us(?:e|ing)|report\w*)\b", sentence, re.I))
+    if "指标" in prompt and len({m.lower() for m in _METRIC.findall(sentence)}) >= 2:
+        return _metric_list(part, sentence)
     if requested_metrics(prompt) and re.search("平均|计算|通道", prompt):
         return bool(re.search(r"\b(?:average|channel|comput\w*|calculat\w*)\b", sentence, re.I))
     if "得分" in prompt:
@@ -90,6 +153,7 @@ def retain_single_answers(query: str, hits: list[dict]) -> list[dict]:
     review = [(j, p) for j, p in enumerate(parts) if _REVIEW.search(p.text)]
     if not review:
         return hits
+    hits = [_restore_metrics(parts, query, h) for h in hits]
     visible = []
     for hit in hits:
         meta = hit["meta"]
@@ -110,18 +174,23 @@ def retain_single_answers(query: str, hits: list[dict]) -> list[dict]:
             continue
         text = ranking_body(hit, query)
         if (text.count(anchor) != 1 or not (
-                _TRAINING.search(text) or _METRIC.search(text) or _SCORE.search(text))):
+                _TRAINING.search(text) or _METRIC.search(text) or _SCORE.search(text) or _SHARED.search(text))):
             continue
         for sentence, _ in _sentences(text):
             if (len(sentence) + len(anchor) >= MAX_PAIRED_PREVIEW
-                    or not (_TRAINING.search(sentence) or _METRIC.search(sentence) or _SCORE.search(sentence))
+                    or not (_TRAINING.search(sentence) or _METRIC.search(sentence) or _SCORE.search(sentence) or _SHARED.search(sentence))
                     or any(sentence in shown for shown in visible)):
                 continue
             for j, part in review:
-                if not _matches(part, sentence, text):
+                shared = "编码器" in part.text and _shared_count(part, sentence, anchor)
+                if shared:
+                    a, b = sorted((text.index(anchor), text.index(sentence)))
+                    if _SWITCH.search(text[a:b]):
+                        continue
+                elif "编码器" in part.text and "解码器" in part.text or not _matches(part, sentence, text):
                     continue
                 cue = excerpt_cues([part], sentence)[0]
-                if cue.score >= 2 and (cue.score > peaks[j] or "得分" in part.text):
+                if cue.score >= 2 and (shared or cue.score > peaks[j] or "得分" in part.text):
                     best[j].append((cue.score, i, sentence, anchor))
     result = hits.copy()
     for j in sorted(range(3), key=lambda n: parts[n].text):
