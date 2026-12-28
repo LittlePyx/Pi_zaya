@@ -16,6 +16,7 @@ from kb.excerpt_boundaries import (
 )
 
 from .excerpt_context import detached_cells, prose_ranges, title_or_ticks
+from .question_context import extend, needs_context, possible_context
 
 
 _COMPARISON = re.compile(r"\b(?:more|less|better|worse|higher|lower)\b.{0,96}\bthan\b|\boutperform\w*\b", re.I)
@@ -124,10 +125,12 @@ def question_previews(query: str, hits: list[dict]) -> list[dict]:
     if not parts or re.search(r"原文|引用编号|参考文献", query) or any(fixed_selection(h) for h in hits):
         return hits
     requests = [r for p in parts if (r := _request(p))]
-    if not requests or len({(h.get("meta") or {}).get("source_path") for h in hits}) != 1:
+    extra = needs_context(query)
+    if (not requests and not extra) or len({(h.get("meta") or {}).get("source_path") for h in hits}) != 1:
         return hits
     choices = [set() for _ in requests]
     previews = {}
+    candidates = {}
     for i, hit in enumerate(hits):
         meta = hit.get("meta") or {}
         text = ranking_body(hit, query)
@@ -136,12 +139,17 @@ def question_previews(query: str, hits: list[dict]) -> list[dict]:
                 or not meta.get("chunk_id") or not isinstance(hit.get("score"), (float, int)) or hit["score"] <= 0):
             continue
         previews[i] = displayed_excerpt(raw, meta) or raw
+        candidates[i] = []
         for a, b in prose_ranges(text):
             sentence = text[a:b].strip()
             if (not 30 <= len(sentence) <= MAX_PREVIEW or not sentence.endswith(".")
                     or not re.match("[A-Z]", sentence) or BLOCK_BOUNDARY.search(sentence)
                     or _SKIP.search(sentence) or re.search(r"\b(?:if|may|might|could|previous|prior)\b", sentence, re.I)
                     or bibliography_fragment(sentence) or detached_cells(sentence) or title_or_ticks(sentence)):
+                continue
+            if extra and possible_context(sentence):
+                candidates[i].append(sentence)
+            if not requests:
                 continue
             words = set(concepts(_words(sentence)))
             for j, request in enumerate(requests):
@@ -155,9 +163,7 @@ def question_previews(query: str, hits: list[dict]) -> list[dict]:
             unique.setdefault(i, set()).add(sentence)
             if request.relation in {"roles", "output", "metrics"}:
                 protected.add(i)
-    if not unique:
-        return hits
-    targets = (*answer_slots(query), *method_targets(query))
+    targets = (*answer_slots(query), *method_targets(query)) if unique else ()
     result = hits.copy()
     for i, sentences in unique.items():
         shown = previews[i]
@@ -181,4 +187,10 @@ def question_previews(query: str, hits: list[dict]) -> list[dict]:
         )):
             continue
         result[i] = {**hits[i], "meta": meta}
+    for i, sentences in candidates.items():
+        if i in unique or not sentences:
+            continue
+        unseen = [s for s in sentences if not any(s in v for v in previews.values())]
+        if unseen and (meta := extend(parts, ranking_body(hits[i], query), unseen, hits[i]["meta"])):
+            result[i] = {**hits[i], "meta": meta}
     return result
