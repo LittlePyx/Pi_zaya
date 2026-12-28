@@ -11,6 +11,7 @@ from tools.research_qa import audit_chinese_triples as audit
 @pytest.mark.parametrize(("mode", "prefix"), [
     ("holdout", "c"), ("repeat", "d"), ("methods", "e"),
     ("fair", "f"), ("recall", "g"), ("replication", "h"), ("whole", "i"), ("retention", "j"),
+    ("admission", "k"),
 ])
 def test_registered_triples_require_their_own_questions(mode, prefix):
     stem, expected = audit.REGISTRIES[mode]

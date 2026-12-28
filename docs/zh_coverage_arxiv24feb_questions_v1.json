@@ -1,0 +1,416 @@
+{
+  "k01": [
+    {
+      "zh": "训练 ConStyle 时，普通编码器和动量编码器各用什么方式更新？",
+      "page": 5,
+      "start": 1079,
+      "size": 116,
+      "digest": "8536f1459f3947254006168ff068efe828f5a8e061a3e439f073ea83c71612e5"
+    },
+    {
+      "zh": "训练用的优化器、初始学习率和数据增强方式分别是什么？",
+      "page": 6,
+      "start": 3890,
+      "size": 161,
+      "digest": "5a99a065b4a1eb5e785dbf665b4e816d53cf841b826b5703b10376fe41d811ce"
+    },
+    {
+      "zh": "在 GoPro 上，ConStyle Restormer 比原版 Restormer 的峰值信噪比提高了多少？",
+      "page": 7,
+      "start": 4085,
+      "size": 106,
+      "digest": "39e833544b0fc766bc2c660bcd90a96208392fa02a92e1cc5aaf1109679539d8"
+    }
+  ],
+  "k02": [
+    {
+      "zh": "在 SeFB 中，作者把什么作为查询，又通过什么操作把语义信息传给判别器？",
+      "page": 2,
+      "start": 3095,
+      "size": 204,
+      "digest": "c4994f5e3c3cd43fa024b0ce4d0d2de64c095003c2be5a3ba500efb540062eeb"
+    },
+    {
+      "zh": "实验用了多少块什么型号的显卡，每块卡上的批量大小是多少？",
+      "page": 5,
+      "start": 2672,
+      "size": 101,
+      "digest": "46f108a449d95159f3aab15679a19749b5a77eaa5f18aa06c587d564596977b6"
+    },
+    {
+      "zh": "跟 ESRGAN 用的原版 VGG 风格判别器相比，V+SeD 在主观和客观指标上表现如何？",
+      "page": 13,
+      "start": 2573,
+      "size": 143,
+      "digest": "35577798421fd4e42731aacbd17f7d9631ed419ffd0733c4f66edddef0614fa2"
+    }
+  ],
+  "k03": [
+    {
+      "zh": "和普通非局部块相比，加权非局部块新增了什么来适应不同特征尺度的噪声？",
+      "page": 1,
+      "start": 3723,
+      "size": 235,
+      "digest": "a5407135da1def8d2d4f8264d5d337191050840de7bd720edf0a0625e9dff277"
+    },
+    {
+      "zh": "作者用哪三种实例分割模型验证加权非局部块的效果？",
+      "page": 3,
+      "start": 1825,
+      "size": 147,
+      "digest": "39cb3afef43d9085be804a693775f93488c7d14bfb230c0ed2863f29b5e04047"
+    },
+    {
+      "zh": "按照文中的 COCO 评价方法，计算 AP 时交并比阈值从多少到多少，间隔多大？",
+      "page": 3,
+      "start": 2586,
+      "size": 159,
+      "digest": "6d0314a80b8836365bf75e7f59a19e3e223e467da0bdd17afad5e57dea53d6a0"
+    }
+  ],
+  "k04": [
+    {
+      "zh": "为保持时间一致性，MFA 模块如何对齐各帧并学习反射率图？",
+      "page": 4,
+      "start": 991,
+      "size": 149,
+      "digest": "ea7c7315c78f1ae10a5d99eeadd0b0f2cd0398206722c7f976121ecdf6840bca"
+    },
+    {
+      "zh": "为了同步拍摄异常曝光和正常曝光的视频，作者用了哪些光学设备？",
+      "page": 1,
+      "start": 923,
+      "size": 140,
+      "digest": "267ed3357d0e5cba0fa5d92a6256916bd4289097d1cbd6b23cbcb0c99731ecf7"
+    },
+    {
+      "zh": "在存在不同运动的真实视频上，作者的方法在哪两个评价指标上拿到了最好结果？",
+      "page": 7,
+      "start": 1505,
+      "size": 140,
+      "digest": "26889137bd49bd945840f5aeeb6eefa789d1f0538487d9b27a099ef9d0d942d1"
+    }
+  ],
+  "k05": [
+    {
+      "zh": "RLFN 如何同时提取局部图像特征并保留全局像素关系？",
+      "page": 2,
+      "start": 5133,
+      "size": 203,
+      "digest": "e6489ee91d9d6dc7417191dcd2c58f2cacd74b7393e516da379529a69a283270"
+    },
+    {
+      "zh": "训练超分辨率模型和目标检测模型时，批量大小设为多少？",
+      "page": 3,
+      "start": 1474,
+      "size": 95,
+      "digest": "204487abc6724024ab4b1b8b125e5e96abc3834fd6939f0b73ce5e45b990d168"
+    },
+    {
+      "zh": "对 320×240 的画面做超分辨率处理后，多阈值和单一阈值 0.50 下的 mAP 分别怎么变？",
+      "page": 5,
+      "start": 344,
+      "size": 189,
+      "digest": "7a5b283d7b46e76b1a509f269f5e91dcd64c0356e8eb84a247f4a6bea3a70d9a"
+    }
+  ],
+  "k06": [
+    {
+      "zh": "为了避免掩码太粗糙而提取不到区域特征，作者采用了什么归一化方法？",
+      "page": 4,
+      "start": 1034,
+      "size": 199,
+      "digest": "85d32cedfbf574118cde0891209dc5740cd4644a55bb11942b388a792cf1ac63"
+    },
+    {
+      "zh": "训练 RECNet 时学习率和批量大小分别是多少？",
+      "page": 6,
+      "start": 2054,
+      "size": 62,
+      "digest": "ebd698b53322bea1dbb968efd5524187d60839792bfe4498b2d10cb3fe686eba"
+    },
+    {
+      "zh": "加入区域去曝光模块后，基线的 PSNR 和 SSIM 平均提升了多少？",
+      "page": 7,
+      "start": 2884,
+      "size": 128,
+      "digest": "817d89887ced191bb547c2d5ae52a255781b0ef7a0af968ff7153ad972b8f685"
+    }
+  ],
+  "k07": [
+    {
+      "zh": "在循环框架中，预测出的反射图像和透射图像是怎么相互改进的？",
+      "page": 1,
+      "start": 1001,
+      "size": 137,
+      "digest": "2dde3f8baf3370bea2f45b74cffff9632182d9d6b42a76716e33fff935954256"
+    },
+    {
+      "zh": "训练 RP2PN 的前 300 轮，学习率和批量大小分别是多少？",
+      "page": 3,
+      "start": 3745,
+      "size": 92,
+      "digest": "40058fbf9399e8eeb00e1328a99d02c5796a020b96418548669eab5aea695b17"
+    },
+    {
+      "zh": "RP2PN 在 PSNR 和 SSIM 上的表现如何，哪一层图像的改善尤其明显？",
+      "page": 4,
+      "start": 487,
+      "size": 122,
+      "digest": "7431d7db52d3706df08afc1cefa8df13182f896c48bb57b08acb71e85337193b"
+    }
+  ],
+  "k08": [
+    {
+      "zh": "在 LIR 中，输入特征先经过什么模块预处理，之后又靠哪个模块提取全局信息？",
+      "page": 5,
+      "start": 1846,
+      "size": 125,
+      "digest": "3f802aad4ecb108efc60f26037165505f79325b8666174965ad8b01944a7a853"
+    },
+    {
+      "zh": "训练 LIR 时用的是什么损失函数和优化器，初始学习率及权重衰减如何设置？",
+      "page": 6,
+      "start": 2067,
+      "size": 153,
+      "digest": "8a573629ffdfa0c6cdd01014b885b280b1707f6097c58bd990cb15a696fdebfd"
+    },
+    {
+      "zh": "在 SOTS 室外去雾测试中，LIR 相对 MAXIM-2S 和 U2-Former 分别提高了多少分贝？",
+      "page": 6,
+      "start": 3910,
+      "size": 196,
+      "digest": "51c09291751eef09be203be39a7bbe7927eaa955b08ba3b4adf62659c4728390"
+    }
+  ],
+  "k09": [
+    {
+      "zh": "PromptRR 训练扩散模型去生成哪两类由预训练编码器估计的提示？",
+      "page": 1,
+      "start": 5059,
+      "size": 122,
+      "digest": "4d5356a55562bb3d0fbc7e0d7f6b194ebcd03e566104fa4735da8e63f031b2bd"
+    },
+    {
+      "zh": "提示生成和图像复原阶段采用了什么优化器，批量和图块大小是多少？",
+      "page": 7,
+      "start": 1389,
+      "size": 126,
+      "digest": "838c079247844d3e454d361b12e11d092054f97c418113453c4b814f0bf02fc7"
+    },
+    {
+      "zh": "和去掉 PIIM 的模型相比，完整模型的 PSNR 和 SSIM 各提高多少？",
+      "page": 8,
+      "start": 2889,
+      "size": 209,
+      "digest": "acf98f37045615dae590ce5246d27fe020bc43d19cf734812d0d4165ddf91f7a"
+    }
+  ],
+  "k10": [
+    {
+      "zh": "作者如何结合拍摄设备和后处理，让不同光照下的视频帧在像素级对齐？",
+      "page": 1,
+      "start": 706,
+      "size": 242,
+      "digest": "e2ba7f32398e690534c26fd54af6b9ed2a3db79f01d4f670055b9a02e9bacbaa"
+    },
+    {
+      "zh": "数据集采集时用的是什么型号的相机，它能录制多高分辨率的视频？",
+      "page": 7,
+      "start": 1999,
+      "size": 116,
+      "digest": "f48de42ea66f310c7740eda679efd7ac68474e9f367813ea0af34e52167fe076"
+    },
+    {
+      "zh": "在同一数据集上训练和测试时，后处理让 DRV、SDSD 和新数据集的 PSNR 与 SSIM 平均表现各改善了多少？",
+      "page": 14,
+      "start": 1874,
+      "size": 210,
+      "digest": "2a8929ffe24836e8d0656ef465dffbd9a0dee684b743b4aa3850005cf2ff7daa"
+    }
+  ],
+  "k11": [
+    {
+      "zh": "图像转换到 HVI 空间后，HV 分支和强度分支分别负责什么？",
+      "page": 2,
+      "start": 117,
+      "size": 229,
+      "digest": "965de37243ab79090ddd7c6e13a7c56d3e99a35b1e9892f1b747031100eab77c"
+    },
+    {
+      "zh": "在 LOLv1 和 LOLv2-Real 上训练 CIDNet 时，裁剪尺寸、训练轮数和批量大小各是多少？",
+      "page": 6,
+      "start": 2411,
+      "size": 133,
+      "digest": "8167f35c0db3b260f72fde3a9c1558d27e1417ac5bd7b9163610eb20ba247118"
+    },
+    {
+      "zh": "消融实验中，把增强网络拆成两个分支后 PSNR 提高了多少分贝？",
+      "page": 8,
+      "start": 2176,
+      "size": 115,
+      "digest": "9aa92d2a8b36ab878a9951a0781fd2b31a831c98c096953d5a487adadd769054"
+    }
+  ],
+  "k12": [
+    {
+      "zh": "为了减弱纹理干扰，APP 模块计算了哪几种场景先验之间的相似度？",
+      "page": 1,
+      "start": 3709,
+      "size": 184,
+      "digest": "a6389acf7907b4ce51ab9dbea91e961c685910d0d4539509cd59e339220ebb79"
+    },
+    {
+      "zh": "NYU-v2 的 RGB-D 图像对是怎样划分为训练集和测试集的？",
+      "page": 7,
+      "start": 3766,
+      "size": 98,
+      "digest": "54401a0e2147890cae7828c0a237cb675be7679c7ec60fba0d98dc0d18c9a953"
+    },
+    {
+      "zh": "论文用什么误差指标评估深度超分辨率方法，计量单位是什么？",
+      "page": 7,
+      "start": 2703,
+      "size": 106,
+      "digest": "790c4bc00ca6b9c041787c4518e17c921b0aa157c8b25af7227391b4e4e55714"
+    }
+  ],
+  "k13": [
+    {
+      "zh": "作者怎样用 SAM 生成的分割掩码来改善不同图像区域的重建？",
+      "page": 2,
+      "start": 463,
+      "size": 156,
+      "digest": "4879003d44c897e48134b4ab7b83e387baabbc0ec0019dd9469ea485c67d5990"
+    },
+    {
+      "zh": "扩散模型训练了多少次迭代，批量大小和优化器分别是什么？",
+      "page": 8,
+      "start": 4513,
+      "size": 126,
+      "digest": "37387cb11f41dcf7302de1194bcb65c9b1b806909f79164493483b0f26c34651"
+    },
+    {
+      "zh": "相比 SRDiff，作者的方法在哪些数据集的 FID 上略逊一筹？",
+      "page": 9,
+      "start": 522,
+      "size": 167,
+      "digest": "05e90fba7b7ece5d11ed99a973d32c5097d47a1caa322fcee50398d71c0ca2fa"
+    }
+  ],
+  "k14": [
+    {
+      "zh": "CPGA-Net 结合了哪些通道先验和校正技术，设计灵感来自哪两种模型或理论？",
+      "page": 1,
+      "start": 912,
+      "size": 222,
+      "digest": "118567b6d9f154e5b733c93b195bf064892cc0261ec1f6b5e936ee583fb16f08"
+    },
+    {
+      "zh": "模型初始化时，自监督训练用了多少轮，以什么作为训练目标？",
+      "page": 12,
+      "start": 834,
+      "size": 130,
+      "digest": "d256a9f2869cab606d6cf9d5b3daf8e5f35ebab03e4209f10bcadd3813b3ff4f"
+    },
+    {
+      "zh": "估计伽马值时，改用 ResCBAM 取代普通 ResBlock 后，PSNR 和 SSIM 分别有什么变化？",
+      "page": 15,
+      "start": 1728,
+      "size": 194,
+      "digest": "c16f237d011892b6849512ca2d02f33dc7f10d21c0de15227c9d43979b89d2f9"
+    }
+  ],
+  "k15": [
+    {
+      "zh": "路由网络依据哪两个因素动态选择合适的低秩专家？",
+      "page": 4,
+      "start": 1667,
+      "size": 230,
+      "digest": "cab3d5e85739a642255454ff694b1b7d3bbe7cd0f7eb3d578c07177d8ad9504a"
+    },
+    {
+      "zh": "最小的 SeemoRe-T 模型里一共设置了多少个残差组？",
+      "page": 5,
+      "start": 3309,
+      "size": 52,
+      "digest": "01f4a4f22493e3b8248c763ccda2c7d3c2e94d033403865891ca3f610b203a98"
+    },
+    {
+      "zh": "在 Manga109 的四倍超分辨率测试中，SeemoRe-L 分别领先 SwinIR-Light 和 SRFormer-Light 多少分贝？",
+      "page": 5,
+      "start": 4883,
+      "size": 153,
+      "digest": "cf7b182a261b40ba5a9987a4e1871b8406b9a2ad5bc93ef8a5d89264e856c40e"
+    }
+  ],
+  "k16": [
+    {
+      "zh": "从预测分布中抽出多个候选样本后，作者按什么标准选出其中一个？",
+      "page": 4,
+      "start": 291,
+      "size": 138,
+      "digest": "ef546a7d99e81be9ee1c73ed92ccf9a0ec479b01151a042f160db67de0e2bd98"
+    },
+    {
+      "zh": "为分析近端采样对生成结果的影响，作者从 FFHQ 的哪个子集取了多少张图像？",
+      "page": 7,
+      "start": 2056,
+      "size": 176,
+      "digest": "53fd177ca0a00017842ff1f58259fd8bfc4fb8240974ffff46ec9af6cb054d65"
+    },
+    {
+      "zh": "在 ImageNet 上，这种方法相对基线在 FID、LPIPS 和 PSNR 上分别表现如何？",
+      "page": 7,
+      "start": 624,
+      "size": 215,
+      "digest": "7e5cb55d58c1b60eac02f63736b4c753e60be65f0a8cb5dcb56eb1a2abc5c1b0"
+    }
+  ],
+  "k17": [
+    {
+      "zh": "生成模糊热图时，作者利用相机的哪种数据来计算每个像素的运动轨迹？",
+      "page": 4,
+      "start": 4578,
+      "size": 107,
+      "digest": "e661070b3f3bec60cb85a0b8834fb33c16b3c20e0f3dead7b215405e03b4617c"
+    },
+    {
+      "zh": "IMU-blur 数据集中分别有多少组三元组用于训练和测试？",
+      "page": 6,
+      "start": 976,
+      "size": 109,
+      "digest": "601e0250b0d1c3d71c788d5a08ef4b9c82b9a3b5fbc38a5309549eddeb96281e"
+    },
+    {
+      "zh": "和精确的模糊轨迹相比，作者的方法平均相差多少个像素？",
+      "page": 6,
+      "start": 2657,
+      "size": 154,
+      "digest": "4273b08c8d8a6c9332849f19fd972409957455502e657aaaf55cf661101abd2c"
+    }
+  ],
+  "k18": [
+    {
+      "zh": "在区域掩码注意力中，作者怎样把对应的区域掩码应用到查询和键上？",
+      "page": 5,
+      "start": 618,
+      "size": 155,
+      "digest": "280a8a84228ef3e4a95cccb0790e5c1d97c3343bde6fad66f57d16e238101d14"
+    },
+    {
+      "zh": "真实场景数据集 SPA-Data 的训练集和测试集各有多少对图像？",
+      "page": 5,
+      "start": 5225,
+      "size": 106,
+      "digest": "729a9a9a00a32d01c0ed0c0ad94724b8b4a5eea1eceeb957bf3ebc5959a8b24a"
+    },
+    {
+      "zh": "在 Rain200L 和 Rain200H 上，作者的方法比已有方法最多各提升了多少分贝？",
+      "page": 6,
+      "start": 4309,
+      "size": 166,
+      "digest": "1c91bed9a5e3e58020fb103c4a96b1259b4f4ee0887da6527185f47576ea5329"
+    }
+  ]
+}
