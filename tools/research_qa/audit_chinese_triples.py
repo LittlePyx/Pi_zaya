@@ -28,6 +28,7 @@ REGISTRIES = {
     "recall": ("iccv21", "c463a348230b5dc331cc5fc8d9b316cae609005d559cf479ab177e2a1b3a9b23"),
     "replication": ("wacv24", "572c7dfc25f7aa23a64d8a060d62ef1260dda0b9971b9f6319811ad5534b3e16"),
     "whole": ("wacv23", "a06f32669d66d32032c2e5e68854ae69d0a0b419af1f9a64156d21941e070da8"),
+    "retention": ("arxiv24", "13dfc167846de347ce5f30180bef2ddc3eba0af07d3127f5b8e35195dee0336e"),
 }
 ORDERS = tuple("".join(order) for order in itertools.permutations("123"))
 
