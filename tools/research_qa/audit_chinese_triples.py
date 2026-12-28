@@ -33,6 +33,7 @@ REGISTRIES = {
     "depth": ("arxiv24mar", "1885e40bcf852581c120d4e777680ab297161aead5d16e0903c3da8d815c06f7"),
     "support": ("arxiv24apr", "c6de194e15250aabd0118e5685a20a81f6535729cd2c24efed1e64beb32226f7"),
     "independence": ("arxiv24may", "b8d5427d844b6d3c1983ead6dfb61eeb36e51bfa6df50c13385e76afae14535e"),
+    "recovery": ("arxiv24jun", "edc1d4cd1c2d9eea3be464ebe2f9145983cdd0bfc2d08e96a265adf3ff602245"),
 }
 ORDERS = tuple("".join(order) for order in itertools.permutations("123"))
 

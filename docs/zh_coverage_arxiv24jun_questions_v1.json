@@ -1,0 +1,416 @@
+{
+  "o01": [
+    {
+      "zh": "为了更好地融合先验特征，作者把先验特征交互模块分成了哪两个部分？",
+      "page": 2,
+      "start": 4475,
+      "size": 184,
+      "digest": "18adc43c75d433e493ce631558887da123de2e73a9f859322a5c1bd0abcbf876"
+    },
+    {
+      "zh": "训练 UHDDIP 用了哪款显卡、几块卡，总批量大小是多少？",
+      "page": 8,
+      "start": 2661,
+      "size": 80,
+      "digest": "5dcdbc2f87bf03f75fea33dbb9fbd0c5c2572a1ac4c0d4d072822a4dd93c45d8"
+    },
+    {
+      "zh": "在超高清低光图像增强任务中，单独使用 SPFI 和使用 DPFI 分别对网络性能有什么影响？",
+      "page": 12,
+      "start": 1502,
+      "size": 154,
+      "digest": "61ed16f8bc7d345374ebd0727de042934fef62a6332f36feb070a7958a92f015"
+    }
+  ],
+  "o02": [
+    {
+      "zh": "为了利用较远视频帧的信息修复当前帧的模糊像素，BSSTNet 如何调整 Transformer 的时间窗口？",
+      "page": 1,
+      "start": 2340,
+      "size": 174,
+      "digest": "39a9e61b4d8930b4aa2c466d87e1792c4446a7dab9dfe1ab87fef96203de24ef"
+    },
+    {
+      "zh": "训练时，作者把输入图像随机裁成多大的图块，还用了哪两种随机几何变换？",
+      "page": 6,
+      "start": 3150,
+      "size": 160,
+      "digest": "3241d908b92b40ca8721e3a08472312e5c052dcef4fc2fa7408c3964bcac17af"
+    },
+    {
+      "zh": "与 Shift-Net+ 相比，BSSTNet 的峰值信噪比和结构相似度分别提高了多少？",
+      "page": 6,
+      "start": 3732,
+      "size": 171,
+      "digest": "b3e06cb6e35d8ba447aaf62c036cdb9a5e2b064f644e9b848f30a5f2b0f273c5"
+    }
+  ],
+  "o03": [
+    {
+      "zh": "为了减小随机采样带来的不确定性，作者对去噪结果采用了什么估计方法？",
+      "page": 1,
+      "start": 1325,
+      "size": 147,
+      "digest": "9ef7cdbb1b2b632babb63211c876f28ab38dd56d1b0fe685074434a98e912d77"
+    },
+    {
+      "zh": "训练 Noise2SR 时，批量大小设为多少，总共训练了多少轮？",
+      "page": 6,
+      "start": 2287,
+      "size": 77,
+      "digest": "ecc1fc5fd00f3a13d9e06cde26a2fd423c04cf7bb2774fc3a4b1ebac5229873e"
+    },
+    {
+      "zh": "采样步长取多少时，Noise2SR 的峰值信噪比和结构相似度表现最好？",
+      "page": 10,
+      "start": 1636,
+      "size": 121,
+      "digest": "e283efe0721124bb384c73d3bade2658703cb58f2145d89756ca6191bdfeeab5"
+    }
+  ],
+  "o04": [
+    {
+      "zh": "为了让生成的水下图像更逼真，作者在对抗训练中采用了哪类判别器？",
+      "page": 5,
+      "start": 1600,
+      "size": 144,
+      "digest": "b1fa382e5aa32a59b03a296cee8b7b4ad4c0d398a14a54242a099afe5724ffca"
+    },
+    {
+      "zh": "在 ImageNet 上预训练时，作者训练了多少轮，批量大小和学习率分别是多少？",
+      "page": 6,
+      "start": 1652,
+      "size": 122,
+      "digest": "f110e4f21d4609d3e2c78e5ae445e10772958be825124df228e2761d69ccc670"
+    },
+    {
+      "zh": "在 UFO-120 上，本文方法的峰值信噪比、结构相似度和 LPIPS 各有什么变化？",
+      "page": 6,
+      "start": 3038,
+      "size": 113,
+      "digest": "330f569f7eac909cf3a8d404b7801531f3bf1ffd5b20a3e11f108934d4418a14"
+    }
+  ],
+  "o05": [
+    {
+      "zh": "MLMC 把单幅图像超分辨率的优化过程划分为哪两个阶段？",
+      "page": 2,
+      "start": 710,
+      "size": 181,
+      "digest": "8d88223cf17137b3dad6161da3feec0a4e71350848504c8f8ec7c0fbd3d1da0e"
+    },
+    {
+      "zh": "用 Adam 优化两个网络时，FCN 和 CNN 的学习率分别是多少？",
+      "page": 12,
+      "start": 936,
+      "size": 148,
+      "digest": "54f72d16efadf8e1c31085e88b57c723f0f3cce7dd3fade835c6751ca60e9bbd"
+    },
+    {
+      "zh": "评价估计出的模糊核与重建的高分辨率图像时，作者分别使用了哪些指标？",
+      "page": 12,
+      "start": 599,
+      "size": 153,
+      "digest": "f42ed19bd987ab9843ab123abbd766871aec4c32dcc453acf5cee9755a2c12b3"
+    }
+  ],
+  "o06": [
+    {
+      "zh": "AdaRevD 的分类器预测每个模糊图块的什么属性，预测结果如何用于加速解码？",
+      "page": 2,
+      "start": 4168,
+      "size": 147,
+      "digest": "eb4ab9955a667a1b00f48701192f4edcd8179a465ab9269597b4f9042030204f"
+    },
+    {
+      "zh": "基于预训练编码器训练 AdaRevD 的额外分类器时，图块尺寸、批量大小和迭代次数分别是多少？",
+      "page": 6,
+      "start": 2557,
+      "size": 143,
+      "digest": "c174842687a10a6ea87d3b1d284036a16539a19463c08454e50db767b4d69c56"
+    },
+    {
+      "zh": "根据表 1，在哪两项指标上，AdaRevD 在 GoPro 和 HIDE 测试集中的表现都优于其他模型？",
+      "page": 6,
+      "start": 4150,
+      "size": 111,
+      "digest": "7c0b7dbee14f7e7050c41bb85e9634a444b3c1a62a8b19839f10ecf93069f0e0"
+    }
+  ],
+  "o07": [
+    {
+      "zh": "为了获得用作真值的干净 RAW 图像，主办方采用了什么去噪方法？",
+      "page": 2,
+      "start": 2381,
+      "size": 133,
+      "digest": "758cde16d021e7fbc89c837c84877527db81aaa4a85c1956d096649a736a1a55"
+    },
+    {
+      "zh": "微调和验证用的 RAW 图块尺寸是多少，采用哪种像素排列方式？",
+      "page": 2,
+      "start": 3188,
+      "size": 117,
+      "digest": "758bd218a162e3794cd8741d26d2cc5d481a4a9624c606fa604e62aa0ac237af"
+    },
+    {
+      "zh": "挑战赛计算结构相似度时使用的是灰度图还是彩色图？",
+      "page": 2,
+      "start": 3438,
+      "size": 71,
+      "digest": "8334f830d7c0a92d49c80bdaf1760a5b7b7636962538388f68a3286d36b679c3"
+    }
+  ],
+  "o08": [
+    {
+      "zh": "为了建立有阴影图像到无阴影图像的映射，阴影去除模块学习哪两种表示？",
+      "page": 1,
+      "start": 995,
+      "size": 188,
+      "digest": "45ac44538338d8d72ee7a0794a191b3f2feb0b214a4fc1ef84d13e8b99a86610"
+    },
+    {
+      "zh": "ShadowRefiner 的两阶段训练使用了几块什么型号的显卡？",
+      "page": 5,
+      "start": 1102,
+      "size": 75,
+      "digest": "69416d718e4b79bb14a2c690a260c8496d1eca2545a368f98dddeac7f6dc7caa"
+    },
+    {
+      "zh": "把细化模块换成 Restormer 后，峰值信噪比、结构相似度和 LPIPS 各变化了多少？",
+      "page": 7,
+      "start": 4024,
+      "size": 184,
+      "digest": "fcc8f8f7a1dfacb57f1232c30e4105ecfbd219a061531fb70b6b183cbab18e26"
+    }
+  ],
+  "o09": [
+    {
+      "zh": "作者用哪个模型来识别低分辨率图像中的相关标签？",
+      "page": 5,
+      "start": 3618,
+      "size": 122,
+      "digest": "77a7a7c6acee379ebc66918b95a5e05059fe7e011d99ad390b6072b616a2a307"
+    },
+    {
+      "zh": "微调整个模型时，学习率设为多少，迭代了多少次？",
+      "page": 6,
+      "start": 4184,
+      "size": 92,
+      "digest": "9ffc47086a65bdccb123ce532f5d51280d5a643f9bc0f8eac84057318dd33cc9"
+    },
+    {
+      "zh": "评价超分辨率图像时，作者用了哪三项无参考指标？",
+      "page": 6,
+      "start": 3693,
+      "size": 93,
+      "digest": "cbcacac7a2ec975804f3cdc1d0f071c379367056d67a69197aec4b92ae913337"
+    }
+  ],
+  "o10": [
+    {
+      "zh": "为了对退化表示 UDR 进行自监督训练，作者设计了哪种损失函数和哪种对比模块？",
+      "page": 3,
+      "start": 4927,
+      "size": 125,
+      "digest": "c28412bbb141f4b5bbf44507b2e6e9635f40b19802f2884318b94aab90198cc2"
+    },
+    {
+      "zh": "训练 USR 时，作者混合了哪两个数据集？",
+      "page": 5,
+      "start": 5031,
+      "size": 64,
+      "digest": "362c29476468f62a2460732e5768d94443dc3120565129ba48f3ac7a6d8040b2"
+    },
+    {
+      "zh": "在 DIV2K、BSDS100 和 Urban100 的实验中，哪两个模块同时使用时峰值信噪比和结构相似度最高？",
+      "page": 7,
+      "start": 1367,
+      "size": 177,
+      "digest": "8984a0aa480689a749d855b56c72a9f3db829407a52824255ae605f7703cb6ac"
+    }
+  ],
+  "o11": [
+    {
+      "zh": "在加权上下文损失中，未损坏像素的重要性与周围损坏像素的数量有什么关系？",
+      "page": 11,
+      "start": 1483,
+      "size": 120,
+      "digest": "34d681c20ad7ebb8a6895b24d6eb72378c08af473af8b64b9ec0f208c193f415"
+    },
+    {
+      "zh": "在对角线缺失的彩色图像修复实验中，缺失区域沿哪个方向延伸，占全部像素的百分之几？",
+      "page": 15,
+      "start": 852,
+      "size": 125,
+      "digest": "9d3f491c7119b86d771f70b9c60942cdd554b352e1f09346d46ad59f5233e0e6"
+    },
+    {
+      "zh": "在 CelebA 数据集上修复图像时，作者报告的最低结构相似度是多少？",
+      "page": 16,
+      "start": 1900,
+      "size": 101,
+      "digest": "5fe6d2b9088ba41cfe262dedc43ced2037d54c22f267148a5a75537bfc36b90e"
+    }
+  ],
+  "o12": [
+    {
+      "zh": "RealDGen 用哪两个编码器分别学习高分辨率图像的内容表示和低分辨率图像的退化表示？",
+      "page": 4,
+      "start": 2212,
+      "size": 157,
+      "digest": "f8e678fff5d0f9dea594ef926768dd6a19f25545c3960867f47ca86ca63a9d1e"
+    },
+    {
+      "zh": "训练特征提取器和 Decouple DDPM 时，学习率和批量大小分别是多少，用了几块显卡，具体型号是什么？",
+      "page": 5,
+      "start": 2194,
+      "size": 110,
+      "digest": "696e9f66fe7d7643d63caddaabdd570ba66502cf2311fb276851358290fc7b67"
+    },
+    {
+      "zh": "对于侧重感知质量的真实场景超分辨率模型，作者采用哪两项指标做定量评价？",
+      "page": 5,
+      "start": 4166,
+      "size": 152,
+      "digest": "ea75b8f930d5753a5aefa98850baf585199e238245fe8127e65307d43ef15209"
+    }
+  ],
+  "o13": [
+    {
+      "zh": "作者在四维光场的二维切片上应用状态空间模型，目的是挖掘哪三类信息？",
+      "page": 1,
+      "start": 1186,
+      "size": 180,
+      "digest": "5b13b3fabe052490b16209d4e5da966636703ece4a822c52c6f47952656cd03c"
+    },
+    {
+      "zh": "训练 LFMamba-ASR 时用了哪种损失函数和优化器，两个 β 参数分别设为多少？",
+      "page": 11,
+      "start": 1045,
+      "size": 106,
+      "digest": "b4c24169f1c8c0922ce0bbf9637e8c09e254d85edcaa4a0a69c457e7b886ad53"
+    },
+    {
+      "zh": "在四倍超分辨率任务中，作者通过比较哪四项指标来评估计算效率？",
+      "page": 7,
+      "start": 5975,
+      "size": 183,
+      "digest": "94298a0dedda1bd86093b7f0309de978b5c7a1fe528c7b1c8508efc0b56a75be"
+    }
+  ],
+  "o14": [
+    {
+      "zh": "为了解决 U-Net 的维度不匹配问题，作者将所有特征形状调整操作限制在哪两个模块中？",
+      "page": 4,
+      "start": 4364,
+      "size": 146,
+      "digest": "43cde3ead9dffe4ed7a1a4508567ff0fc828a26258a615f43968ff67ac38bc18"
+    },
+    {
+      "zh": "BI-DiffSR 基于什么框架实现，使用了几块什么型号的显卡？",
+      "page": 7,
+      "start": 3708,
+      "size": 77,
+      "digest": "9e95540cabe63f4e050c267833beba0f855b6f51a3e93d3a259ccbee86af4ad7"
+    },
+    {
+      "zh": "在 Urban100 和 Manga109 上做两倍放大时，BI-DiffSR 的峰值信噪比比 BBCU 分别高出多少分贝？",
+      "page": 9,
+      "start": 2683,
+      "size": 146,
+      "digest": "e5bd57b3397adb77cfcaee4b51248bdc1b2dce69039c2a636dc6043c763874d0"
+    }
+  ],
+  "o15": [
+    {
+      "zh": "在 DMRSA 中，作者利用哪个模块根据纬度自适应地调节特征？",
+      "page": 4,
+      "start": 2932,
+      "size": 148,
+      "digest": "1669ad58c01238c48fc612e9d08bf98c64122ca5b875af36a181380db80693d1"
+    },
+    {
+      "zh": "训练全景图像超分辨率模型时，批量大小和图块尺寸各是多少？",
+      "page": 7,
+      "start": 4874,
+      "size": 77,
+      "digest": "2b864e5bb15cb020bddac5f798bc67610dac7f1511d207313055fad7bf53fa20"
+    },
+    {
+      "zh": "除了常规的峰值信噪比和结构相似度，作者还采用了哪两项考虑畸变的加权评价指标？",
+      "page": 7,
+      "start": 4669,
+      "size": 132,
+      "digest": "360e5942a6ba08c903e71e7fca5bff9925bc5bbf31f54bc565230dabc1e2bee2"
+    }
+  ],
+  "o16": [
+    {
+      "zh": "EBAD-NeRF 利用事件与 RGB 混合数据联合优化哪两类变量？",
+      "page": 1,
+      "start": 1323,
+      "size": 207,
+      "digest": "cf79607d60e0b79ae551d2a93785e6f7294463f89587756457b5986baeb473af"
+    },
+    {
+      "zh": "训练各个基于 NeRF 的模型时，每批用了多少条光线，粗网络和细网络的采样点数是多少？",
+      "page": 5,
+      "start": 2221,
+      "size": 116,
+      "digest": "2600395df867564d1b36043ab1db5312284233a0d798510d956900b43650c228"
+    },
+    {
+      "zh": "对比 EBAD-NeRF-noe 和 EBAD-NeRF，加入事件数据后，轨迹估计精度和重建结果发生了什么变化？",
+      "page": 6,
+      "start": 74,
+      "size": 146,
+      "digest": "c6ba743c074a94a553ea5d944a0bf96c5ff7a54ef258cb9586c4ce96050e101b"
+    }
+  ],
+  "o17": [
+    {
+      "zh": "CMA 模块中的外观分支和运动分支分别承担什么功能？",
+      "page": 7,
+      "start": 4276,
+      "size": 157,
+      "digest": "4120c3b0bc09c8aa4d059867956c461eafa52c38adbfa25ec47c1d9029d60475"
+    },
+    {
+      "zh": "Synthetic-NEBI 的原始素材来自哪个数据集，训练集和测试集分别有多少组连拍图像？",
+      "page": 4,
+      "start": 1598,
+      "size": 122,
+      "digest": "4680cf4de406003e8140c3de9d7cb964dbc8a371617a58bc681a3ada42e55401"
+    },
+    {
+      "zh": "改用光流代替 FCM 来提取运动信息后，模型性能发生了什么变化？",
+      "page": 8,
+      "start": 950,
+      "size": 156,
+      "digest": "3a33a3313ef7287947dc51fe191b7f11effee34fbfe8720e361981d145778b65"
+    }
+  ],
+  "o18": [
+    {
+      "zh": "为了高效学习全局色彩信息，作者在提取反射分量特征时用什么结构替换了普通 Mamba？",
+      "page": 6,
+      "start": 975,
+      "size": 164,
+      "digest": "e4a543084d4e28c81232ee86b20b552d9e4dd3e62e856e6c743a21ccb084cd15"
+    },
+    {
+      "zh": "初始化模块与重光照模块是一起训练还是分开训练，批量大小是多少？",
+      "page": 6,
+      "start": 2773,
+      "size": 90,
+      "digest": "f549ae4370c9876e00e254279d834d97538b65b7e897c36e264fbe7a6a5f668e"
+    },
+    {
+      "zh": "在 LOL-v2-Real 上，LLEMamba 在哪三项评价指标上取得了最佳结果？",
+      "page": 7,
+      "start": 2180,
+      "size": 83,
+      "digest": "8025b20fe02fce59dca7c96993fd35a4111638fccbd2316876ac676728ad2400"
+    }
+  ]
+}
