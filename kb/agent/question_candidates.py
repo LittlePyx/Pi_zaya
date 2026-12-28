@@ -5,7 +5,7 @@ import math
 import re
 from pathlib import Path
 
-from kb.evidence_excerpt_cues import Cue, excerpt_cues, fixed_selection, ranking_body
+from kb.evidence_excerpt_cues import Cue, _NUMERIC, _REFERENCE, excerpt_cues, fixed_selection, ranking_body
 from kb.evidence_page_spans import PageSpan
 from kb.evidence_questions import QuestionPart, _MEASUREMENT, complete_questions, question_parts
 from kb.excerpt_boundaries import MAX_PREVIEW, numbered_labels, single_page
@@ -26,6 +26,19 @@ def _quote(hit: dict) -> str:
 
 def _strength(cue: Cue) -> float:
     return cue.score + 3 * cue.value + cue.technical_phrase
+
+
+def _quantity_supported(part: QuestionPart, cue: Cue) -> bool:
+    """An isolated calendar year, label or citation cannot supply a count."""
+    if not part.quantity:
+        return True
+    if "year" in part.keywords:
+        return cue.number
+    # Keep a four-digit count that resembles a year when it modifies a data unit.
+    if re.search(r"\b(?:19|20)\d{2}\s+(?:(?:training|test|validation)\s+)?"
+                 r"(?:pairs|samples|images|examples|frames)\b", cue.sentence, re.I):
+        return True
+    return cue.number and bool(_NUMERIC.search(_REFERENCE.sub(" ", cue.sentence)))
 
 
 def _passages(part: QuestionPart, retriever: BM25Retriever, root: Path, limit: int) -> list[tuple[dict, str]]:
@@ -92,8 +105,16 @@ def merge_question_candidates(
                     or not 30 <= len(quote) <= MAX_PREVIEW or quote not in ranking_body(hit, query)):
                 continue
             cue = excerpt_cues([part], quote)[0]
+            if not _quantity_supported(part, cue):
+                continue
             score = _strength(cue)
-            if score >= 2 and score > peak and (not part.names or set(part.names) & cue.terms):
+            # Names are literal identifiers. A stemmer may shorten the last
+            # letter of a name like Atlas, or conflate it with another model.
+            named = not part.names or any(
+                re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", cue.sentence, re.I)
+                for name in part.names
+            )
+            if named and score >= 2 and score > peak:
                 choices.append((score - peak, score, -rank, part.text, hit, quote))
     if not choices:
         return hits
