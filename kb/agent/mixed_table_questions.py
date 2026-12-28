@@ -109,6 +109,8 @@ def _replaceable(i, j, parts, hits, quotes, rows):
         return False
     # Keep every measured or counted answer, but distinguish example IDs
     # and a scale label from actual dataset sizes and requested parameters.
+    if re.search(r"\b(?:19|20)\d{2}\s+(?:(?:training|test|validation)\s+)?(?:samples|frames|images|pairs)\b", quote, re.I):
+        return False
     visible = _EXAMPLE_ID.sub("", _REFERENCE.sub(" ", quote))
     if not any(re.search(r"倍|尺度|倍率|放大", p.text) and p.quantity for p in parts):
         visible = re.sub(r"×\s*\d+\s+scale factor\b", "", visible, flags=re.I)

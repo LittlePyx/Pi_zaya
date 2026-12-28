@@ -108,3 +108,38 @@ def test_bound_setting_survives_competing_sampling(monkeypatch, tmp_path, duplic
     ids = [h["id"] for h in merged]
     assert "batch" in ids and ids[-1] == "5"
     assert ("sample" in ids) == duplicate
+
+
+def test_direct_operation_can_replace_only_unrequested_background():
+    from kb.question_display_coverage import reserve_question_displays
+
+    snippets = [
+        "We discuss validation images in Delta and their processing.",
+        "The reported gain over previous methods is 0.14 dB.",
+        "The average processing rate is 35 frames per second.",
+        "Our experiments suggest that this strategy may generalize to new scenes.",
+        _ANSWER,
+    ]
+    hits = [_row(i, text) for i, text in enumerate(snippets)]
+    selected = list(enumerate(hits[:4], 1))
+    for order in permutations(_TASKS):
+        out = reserve_question_displays("".join(order), hits, selected, lambda h: h["text"])
+        assert [i for i, _ in out] == [1, 2, 3, 5]
+    for important in [
+        "The results suggest that the error may drop by 12 percent.",
+        "We cannot confirm a gain, although the report suggests that this may help.",
+    ]:
+        hits[3]["text"] = important
+        out = reserve_question_displays("".join(_TASKS), hits, selected, lambda h: h["text"])
+        assert out == selected
+
+
+def test_do_not_trade_a_requested_dataset_count_for_batch_settings():
+    from kb.question_display_coverage import _incidental
+
+    part = _part(_SIZE)
+    count = "The training dataset contains 1600 samples."
+    assert _incidental(count, part, [part])
+    dataset = _part("训练集有多少张图像？")
+    assert not _incidental(count, part, [part, dataset])
+    assert not _incidental(count + " We use a batch size of 16.", part, [part])

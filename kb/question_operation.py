@@ -15,7 +15,7 @@ _AUTHOR = re.compile(
 )
 _UNCERTAIN = re.compile(
     r"\b(?:if|unless|except|might|could|may|previous(?:ly)?|prior|baseline|instead|unlike|whereas|"
-    r"compared|ablation|alternative|other methods?|suppose|would|should|not|none)\b", re.I,
+    r"compared|comparison|against|ablation|alternative|other methods?|suppose|would|should|not|none)\b", re.I,
 )
 _BATCH = re.compile(r"\bbatch size\b[^.;,\d]{0,18}\d+\b", re.I)
 _CROP = re.compile(r"\bcrop(?:s|ped|ping)?\b", re.I)
@@ -59,8 +59,13 @@ def component_anchor(part: QuestionPart, sentence: str, quotes: list[str]) -> in
 
 def experiment_context(part: QuestionPart, sentence: str, text: str, title: str) -> bool:
     """Only use title context for an unambiguous first-person training configuration."""
-    if (len(part.names) != 1 or not _crop_batch(part, sentence)
-            or not re.match(r"^\s*" + re.escape(part.names[0]) + r"\s*[:：]", title, re.I)):
+    return (len(part.names) == 1
+            and bool(re.match(r"^\s*" + re.escape(part.names[0]) + r"\s*[:：]", title, re.I))
+            and implementation_setting(part, sentence, text))
+
+
+def implementation_setting(part: QuestionPart, sentence: str, text: str) -> bool:
+    if not _crop_batch(part, sentence) or sentence not in text:
         return False
     before = text.partition(sentence)[0][-600:]
     section = re.split(r"\b(?:Implementation Details|Training Setup|Training Details)\b", before, flags=re.I)

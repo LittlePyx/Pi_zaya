@@ -96,6 +96,7 @@ def test_same_page_ordinary_and_unambiguous_only(monkeypatch, tmp_path, proposal
 @pytest.mark.parametrize("background", [
     _WEAK + " The measured delay was 80 ms.",
     "We evaluated on 35 images from the Atlas dataset.",
+    "We evaluated on 2019 images from the Atlas dataset.",
     _COUNT,
     _WEAK + " As shown in Table 2, the sensor is fast.",
     _WEAK + "\n| Output | Sensor |",
