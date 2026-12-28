@@ -39,6 +39,7 @@ _HEDGE = re.compile(
     r"previous(?:ly)?|prior (?:works?|methods?|studies)|other (?:works?|methods?)|existing (?:works?|methods?))\b",
     re.I,
 )
+_QUALIFIED_QUERY = re.compile(r"没有改善|未改善|没有提升|未提升|例外|计算成本|计算开销|运行时间|推理时间|集成")
 _OWNER = re.compile(r"\b(?:we|our)\b", re.I)
 _SKIP = re.compile(r"^\s*[•●]|^\s*(?:figure|fig\.?|table|algorithm|eq\.?)\s*[\dIVX]|\||!\[|\n\s*\n|<!--", re.I)
 
@@ -96,6 +97,9 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
     relation = method_relation(part.text, sentence)
     if relation < 0:
         return 0
+    sparse = cue.score < 2 or len(cue.terms) < 2 or not cue.terms - _DISTINCT
+    if sparse and relation < 2 and not _QUALIFIED_QUERY.search(part.text):
+        return 0
     if _HEDGE.search(sentence):
         if (_HEDGE.findall(sentence.lower()) not in (["except"], ["without"])
                 or not qualified_result(part.text, sentence)):
@@ -104,7 +108,7 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
     anchored = relation >= 2 and _OWNER.search(sentence) and (
         relation >= 4 or (part.names and cue.terms - _DISTINCT)
     )
-    if not anchored and (cue.score < 2 or len(cue.terms) < 2 or not cue.terms - _DISTINCT):
+    if not anchored and sparse:
         return 0
     missing = part.conditions - settings(sentence)
     if re.search("峰值信噪比|理论依据|模型或理论", part.text) and not re.search("标称|额定|最高|理论值", part.text):
@@ -200,7 +204,8 @@ def rank_sentences(
             if not active:
                 continue
             text = ranking_body(block.hit, query)
-            for sentence, span in _sentences(text, allow_qualified=True):
+            qualified = any(_QUALIFIED_QUERY.search(p.text) for p in active)
+            for sentence, span in _sentences(text, allow_qualified=qualified):
                 if not (_ACTION.search(sentence) or _RELATION.search(sentence) or _SETTING.search(sentence)
                         or "respectively" in sentence):
                     continue

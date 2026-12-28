@@ -477,12 +477,27 @@ def _experiment_probe(prompt: str) -> str | None:
         guard = re.sub(r"比较(?=(?:的是|的|了)?(?:哪|什么|何种))", "", guard)
         guard = re.sub(r"相比(?=(?:已有|现有)(?:最佳)?(?:方法|模型|算法))", "", guard)
         guard = re.sub(r"([与和跟][^，？]{1,48})相比", r"\1", guard)
+        # A stage of a named procedure and a comparison within a question
+        # are local. References to another question are always order-sensitive.
+        if "在第" in text and any(
+            re.search(r"(?<![A-Za-z0-9-])" + re.escape(name) + r"(?![A-Za-z0-9-])",
+                      text.partition("在第")[0], re.I) for name in part.names
+        ):
+            guard = re.sub(r"在第[一二三123](?=阶段(?:用|使用|采用|通过|如何|引入|训练|处理))", "在", guard, count=1)
+        guard = re.sub(r"指标比较(?=[^，？]{2,20}[与和][^，？]{2,20}(?:效果|性能|表现))", "指标", guard)
+        guard = re.sub(r"((?:学习|生成|训练|构建|提取)[^，？]{2,12})，使其(?=捕捉|表示|学习|提取)", r"\1，使", guard)
+        methods = len(part.names) >= 2 and re.search(
+            r"[A-Za-z0-9_-]\s*[与和]\s*[A-Za-z][^，？]*(?:方式|方法|机制).*(?:不同|差异)", text,
+        )
+        if methods:
+            guard = re.sub(r"^((?:按|根据|依据)[^，？]{1,16}的)比较，", r"\1，", guard)
         if _ORDERED.search(guard):
             return None
         # A setting alone, e.g. an omitted model's learning rate, must
         # never migrate across two different subjects.
         concrete = len(local_concepts(part))
-        if not part.names and (concrete < 2 or len(_words(text)) < 6):
+        explicit_result = "本文方法" in text and "测试数据集" in text and "表现" in text
+        if not part.names and not explicit_result and (concrete < 2 or len(_words(text)) < 6):
             return None
         if "相比" in text:
             # A named baseline alone can leave the subject of the result implicit.
@@ -493,13 +508,28 @@ def _experiment_probe(prompt: str) -> str | None:
             result = re.split(r"[，,]", outcome, maxsplit=1)
             if len(result) < 2 or not _names(result[1]) or concrete < 2:
                 return None
-        if re.search(r"优[势于]|比较|效果|表现|提高|提升|改进|改善|变化|影响|相比", text):
+        purpose = re.search(
+            r"^为(?:了)?(?:提高|提升|增强|改善|降低)[^，？]+，[^，？]*(?:引入|采用|使用).*(?:哪种|什么)", text,
+        )
+        if not part.numeric and (methods or (concrete >= 2 and purpose)):
+            role = 0
+        elif (part.names and re.search(r"框架|软件", text) and re.search(r"硬件|显卡|GPU|设备", text)
+              and _names(re.split(r"框架|软件|硬件|显卡|GPU|设备", text, maxsplit=1)[0])):
+            role = 1
+        elif {"training", "test"} <= part.conditions and re.search(
+            r"(?:测试集|测试数据).*(?:训练集|训练数据)|(?:训练集|训练数据).*(?:测试集|测试数据)", text,
+        ):
+            role = 1
+        elif re.search(r"优[势于]|比较|效果|表现|提高|提升|改进|改善|变化|影响|相比|(?:得分|分数|指标).*(?:差异|不同|最佳|最好)", text):
             role = 2
         elif part.numeric and ("training" in part.conditions or "step" in part.keywords):
             role = 1
-            if not part.names and not re.search(r"(?:训练集|数据集).*(?:裁剪|增广|采样|缩放)", text):
+            if not part.names and not re.search(
+                r"(?:训练集|数据集).*(?:裁剪|增广|采样|缩放)|(?:模型|网络).*(?:训练和推理|推理和训练).*(?:时间步|步数)"
+                r"|训练[^，？]{1,12}(?:网络|模型).*(?:尺寸|批量).*(?:步数|迭代)", text,
+            ):
                 return None
-        elif (not part.numeric and concrete >= 2 and re.search(r"如何|怎样|作用|哪些|什么|怎么", text)
+        elif (not part.numeric and concrete >= 2 and re.search(r"如何|怎样|作用|哪些|什么|怎么|表述为哪", text)
               and (part.names or not re.match(r"如何|怎样|怎么|用了|使用了", text))):
             role = 0
         else:
@@ -514,6 +544,8 @@ def _lookup_order(prompt: str) -> tuple[str, bool]:
     """Return the internal probe and whether to break ties only after splitting the original."""
     if (len(prompt) > 1600 or prompt.count("？") != 3 or not prompt.endswith("？")
             or "`" in prompt):
+        return prompt, False
+    if re.search(r"(?:上|下|前|后)(?:一|个|[两三]){0,2}(?:题|问|条|个问题)|按题序|按原题|先回答|后回答", prompt):
         return prompt, False
     comparison = bool(_ORDERED.search(prompt))
     if comparison:

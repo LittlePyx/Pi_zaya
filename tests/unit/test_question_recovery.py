@@ -162,3 +162,27 @@ def test_paired_metrics_need_two_actual_readings(result, bound):
     from kb.agent.question_relations import paired_readout
 
     assert (paired_readout("模型的 PSNR 和 SSIM 分别达到了多少", "Our model improves " + result + ".") > 0) == bound
+
+
+@pytest.mark.parametrize("questions", [
+    ("为了提高图像重建质量，作者引入了哪种模块？",
+     "Nova 用哪个框架实现，使用了什么显卡？", "在 Coast 上 Nova 的 PSNR 提高了多少？"),
+    ("Iris 在第二阶段用什么模块融合图像特征？",
+     "Iris 的训练集有多少幅图像？", "与现有算法相比，Atlas 在室内图像上的精度提高了多少？"),
+    ("为了利用图像先验，作者把图像复原表述为哪两个子问题？",
+     "Luna 的步长和最大迭代次数设为多少？", "在 Coast 和 Beach 上，Luna 的哪些指标达到最佳水平？"),
+])
+def test_settings_can_be_last_without_changing_the_probe(questions):
+    from itertools import permutations
+
+    from kb.multi_evidence_retrieval import independent_lookup
+
+    assert {independent_lookup("".join(order)) for order in permutations(questions)} == {"".join(questions)}
+
+
+@pytest.mark.parametrize("cue", ["依据下一问", "先回答", "根据前两题", "按照题目顺序", "在第二阶段用它"])
+def test_do_not_move_ordered_or_dependent_requests(cue):
+    from kb.multi_evidence_retrieval import independent_lookup
+
+    prompt = "图像重建精度提升了多少？" + cue + "，Atlas 如何融合特征？Nova 用哪个框架和显卡？"
+    assert independent_lookup(prompt) == prompt

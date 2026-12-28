@@ -153,7 +153,9 @@ def retain_single_answers(query: str, hits: list[dict]) -> list[dict]:
     review = [(j, p) for j, p in enumerate(parts) if _REVIEW.search(p.text)]
     if not review:
         return hits
-    hits = [_restore_metrics(parts, query, h) for h in hits]
+    shared_counts = any("编码器" in p.text and "解码器" in p.text for _, p in review)
+    if any("指标" in p.text for _, p in review):
+        hits = [_restore_metrics(parts, query, h) for h in hits]
     visible = []
     for hit in hits:
         meta = hit["meta"]
@@ -174,11 +176,13 @@ def retain_single_answers(query: str, hits: list[dict]) -> list[dict]:
             continue
         text = ranking_body(hit, query)
         if (text.count(anchor) != 1 or not (
-                _TRAINING.search(text) or _METRIC.search(text) or _SCORE.search(text) or _SHARED.search(text))):
+                _TRAINING.search(text) or _METRIC.search(text) or _SCORE.search(text)
+                or (shared_counts and _SHARED.search(text)))):
             continue
         for sentence, _ in _sentences(text):
             if (len(sentence) + len(anchor) >= MAX_PAIRED_PREVIEW
-                    or not (_TRAINING.search(sentence) or _METRIC.search(sentence) or _SCORE.search(sentence) or _SHARED.search(sentence))
+                    or not (_TRAINING.search(sentence) or _METRIC.search(sentence) or _SCORE.search(sentence)
+                            or (shared_counts and _SHARED.search(sentence)))
                     or any(sentence in shown for shown in visible)):
                 continue
             for j, part in review:
@@ -187,7 +191,7 @@ def retain_single_answers(query: str, hits: list[dict]) -> list[dict]:
                     a, b = sorted((text.index(anchor), text.index(sentence)))
                     if _SWITCH.search(text[a:b]):
                         continue
-                elif "编码器" in part.text and "解码器" in part.text or not _matches(part, sentence, text):
+                elif ("编码器" in part.text and "解码器" in part.text) or not _matches(part, sentence, text):
                     continue
                 cue = excerpt_cues([part], sentence)[0]
                 if cue.score >= 2 and (shared or cue.score > peaks[j] or "得分" in part.text):
