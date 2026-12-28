@@ -65,14 +65,14 @@ def test_name_must_be_bound_to_same_sentence():
 
 
 @pytest.mark.parametrize("shown", [
-    "We use Zenith for 240 epochs before the main experiments.",
+    "We use Atlas for 240 epochs before the main experiments.",
     "We do not recommend resizing images before evaluation.",
 ])
 def test_keep_named_numeric_or_negative_statement(shown):
     hit = _hit(_OUTPUT)
     hit["text"] = hit["text"].replace(_OLD, shown)
     hit["meta"]["local_evidence_excerpt"] = shown
-    assert question_previews("Zenith 用于哪个阶段？" + _GRID + _METRICS, [hit]) == [hit]
+    assert question_previews("Atlas 用于哪个阶段？" + _GRID + _METRICS, [hit]) == [hit]
 
 
 def test_role_answer_survives_display_beside_numerical_evidence():

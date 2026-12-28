@@ -299,6 +299,12 @@ def question_parts(query: str) -> list[QuestionPart]:
     return list(_analyze(query)) if len(query) <= 1600 else []
 
 
+def mentions_name(part: QuestionPart, sentence: str) -> bool:
+    """Use literal identifiers: stemming can truncate Atlas or conflate it with Atlas-X."""
+    return any(re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", sentence, re.I)
+               for name in part.names)
+
+
 def complete_questions(query: str) -> tuple[QuestionPart, ...]:
     """Keep conditions before a comma with their question, never inherit another subject."""
     if len(query) > 1600 or query.count("？") != 3 or not query.endswith("？"):

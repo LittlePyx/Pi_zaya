@@ -7,7 +7,7 @@ from pathlib import Path
 
 from kb.evidence_excerpt_cues import Cue, _NUMERIC, _REFERENCE, excerpt_cues, fixed_selection, ranking_body
 from kb.evidence_page_spans import PageSpan
-from kb.evidence_questions import QuestionPart, _MEASUREMENT, complete_questions, question_parts
+from kb.evidence_questions import QuestionPart, _MEASUREMENT, complete_questions, mentions_name, question_parts
 from kb.excerpt_boundaries import MAX_PREVIEW, numbered_labels, single_page
 from kb.multi_evidence_retrieval import search_hits_with_fallback
 from kb.product_query_policy import candidate_identity
@@ -41,7 +41,9 @@ def _quantity_supported(part: QuestionPart, cue: Cue) -> bool:
     return cue.number and bool(_NUMERIC.search(_REFERENCE.sub(" ", cue.sentence)))
 
 
-def _passages(part: QuestionPart, retriever: BM25Retriever, root: Path, limit: int) -> list[tuple[dict, str]]:
+def _passages(
+    part: QuestionPart, retriever: BM25Retriever, root: Path, limit: int, existing: set[tuple[str, str]],
+) -> list[tuple[dict, str]]:
     query = part.text + "？"
     hits, scores, used, translated, variants = search_hits_with_fallback(
         query, retriever, limit, None, local_db_dir=root, current_paper=True,
@@ -50,6 +52,11 @@ def _passages(part: QuestionPart, retriever: BM25Retriever, root: Path, limit: i
     if translated or len(scores) != len(hits):
         return []
     clean = [hits[i] for i in body_positions(query, hits)[:limit]]
+    # Earlier hits affect sentence deduplication, so only trim a duplicate suffix.
+    while clean and candidate_identity(clean[-1]) in existing:
+        clean.pop()
+    if not clean:
+        return []
     previews = prepare_local_passages(clean, query, [used, *variants], [])
     return [(hit, _quote(preview)) for hit, preview in zip(clean, previews)
             if not any(preview.get("meta", {}).get(flag) for flag in
@@ -80,18 +87,23 @@ def merge_question_candidates(
                  and not _MEASUREMENT.search(_quote(joint[i]) or ranking_body(hits[i], query))
                  and not re.search(r"\d\s*[×x]\s*(?:smaller|larger|faster|slower|more|less)", _quote(joint[i]), re.I)
                  and not any(c.value for c in row)]
-    if not available and len(hits) == limit:
+    best = [max(range(len(hits)), key=lambda i: _strength(rows[i][j])) for j in range(len(parts))]
+    leads = [rows[i][j] for j, i in enumerate(best)]
+    leaders = {i for i, cue in zip(best, leads) if _strength(cue)}
+    available = [i for i in available if i not in leaders]
+    if not available and len(hits) >= limit:
         return hits
-    leaders = set()
     choices = []
     existing = {candidate_identity(h) for h in hits}
-    for j, part in enumerate(parts):
-        best = max(range(len(hits)), key=lambda i: _strength(rows[i][j]))
-        peak = _strength(rows[best][j])
-        if peak:
-            leaders.add(best)
+    for part, lead in zip(parts, leads):
+        peak = _strength(lead)
+        # A well-bound value already covers a simple measurement. Keep searching
+        # for compound requests or when only a different subject was measured.
+        if (part.quantity and lead.value and peak >= 8 and len(part.names) <= 1
+                and (not part.names or mentions_name(part, lead.sentence)) and not re.search(r"[，,、]|分别|各|以及", part.text)):
+            continue
         try:
-            proposals = _passages(part, retriever, root, limit)
+            proposals = _passages(part, retriever, root, limit, existing)
         except (OSError, RuntimeError, ValueError):
             # An unavailable independent lookup cannot invalidate the joint answer.
             return hits
@@ -108,17 +120,10 @@ def merge_question_candidates(
             if not _quantity_supported(part, cue):
                 continue
             score = _strength(cue)
-            # Names are literal identifiers. A stemmer may shorten the last
-            # letter of a name like Atlas, or conflate it with another model.
-            named = not part.names or any(
-                re.search(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])", cue.sentence, re.I)
-                for name in part.names
-            )
-            if named and score >= 2 and score > peak:
+            if score >= 2 and score > peak and (not part.names or mentions_name(part, cue.sentence)):
                 choices.append((score - peak, score, -rank, part.text, hit, quote))
     if not choices:
         return hits
-    available = [i for i in available if i not in leaders]
     result = hits.copy()
     taken = set()
     for _, score, _, topic, proposal, quote in sorted(choices, key=lambda row: row[:4], reverse=True):

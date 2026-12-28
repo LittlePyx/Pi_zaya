@@ -10,7 +10,7 @@ from kb.evidence_excerpt_cues import (
     _NUMERIC, _REFERENCE, bibliography_fragment, excerpt_cues, fixed_selection, ranking_body,
 )
 from kb.evidence_method_statements import asks_direction_roles, states_direction_roles
-from kb.evidence_questions import QuestionPart, _roles, _words, complete_questions, concepts, settings
+from kb.evidence_questions import QuestionPart, _roles, _words, complete_questions, concepts, mentions_name, settings
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, single_page,
 )
@@ -162,7 +162,7 @@ def question_previews(query: str, hits: list[dict]) -> list[dict]:
         # Translated cues are weaker than an explicit name or symbol.
         if i in protected or len(sentences) > 1:
             if _SKIP.search(shown) or (_NUMERIC.search(_REFERENCE.sub("", shown))
-                                       and any(set(p.names) & set(_words(shown)) for p in parts)):
+                                       and any(mentions_name(p, shown) for p in parts)):
                 continue
         if any(t.score(s.strip()) for s in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")) for t in targets):
             continue

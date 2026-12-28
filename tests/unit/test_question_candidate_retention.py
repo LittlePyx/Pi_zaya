@@ -59,3 +59,46 @@ def test_a_bound_pair_count_can_take_a_redundant_position(monkeypatch, tmp_path,
     assert hits[4]["id"] == "extra"
     prepared = prepare_local_passages(hits, question, [], [])
     assert prepared[4]["meta"]["local_evidence_excerpt"] == answer
+
+
+def test_independent_lookup_skips_only_a_bound_simple_value(monkeypatch, tmp_path):
+    calls = []
+    questions = (*_QUESTIONS[:2], "Nova 训练时的批量大小是多少？")
+    rows = [_row(i) for i in range(6)]
+    rows[0] = _row("p", "We train Nova with a batch size of 64 images.")
+
+    def lookup(part, *args):
+        calls.append(part.text + "？")
+        return []
+
+    monkeypatch.setattr(qc, "_passages", lookup)
+    qc.merge_question_candidates("".join(questions), rows, None, tmp_path, 6, [])
+    assert calls == list(questions[:2])
+    calls.clear()
+    rows[0] = _row("p", "We train Orion with a batch size of 64 images.")
+    qc.merge_question_candidates("".join(questions), rows, None, tmp_path, 6, [])
+    assert calls == list(questions)
+
+
+def test_only_trailing_duplicates_can_skip_preview(monkeypatch, tmp_path):
+    first = _row("a")
+    other = _row("b")
+    last = _row("c")
+    part = qc.complete_questions("".join(_QUESTIONS))[0]
+    seen = []
+
+    def search(*args, **kwargs):
+        return [first, other, last], [1, 1, 1], "topic", False, []
+
+    def prepare(hits, *args):
+        seen.append(hits)
+        return hits
+
+    monkeypatch.setattr(qc, "search_hits_with_fallback", search)
+    monkeypatch.setattr(qc, "prepare_local_passages", prepare)
+    known = {qc.candidate_identity(first), qc.candidate_identity(last)}
+    qc._passages(part, None, tmp_path, 6, known)
+    assert seen == [[first, other]]
+    known.add(qc.candidate_identity(other))
+    assert qc._passages(part, None, tmp_path, 6, known) == []
+    assert len(seen) == 1
