@@ -16,6 +16,7 @@ from kb.excerpt_boundaries import (
 from kb.retrieval_source_scope import source_path_key
 
 from .excerpt_context import detached_cells, prose_ranges, title_or_ticks
+from .question_display import direct_excerpt
 
 _UNCERTAINTY = re.compile(r"\d\s*±\s*\d")
 _PERCENT = re.compile(r"\d(?:[.,]\d+)?\s*%")
@@ -163,7 +164,7 @@ def _next_page(first: dict, second: dict) -> bool:
 
 
 def _adjacent_page_context(
-    hits: list[dict], parts: list[QuestionPart], passages: dict, strengths: dict,
+    hits: list[dict], parts: list[QuestionPart], passages: dict, strengths: dict, *, guard: str = "",
 ) -> list[dict]:
     """Keep separate page citations. Proximity alone cannot establish a continuation."""
     result = hits.copy()
@@ -188,6 +189,8 @@ def _adjacent_page_context(
         k, prefix = choices[0]
         if (result[k] is not hits[k] or not _redundant(strengths[k], [strengths[i]])
                 or any(c.number or c.condition for c in strengths[k])):
+            continue
+        if guard and direct_excerpt(guard, hits[k]):
             continue
         retained = set(concepts(_words(prefix)))
         if any(cue.technical_phrase or cue.terms - head.terms - retained
@@ -281,7 +284,8 @@ def companion_passages(
         for sentence in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")):
             known.update((source, (j, "answer")) for j, slot in enumerate(slots) if slot.matches(sentence.strip()))
             known.update((source, key) for key in _supports(sentence, parts))
-    result = _adjacent_page_context(hits, parts, passages, strengths) if check_adjacent else hits.copy()
+    guard = query if current_paper and not full_library and query.count("？") == 3 else ""
+    result = _adjacent_page_context(hits, parts, passages, strengths, guard=guard) if check_adjacent else hits.copy()
     if not (split or named or detail or slots):
         return result
     protected = set()
@@ -324,6 +328,9 @@ def companion_passages(
                 if key[1] == "detail" and not _repeated_terms(cues, remaining, passages[k][2]):
                     continue
                 if not _redundant(cues, remaining, key, extra):
+                    continue
+                if guard and direct_excerpt(guard, hits[k], (result[n] for n in peers if n != k)):
+                    protected.add(k)
                     continue
                 alternatives.append((max(c.score for c in cues), -k))
             if not alternatives and full_library and key[1] == "distribution":
@@ -425,6 +432,10 @@ def visible_companions(
             if _redundant(cues[i], others) and (not detail or _repeated_terms(
                 cues[i], others, str(meta.get("local_evidence_excerpt") or ""),
             )):
+                if current_paper and not full_library and direct_excerpt(
+                    query, hits[i - 1], (hits[k - 1] for k in peers if k != i),
+                ):
+                    continue
                 options.append((max(c.score for c in cues[i]), -pos))
         if not options and full_library and len(_PERCENT.findall(hits[n - 1]["meta"]["local_evidence_excerpt"])) >= 2:
             for pos, (i, hit) in enumerate(result):

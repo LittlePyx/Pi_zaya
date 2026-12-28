@@ -2,16 +2,66 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Iterable
 from itertools import combinations
 from typing import Callable
 
 from kb.evidence_excerpt_cues import excerpt_cues, fixed_selection
 from kb.evidence_questions import _MEASUREMENT, complete_questions
-from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page
+from kb.excerpt_boundaries import ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page
 from kb.product_query_policy import candidate_identity
 from kb.question_display_coverage import _QUALIFIER, _answer
 
 from .question_sentences import _preceding, _sentences, _supports, publication_header
+
+
+def visible_scores(parts, hit: dict, visible: str) -> list[float]:
+    """Verify the quoted sentence in the original block, including any elisions."""
+    scores = [0.0] * len(parts)
+    meta = hit["meta"]
+    if not parts or meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped"):
+        return scores
+    text = str(hit.get("text") or "")[:6000]
+    if ELLIPSIS in visible:
+        raw = str(meta.get("local_evidence_excerpt") or "")
+        if raw not in text or not displayed_excerpt(raw, meta):
+            return scores
+        visible = visible.replace(ELLIPSIS, "\n\n")
+    shown = {" ".join(piece.split()).rstrip(".") for piece in SENTENCE_SPLIT.split(visible)}
+    for s, span in _sentences(text):
+        if " ".join(s.split()).rstrip(".") not in shown:
+            continue
+        for j, (part, cue) in enumerate(zip(parts, excerpt_cues(parts, s))):
+            value = _supports(part, s, cue, _preceding(text, span))
+            if value >= 4:
+                scores[j] = max(scores[j], value)
+    return scores
+
+
+def direct_excerpt(query: str, hit: dict, others: Iterable[dict] = ()) -> bool:
+    """Use the same evidence threshold before a companion competes for a slot."""
+    meta = hit.get("meta") or {}
+    raw = str(meta.get("local_evidence_excerpt") or "")
+    if not raw or not single_page(meta) or raw not in str(hit.get("text") or ""):
+        return False
+    # Do not lock a list or a long paragraph just because one line matched.
+    # The last equally strong answer must survive successive replacements.
+    if len(raw) > MAX_PREVIEW or re.search("[•●◆]", raw):
+        return False
+    parts = complete_questions(query)
+    scores = visible_scores(parts, hit, displayed_excerpt(raw, meta) or raw)
+    missing = {j for j, value in enumerate(scores) if value}
+    for other in others:
+        if not missing:
+            break
+        peer = other.get("meta") or {}
+        quote = str(peer.get("local_evidence_excerpt") or "")
+        if (not quote or peer.get("source_path") != meta.get("source_path") or not single_page(peer)
+                or quote not in str(other.get("text") or "")):
+            continue
+        support = visible_scores(parts, other, displayed_excerpt(quote, peer) or quote)
+        missing = {j for j in missing if support[j] < scores[j]}
+    return bool(missing)
 
 
 def allocate_displays(
@@ -35,26 +85,7 @@ def allocate_displays(
         return selected
     quotes = [preview(h) for h in hits]
     rows = [excerpt_cues(parts, s) for s in quotes]
-    scores = [[0.0] * len(parts) for _ in hits]
-    for i, hit in enumerate(hits):
-        meta = hit["meta"]
-        if meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped"):
-            continue
-        text = str(hit.get("text") or "")[:6000]
-        visible = quotes[i]
-        if ELLIPSIS in visible:
-            raw = str(meta.get("local_evidence_excerpt") or "")
-            if raw not in text or not displayed_excerpt(raw, meta):
-                continue
-            visible = visible.replace(ELLIPSIS, "\n\n")
-        shown = {" ".join(piece.split()).rstrip(".") for piece in SENTENCE_SPLIT.split(visible)}
-        for s, span in _sentences(text):
-            if " ".join(s.split()).rstrip(".") not in shown:
-                continue
-            for j, (part, cue) in enumerate(zip(parts, excerpt_cues(parts, s))):
-                value = _supports(part, s, cue, _preceding(text, span))
-                if value >= 4:
-                    scores[i][j] = max(scores[i][j], value)
+    scores = [visible_scores(parts, h, quote) for h, quote in zip(hits, quotes)]
 
     def coverage(indices):
         return tuple(max(scores[i][j] for i in indices) for j in range(3))
