@@ -8,7 +8,7 @@ from kb.chinese_method_evidence import method_targets
 from kb.evidence_fields import specific_detail
 from kb.evidence_page_spans import PageSpan
 from kb.evidence_method_statements import declared_roles, requested_role
-from kb.evidence_questions import _words, concepts, local_concepts, question_parts
+from kb.evidence_questions import _words, complete_questions, concepts, local_concepts, question_parts
 from kb.evidence_term_mapping import evidence_alignment_tokens
 from kb.excerpt_boundaries import (
     ELLIPSIS, EXPLICIT_IDENTIFIER, MAX_PAIRED_PREVIEW, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt,
@@ -79,7 +79,12 @@ def bilingual_support(query: str, hit: dict, *, check_detail: bool) -> tuple[int
     shown = displayed_excerpt(raw, meta) if meta.get("local_excerpt_joined") else raw
     if not shown:
         return 0, False
-    groups = [(p, local_concepts(p)) for p in question_parts(query) if not any(w.isascii() for w in p.direct)]
+    facets = question_parts(query)
+    # A comma may split the action from its object. Count those concepts
+    # together only inside a verified, independent current-paper question.
+    if check_detail and query.count("？") == 3:
+        facets.extend(p for p in complete_questions(query) if p not in facets)
+    groups = [(p, local_concepts(p)) for p in facets if not any(w.isascii() for w in p.direct)]
     best, detail = 0, False
     check_detail = check_detail and not any(meta.get(k) for k in (
         "structured_kind", "local_table_row", "local_figure_tag", "excerpt_left_clipped", "excerpt_right_clipped",

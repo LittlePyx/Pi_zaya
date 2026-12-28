@@ -152,3 +152,13 @@ def test_same_page_companion_can_yield_only_its_own_slot_for_complete_coverage()
         assert _allocate(modified) == [1, 2, 3, 4]
     hits[1] = _hits(_OTHER)[0]
     assert _allocate(hits) == [1, 2, 3, 4]
+
+
+def test_unbound_metric_grid_can_yield_only_to_complete_coverage():
+    grid = "NOVA PSNR ↑ SSIM ↑ LPIPS ↓ Model Epoch Training set"
+    hits = _hits(_LEAD, grid, _METHOD, _RESULT, _SETUP)
+    for order in permutations(_QUESTIONS):
+        assert set(_allocate(hits, order)) == {1, 3, 4, 5}
+    # A concrete measurement keeps the row protected.
+    measured = _hits(_LEAD, grid + " 32.7 dB", _METHOD, _RESULT, _SETUP)
+    assert _allocate(measured) == [1, 2, 3, 4]

@@ -123,6 +123,12 @@ def allocate_displays(
                 or any(c.value or (p.numeric and c.number and c.score >= 2) or _answer(p, c, hits[i])
                        for p, c in zip(parts, rows[i]))):
             locked.add(i)
+    # An unbound grid is useful as context, but must not displace the
+    # sole answer when three distinct questions can all be covered.
+    grids = {i for i in ids[1:] if i in locked and not any(scores[i])
+             and not any(c.value for c in rows[i]) and not _QUALIFIER.search(quotes[i])
+             and re.search(r"[↑↓]", quotes[i]) and not _MEASUREMENT.search(quotes[i])}
+    locked -= grids
     if len(locked) == 4:
         return selected
     companions = {i: h["meta"]["local_companion_of"] - 1 for i, h in enumerate(hits)
@@ -133,6 +139,8 @@ def allocate_displays(
             continue
         added = set(group).difference(ids)
         gain = coverage(group)
+        if not grids.issubset(group) and not all(gain):
+            continue
         if companions:
             # Never split a pair by dropping its primary context. Only a
             # redundant companion may give way to full three-answer coverage.

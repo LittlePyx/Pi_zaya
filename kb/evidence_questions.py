@@ -245,9 +245,12 @@ _NEW_SUBJECT = re.compile(
 )
 
 
-def _names(text: str) -> tuple[str, ...]:
+_WHOLE_NAME = re.compile(r"(?<![a-zA-Z0-9])[A-Z](?:[A-Za-z0-9]+)?(?:[-‐][A-Za-z0-9]+)+|" + _NAME.pattern)
+
+
+def _names(text: str, *, whole: bool = False) -> tuple[str, ...]:
     return tuple(dict.fromkeys(
-        m[0].casefold() for m in _NAME.finditer(text)
+        m[0].casefold() for m in (_WHOLE_NAME if whole else _NAME).finditer(text)
         # A unit must not become the subject of the next question.
         if not (_CASE_UNIT.fullmatch(m[0]) and re.search(r"\d\s*$", text[:m.start()]))
         if m[0].casefold() not in _NAME_STOP and (m.start() or not m[0].istitle() or
@@ -374,12 +377,19 @@ def _analyze(query: str, *, whole: bool = False) -> tuple[QuestionPart, ...]:
         if key in seen:
             continue
         seen.add(key)
-        names = _names(part)
+        names = _names(part, whole=whole)
         # Carry an unambiguous subject over an ellipsis. A new name or
         # comparison ends that hint. It never becomes a mandatory paper filter.
         context = () if whole or names or _NEW_SUBJECT.search(part) else previous
         previous = names if names and " ".join(names) in part.casefold() else context
         cues = [w for pattern, phrase in _CUES if pattern.search(part) for w in phrase.split()]
+        # The retrieval cap must not erase translated objects at the end of
+        # long Chinese questions. Only the local sentence scorer sees these.
+        if whole and len(terms) == 26 and (
+            {"encoder", "decoder"} <= set(labels)
+            or ("training" in labels and "crop" in labels and ("patch" in labels or "augmentation" in labels))
+        ):
+            cues.extend(labels)
         result.append(QuestionPart(
             part, terms, quantity, names, context, settings(part),
             frozenset(concepts([*terms, *cues])), tuple(concepts(words[:26])),

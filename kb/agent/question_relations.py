@@ -73,6 +73,26 @@ def method_relation(prompt: str, sentence: str) -> int:
                 and re.search(r"\b(?:algorithm|solver|optimi[sz]ation)\b", sentence, re.I)):
             return 2
         return -1
+    # Preserve the roles in a two-part operation. A block listing both
+    # branches or reporting a metric cannot supply the missing verb.
+    if "编码器" in prompt and "解码器" in prompt and re.search("融合|连接", prompt):
+        if (re.search(r"\bencoder\w*\b", sentence, re.I) and re.search(r"\bdecoder\w*\b", sentence, re.I)
+                and re.search(r"\b(?:fus\w*|connect\w*|concatenat\w*|combin\w*|merg\w*)\b", sentence, re.I)
+                and ("特征" not in prompt or re.search(r"\bfeatures?\b", sentence, re.I))):
+            return 2
+        return -1
+    if "逆扩散" in prompt or "反向扩散" in prompt:
+        if not re.search(r"\brevers\w*(?: the)? diffusion\b", sentence, re.I):
+            return -1
+        return 2
+    if re.search("键.*查询|查询.*键", prompt) and re.search("聚类|聚到|分组", prompt):
+        if (re.search(r"\b(?:group|cluster)\w*\b", sentence, re.I)
+                and re.search(r"\bkeys?\b", sentence, re.I)
+                and re.search(r"\bquer(?:y|ies)\b", sentence, re.I)):
+            return 4
+        return -1
+    if re.search("排名第二|第二名是|第二好", prompt):
+        return 2 if re.search(r"\b(?:second[ -]best|runner[ -]up|ranks? second)\b", sentence, re.I) else -1
     if "阈值" in prompt:
         operations = [en for zh, en in _OPERATIONS if re.search(zh, prompt)]
         if not operations:

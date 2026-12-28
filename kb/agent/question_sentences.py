@@ -14,7 +14,7 @@ from .question_pool import INITIAL_DEPTH, MAX_DEPTH, QuestionPool
 from .question_relations import _SUBSTITUTION, method_relation, result_matches
 
 _RESULT = re.compile(
-    r"提高|领先|最佳|最好|更好|精度|性能|提升|表现|下降|优于|相差|对比|得分|增益|超过|变化|降低|逊|怎么变|变差|恶化|劣化|高还是低|更高还是更低|大还是小|更大还是更小",
+    r"排名第二|第二名是|第二好|提高|领先|最佳|最好|更好|精度|性能|提升|表现|下降|优于|相差|对比|得分|增益|超过|变化|降低|逊|怎么变|变差|恶化|劣化|高还是低|更高还是更低|大还是小|更大还是更小",
 )
 _SETUP = re.compile(
     r"学习率|训练集|验证集|测试集|优化器|轮数|批量|训练设置|超参数|迭代|初始化|多少|尺寸|大小|样本数|划分|裁剪",
@@ -32,7 +32,7 @@ _ACTION = re.compile(
     r"adopt\w*|combin\w*|integrat\w*|introduc\w*|propos\w*|design\w*|comput\w*|extract\w*|perform\w*|"
     r"updat\w*|generat\w*|construct\w*|transform\w*|convert\w*|exploit\w*|leverag\w*|estimat\w*|"
     r"concatenat\w*|fus(?:e[ds]?|ing)|defin\w*|fed|feed\w*|process\w*|encod(?:e[ds]?|ing)|"
-    r"accept\w*|devise\w*|resampl\w*|select\w*|align\w*|map(?:s|ped)?|build\w*|decompos\w*|modulat\w*|regard\w*|refin\w*)\b", re.I,
+    r"cluster\w*|group(?:s|ed|ing)?|connect\w*|accept\w*|devise\w*|resampl\w*|select\w*|align\w*|map(?:s|ped)?|build\w*|decompos\w*|modulat\w*|regard\w*|refin\w*)\b", re.I,
 )
 _HEDGE = re.compile(
     r"\b(?:not|never|cannot|could|may|might|would|unless|except|without|if|et al|future work|"
@@ -106,6 +106,8 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
         missing -= {"rated"}
     if "初始化" in part.text and re.search(r"\binitiali[sz]", sentence, re.I):
         missing -= {"initial"}
+    if "actual" in missing and "运行效率" in part.text and relation >= 2:
+        missing &= settings(part.text.replace("运行效率", "效率"))
     if missing or _HEDGE.search(sentence) or _SKIP.search(sentence) or publication_header(sentence):
         return 0
     roles = [en for zh, en in _ROLES if zh.search(part.text)]
@@ -127,6 +129,13 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
         return 0
     if _SUBSTITUTION.search(part.text):
         if not (owned or part.names):
+            return 0
+    elif (relation >= 2 and re.match("为了?", part.text) and "，" in part.text
+          and re.search("如何|怎样|什么|哪", part.text.split("，", 1)[1])
+          and not _RESULT.search(part.text.split("，", 1)[1]) and not part.quantity):
+        # A purpose such as improving efficiency is not a request for
+        # a measured gain when the question asks how two stages connect.
+        if not (_ACTION.search(sentence) and (owned or part.names)):
             return 0
     elif _RESULT.search(part.text) and not re.search("取了多少|选取|抽取", part.text):
         if not result_matches(part.text, sentence):
