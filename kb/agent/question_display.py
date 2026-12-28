@@ -64,6 +64,27 @@ def direct_excerpt(query: str, hit: dict, others: Iterable[dict] = ()) -> bool:
     return bool(missing)
 
 
+def _eligible_blocks(hits: list[dict]) -> bool:
+    """A verified same-block companion is ordinary evidence, not a user selection."""
+    for i, hit in enumerate(hits):
+        meta = hit.get("meta") or {}
+        if not single_page(meta):
+            return False
+        if not fixed_selection(hit):
+            continue
+        parent = meta.get("local_companion_of")
+        if type(parent) is not int or not 1 <= parent <= len(hits) or parent == i + 1:
+            return False
+        base = hits[parent - 1]
+        raw = meta.get("local_evidence_excerpt")
+        if (fixed_selection(base) or fixed_selection({"meta": {**meta, "local_companion_of": None}})
+                or candidate_identity(base) != candidate_identity(hit)
+                or meta["page_start"] != base["meta"].get("page_start")
+                or not raw or hit.get("text") != base.get("text") or raw not in str(hit.get("text") or "")):
+            return False
+    return True
+
+
 def allocate_displays(
     query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
 ) -> list[tuple[int, dict]]:
@@ -72,7 +93,7 @@ def allocate_displays(
         return selected
     parts = complete_questions(query)
     if (not parts or numbered_labels(query) or re.search("原文|引用编号|参考文献", query)
-            or any(fixed_selection(h) or not single_page(h.get("meta") or {}) for h in hits)):
+            or not _eligible_blocks(hits)):
         return selected
     keys = [candidate_identity(h) for h in hits]
     if not keys[0][0] or len({k[0] for k in keys}) != 1 or any(not k[1] for k in keys):
@@ -104,12 +125,21 @@ def allocate_displays(
             locked.add(i)
     if len(locked) == 4:
         return selected
+    companions = {i: h["meta"]["local_companion_of"] - 1 for i, h in enumerate(hits)
+                  if h["meta"].get("local_companion_of")}
     best, choice = None, None
     for group in combinations(range(len(hits)), 4):
         if not locked.issubset(group):
             continue
         added = set(group).difference(ids)
         gain = coverage(group)
+        if companions:
+            # Never split a pair by dropping its primary context. Only a
+            # redundant companion may give way to full three-answer coverage.
+            removed = set(ids).difference(group)
+            if (not all(gain) or not removed <= companions.keys() or added & companions.keys()
+                    or any(companions[i] not in group or not any(scores[companions[i]]) for i in removed)):
+                continue
         covered = sum(new > 0 and not old for old, new in zip(prior, gain))
         # Replace a generic caption only when a stronger answer covers the
         # same signals. Ordinary background cannot justify a sideways swap.

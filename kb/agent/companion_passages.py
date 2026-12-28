@@ -248,8 +248,9 @@ def companion_passages(
         return hits
     if current_paper and not full_library:
         from .question_preview import question_previews
+        from .question_results import result_previews
 
-        hits = question_previews(query, hits)
+        hits = result_previews(query, question_previews(query, hits))
     parts = question_parts(query)
     if not parts:
         return hits

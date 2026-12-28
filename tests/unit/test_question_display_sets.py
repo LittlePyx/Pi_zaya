@@ -136,3 +136,19 @@ def test_no_allocation_in_ordered_prompts_or_when_a_table_is_selected():
     assert _allocate(hits, indices=(1, 2, 3)) == [1, 2, 3]
     hits[3]["meta"]["local_table_row"] = True
     assert _allocate(hits) == [1, 2, 3, 4]
+
+
+def test_same_page_companion_can_yield_only_its_own_slot_for_complete_coverage():
+    hits = _hits(_RESULT, _SETUP, _OTHER, _BACKGROUND, _METHOD)
+    hits[0]["text"] = _RESULT + " " + _BACKGROUND
+    hits[3] = deepcopy(hits[0])
+    hits[3]["meta"].update(local_companion_of=1, local_evidence_excerpt=_BACKGROUND)
+    for order in permutations(_QUESTIONS):
+        assert _allocate(hits, order) == [1, 2, 3, 5]
+    for change in ({"local_table_row": True}, {"page_start": 9, "page_end": 9},
+                   {"chunk_id": "unverified"}, {"local_companion_of": 7}):
+        modified = deepcopy(hits)
+        modified[3]["meta"].update(change)
+        assert _allocate(modified) == [1, 2, 3, 4]
+    hits[1] = _hits(_OTHER)[0]
+    assert _allocate(hits) == [1, 2, 3, 4]

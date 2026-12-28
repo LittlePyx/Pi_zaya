@@ -40,12 +40,19 @@ def test_single_name_or_threshold_alone_is_not_an_answer():
     assert not _answer(q, "We update the threshold for the discriminator after each iteration.")
 
 
+def test_reverse_substitution_cannot_replace_the_method():
+    q = "为了降低计算开销，ALPHA 用什么输入替代随机噪声"
+    assert not _answer(q, "ALPHA accepts random noise instead of a coarse input image.")
+    assert not _answer(q, "ALPHA replaces the input image with random noise.")
+
+
 def test_conditions_metrics_and_ordered_settings_must_agree():
     q = "卷积核从 9 改到 11，峰值信噪比和结构相似度提高了多少"
     assert result_matches(q, "Changing from 9 to 11 improves PSNR and SSIM.")
     for case in ("5 to 9", "11 to 9", "19 to 11", "9 to 11.5"):
         assert not result_matches(q, f"Changing from {case} improves PSNR and SSIM.")
     assert not result_matches(q, "Changing from 9 to 11 improves PSNR.")
+    assert not result_matches(q, "References [9] and [11] improve PSNR and SSIM.")
     assert not result_matches("线性策略下 LPIPS 从第几步变差", "With a linear schedule LPIPS improves after 8 steps.")
     assert not result_matches("线性策略下 LPIPS 从第几步变差", "LPIPS degrades after 8 steps.")
     assert result_matches("线性策略下 LPIPS 从第几步变差", "With a linear schedule LPIPS worsens after 8 steps.")

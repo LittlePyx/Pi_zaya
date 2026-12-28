@@ -3,13 +3,14 @@ from __future__ import annotations
 
 import re
 
+from kb.evidence_excerpt_cues import _REFERENCE
 from kb.render_computation_cache import memoize_render_computation
 
 _METRICS = (
     ("峰值信噪比", "PSNR"), ("结构相似度", "SSIM"), ("交并比", "IoU"),
     ("均方根误差", "RMSE"), ("平均绝对误差", "MAE"), ("均方误差", "MSE"),
 )
-_METRIC = re.compile(r"\b(?:PSNR|SSIM|IoU|RMSE|MSE|MAE|LPIPS|FID|mAP|NIQE|LOE|AUC|F1)\b", re.I)
+_METRIC = re.compile(r"(?<![A-Za-z0-9])(?:PSNR|SSIM|IoU|RMSE|MSE|MAE|LPIPS|FID|mAP|NIQE|LOE|AUC|F1)(?![A-Za-z0-9])", re.I)
 _CHANGE = re.compile(r"变差|恶化|劣化")
 _DIRECTION = re.compile(r"高还是低|更高还是更低|大还是小|更大还是更小")
 _SUBSTITUTION = re.compile(r"用(?:什么|哪).{0,18}(?:替代|代替|取代|替换)")
@@ -45,7 +46,7 @@ def result_matches(prompt: str, sentence: str) -> bool:
     # answer a question about the next step from 9 to 11.
     values = _NUMBER.findall(prompt)
     if values:
-        remaining = iter(re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?!\d)", sentence))
+        remaining = iter(re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?!\d)", _REFERENCE.sub(" ", sentence)))
         if not all(n in remaining for n in values):
             return False
     return True
@@ -54,7 +55,19 @@ def result_matches(prompt: str, sentence: str) -> bool:
 def method_relation(prompt: str, sentence: str) -> int:
     """Confirm both an explicit operation and its object, without adding terms to retrieval."""
     if _SUBSTITUTION.search(prompt):
-        return 1 if _SUBSTITUTE.search(sentence) else -1
+        link = _SUBSTITUTE.search(sentence)
+        if not link or re.search(r"[\n•●◆]", sentence):
+            return -1
+        # "X instead of noise" and "noise instead of X" are inverses.
+        # For active replacement the displaced object precedes "with".
+        if "噪声" in prompt:
+            after = sentence[link.end():]
+            if link[0].lower().startswith("substitut"):
+                after = after.partition(" for ")[2]
+            after = re.split(r"\b(?:by|with)\b|[,;]", after, maxsplit=1, flags=re.I)[0]
+            if not re.search(r"\bnoise\b", after, re.I):
+                return -1
+        return 1
     if re.search("优化算法|求解器|求解算法", prompt):
         if (re.search(r"\b(?:design|develop|propos|introduc)\w*\b", sentence, re.I)
                 and re.search(r"\b(?:algorithm|solver|optimi[sz]ation)\b", sentence, re.I)):
