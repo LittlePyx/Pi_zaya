@@ -33,7 +33,7 @@ from kb.retrieval_source_scope import scoped_source_groups
 from kb.retrieval_terms import literal_term_pattern, local_term_expansion
 from kb.retrieval_engine import _group_hits_by_doc_for_refs
 from kb.retrieval_observability import record_retrieval_observation
-from kb.retriever import BM25Retriever
+from kb.retriever import BM25Retriever, TurnBM25Retriever
 from kb.source_filters import is_temporary_source_path
 from kb.retriever_cache import get_cached_retriever, get_cached_source_groups
 from kb.store import load_all_chunks as _store_load_all_chunks
@@ -528,7 +528,9 @@ def _retrieve_evidence_impl(
                 return {"hits": [], "scores": [], "used_query": query, "used_translation": False,
                         "query_variants": [], "requested_source_count": len(requested_paths),
                         "observation": "No unambiguous selected sources."}
-        retriever = BM25Retriever(chunks)
+        one_turn = (len(requested_paths) == len(groups) == 1 and selection is None
+                    and not getattr(settings, "text_api_key", None) and query.count("？") == 3)
+        retriever = TurnBM25Retriever(chunks) if one_turn else BM25Retriever(chunks)
     aliases, exact_lookup = local_term_expansion(db_root, query)
     title_resolved = False
     if (source_paths is None and not aliases and not exact_lookup and isinstance(retriever, BM25Retriever)

@@ -405,3 +405,28 @@ class BM25Retriever:
                 }
             )
         return hits
+
+
+class TurnBM25Retriever(BM25Retriever):
+    """An index built for one offline multi-question request, never shared across turns."""
+
+    def __init__(self, chunks: list[dict]) -> None:
+        super().__init__(chunks)
+        self._rankings: dict[str, tuple[int, list[dict]]] = {}
+
+    def search(self, query: str, top_k: int = 6) -> list[dict]:
+        if not (1 <= top_k <= 120 and isinstance(query, str) and 0 < len(query) <= 1600):
+            return super().search(query, top_k)
+        known = self._rankings.get(query)
+        if known is None or known[0] < top_k:
+            rows = super().search(query, top_k)
+            if known is None and len(self._rankings) >= 24:
+                return rows
+            self._rankings[query] = (top_k, rows)
+        else:
+            # stable_top_indices resolves the cutoff deterministically. A
+            # shorter request may take a prefix, never the other way round.
+            rows = known[1][:top_k]
+        # Rerankers and quote binding enrich metadata in place. Keep the
+        # raw ranking private even for the first caller.
+        return [{**row, "meta": copy.deepcopy(row["meta"])} for row in rows]
