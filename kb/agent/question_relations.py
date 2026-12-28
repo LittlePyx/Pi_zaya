@@ -1,0 +1,74 @@
+"""Cross-language constraints local to one question and one source sentence."""
+from __future__ import annotations
+
+import re
+
+from kb.render_computation_cache import memoize_render_computation
+
+_METRICS = (
+    ("峰值信噪比", "PSNR"), ("结构相似度", "SSIM"), ("交并比", "IoU"),
+    ("均方根误差", "RMSE"), ("平均绝对误差", "MAE"), ("均方误差", "MSE"),
+)
+_METRIC = re.compile(r"\b(?:PSNR|SSIM|IoU|RMSE|MSE|MAE|LPIPS|FID|mAP|NIQE|LOE|AUC|F1)\b", re.I)
+_CHANGE = re.compile(r"变差|恶化|劣化")
+_DIRECTION = re.compile(r"高还是低|更高还是更低|大还是小|更大还是更小")
+_SUBSTITUTION = re.compile(r"用(?:什么|哪).{0,18}(?:替代|代替|取代|替换)")
+_SUBSTITUTE = re.compile(r"\b(?:instead of|in place of|replace[sd]?|substitut\w*)\b", re.I)
+_NUMBER = re.compile(r"(?<![A-Za-z0-9_.])\d+(?:\.\d+)?(?![A-Za-z0-9_])")
+_OPERATIONS = (
+    ("重新采样|重采样", r"\bre-?sampl\w*"), ("更新", r"\bupdat\w*"),
+    ("剔除|去除|移除", r"\b(?:discard|remov|filter|reject)\w*"),
+    ("合并|融合", r"\b(?:merg|combin|fus)\w*"),
+    ("保留|筛选", r"\b(?:keep|kept|select|retain)\w*"),
+)
+
+
+@memoize_render_computation
+def requested_metrics(prompt: str) -> frozenset[str]:
+    explicit = {m.casefold() for m in _METRIC.findall(prompt)}
+    return frozenset(explicit | {term.casefold() for zh, term in _METRICS if zh in prompt})
+
+
+def result_matches(prompt: str, sentence: str) -> bool:
+    """Never borrow a metric, direction, or requested pair of settings from a neighbor."""
+    if not requested_metrics(prompt).issubset(m.casefold() for m in _METRIC.findall(sentence)):
+        return False
+    if _CHANGE.search(prompt) and not re.search(r"\b(?:degrad|worsen)\w*", sentence, re.I):
+        return False
+    if _DIRECTION.search(prompt) and not re.search(r"\b(?:smaller|larger|higher|lower)\b.+\bthan\b", sentence, re.I):
+        return False
+    if "线性" in prompt and "非线性" not in prompt and not re.search(r"\blinear\b", sentence, re.I):
+        return False
+    if "第几步" in prompt and not re.search(r"\b\d+\s+steps?\b", sentence, re.I):
+        return False
+    # Consume ordered, whole numbers. A kernel change from 5 to 9 cannot
+    # answer a question about the next step from 9 to 11.
+    values = _NUMBER.findall(prompt)
+    if values:
+        remaining = iter(re.findall(r"(?<![\w.])\d+(?:\.\d+)?(?!\d)", sentence))
+        if not all(n in remaining for n in values):
+            return False
+    return True
+
+
+def method_relation(prompt: str, sentence: str) -> int:
+    """Confirm both an explicit operation and its object, without adding terms to retrieval."""
+    if _SUBSTITUTION.search(prompt):
+        return 1 if _SUBSTITUTE.search(sentence) else -1
+    if re.search("优化算法|求解器|求解算法", prompt):
+        if (re.search(r"\b(?:design|develop|propos|introduc)\w*\b", sentence, re.I)
+                and re.search(r"\b(?:algorithm|solver|optimi[sz]ation)\b", sentence, re.I)):
+            return 2
+        return -1
+    if "阈值" in prompt:
+        operations = [en for zh, en in _OPERATIONS if re.search(zh, prompt)]
+        if not operations:
+            return 0
+        if (re.search(r"\b(?:when|once|whenever)\b", sentence, re.I)
+                and re.search(r"\b(?:above|below|exceeds?|(?:larger|smaller|less|greater) than)\b", sentence, re.I)
+                and re.search(r"\bthreshold\b", sentence, re.I)
+                and all(re.search(op, sentence, re.I) for op in operations)
+                and ("判别器" not in prompt or re.search(r"\bdiscriminator\b", sentence, re.I))):
+            return 4
+        return -1
+    return 0

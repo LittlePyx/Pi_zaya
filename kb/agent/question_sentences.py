@@ -11,16 +11,17 @@ from kb.excerpt_boundaries import MAX_PREVIEW
 
 from .excerpt_context import after_heading, detached_cells, prose_ranges, title_or_ticks
 from .question_pool import INITIAL_DEPTH, MAX_DEPTH, QuestionPool
+from .question_relations import _SUBSTITUTION, method_relation, result_matches
 
 _RESULT = re.compile(
-    r"提高|领先|最佳|最好|更好|精度|性能|提升|表现|下降|优于|相差|对比|得分|增益|超过|变化|降低|逊|怎么变",
+    r"提高|领先|最佳|最好|更好|精度|性能|提升|表现|下降|优于|相差|对比|得分|增益|超过|变化|降低|逊|怎么变|变差|恶化|劣化|高还是低|更高还是更低|大还是小|更大还是更小",
 )
 _SETUP = re.compile(
     r"学习率|训练集|验证集|测试集|优化器|轮数|批量|训练设置|超参数|迭代|初始化|多少|尺寸|大小|样本数|划分|裁剪",
 )
 _RELATION = re.compile(
     r"\b(?:achiev\w*|outperform\w*|surpass\w*|exceed\w*|yield\w*|compar\w*|better|best|highest|lowest|"
-    r"higher|lower|increase\w*|decrease\w*|improv\w*|gain\w*|reduc\w*|boost\w*|drop\w*|enhanc\w*)\b", re.I,
+    r"higher|lower|larger|smaller|degrad\w*|worsen\w*|increase\w*|decrease\w*|improv\w*|gain\w*|reduc\w*|boost\w*|drop\w*|enhanc\w*)\b", re.I,
 )
 _SETTING = re.compile(
     r"\b(?:using|training|train(?:ed)?|use[ds]?|adopt\w*|set|select\w*|contain\w*|collect\w*|consist\w*|"
@@ -31,7 +32,7 @@ _ACTION = re.compile(
     r"adopt\w*|combin\w*|integrat\w*|introduc\w*|propos\w*|design\w*|comput\w*|extract\w*|perform\w*|"
     r"updat\w*|generat\w*|construct\w*|transform\w*|convert\w*|exploit\w*|leverag\w*|estimat\w*|"
     r"concatenat\w*|fus(?:e[ds]?|ing)|defin\w*|fed|feed\w*|process\w*|encod(?:e[ds]?|ing)|"
-    r"select\w*|align\w*|map(?:s|ped)?|build\w*|decompos\w*|modulat\w*|regard\w*|refin\w*)\b", re.I,
+    r"accept\w*|devise\w*|resampl\w*|select\w*|align\w*|map(?:s|ped)?|build\w*|decompos\w*|modulat\w*|regard\w*|refin\w*)\b", re.I,
 )
 _HEDGE = re.compile(
     r"\b(?:not|never|cannot|could|may|might|would|unless|except|without|if|et al|future work|"
@@ -60,13 +61,13 @@ _ROLES = tuple((re.compile(zh), re.compile(en, re.I)) for zh, en in (
     ("注意力", r"\battention\b|\b(?:Q|query)\b.+\b(?:K|key)\b"),
     ("由哪|包含哪些|组成", r"\b(?:consist\w*|includ\w*|compris\w*|contain\w*|composed)\b"),
     ("灵感", r"\b(?:inspir\w*|motivat\w*)"),
-    ("计算", r"\b(?:comput\w*|calculat\w*|defin\w*)"),
+    ("计算(?!开销|成本|资源|复杂度|负担|效率|量)", r"\b(?:comput\w*|calculat\w*|defin\w*)"),
     ("如何保证|如何确保", r"\b(?:same|identical|ensur\w*|consisten\w*)"),
     ("像素级", r"\bpixel"),
     ("更新", r"\bupdat\w*"),
     ("相互|彼此", r"\b(?:each other|mutual\w*|reciprocal\w*)\b"),
     ("查询", r"\b(?:quer(?:y|ies|ied)|Q)\b"),
-    ("相似", r"\bsimilar\w*"),
+    ("(?<!结构)相似", r"\bsimilar\w*"),
     ("分支", r"\bbranch\w*"),
     ("光学|拍摄设备", r"\b(?:camera|lens|optic|sensor|mirror|splitter)\w*"),
     ("同步拍摄", r"\b(?:synchron\w*|simultaneous\w*)"),
@@ -75,7 +76,7 @@ _ROLES = tuple((re.compile(zh), re.compile(en, re.I)) for zh, en in (
     ("优化器", r"\b(?:optimi[sz]er|adam\w*|sgd)\b"),
     ("预处理", r"\bpre[ -]?process\w*"),
     ("后处理", r"\bpost[ -]?process\w*"),
-    ("分贝", r"\bdB\b"),
+    ("分贝", r"(?<![A-Za-z])dB\b"),
     ("训练集", r"\btrain(?:ing)?\b"),
     ("验证集", r"\bvalidation\b"),
     ("测试集", r"\btest(?:ing)?\b"),
@@ -92,7 +93,13 @@ def publication_header(quote: str) -> bool:
 
 def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") -> float:
     """No rank bonus can turn an unsupported subject or a different condition into an answer."""
-    if cue.score < 2 or len(cue.terms) < 2 or not cue.terms - _DISTINCT:
+    relation = method_relation(part.text, sentence)
+    if relation < 0:
+        return 0
+    anchored = relation >= 2 and _OWNER.search(sentence) and (
+        relation >= 4 or (part.names and cue.terms - _DISTINCT)
+    )
+    if not anchored and (cue.score < 2 or len(cue.terms) < 2 or not cue.terms - _DISTINCT):
         return 0
     missing = part.conditions - settings(sentence)
     if re.search("峰值信噪比|理论依据|模型或理论", part.text) and not re.search("标称|额定|最高|理论值", part.text):
@@ -118,7 +125,12 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
             return 0
     if not part.names and not owned and len(cue.terms) < 3:
         return 0
-    if _RESULT.search(part.text) and not re.search("取了多少|选取|抽取", part.text):
+    if _SUBSTITUTION.search(part.text):
+        if not (owned or part.names):
+            return 0
+    elif _RESULT.search(part.text) and not re.search("取了多少|选取|抽取", part.text):
+        if not result_matches(part.text, sentence):
+            return 0
         if not _RELATION.search(sentence) or (part.quantity and not cue.number):
             return 0
         if not (cue.value or owned or part.names or re.search(r"\b(?:best|highest|lowest)\b", sentence, re.I)):
@@ -130,7 +142,7 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
         return 0
     if "分别" in part.text and not re.search(r"\b(?:and|respectively|whereas|while)\b", sentence, re.I):
         return 0
-    return cue.score + 2 * cue.value + owned + cue.technical_phrase + len(roles)
+    return cue.score + 2 * cue.value + owned + cue.technical_phrase + len(roles) + relation
 
 
 def _sentences(text: str, *, allow_qualified: bool = False):
