@@ -1,0 +1,416 @@
+{
+  "n01": [
+    {
+      "zh": "为了从文档图像中提取背景，作者首先用什么操作去除文字？",
+      "page": 4,
+      "start": 922,
+      "size": 144,
+      "digest": "1dccc0a0a4ecac9d5c9019fbe7cd7edcee238b2fe4588d0df341f4de01ab5882"
+    },
+    {
+      "zh": "文档去阴影的训练集里，合成图像和真实图像分别来自哪里，各有多少张？",
+      "page": 5,
+      "start": 1935,
+      "size": 140,
+      "digest": "ef735a687bd7d98687e3f18081a9257822e6887b07244a65cfcdd58b392adf6d"
+    },
+    {
+      "zh": "文档二值化任务使用哪三项指标评价效果？",
+      "page": 5,
+      "start": 4174,
+      "size": 112,
+      "digest": "cfcb5d9bd665f9152813309a2838d243002f6b6de9fae0d71faa878bfb9b7d62"
+    }
+  ],
+  "n02": [
+    {
+      "zh": "为了提高红外图像重建的结构保真度，作者引入了哪种算子？",
+      "page": 5,
+      "start": 1978,
+      "size": 162,
+      "digest": "b9f6b55f9d051eeea432b689e533ca7685a1fb2cfc61f0a1dafb220bd20aa101"
+    },
+    {
+      "zh": "LISN 是用哪个深度学习框架实现的，运行在哪款显卡上？",
+      "page": 8,
+      "start": 1867,
+      "size": 94,
+      "digest": "10873aaec775b86ef2b0d8d4f3058f98080ec7ad1915d04486128b09eefead78"
+    },
+    {
+      "zh": "在 CVC-09-1K 上做四倍放大时，LISN 的峰值信噪比和结构相似度分别提高了多少？",
+      "page": 10,
+      "start": 970,
+      "size": 153,
+      "digest": "c1bdedc932cb17b0848c6ee3d3ace075387943dbc9e099f35e1dc303f73fa36e"
+    }
+  ],
+  "n03": [
+    {
+      "zh": "为了捕捉局部几何细节，SurfaceFormer 用什么网络作为可训练的空间编码器？",
+      "page": 7,
+      "start": 986,
+      "size": 134,
+      "digest": "41a2c842049b9f5de0cbc9975776777c3b5f9d3c847142ee20786892f5672922"
+    },
+    {
+      "zh": "为了防止过拟合，作者对局部表面描述符和真值数据做了哪两种随机变换？",
+      "page": 8,
+      "start": 1153,
+      "size": 93,
+      "digest": "dedd36172a023e23b90a38badfeffb70143f6ec729c5c05ecfea75e1acfb52f6"
+    },
+    {
+      "zh": "网格去噪实验中，Ea 和 Ev 分别衡量哪种几何误差？",
+      "page": 10,
+      "start": 375,
+      "size": 227,
+      "digest": "906c3db12bb1925055576e16d4cb022a2f487f5e25597fa20ebe2b179148655f"
+    }
+  ],
+  "n04": [
+    {
+      "zh": "线性投影之后，作者对 B、C 和 Δ 分别施加什么卷积，卷积核大小是多少？",
+      "page": 4,
+      "start": 2381,
+      "size": 132,
+      "digest": "daa6e70d6bf97c437ef82f3a13d1d8492b275e10e2e02875c31acc75e7ff0b14"
+    },
+    {
+      "zh": "GoPro 数据集中有多少张图像用于训练，多少张用于测试？",
+      "page": 5,
+      "start": 1669,
+      "size": 80,
+      "digest": "44b5a605c12d2b4ac50bf78524836652cac31307a213736d074ee757d8500b88"
+    },
+    {
+      "zh": "同时使用翻转和转置变换后，峰值信噪比相对基线提高了多少，计算成本和运行时间有明显增加吗？",
+      "page": 8,
+      "start": 2030,
+      "size": 223,
+      "digest": "e9c3be57c756a9aee3e867df270a6324b2d5249ab1b95c0210cd1d788e35e158"
+    }
+  ],
+  "n05": [
+    {
+      "zh": "为了更好地融合不同层级的表示，作者引入了什么组件来重新调整它们的尺度？",
+      "page": 2,
+      "start": 3345,
+      "size": 109,
+      "digest": "75c521585bbfcec3e545d2a8b988a2b61d5d2d6c4e3a712a3bc8cd0480ce57d7"
+    },
+    {
+      "zh": "AID 的训练集和测试集分别随机抽取了多少张图像，每张图像有多大？",
+      "page": 6,
+      "start": 2615,
+      "size": 115,
+      "digest": "8ac86197129b9117463c4841b9950ca978ce983d0613d03aec871a28466e1975"
+    },
+    {
+      "zh": "表 IV 中，增加 FMB 数量后，峰值信噪比从多少升到了多少？",
+      "page": 10,
+      "start": 4359,
+      "size": 161,
+      "digest": "040b268561c3ae30e4086b2111ad2992fd219796e1256fd46a40d7d4d24de590"
+    }
+  ],
+  "n06": [
+    {
+      "zh": "图块评分模块用哪两类特征来逐块评价超分辨率图像的感知质量和保真度？",
+      "page": 4,
+      "start": 2357,
+      "size": 184,
+      "digest": "48e528e622c3e9f43d7929972075d6c96a55da894fd7b38770c0aa6221b5af8b"
+    },
+    {
+      "zh": "训练 PFIQA 时用了哪种优化器，训练轮数上限是多少？",
+      "page": 5,
+      "start": 1991,
+      "size": 104,
+      "digest": "e05b55d3aa28ba6f8f2ee513409dd30ec13a0173be8ef4503c429f806b427936"
+    },
+    {
+      "zh": "PFIQA 和 DISQ 相比，哪种方法的预测分数与平均主观评分更一致？",
+      "page": 6,
+      "start": 1547,
+      "size": 114,
+      "digest": "bba946185da3180a54ed0b188bf80554ca9bcefeae21279a36f1e556be949649"
+    }
+  ],
+  "n07": [
+    {
+      "zh": "作者用什么损失函数学习提示词对，使其捕捉图像先验并区分图像质量？",
+      "page": 4,
+      "start": 1814,
+      "size": 137,
+      "digest": "c04484e42e11b420cc410780b28ad9d42f41401434a1d25bb963d51add1862e1"
+    },
+    {
+      "zh": "训练低光增强网络时，图块尺寸、批量大小和总训练步数分别是多少？",
+      "page": 7,
+      "start": 2589,
+      "size": 209,
+      "digest": "d2db5777ae51d612cb30d7f9cf80f16013ebf5e1984d60d4a9f3afe8f353162d"
+    },
+    {
+      "zh": "采用本文方法后，只有哪个测试数据集的下游任务表现没有改善？",
+      "page": 8,
+      "start": 2494,
+      "size": 154,
+      "digest": "6edf72204a2f1c79e8a63a298486ac9ffaa05f6f8454868a18368f5f4e4c448c"
+    }
+  ],
+  "n08": [
+    {
+      "zh": "对齐真值图块和低分辨率图块时，作者用哪个网络估计光流，光流方向从哪个图块指向哪个图块？",
+      "page": 4,
+      "start": 4492,
+      "size": 97,
+      "digest": "70508b151bb30f93ac11549286283a36af491b5976706525bfe1d7853c422d63"
+    },
+    {
+      "zh": "训练模型用了哪种优化器，两个 β 参数分别设为多少，一共训练了多少轮？",
+      "page": 7,
+      "start": 4106,
+      "size": 100,
+      "digest": "fe0cc117b039fcbc7df388d3034cc8bb500537c6badc61630eddeaee8d208e10"
+    },
+    {
+      "zh": "将两个参考特征的融合顺序反过来之后，峰值信噪比相对原方案下降了多少分贝？",
+      "page": 11,
+      "start": 3323,
+      "size": 151,
+      "digest": "dc3bbd933b37ab87f9d7008335528fb12f5e30349db3c06758ffcbfa3fe41eaa"
+    }
+  ],
+  "n09": [
+    {
+      "zh": "为了缓解分块处理造成的信息割裂，IRSRMamba 将哪种特征调制方法和哪种损失函数结合起来？",
+      "page": 3,
+      "start": 451,
+      "size": 233,
+      "digest": "71ffe0b0eedcbe8861be3039ebf1ca19aaf9e82efe276e83473d8ceaa8fe0bc8"
+    },
+    {
+      "zh": "训练 IRSRMamba 时批量大小和学习率各设为多少，权重由哪种优化器更新？",
+      "page": 7,
+      "start": 1420,
+      "size": 124,
+      "digest": "452b8a5613724f5e251bea8d987fea194777216c4c95969f6b3a4eff331732b0"
+    },
+    {
+      "zh": "在 result-A 上做两倍放大时，IRSRMamba、VisionMamba 和 MambaOut 的峰值信噪比分别是多少？",
+      "page": 7,
+      "start": 3652,
+      "size": 133,
+      "digest": "91bdfe42ca147b95c4a87e7f8f2232013d8d792648e4be1fbf51e60bff04e619"
+    }
+  ],
+  "n10": [
+    {
+      "zh": "对同一幅低分辨率图像的多个加噪样本分别预测后，作者如何逐像素合并结果？",
+      "page": 4,
+      "start": 776,
+      "size": 62,
+      "digest": "6597174c7d40b1c8f3a6ed08fe52d2ed254d96c374238142601a894bada2329b"
+    },
+    {
+      "zh": "在 DIV2K 验证集上模拟传感器噪声时，逐像素添加的高斯噪声均值和标准差各是多少？",
+      "page": 5,
+      "start": 2382,
+      "size": 184,
+      "digest": "c4b7f832a98246837e2b1ec0933cf3881f4cc6f8d13db3736ba98f6fd4a3d36f"
+    },
+    {
+      "zh": "在没有用 NTIRE 和 AIM 数据训练或微调的情况下，CertSR 在这两个验证集上的 LPIPS 表现如何？",
+      "page": 7,
+      "start": 3391,
+      "size": 113,
+      "digest": "ed55621c8c80981cbcb2707e8cb3fd665650346d28aa55ed7e5265acdd382b93"
+    }
+  ],
+  "n11": [
+    {
+      "zh": "去雨网络的频率增强状态空间块由哪两个模块组成？",
+      "page": 3,
+      "start": 1674,
+      "size": 181,
+      "digest": "412d59a18989c36d0fb17b4639610530c8d4df9983fd731f57956d15138a689b"
+    },
+    {
+      "zh": "在 Rain200H 和 Rain200L 上训练时，图块尺寸是多少，与其他数据集有何不同？",
+      "page": 9,
+      "start": 2018,
+      "size": 131,
+      "digest": "c0db67216fd03238d75fd7866aa3266afbd22498b8bdd912ab6b94afdb38069c"
+    },
+    {
+      "zh": "在消融实验中，采用全部改进的设置（e）相比基线，峰值信噪比和结构相似度各提高了多少？",
+      "page": 12,
+      "start": 1061,
+      "size": 119,
+      "digest": "55826d189ecc3802136de8af7f721dbd80c247398817ab95ce4b7f38b43daa68"
+    }
+  ],
+  "n12": [
+    {
+      "zh": "MCMS 的高频和低频分支中，编码器和解码器各用了几个 Block 模块？",
+      "page": 2,
+      "start": 4445,
+      "size": 139,
+      "digest": "3c4e186405a2ff55b458e117f98c2467a631789878eb553edae4a1f11c8cecd1"
+    },
+    {
+      "zh": "训练 MCMS 时，批量大小和学习率分别是多少？",
+      "page": 6,
+      "start": 522,
+      "size": 93,
+      "digest": "819bed4d7dd5c247062d5216cecb31e9cedad2b3616167f74a1681b99882d73e"
+    },
+    {
+      "zh": "RealBlur 实验中，作者在正文里如何描述 MCMS 相对 MSFS-Net 的峰值信噪比和结构相似度变化？",
+      "page": 8,
+      "start": 2047,
+      "size": 148,
+      "digest": "d290a1bd659ffe4da832d16914f5166aa31e1dfab704aa14d4212c737170a306"
+    }
+  ],
+  "n13": [
+    {
+      "zh": "DVMSR 的教师网络包含多少个 RSSB 和 ViMM，每个模块有多少个通道？",
+      "page": 8,
+      "start": 1395,
+      "size": 151,
+      "digest": "7f2500c09c2c5c3d4765382faed1995adbc87f702562991f98ca6965d58fcfc2"
+    },
+    {
+      "zh": "在总计五十万次的训练迭代中，学习率在哪几个节点减半？",
+      "page": 8,
+      "start": 2349,
+      "size": 145,
+      "digest": "0365b65582052de32a8c2674582fc6fc955c09b11c71a320332981e1253fb42f"
+    },
+    {
+      "zh": "将 ViMM 数量从两个减到一个后，Set5 和 Set14 上的峰值信噪比下降了多少分贝？",
+      "page": 6,
+      "start": 2732,
+      "size": 166,
+      "digest": "a1f789d8ed88445fd2d65e0bc1edc66c9f3f32cb1db0b39426d7b330d5b449d4"
+    }
+  ],
+  "n14": [
+    {
+      "zh": "对齐提取出的特征后，作者生成哪两张图来指导最后的多尺度聚合？",
+      "page": 5,
+      "start": 290,
+      "size": 147,
+      "digest": "2dfd25a38ca1fa6aaa8238eeb3d9f45c735402d3ae1669b7beda186d2cbe370b"
+    },
+    {
+      "zh": "CUFED5 测试集有多少张待测图像，每张图像配有几张不同相似度的参考图像？",
+      "page": 7,
+      "start": 3721,
+      "size": 106,
+      "digest": "3ccc9e64d4fa76eba362c3785a81ce6f9468595053e3de0937e4cae0ce2a7dec"
+    },
+    {
+      "zh": "作者用哪两个指标比较本文方法和其他超分辨率方法的输出？",
+      "page": 7,
+      "start": 4433,
+      "size": 137,
+      "digest": "c2f83e12d063270ed654f1201f8c72648a2bf2ecc7d615d37065300ec65acef3"
+    }
+  ],
+  "n15": [
+    {
+      "zh": "IFSSM 用什么模块融合光照特征和输入向量，又用什么模型提取特征？",
+      "page": 8,
+      "start": 255,
+      "size": 201,
+      "digest": "4d2f2e46ac8285225e47f7eb9a7e250567c81b81df06e43a991269fcad766142"
+    },
+    {
+      "zh": "训练 RetinexMamba 时，Adam 优化器的两个 β 参数分别设为多少，优化目标是哪种误差？",
+      "page": 10,
+      "start": 719,
+      "size": 229,
+      "digest": "8e56069d2c14d1668c3cba5fa556d0b947d0c475c123a9421390d83246c5bd0a"
+    },
+    {
+      "zh": "与文中列出的先进方法相比，RetinexMamba 在峰值信噪比和均方根误差上表现如何，结构相似度又略低于哪个模型？",
+      "page": 10,
+      "start": 2474,
+      "size": 157,
+      "digest": "8fd2a1a9d9ce2fbc11f5abf1e2c2a1657b262558fdea2540b579c9d3ad2ee1dd"
+    }
+  ],
+  "n16": [
+    {
+      "zh": "ESDNet 首先用哪个单元把输入转成离散脉冲序列，并从中挖掘雨纹线索？",
+      "page": 4,
+      "start": 2086,
+      "size": 134,
+      "digest": "70e50d5da78b5ba26f013fb61a5fee95999a7c1c7d4f1fe408f87f93c3fe09f8"
+    },
+    {
+      "zh": "训练 ESDNet 用的是哪种框架和优化器，批量大小是多少？",
+      "page": 6,
+      "start": 550,
+      "size": 132,
+      "digest": "a5b8c23e62968d8a76045f2a52b549d338025a3fd215caf512e11371a29d27aa"
+    },
+    {
+      "zh": "在 Rain200H 上，本文方法的峰值信噪比比 SFNet 高出多少分贝？",
+      "page": 6,
+      "start": 1709,
+      "size": 145,
+      "digest": "d5807c57efdbe8ff79b0fd0da4d68e64ed9655c1e0ea8d00f3bee7228d545c26"
+    }
+  ],
+  "n17": [
+    {
+      "zh": "为了利用图像先验，作者把图像复原表述为哪两个未知量之间的交替优化问题？",
+      "page": 2,
+      "start": 1912,
+      "size": 169,
+      "digest": "9fbbfcc131e3f176d058b02b9e861ee64b056ef441b99bb7dfe2b151cf8ee773"
+    },
+    {
+      "zh": "BIRD 的实验中，步长 δt 和最大迭代次数 N 分别设为多少？",
+      "page": 9,
+      "start": 1470,
+      "size": 84,
+      "digest": "97a7b232296fc71e19e99372b93df336f8eeb16ccba9f57cabee9363c49d7829"
+    },
+    {
+      "zh": "在 CelebA 和 ImageNet 上，BIRD 的哪两项评价指标都达到了当时的最佳水平？",
+      "page": 9,
+      "start": 2325,
+      "size": 120,
+      "digest": "a8d454cb526b1ae06eec23f062283d115c6219c93c8a812a8792acb7dfd48d57"
+    }
+  ],
+  "n18": [
+    {
+      "zh": "为了保持模型轻量化，除提供位置信息的卷积核外，其他卷积核统一采用哪种卷积？",
+      "page": 5,
+      "start": 1787,
+      "size": 164,
+      "digest": "738470d3a4be285591c9052b26049e8cf69d79dd23f34dec91c810790262aa63"
+    },
+    {
+      "zh": "训练 LSNet 时，作者采用了哪种优化器和损失函数？",
+      "page": 6,
+      "start": 2500,
+      "size": 72,
+      "digest": "b42a54600de1bff7d00f811cd1faccc710cd8efeed0405ffab73c68ff2574151"
+    },
+    {
+      "zh": "在 Test-E 上，LSNet 的哪六项指标得分高于 U-shape？",
+      "page": 7,
+      "start": 2083,
+      "size": 108,
+      "digest": "987dd567d92f3e80c0ecf9946be6b524c6d268839a51fa0609620e25f9d44eef"
+    }
+  ]
+}
