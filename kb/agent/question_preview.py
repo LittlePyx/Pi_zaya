@@ -25,6 +25,10 @@ _OUTPUT_GRID = re.compile(
     r"\b(?:synthesi[sz]\w*|generat\w*|resiz\w*|(?:up|down)[- ]?sampl\w*)\b"
     r"[^.;:]{0,100}\b(?:at|to|of)\s+(\d+\s*[×x]\s*\d+)\s+(?:resolution|pixels)\b", re.I,
 )
+_INPUT_SIZE = re.compile(r"\b(?:input|source|raw|original)\b[^,;:.]{0,48}\d+\s*[×x]\s*\d+", re.I)
+_NOT_LISTED = re.compile(
+    r"\b(?:unavailable|unknown|missing|omitted|undefined|absent|not|see|sections?|appendix|tables?|figures?)\b", re.I,
+)
 _METRICS = re.compile(r"\b(?:compare|report|use|evaluate)\s+(two|three|four|five)\s+metrics\b[^.]*:", re.I)
 _COUNTS = dict(zip("二两三四五", ("two", "two", "three", "four", "five")))
 
@@ -46,11 +50,13 @@ class _Request:
         if self.relation == "roles":
             return len(common) >= 2 and states_direction_roles(sentence)
         if self.relation == "output":
-            return "resolution" in common and len(common) >= 3 and bool(_OUTPUT_GRID.search(sentence))
+            return ("resolution" in common and len(common) >= 3 and bool(_OUTPUT_GRID.search(sentence))
+                    and not _INPUT_SIZE.search(sentence))
         if self.relation == "metrics":
             match = _METRICS.search(sentence)
             return bool(len(common) >= 3 and match and match[1].lower() == self.count
-                        and re.search(r"\band\b", sentence[match.end():]))
+                        and not _NOT_LISTED.search(sentence)
+                        and re.search(r"\b[A-Za-z][^:]*\band\s+[A-Za-z]", sentence[match.end():]))
         if self.relation == "dimensions":
             return bool(_PATCH_SIZE.search(sentence))
         if self.relation == "comparison":
@@ -104,7 +110,7 @@ def _bind(text: str, sentences: set[str], meta: dict) -> str:
     start, end = text.index(first), text.index(last) + len(last)
     raw = text[start:end]
     gap = raw[len(first):-len(last)]
-    if not gap or not (gap.isspace() or re.fullmatch(r"\s+(?:[A-Z][a-z]+ ){0,2}[A-Z][a-z]+\.\s+", gap)):
+    if not gap or not (gap.isspace() or re.fullmatch(r"\s+Evaluation (?:Measures|Metrics)\.\s+", gap)):
         return ""
     meta.update(local_evidence_excerpt=raw, local_excerpt_joined=True)
     if gap.strip():

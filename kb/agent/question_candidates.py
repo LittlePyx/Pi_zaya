@@ -28,10 +28,26 @@ def _strength(cue: Cue) -> float:
     return cue.score + 3 * cue.value + cue.technical_phrase
 
 
+_PAIR_COUNT = re.compile(
+    r"\b(?:\d+(?:,\d{3})*|one|two|three|four|five|six|seven|eight|nine|ten)\s+"
+    r"(?:(?:training|test|validation|image|video|frame|paired|aligned|sample)\s+){0,3}pairs?\b"
+    r"|\bpairs?\s*(?:is|are|=|:|total(?:ing)?)\s*\d+\b|(?:\d+|[一二三四五六七八九十]+)\s*对",
+    re.I,
+)
+_UNCERTAIN_VALUE = re.compile(
+    r"\b(?:never|not|no|cannot|without|unless|except|previously|earlier|if|may|might|could|"
+    r"while|whereas|but|respectively|versus|instead|only|and|or)\b|[,;，；]|不采用|未使用|并非|而非", re.I,
+)
+
+
 def _quantity_supported(part: QuestionPart, cue: Cue) -> bool:
     """An isolated calendar year, label or citation cannot supply a count."""
     if not part.quantity:
         return True
+    if re.search(r"(?:多少|几)\s*对(?:图像|图片|帧|视频|样本|数据)?", part.text):
+        return bool(_PAIR_COUNT.search(_REFERENCE.sub(" ", cue.sentence)) or re.search(
+            r"\b(?:19|20)\d{2}\s+(?:(?:training|test|validation|image)\s+){0,2}pairs?\b", cue.sentence, re.I,
+        ))
     if "year" in part.keywords:
         return cue.number
     # Keep a four-digit count that resembles a year when it modifies a data unit.
@@ -100,7 +116,10 @@ def merge_question_candidates(
         # A well-bound value already covers a simple measurement. Keep searching
         # for compound requests or when only a different subject was measured.
         if (part.quantity and lead.value and peak >= 8 and len(part.names) <= 1
-                and (not part.names or mentions_name(part, lead.sentence)) and not re.search(r"[，,、]|分别|各|以及", part.text)):
+                and (not part.names or mentions_name(part, lead.sentence))
+                and not re.search(r"[，,、]|分别|各|以及|和|与", part.text)
+                and not _UNCERTAIN_VALUE.search(lead.sentence)
+                and _quantity_supported(part, lead)):
             continue
         try:
             proposals = _passages(part, retriever, root, limit, existing)

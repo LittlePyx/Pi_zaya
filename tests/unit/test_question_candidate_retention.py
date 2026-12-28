@@ -41,6 +41,10 @@ def _merge(monkeypatch, tmp_path, query, sentence):
     "We train on the Atlas dataset. Orion contains 420 training pairs and 108 test pairs.",
     "Table 9. Atlas training and testing datasets are shown in Figure 2.",
     "We report the Atlas training and testing datasets used in 2023.",
+    "We compare two models on the Atlas training and testing datasets.",
+    "We evaluate Atlas training and test pairs at 12 frames per second.",
+    "We present Atlas training and test image pairs in Appendix 2.",
+    "To train on Atlas images, we use a batch size of 512 across training and test pairs.",
     "We show the Atlas training and testing datasets. We trained for 90 epochs.",
 ])
 def test_only_citations_or_other_sentence_numbers_do_not_win(monkeypatch, tmp_path, other):
@@ -61,7 +65,13 @@ def test_a_bound_pair_count_can_take_a_redundant_position(monkeypatch, tmp_path,
     assert prepared[4]["meta"]["local_evidence_excerpt"] == answer
 
 
-def test_independent_lookup_skips_only_a_bound_simple_value(monkeypatch, tmp_path):
+@pytest.mark.parametrize("ambiguous", [
+    "We train Orion with a batch size of 64 images.",
+    "We never train Nova with a batch size of 64 images.",
+    "While Nova was trained previously, we train Orion with a batch size of 64 images.",
+    "We train Nova-X and Nova with batch size 64 and 32 respectively.",
+])
+def test_independent_lookup_skips_only_a_bound_simple_value(monkeypatch, tmp_path, ambiguous):
     calls = []
     questions = (*_QUESTIONS[:2], "Nova 训练时的批量大小是多少？")
     rows = [_row(i) for i in range(6)]
@@ -75,7 +85,7 @@ def test_independent_lookup_skips_only_a_bound_simple_value(monkeypatch, tmp_pat
     qc.merge_question_candidates("".join(questions), rows, None, tmp_path, 6, [])
     assert calls == list(questions[:2])
     calls.clear()
-    rows[0] = _row("p", "We train Orion with a batch size of 64 images.")
+    rows[0] = _row("p", ambiguous)
     qc.merge_question_candidates("".join(questions), rows, None, tmp_path, 6, [])
     assert calls == list(questions)
 
