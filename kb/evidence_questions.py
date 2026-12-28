@@ -299,12 +299,30 @@ def question_parts(query: str) -> list[QuestionPart]:
     return list(_analyze(query)) if len(query) <= 1600 else []
 
 
+def complete_questions(query: str) -> tuple[QuestionPart, ...]:
+    """Keep conditions before a comma with their question, never inherit another subject."""
+    if len(query) > 1600 or query.count("？") != 3 or not query.endswith("？"):
+        return ()
+    if re.search(r"""[?"“”「」『』‘’'`！!；;。\n\r]|按.{0,6}(?:顺序|次序)|依次|优先|先问|再问|前者|后者|上述|上面|前述|上文|上一(?:问|个问题|条|段)|接下来|其余|它的|该(?:模型|方法|参数)|依序|按序|同一篇""", query):
+        return ()
+    clauses = [s.strip() for s in query[:-1].split("？")]
+    if len(set(clauses)) != 3 or any(
+        not re.search(r"[\u4e00-\u9fff]", q) or q.endswith("呢")
+        or re.match(r"先|再|那|还|又|并|而|此|其|它|该|这些|这个|分别|然后|接着|第[一二三123]", q)
+        or any(_INSTRUCTION.match(p.strip()) for p in re.split("[，,]", q))
+        for q in clauses
+    ):
+        return ()
+    parts = _analyze(query, whole=True)
+    return parts if len(parts) == 3 else ()
+
+
 @memoize_render_computation
-def _analyze(query: str) -> tuple[QuestionPart, ...]:
+def _analyze(query: str, *, whole: bool = False) -> tuple[QuestionPart, ...]:
     """Share frozen parts within one search. Each caller gets independent lists."""
     if not re.search(r"[?？；;]|(?:如何|多少|怎样|什么)|\b(?:how|what|which|where|why|compare|contrast)\b", query, re.I):
         return ()
-    parts = _parts(query)
+    parts = [q.strip() for q in query[:-1].split("？")] if whole else _parts(query)
     if len(parts) < 2 or len(parts) > 6:
         return ()
     result = []
@@ -324,7 +342,7 @@ def _analyze(query: str) -> tuple[QuestionPart, ...]:
         names = _names(part)
         # Carry an unambiguous subject over an ellipsis. A new name or
         # comparison ends that hint. It never becomes a mandatory paper filter.
-        context = () if names or _NEW_SUBJECT.search(part) else previous
+        context = () if whole or names or _NEW_SUBJECT.search(part) else previous
         previous = names if names and " ".join(names) in part.casefold() else context
         cues = [w for pattern, phrase in _CUES if pattern.search(part) for w in phrase.split()]
         result.append(QuestionPart(

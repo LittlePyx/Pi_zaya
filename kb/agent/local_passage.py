@@ -199,10 +199,10 @@ def prepare_local_passages(
         source = source_path_key(meta.get("source_path"))
         earlier = seen.get(source)
         local_labels = owners[index][1] if owners else []
-        if questions or local_labels:
+        if questions or local_labels or isinstance(page_span, PageSpan):
             text = str(hit.get("text") or "")
             window = statement_window(text, local_labels, meta) if local_labels else None
-            if (not labels and questions and isinstance(page_span, PageSpan) and single_page(meta)
+            if (not labels and not exact_lookup and not aliases and isinstance(page_span, PageSpan) and single_page(meta)
                     and 0 <= page_span.start < page_span.end <= len(text) and page_span.end - page_span.start <= MAX_PREVIEW):
                 window = {"local_evidence_excerpt": text[page_span.start:page_span.end]}
             if not window and questions:

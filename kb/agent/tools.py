@@ -582,6 +582,17 @@ def _retrieve_evidence_impl(
             scores = [scores[i] if i < len(scores) else _score(hits[i]) for i in positions]
             hits = [hits[i] for i in positions]
     hits = list(hits or [])[:limit]
+    if (local and not exact_lookup and estimates is None and captions is None
+            and direct_row is None and len(requested_paths) == len(groups) == 1
+            and selection is None and isinstance(retriever, BM25Retriever) and query.count("？") == 3
+            and not table_request(query)):
+        from .question_candidates import merge_question_candidates
+
+        merged = merge_question_candidates(used_query or query, hits, retriever, db_root, limit,
+                                           [used_query, *query_variants])
+        if merged is not hits:
+            hits = merged
+            scores = [_score(h) for h in hits]
     return {
         "hits": hits,
         "scores": list(scores or [])[: len(hits)],
