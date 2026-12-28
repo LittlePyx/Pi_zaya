@@ -28,7 +28,7 @@ def visible_scores(parts, hit: dict, visible: str) -> list[float]:
             return scores
         visible = visible.replace(ELLIPSIS, "\n\n")
     shown = {" ".join(piece.split()).rstrip(".") for piece in SENTENCE_SPLIT.split(visible)}
-    for s, span in _sentences(text):
+    for s, span in _sentences(text, allow_qualified=True):
         if " ".join(s.split()).rstrip(".") not in shown:
             continue
         for j, (part, cue) in enumerate(zip(parts, excerpt_cues(parts, s))):

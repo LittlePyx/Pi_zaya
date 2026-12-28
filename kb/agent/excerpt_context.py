@@ -47,7 +47,10 @@ _ABSTRACT_LINE = re.compile(
 )
 _SECTION_LINE = re.compile(
     r"^(?:Methods|Results|Discussion|Conclusions?|Introduction|Materials and Methods|"
-    r"实验方法|研究方法|结果与讨论|引言|结论)[ \t]*\r?\n[ \t]*",
+    r"实验方法|研究方法|结果与讨论|引言|结论|"
+    r"(?:[A-Z]\. |[0-9]+(?:\.[0-9]+)*\.? )?(?:Network Architecture|Model Architecture|"
+    r"Implementation Details|Experimental Setup|Training Details|Evaluation Metrics|Ablation Study|"
+    r"(?:Multi-Scale |Hierarchical )?Search Strategy))[ \t]*\r?\n[ \t]*",
 )
 
 

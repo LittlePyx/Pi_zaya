@@ -52,6 +52,33 @@ def result_matches(prompt: str, sentence: str) -> bool:
     return True
 
 
+def qualified_result(prompt: str, sentence: str) -> bool:
+    """A bounded exception must answer an explicit question about that exception."""
+    if not sentence.endswith(".") or re.search(r"\b(?:no|unlikely|hardly|unreported|unavailable)\b|n['’]t\b", sentence, re.I):
+        return False
+    if "数据集" in prompt and re.search("没有改善|未改善|没有提升|未提升|例外", prompt):
+        match = re.search(r"\ball (?:the )?(?:tested |test |evaluation )?datasets? except (?:for )?(?:the )?"
+                          r"([A-Za-z][\w-]*)(?: \[\d+\])?(?: dataset)?\.$", sentence, re.I)
+        return bool(match and re.search(r"\bimprov\w*\b", sentence[:match.start()], re.I)
+                    and match[1].casefold() not in {"one", "a", "that", "this"})
+    if not requested_metrics(prompt):
+        return False
+    if re.search("计算成本|计算开销|运行时间|推理时间", prompt):
+        match = re.search(r"\bwithout (?:significantly )?(?:increasing|adding|raising)\b", sentence, re.I)
+        if not match or not re.search(r"\b(?:improv\w*|gain\w*|outperform\w*)\b", sentence[:match.start()], re.I):
+            return False
+        suffix = sentence[match.end():]
+        prefix = sentence[:match.start()]
+        checks = (
+            ("计算成本|计算开销", r"\bcomput\w* (?:cost|overhead)\b", suffix),
+            ("运行时间|推理时间", r"\b(?:run[ -]?time|inference time)\b", suffix),
+            ("翻转", r"\bflip\w*", prefix), ("转置", r"\btranspos\w*", prefix),
+        )
+        return all(re.search(en, context, re.I) for zh, en, context in checks if re.search(zh, prompt))
+    # Both sides of the ablation, including the removed operation, are visible.
+    return bool("集成" in prompt and re.search(r"\bwith ensemble\b.+\bwithout ensemble\b", sentence, re.I))
+
+
 def method_relation(prompt: str, sentence: str) -> int:
     """Confirm both an explicit operation and its object, without adding terms to retrieval."""
     if _SUBSTITUTION.search(prompt):

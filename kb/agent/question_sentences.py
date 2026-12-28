@@ -11,7 +11,7 @@ from kb.excerpt_boundaries import MAX_PREVIEW
 
 from .excerpt_context import after_heading, detached_cells, prose_ranges, title_or_ticks
 from .question_pool import INITIAL_DEPTH, MAX_DEPTH, QuestionPool
-from .question_relations import _SUBSTITUTION, method_relation, result_matches
+from .question_relations import _SUBSTITUTION, method_relation, qualified_result, result_matches
 
 _RESULT = re.compile(
     r"排名第二|第二名是|第二好|提高|领先|最佳|最好|更好|精度|性能|提升|表现|下降|优于|相差|对比|得分|增益|超过|变化|降低|逊|怎么变|变差|恶化|劣化|高还是低|更高还是更低|大还是小|更大还是更小",
@@ -96,6 +96,11 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
     relation = method_relation(part.text, sentence)
     if relation < 0:
         return 0
+    if _HEDGE.search(sentence):
+        if (_HEDGE.findall(sentence.lower()) not in (["except"], ["without"])
+                or not qualified_result(part.text, sentence)):
+            return 0
+        relation = max(relation, 4)
     anchored = relation >= 2 and _OWNER.search(sentence) and (
         relation >= 4 or (part.names and cue.terms - _DISTINCT)
     )
@@ -108,7 +113,9 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
         missing -= {"initial"}
     if "actual" in missing and "运行效率" in part.text and relation >= 2:
         missing &= settings(part.text.replace("运行效率", "效率"))
-    if missing or _HEDGE.search(sentence) or _SKIP.search(sentence) or publication_header(sentence):
+    if "actual" in missing and "运行时间" in part.text and relation >= 4:
+        missing &= settings(part.text.replace("运行时间", "耗时"))
+    if missing or _SKIP.search(sentence) or publication_header(sentence):
         return 0
     roles = [en for zh, en in _ROLES if zh.search(part.text)]
     if any(not en.search(sentence) for en in roles):
@@ -157,10 +164,10 @@ def _supports(part: QuestionPart, sentence: str, cue: Cue, preceding: str = "") 
 def _sentences(text: str, *, allow_qualified: bool = False):
     for a, b in prose_ranges(text):
         value = text[a:b].strip()
-        if not value.endswith((".", "。")) or not 32 <= len(value) <= MAX_PREVIEW:
+        if not value.endswith((".", "。")) or len(value) < 32:
             continue
         sentence = after_heading(value)
-        if ("\n" in sentence or len(sentence) < 32 or _SKIP.search(sentence) or (not allow_qualified and _HEDGE.search(sentence))
+        if ("\n" in sentence or not 32 <= len(sentence) <= MAX_PREVIEW or _SKIP.search(sentence) or (not allow_qualified and _HEDGE.search(sentence))
                 or bibliography_fragment(sentence) or title_or_ticks(sentence) or detached_cells(sentence)):
             continue
         end = a + len(text[a:b].rstrip())
@@ -193,7 +200,7 @@ def rank_sentences(
             if not active:
                 continue
             text = ranking_body(block.hit, query)
-            for sentence, span in _sentences(text):
+            for sentence, span in _sentences(text, allow_qualified=True):
                 if not (_ACTION.search(sentence) or _RELATION.search(sentence) or _SETTING.search(sentence)):
                     continue
                 preceding = _preceding(text, span)
