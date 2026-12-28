@@ -454,6 +454,10 @@ def _prepare_scoped_evidence(
             query, retrieval_confidence["usable_hits"], full_library=scope_context.get("query_scope") == "library",
             current_paper=scope_context.get("query_scope") == "current_paper",
         )
+        if scope_context.get("query_scope") == "current_paper" and query.count("？") == 3:
+            from .question_continuations import retain_single_answers
+
+            usable = retain_single_answers(query, usable)
         retrieval_confidence["usable_hits"] = mark_printed_numbers(retain_context(query, usable))
     return scoped_hits, retrieval_confidence
 
