@@ -18,6 +18,7 @@ from kb.evidence_methods import (
 )
 from kb.evidence_questions import QuestionPart, _EXPERIMENT_ID, _MEASUREMENT, question_parts, settings
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, numbered_labels, single_page
+from kb.question_display_coverage import reserve_question_displays
 from kb.retrieval_source_scope import source_path_key
 
 
@@ -254,12 +255,21 @@ def prefer_visible_method(
     query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
 ) -> list[tuple[int, dict]]:
     """Trade one redundant citation for a complete answer already in the six."""
-    targets = (*method_targets(query), *answer_slots(query))
-    if (not targets or len(selected) != 4 or not 4 < len(hits) <= 6 or numbered_labels(query)
+    if (len(selected) != 4 or not 4 < len(hits) <= 6 or numbered_labels(query)
             or _EXPERIMENT_ID.search(query) or any(fixed_selection(hit) for hit in hits)):
         return selected
     sources = {source_path_key((h.get("meta") or {}).get("source_path")) for h in hits}
     if len(sources) != 1 or not all(sources):
+        return selected
+    selected = _prefer_method(query, hits, selected, preview)
+    return reserve_question_displays(query, hits, selected, preview)
+
+
+def _prefer_method(
+    query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
+) -> list[tuple[int, dict]]:
+    targets = (*method_targets(query), *answer_slots(query))
+    if not targets:
         return selected
     parts = question_parts(query)
     quotes = {i: preview(h) for i, h in enumerate(hits, 1)}
