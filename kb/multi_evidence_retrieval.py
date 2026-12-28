@@ -17,7 +17,7 @@ from kb.evidence_page_repeats import replace_page_repeat
 from kb.evidence_priorities import focused_candidates
 from kb.evidence_questions import (
     _ESTIMATE, _EXPERIMENT_ID, _MEASUREMENT, _MEASURE_TYPES, _RANGE, _ROLES, _facets, _parts, _roles, _words,
-    _CJK_STOP, _INSTRUCTION, _names, excerpt_words,
+    _CJK_STOP, _INSTRUCTION, _names, complete_questions, excerpt_words, local_concepts,
 )
 from kb.evidence_rank_slots import balance_leaders, coordinated_topics, first_subject_passage, paired_setting_slot
 from kb.excerpt_boundaries import (
@@ -463,6 +463,53 @@ _ORDERED = re.compile(
 )
 
 
+def _experiment_probe(prompt: str) -> str | None:
+    """Give a self-contained procedure, setup and outcome one internal lookup order."""
+    parts = complete_questions(prompt)
+    order: dict[int, str] = {}
+    for part in parts:
+        text = part.text
+        # A relative position inside a named operation is not an earlier
+        # question. A pair of operations can bind "both" within this question.
+        guard = re.sub(r"(处理|使用|来自|融合|利用)上一(?=尺度|层|级|帧)", r"\1", text)
+        if re.match(r"[^，]{2,40}后再[^，]{1,15}，", text):
+            guard = re.sub(r"这两(?=个(?:方向|步骤|阶段|操作))", "", guard)
+        guard = re.sub(r"比较(?=(?:的是|的|了)?(?:哪|什么|何种))", "", guard)
+        guard = re.sub(r"相比(?=(?:已有|现有)(?:最佳)?(?:方法|模型|算法))", "", guard)
+        guard = re.sub(r"([与和跟][^，？]{1,48})相比", r"\1", guard)
+        if _ORDERED.search(guard):
+            return None
+        # A setting alone, e.g. an omitted model's learning rate, must
+        # never migrate across two different subjects.
+        concrete = len(local_concepts(part))
+        if not part.names and (concrete < 2 or len(_words(text)) < 6):
+            return None
+        if "相比" in text:
+            # A named baseline alone can leave the subject of the result implicit.
+            baseline, _, outcome = text.partition("相比")
+            other_names = {name for other in parts if other != part for name in other.names}
+            if other_names.intersection(_names(baseline)):
+                return None
+            result = re.split(r"[，,]", outcome, maxsplit=1)
+            if len(result) < 2 or not _names(result[1]) or concrete < 2:
+                return None
+        if re.search(r"优[势于]|比较|效果|表现|提高|提升|改进|改善|变化|影响|相比", text):
+            role = 2
+        elif part.numeric and ("training" in part.conditions or "step" in part.keywords):
+            role = 1
+            if not part.names and not re.search(r"(?:训练集|数据集).*(?:裁剪|增广|采样|缩放)", text):
+                return None
+        elif (not part.numeric and concrete >= 2 and re.search(r"如何|怎样|作用|哪些|什么|怎么", text)
+              and (part.names or not re.match(r"如何|怎样|怎么|用了|使用了", text))):
+            role = 0
+        else:
+            return None
+        order[role] = text
+    if len(order) != 3:
+        return None
+    return "".join(order[i] + "？" for i in range(3))
+
+
 def _lookup_order(prompt: str) -> tuple[str, bool]:
     """Return the internal probe and whether to break ties only after splitting the original."""
     if (len(prompt) > 1600 or prompt.count("？") != 3 or not prompt.endswith("？")
@@ -475,7 +522,7 @@ def _lookup_order(prompt: str) -> tuple[str, bool]:
         guard = re.sub(r"对比(?=实验)|其他(?=[^，？]{0,14}(?:方法|模型|算法))", "", prompt)
         guard = re.sub(r"([与和跟][^，？]{1,48})相比", r"\1", guard)
         if _ORDERED.search(guard):
-            return prompt, False
+            return _experiment_probe(prompt) or prompt, False
     clauses = [s.strip() for s in prompt[:-1].split("？")]
     # A comma can separate a condition from its question. Keep the whole
     # question together here, even when the facet scorer splits it further.
@@ -494,7 +541,7 @@ def _lookup_order(prompt: str) -> tuple[str, bool]:
     # An unnamed follow-up can inherit a subject from its left neighbour.
     # Moving it past a second named subject would change that binding.
     if comparison or (() in subjects and len(subjects) == 3):
-        return prompt, True
+        return _experiment_probe(prompt) or prompt, True
     return "".join(part + "？" for part in sorted(clauses)), False
 
 
