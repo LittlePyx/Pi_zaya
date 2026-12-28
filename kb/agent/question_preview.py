@@ -6,7 +6,10 @@ from dataclasses import dataclass
 
 from kb.chinese_answer_slots import _REASON, _SKIP, answer_slots
 from kb.chinese_method_evidence import _DECLARE, method_targets
-from kb.evidence_excerpt_cues import bibliography_fragment, excerpt_cues, fixed_selection, ranking_body
+from kb.evidence_excerpt_cues import (
+    _NUMERIC, _REFERENCE, bibliography_fragment, excerpt_cues, fixed_selection, ranking_body,
+)
+from kb.evidence_method_statements import asks_direction_roles, states_direction_roles
 from kb.evidence_questions import QuestionPart, _roles, _words, complete_questions, concepts, settings
 from kb.excerpt_boundaries import (
     BLOCK_BOUNDARY, ELLIPSIS, MAX_PREVIEW, SENTENCE_SPLIT, displayed_excerpt, single_page,
@@ -18,6 +21,12 @@ from .excerpt_context import detached_cells, prose_ranges, title_or_ticks
 _COMPARISON = re.compile(r"\b(?:more|less|better|worse|higher|lower)\b.{0,96}\bthan\b|\boutperform\w*\b", re.I)
 _PATCH_SIZE = re.compile(r"\bcrop(?:ped)?\s+\d+\s+patches\s+(?:of\s+|with\s+)?(?:size\s+)?\d+\s*[×x]\s*\d+\b", re.I)
 _SYMBOL = re.compile(r"[Α-Ωα-ω]")
+_OUTPUT_GRID = re.compile(
+    r"\b(?:synthesi[sz]\w*|generat\w*|resiz\w*|(?:up|down)[- ]?sampl\w*)\b"
+    r"[^.;:]{0,100}\b(?:at|to|of)\s+(\d+\s*[×x]\s*\d+)\s+(?:resolution|pixels)\b", re.I,
+)
+_METRICS = re.compile(r"\b(?:compare|report|use|evaluate)\s+(two|three|four|five)\s+metrics\b[^.]*:", re.I)
+_COUNTS = dict(zip("二两三四五", ("two", "two", "three", "four", "five")))
 
 
 @dataclass(frozen=True)
@@ -26,6 +35,7 @@ class _Request:
     roles: frozenset[str]
     phases: frozenset[str]
     relation: str
+    count: str = ""
 
     def matches(self, words: set[str], sentence: str) -> bool:
         if any(not name.search(sentence) for name in self.names):
@@ -33,6 +43,14 @@ class _Request:
         if self.phases - settings(sentence.replace("baselines", "baseline")):
             return False
         common = self.roles & words
+        if self.relation == "roles":
+            return len(common) >= 2 and states_direction_roles(sentence)
+        if self.relation == "output":
+            return "resolution" in common and len(common) >= 3 and bool(_OUTPUT_GRID.search(sentence))
+        if self.relation == "metrics":
+            match = _METRICS.search(sentence)
+            return bool(len(common) >= 3 and match and match[1].lower() == self.count
+                        and re.search(r"\band\b", sentence[match.end():]))
         if self.relation == "dimensions":
             return bool(_PATCH_SIZE.search(sentence))
         if self.relation == "comparison":
@@ -52,6 +70,7 @@ def _request(part: QuestionPart) -> _Request | None:
     names = tuple(re.compile(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", 0 if n in symbols else re.I)
                   for n in sorted(set(part.names) | symbols))
     roles = frozenset(concepts(_roles(text)[0])) - {"train", "test", "model", "data", "dataset"}
+    count = ""
     if names and re.search(r"为什么|为何|原因", text):
         relation = "reason"
     elif {"crop", "patch"} <= roles and "多少" in text and re.search(r"多大|尺寸|大小", text):
@@ -60,10 +79,37 @@ def _request(part: QuestionPart) -> _Request | None:
         relation = "comparison"
     elif len(names) >= 2 and re.search(r"如何|怎样|选取|设计|采用", text):
         relation = "symbol" if symbols else "action"
+    elif re.search(r"\d", text):
+        return None
+    elif asks_direction_roles(text):
+        relation = "roles"
+    elif "resolution" in roles and re.search(r"合成|生成|采样|缩放", text) and "多少" in text:
+        relation = "output"
+    elif match := re.search(r"哪([二两三四五])[个种项]指标", text):
+        relation, count = "metrics", _COUNTS[match[1]]
     else:
         return None
     # A direction is not a measured operating condition.
-    return _Request(names, roles, settings(text.replace("运行方向", "")), relation)
+    return _Request(names, roles, settings(text.replace("运行方向", "")), relation, count)
+
+
+def _bind(text: str, sentences: set[str], meta: dict) -> str:
+    """Bind two answers in source order, eliding at most one short section heading."""
+    if len(sentences) == 1:
+        meta["local_evidence_excerpt"] = next(iter(sentences))
+        return meta["local_evidence_excerpt"]
+    if len(sentences) != 2 or any(text.count(s) != 1 for s in sentences):
+        return ""
+    first, last = sorted(sentences, key=text.index)
+    start, end = text.index(first), text.index(last) + len(last)
+    raw = text[start:end]
+    gap = raw[len(first):-len(last)]
+    if not gap or not (gap.isspace() or re.fullmatch(r"\s+(?:[A-Z][a-z]+ ){0,2}[A-Z][a-z]+\.\s+", gap)):
+        return ""
+    meta.update(local_evidence_excerpt=raw, local_excerpt_joined=True)
+    if gap.strip():
+        meta["local_excerpt_gaps"] = [[len(first), len(raw) - len(last)]]
+    return displayed_excerpt(raw, meta)
 
 
 def question_previews(query: str, hits: list[dict]) -> list[dict]:
@@ -95,24 +141,38 @@ def question_previews(query: str, hits: list[dict]) -> list[dict]:
             for j, request in enumerate(requests):
                 if request.matches(words, sentence):
                     choices[j].add((i, sentence))
-    unique = [next(iter(c)) for c in choices if len(c) == 1]
+    unique: dict[int, set[str]] = {}
+    protected = set()
+    for request, matches in zip(requests, choices):
+        if len(matches) == 1:
+            i, sentence = next(iter(matches))
+            unique.setdefault(i, set()).add(sentence)
+            if request.relation in {"roles", "output", "metrics"}:
+                protected.add(i)
     if not unique:
         return hits
     targets = (*answer_slots(query), *method_targets(query))
     result = hits.copy()
-    for i, sentence in unique:
+    for i, sentences in unique.items():
         shown = previews[i]
-        if any(sentence in quote for quote in previews.values()) or sum(k == i for k, _ in unique) > 1:
+        if any(s in quote for s in sentences for quote in previews.values()):
             continue
         if re.search(r"\b(?:might not|may not|cannot|never|except|unless)\b", shown, re.I):
             continue
+        # Translated cues are weaker than an explicit name or symbol.
+        if i in protected or len(sentences) > 1:
+            if _SKIP.search(shown) or (_NUMERIC.search(_REFERENCE.sub("", shown))
+                                       and any(set(p.names) & set(_words(shown)) for p in parts)):
+                continue
         if any(t.score(s.strip()) for s in SENTENCE_SPLIT.split(shown.replace(ELLIPSIS, "\n\n")) for t in targets):
-            continue
-        if any(old.value and not new.value for old, new in zip(excerpt_cues(parts, shown), excerpt_cues(parts, sentence))):
             continue
         meta = dict(hits[i]["meta"])
         for key in ("local_excerpt_joined", "local_excerpt_gaps", "excerpt_left_clipped", "excerpt_right_clipped"):
             meta.pop(key, None)
-        meta["local_evidence_excerpt"] = sentence
+        visible = _bind(ranking_body(hits[i], query), sentences, meta)
+        if not visible or any(old.value and not new.value for old, new in zip(
+            excerpt_cues(parts, shown), excerpt_cues(parts, visible),
+        )):
+            continue
         result[i] = {**hits[i], "meta": meta}
     return result

@@ -6,6 +6,7 @@ from typing import Callable
 
 from kb.chinese_method_evidence import _DECLARE, _EXCLUDE
 from kb.evidence_excerpt_cues import Cue, _GRID, bibliography_fragment, excerpt_cues, fixed_selection
+from kb.evidence_method_statements import asks_direction_roles, states_direction_roles
 from kb.evidence_questions import question_parts, QuestionPart, _MEASUREMENT, complete_questions, settings
 from kb.excerpt_boundaries import BLOCK_BOUNDARY, MAX_PREVIEW, SENTENCE_SPLIT, single_page
 
@@ -36,6 +37,8 @@ def _answer(part: QuestionPart, cue: Cue, hit: dict) -> int:
         return 0
     if any(not re.search(r"(?<![\w-])" + re.escape(n) + r"(?![\w-])", sentence, re.I) for n in part.names):
         return 0
+    if asks_direction_roles(part.text) and states_direction_roles(sentence):
+        return 2
     if not (_DECLARE.search(sentence) or _ACTION.search(sentence)):
         return 0
     paired = "分别" in part.text

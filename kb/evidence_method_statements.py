@@ -7,6 +7,24 @@ from collections.abc import Iterator
 from kb.evidence_questions import QuestionPart, _words, concepts
 from kb.excerpt_boundaries import SENTENCE_SPLIT
 
+_DIRECTION = re.compile(
+    r"\b(forward|backward)\b[^,;:.]{0,40}?\b(?:acts?|serves?|(?:is|are) used)\s+as\s+\w+"
+    r"|\b(?:use[ds]?|utilize[ds]?)\s+(?:the\s+)?(forward|backward)\b[^,;:.]{0,32}?\bas\s+\w+", re.I,
+)
+
+
+def asks_direction_roles(text: str) -> bool:
+    return "前向" in text and "后向" in text and bool(re.search(r"充当|扮演|角色", text))
+
+
+def states_direction_roles(sentence: str) -> bool:
+    if re.search(r"\b(?:not|never|might|may|cannot|unless)\b", sentence, re.I):
+        return False
+    return {match.lower() for pair in _DIRECTION.findall(sentence) for match in pair if match} == {
+        "forward", "backward",
+    }
+
+
 _MOTION = (
     r"(?:improv(?:e[ds]?|ing|ements?)|increas(?:e[ds]?|ing)|decreas(?:e[ds]?|ing)|"
     r"reduc(?:e[ds]?|ing|tions?)|gains?|drops?|better|higher|lower|faster|slower|outperform(?:s|ed)?)"
