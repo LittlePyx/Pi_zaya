@@ -6,7 +6,10 @@ let process: ChildProcess
 let backend: { url: string; project: string; conversation: string }
 let serverErrors = ''
 let conflicts = 0
-test.beforeAll(async () => {
+// Each scenario needs a clean SQLite revision even when one worker runs the full file.
+test.beforeEach(async () => {
+  serverErrors = ''
+  conflicts = 0
   process = spawn('python', ['../tools/citation_shelf_test_server.py'], { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] })
   process.stderr!.on('data', (data) => { serverErrors += String(data) })
   backend = await new Promise((resolve, reject) => {
@@ -17,10 +20,10 @@ test.beforeAll(async () => {
       if (match) resolve(JSON.parse(match[1]))
     })
     process.on('error', reject)
-    process.on('exit', (code) => reject(new Error(`Shelf test backend exited: ${code}`)))
+    process.on('exit', (code) => reject(new Error(`Shelf test backend exited: ${code}\n${serverErrors}`)))
   })
 })
-test.afterAll(async () => {
+test.afterEach(async () => {
   if (!process || process.exitCode !== null) return
   const exited = new Promise<void>((resolve) => process.once('exit', () => resolve()))
   process.stdin!.end('\n')
