@@ -305,19 +305,48 @@ def mentions_name(part: QuestionPart, sentence: str) -> bool:
                for name in part.names)
 
 
+_DEPENDENT = re.compile(
+    r"按.{0,6}(?:顺序|次序)|依次|优先|先问|再问|前者|后者|上述|上面|前述|上文|上一(?:问|个问题|条|段)"
+    r"|接下来|其余|它的|该(?:模型|方法|参数)|依序|按序|同一篇"
+)
+_CONTINUATION = re.compile(r"先|再|那|还|又|并|而|此|其|它|该|这些|这个|分别|然后|接着|第[一二三123]")
+
+
+def _independent_clause(text: str) -> bool:
+    """Test references within one clause. Keep the unmodified text for retrieval."""
+    if (not _CJK.search(text) or text.endswith("呢")
+            or any(_INSTRUCTION.match(p.strip()) for p in re.split("[，,]", text))):
+        return False
+    if not _DEPENDENT.search(text) and not _CONTINUATION.match(text):
+        return True
+    # Require a local antecedent of the same kind for a remaining subset.
+    # A different question cannot supply it, even after a permutation.
+    guard = re.sub(r"([\u4e00-\u9fff]{2,6})([^？]{0,40}?)其余(?=[一二三四五六七八九十\d]+[个种组张幅条]?\1)",
+                   r"\1\2", text)
+    guard = re.sub(r"按(?:什么|哪种|怎样的)顺序(?=执行|划分|处理|训练|采样|排列)", "", guard)
+    if _DEPENDENT.search(guard):
+        return False
+    if not _CONTINUATION.match(text):
+        return True
+    # A stage, a compound noun or a condition may begin with an apparent
+    # ordering cue. Never infer that a bare pronoun names a particular model.
+    if re.match(r"第[一二三123]阶段(?:训练|搜索|微调|推理|使用|采用)|再(?:模糊|采样|编码|训练)(?:损失|模块|策略|过程)", text):
+        return True
+    if re.match(r"先(?:用|使用|将|训练|对|把)[^，,]{3,48}[，,](?:再|会|对|能|是否)", text):
+        return bool(re.search(r"训练|网络|模型|图像|信号|样本|数据|特征|输入|输出|实验", text)
+                    and not re.search(r"它|该|这个|这些|其(?:中|他)|那(?:些|个)|上一步|这一步|前一|回答|说明|给出", text))
+    return bool(re.match(r"这个[^，,的]{3,18}(?:模型|网络|方法|系统)的\s*[A-Z][A-Za-z0-9-]+", text))
+
+
+@memoize_render_computation
 def complete_questions(query: str) -> tuple[QuestionPart, ...]:
     """Keep conditions before a comma with their question, never inherit another subject."""
     if len(query) > 1600 or query.count("？") != 3 or not query.endswith("？"):
         return ()
-    if re.search(r"""[?"“”「」『』‘’'`！!；;。\n\r]|按.{0,6}(?:顺序|次序)|依次|优先|先问|再问|前者|后者|上述|上面|前述|上文|上一(?:问|个问题|条|段)|接下来|其余|它的|该(?:模型|方法|参数)|依序|按序|同一篇""", query):
+    if re.search(r"""[?"“”「」『』‘’'`！!；;。\n\r]""", query):
         return ()
     clauses = [s.strip() for s in query[:-1].split("？")]
-    if len(set(clauses)) != 3 or any(
-        not re.search(r"[\u4e00-\u9fff]", q) or q.endswith("呢")
-        or re.match(r"先|再|那|还|又|并|而|此|其|它|该|这些|这个|分别|然后|接着|第[一二三123]", q)
-        or any(_INSTRUCTION.match(p.strip()) for p in re.split("[，,]", q))
-        for q in clauses
-    ):
+    if len(set(clauses)) != 3 or not all(map(_independent_clause, clauses)):
         return ()
     parts = _analyze(query, whole=True)
     return parts if len(parts) == 3 else ()
