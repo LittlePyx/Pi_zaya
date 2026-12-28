@@ -1,0 +1,416 @@
+{
+  "m01": [
+    {
+      "zh": "在多尺度小波融合块里，小尺度特征先和哪个子带融合，再用什么变换合并其余三个子带？",
+      "page": 5,
+      "start": 2039,
+      "size": 157,
+      "digest": "b42c4aae9deae1e57f66ece2bfe82b7ce50b3b458a6744a26db7dfb0c29a6025"
+    },
+    {
+      "zh": "准备训练数据时，作者将图像裁成多大的图块，裁剪步长是多少？",
+      "page": 5,
+      "start": 4398,
+      "size": 177,
+      "digest": "adcec8231b5ff487ab0caa6b411a70404d9ed19517db42eff765226b0aadd0fd"
+    },
+    {
+      "zh": "表 1 中，HLNet 的 PSNR-μ 比第二名高出多少分贝？",
+      "page": 6,
+      "start": 1594,
+      "size": 84,
+      "digest": "8f043d01267d447c179e744611b22109682b36fff6947b8b25cb2359eb8f6ccc"
+    }
+  ],
+  "m02": [
+    {
+      "zh": "作者用什么模型生成逼真图像，又通过什么机制把图像内容嵌入送入 U-Net？",
+      "page": 4,
+      "start": 3459,
+      "size": 167,
+      "digest": "8e82b444b6be3a47c8031f2955c81513586782726f6c240fbcbd47ee243f1fd2"
+    },
+    {
+      "zh": "训练时的批量大小和图像块尺寸分别是多少？",
+      "page": 5,
+      "start": 2639,
+      "size": 73,
+      "digest": "88c4794649fe2c3e95acf76eefb92b44914dfbb87fde30aab5a5bd36485590f6"
+    },
+    {
+      "zh": "在去噪任务上，后验采样在哪两项感知指标上取得了最佳表现？",
+      "page": 8,
+      "start": 1682,
+      "size": 125,
+      "digest": "1987a94fe928906e713fb98c9ed9e37ac45828f928d3638b34fadbe503b8b875"
+    }
+  ],
+  "m03": [
+    {
+      "zh": "RVSR 用哪种模块提取深层特征，连续堆叠了几个？",
+      "page": 8,
+      "start": 2204,
+      "size": 83,
+      "digest": "850c117b07d1787c788eb46daf37f2ee358a3968fac0d8d7b96d3efd98b25a5b"
+    },
+    {
+      "zh": "训练 RVSR 时，作者从 DIV2K、Flickr2K 和 LSDIR 分别选用了多少张图像？",
+      "page": 8,
+      "start": 3384,
+      "size": 116,
+      "digest": "749a3fea2d6adeed09289ef4b203ff8496b7072cc499e2e37e9fc2ad42e657c9"
+    },
+    {
+      "zh": "挑战赛计算相对基线的峰值信噪比增益时，取了哪两个量化参数下的亮度通道结果来求平均？",
+      "page": 3,
+      "start": 2100,
+      "size": 123,
+      "digest": "5de8e0229d3e977dd5363d42fa5e4d5150c7ac761d9d39173fda7d0eaedb9bfc"
+    }
+  ],
+  "m04": [
+    {
+      "zh": "为了整合相邻像素的信息，AdaIR 的适配器采用了哪种网络层？",
+      "page": 6,
+      "start": 317,
+      "size": 128,
+      "digest": "fde1dcf38e29e903a102fff156bd4dc3e7535174953dc272ffbad9fbf07a1011"
+    },
+    {
+      "zh": "训练模型时，批量大小设为多少，用的是哪种优化器和损失函数？",
+      "page": 9,
+      "start": 2344,
+      "size": 104,
+      "digest": "ec1ba6cfa0371acc4d8dcb05a9a611cf5c76e151fb99171f359e3634b980d0dd"
+    },
+    {
+      "zh": "从表 3 的结果看，作者认为适配器和 VPT-add 使用的提示机制哪种更适合图像复原，依据是什么？",
+      "page": 12,
+      "start": 1267,
+      "size": 178,
+      "digest": "57bcdc94013f1a2ad4c01eff230ae9dd7190c796dd7459941d97de8b34e5d2a9"
+    }
+  ],
+  "m05": [
+    {
+      "zh": "在交替训练的第一阶段，作者用哪两项损失训练超分辨率网络，同时冻结了哪个部分？",
+      "page": 4,
+      "start": 3458,
+      "size": 179,
+      "digest": "50755cdd71d5ed47f50592dea5f87c840bd9d91bb1fd361a51ca83b428ccf27d"
+    },
+    {
+      "zh": "测试八倍超分辨率分割任务的缓存占用和吞吐量时，作者用了哪个验证集和哪款显卡？",
+      "page": 12,
+      "start": 3534,
+      "size": 111,
+      "digest": "c222719404beda4e99f00ff4c6453132fd7fdabffaa574cdc7049dd2ce1ac903"
+    },
+    {
+      "zh": "先训练超分辨率网络，再单独训练任务网络，峰值信噪比能排第几，平均交并比与 SR4IR 相比如何？",
+      "page": 5,
+      "start": 4309,
+      "size": 149,
+      "digest": "caff3fa48c0af9f347383eae892223ad5a0f3a55a81252c303c2c7aa4884961e"
+    }
+  ],
+  "m06": [
+    {
+      "zh": "在 MoE-SM 中，门控网络以什么为单位将输入分派给专家？",
+      "page": 6,
+      "start": 2959,
+      "size": 132,
+      "digest": "e914d6f85e5edfe55eaf990ab97446a7bbf035d4c051693f0eed16bd0add4324"
+    },
+    {
+      "zh": "OLI2MSI 数据集一共有多少对图像，随机划分后训练集和测试集各有多少对？",
+      "page": 9,
+      "start": 1562,
+      "size": 130,
+      "digest": "6071d1403096cbc2067d17d1207a09232049e8d63cd3767d8025ce8c2b6dfc3c"
+    },
+    {
+      "zh": "与多层感知机相比，带智能合并器的混合专家模块在结构相似度和峰值信噪比上分别提升了多少？",
+      "page": 12,
+      "start": 2022,
+      "size": 90,
+      "digest": "bfdcedba91de06e60c843248dbd29e90116b43e00ffe1075cb6f284d70e838a3"
+    }
+  ],
+  "m07": [
+    {
+      "zh": "在编码器和解码器的每个层级，DyNet 如何让各个 Transformer 块共享权重？",
+      "page": 5,
+      "start": 1555,
+      "size": 131,
+      "digest": "ab794f741f3eb569c4ab79f2be00161b1ac1b678eb060a63555c7a5a57b67b7c"
+    },
+    {
+      "zh": "在单任务实验中，预训练的 DyNet-L 用什么数据微调，微调多少轮？",
+      "page": 7,
+      "start": 3627,
+      "size": 123,
+      "digest": "77f84a311b136a1226339f1cca0fceb342f4d75eddcc1cf017043777dcee16cc"
+    },
+    {
+      "zh": "在去雾任务中，DyNet-L 相比 PromptIR 和 Restormer 分别提升了多少分贝？",
+      "page": 9,
+      "start": 2543,
+      "size": 157,
+      "digest": "5310a3b9025c70591f158d01ae4e1e46572f3477792eebb98f6037a5d002a871"
+    }
+  ],
+  "m08": [
+    {
+      "zh": "进入第二阶段训练学生模型时，已经优化好的知识聚合模块的参数怎么处理？",
+      "page": 4,
+      "start": 2074,
+      "size": 158,
+      "digest": "3b6eb988f07d7841c7441f1e4c74bc5aae94fb12319c77b0b896897666779af9"
+    },
+    {
+      "zh": "准备训练样本时，低分辨率图块裁成多大，对应的高分辨率图块又是怎么裁的？",
+      "page": 6,
+      "start": 787,
+      "size": 210,
+      "digest": "db9a57c035d4987635f4a4155d92c9e0e6c9d141aeeab0fea08a26d611bb565b"
+    },
+    {
+      "zh": "在 RCAN、SwinIR 和 EDSR 三种模型上，排名第二的蒸馏方法分别是哪一种？",
+      "page": 7,
+      "start": 1779,
+      "size": 140,
+      "digest": "f9e14fe984cce99407e4919f95c1ccc4978b053bb818322a106988df0185c404"
+    }
+  ],
+  "m09": [
+    {
+      "zh": "为了减轻特征变形后结构或细节受损引起的伪影，作者引入了什么模块？",
+      "page": 10,
+      "start": 1703,
+      "size": 119,
+      "digest": "da972f5c2720539686eaf36703cc0e96e4cb152a8645a5a0c7e29bf64db6bbcb"
+    },
+    {
+      "zh": "消融实验统一用哪个数据集训练，迭代多少次，又在哪个数据集上测试？",
+      "page": 12,
+      "start": 2018,
+      "size": 131,
+      "digest": "b4683f99f16c345062a9319dd19b9362510569e783d27e9ef28eebb757d9865b"
+    },
+    {
+      "zh": "在 REDS4 上，CFD-BasicVSR++ 相比 VRT 的峰值信噪比高多少，参数量又是 VRT 的百分之几？",
+      "page": 11,
+      "start": 2036,
+      "size": 192,
+      "digest": "3949112ac7ce6b454ab4443a2abf6b38232ab54eef43a25739579f7dcb641f4f"
+    }
+  ],
+  "m10": [
+    {
+      "zh": "为了丰富深层特征并提高复原效率，作者用哪两种操作连接和融合编码器与解码器的特征？",
+      "page": 5,
+      "start": 2741,
+      "size": 174,
+      "digest": "f583faac47759dd5eeef7c9d72f8a4f89c234e950ec449ce561c1cb18ac98afd"
+    },
+    {
+      "zh": "泛化实验中，TransRFIR 用哪种优化器训练了多少轮，权重衰减系数设为多少？",
+      "page": 8,
+      "start": 1672,
+      "size": 129,
+      "digest": "68f069605aaeac15fe133b55c0464f4fd2e0fa083d64f5a4c5ae9514de7c42d2"
+    },
+    {
+      "zh": "评估成对图像的相似性时，作者分别用哪三项指标衡量数值、结构和感知上的差异？",
+      "page": 8,
+      "start": 1882,
+      "size": 179,
+      "digest": "cb0b7b3adf7060e4b959f689b8f3cdfb245fb55f39ce93de0e1935ec8f7f3132"
+    }
+  ],
+  "m11": [
+    {
+      "zh": "EGMM 将哪两种信息结合起来，引导网络在记忆中匹配目标区域？",
+      "page": 2,
+      "start": 962,
+      "size": 154,
+      "digest": "d762daf0684d4a29ffed030d3736c726d9b2c3412eabf7c0eb8de34f06bb928f"
+    },
+    {
+      "zh": "训练视频目标分割模型时，批量大小是多少，总共迭代了多少次？",
+      "page": 6,
+      "start": 1232,
+      "size": 70,
+      "digest": "85678d521b584930b6bb98abe55dd50fc8d9ced8419b4b7c44d08f75dcc090be"
+    },
+    {
+      "zh": "消融实验中，在基线上加入 ACMF 模块后，J、F 和两者的综合得分分别达到多少？",
+      "page": 8,
+      "start": 1361,
+      "size": 149,
+      "digest": "53e2c715da8045c63ccf23c6dbb373d73b5c47eb269f44c7e80ebdba45c987ee"
+    }
+  ],
+  "m12": [
+    {
+      "zh": "处理椒盐噪声时，作者连续使用了几次中值滤波，滤波核大小是多少？",
+      "page": 7,
+      "start": 605,
+      "size": 210,
+      "digest": "38dffe86db8497afc44ac5c61a34a1fc1f47a572cc943ae679fb6811c9e7f85e"
+    },
+    {
+      "zh": "为评估去噪效果，作者随机抽取了第二阶段数据集的多大比例，约有多少幅图像？",
+      "page": 7,
+      "start": 1137,
+      "size": 135,
+      "digest": "ae542c338351de48e67a87685d5f56bd9c707ee7a7ebc82ba15f7d3afedbb8e6"
+    },
+    {
+      "zh": "引入噪声检测和去噪流程后，VGG16 的缺陷分类准确率从多少提高到了多少？",
+      "page": 1,
+      "start": 1737,
+      "size": 153,
+      "digest": "319d99b7379f28f234fdf0ef5d34475ca8686a94910801465492a50917fd05b1"
+    }
+  ],
+  "m13": [
+    {
+      "zh": "在可学习的稀疏模式中，作者用什么算法将键和查询聚到同一组中心向量上？",
+      "page": 4,
+      "start": 2420,
+      "size": 140,
+      "digest": "1df3eb094bfa316ee2b7e8438b2428320a9c1bd085ec6056faefe428977f9ca3"
+    },
+    {
+      "zh": "训练时随机裁剪的图块尺寸是多少，每个小批次包含多少张图像？",
+      "page": 5,
+      "start": 3170,
+      "size": 124,
+      "digest": "9aa21c6c546eeba0637338a1ba257f5692c37c248470f754396cdd04c0340bee"
+    },
+    {
+      "zh": "对非局部建模施加 LSP 稀疏约束后，推理时间大约缩短了百分之几？",
+      "page": 6,
+      "start": 2294,
+      "size": 116,
+      "digest": "15a365ebe1dbe7d71da9f6e5f413c326b79886283db2c6ddbda03e2689c748da"
+    }
+  ],
+  "m14": [
+    {
+      "zh": "为了根据草图补全缺失区域，作者用哪种模型来实现逆扩散？",
+      "page": 2,
+      "start": 563,
+      "size": 188,
+      "digest": "d01811afd8b24b86106314dac5cdb7c0153d6d1da5bbfc073d6c29726348ea9f"
+    },
+    {
+      "zh": "从 MS-COCO 构建的数据集中，训练集和验证集各有多少幅物体草图？",
+      "page": 6,
+      "start": 567,
+      "size": 124,
+      "digest": "d04076aef9811b4ba6750cd7c88dccacbb75f2c1e4db0a99c88edc6ec1ffe112"
+    },
+    {
+      "zh": "当用户选出看起来最自然的修复图像时，本文方法的结果被选中的比例是多少？",
+      "page": 8,
+      "start": 2002,
+      "size": 96,
+      "digest": "4fcdf6eb01e70264c156ec4758ed1369aa53ac232e6714c15995017da98bb259"
+    }
+  ],
+  "m15": [
+    {
+      "zh": "这个图像增强模型的 U-Net 使用了几个独立编码器，分别接收什么输入？",
+      "page": 10,
+      "start": 0,
+      "size": 140,
+      "digest": "2cb5d39efd21360131370225d5a82ff564d34ce7672d4db16785f3943a207e2e"
+    },
+    {
+      "zh": "每次训练迭代时，随机裁剪的图块需要满足什么尺寸和文本框条件，又用了哪些数据增强操作？",
+      "page": 24,
+      "start": 1098,
+      "size": 188,
+      "digest": "5c2dcfc41f29c8199c946f2a2aa80f8726dfd8473a434b39e5973e67703d403a"
+    },
+    {
+      "zh": "表 1 计算 SID-Sony、SID-Fuji 和 LOL 的峰值信噪比和结构相似度时，用什么图像作参照？",
+      "page": 4,
+      "start": 462,
+      "size": 171,
+      "digest": "36f4fd1b2da074020a15a8099c1e4e2dde92e69e363db95bdffc2b44765927ff"
+    }
+  ],
+  "m16": [
+    {
+      "zh": "CodeEnhance 的交互式特征变换模块可以微调输出图像的哪三个方面？",
+      "page": 2,
+      "start": 1227,
+      "size": 178,
+      "digest": "e4c0cd351cb17be525b175e9beb82baf66d87b01f09fa9615006e029ceb2d7be"
+    },
+    {
+      "zh": "VQ-GAN 在哪两个数据集上进行预训练，一共迭代了多少次？",
+      "page": 5,
+      "start": 3780,
+      "size": 83,
+      "digest": "a1749451223c89a84ec95fc2ab26965b0d4abc0443c1032953196ff85b59684d"
+    },
+    {
+      "zh": "论文使用哪四项指标来评价增强后的图像质量？",
+      "page": 6,
+      "start": 2670,
+      "size": 223,
+      "digest": "b832c581c50c3fba830867c69b5464e1f097b97dd4b2090c5158f929160106dd"
+    }
+  ],
+  "m17": [
+    {
+      "zh": "编码器和解码器之间的跳跃连接用什么机制替代了传统的求和或拼接操作？",
+      "page": 3,
+      "start": 2555,
+      "size": 214,
+      "digest": "6ab524c9d1b1b3127732f41c4e85cb0489901c7a6b6614ad6638a5048f643a56"
+    },
+    {
+      "zh": "渐进式训练的三个阶段分别采用多大的图块和批量，每个阶段迭代多少次？",
+      "page": 6,
+      "start": 1699,
+      "size": 181,
+      "digest": "cb04aef45c1bc61a592bb71e1db5fe1ce800f4ace17e5ffc3a5dbc8ff93b7f6b"
+    },
+    {
+      "zh": "与普通 MLP 相比，gdMLP 能将峰值信噪比提高多少，同时将浮点运算量和参数量降低多少？",
+      "page": 7,
+      "start": 1948,
+      "size": 123,
+      "digest": "be271cfe5ce1960396cd943e46f60ace1010313b24399f8016152ee386f241ae"
+    }
+  ],
+  "m18": [
+    {
+      "zh": "为了保留图像高频细节的尺度和方向，作者训练超分辨率模型时加权组合了哪两项损失？",
+      "page": 8,
+      "start": 2111,
+      "size": 194,
+      "digest": "c048224a1a538e865b9862c796b52a1c52f9091e0673f781d694243eb0e1120d"
+    },
+    {
+      "zh": "从 LSDIR 和 DIV2K 的低分辨率图像中随机裁剪的图块有多大，每个小批次包含多少张图像？",
+      "page": 4,
+      "start": 2326,
+      "size": 139,
+      "digest": "f63942a2162cb8808f783090f26b576fb2cb98762596c6b907328eabc2839581"
+    },
+    {
+      "zh": "与 HAT 相比，本文方法在 Set14、BSD100 和 Urban100 上的峰值信噪比分别提高了多少分贝？",
+      "page": 4,
+      "start": 4147,
+      "size": 166,
+      "digest": "e8d4198eb20faf44f9868ab9be0d96ada35dc7a310692e89c4a81352c5d282d4"
+    }
+  ]
+}
