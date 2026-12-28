@@ -18,6 +18,7 @@ from kb.retrieval_terms import local_term_expansion
 
 from .evidence_sections import body_positions
 from .local_passage import prepare_local_passages
+from .question_pool import QuestionPool
 
 
 def _quote(hit: dict) -> str:
@@ -60,6 +61,7 @@ def _quantity_supported(part: QuestionPart, cue: Cue) -> bool:
 
 def _passages(
     part: QuestionPart, retriever: BM25Retriever, root: Path, limit: int, existing: set[tuple[str, str]],
+    pool: QuestionPool | None = None,
 ) -> list[tuple[dict, str]]:
     query = part.text + "？"
     hits, scores, used, translated, variants = search_hits_with_fallback(
@@ -68,7 +70,10 @@ def _passages(
     )
     if translated or len(scores) != len(hits):
         return []
-    clean = [hits[i] for i in body_positions(query, hits)[:limit]]
+    positions = body_positions(query, hits)
+    if pool is not None:
+        pool.add(part.text, (hits[i] for i in positions))
+    clean = [hits[i] for i in positions[:limit]]
     # Earlier hits affect sentence deduplication, so only trim a duplicate suffix.
     while clean and candidate_identity(clean[-1]) in existing:
         clean.pop()
@@ -83,6 +88,7 @@ def _passages(
 @with_render_computation_cache
 def merge_question_candidates(
     query: str, hits: list[dict], retriever: BM25Retriever, root: Path, limit: int, variants: list[str],
+    *, window: list[dict] | None = None,
 ) -> list[dict]:
     parts = complete_questions(query)
     if not parts or limit != 6 or not hits or numbered_labels(query):
@@ -94,6 +100,19 @@ def merge_question_candidates(
         return hits
     if any(aliases or exact for aliases, exact in (local_term_expansion(root, p.text + "？") for p in parts)):
         return hits
+    pool = QuestionPool(source)
+    pool.add("", hits if window is None else window)
+    merged = _reserve_existing(query, hits, retriever, root, limit, variants, parts, pool)
+    if merged is None:
+        return hits
+    return merged
+
+
+def _reserve_existing(
+    query: str, hits: list[dict], retriever: BM25Retriever, root: Path, limit: int, variants: list[str],
+    parts: tuple[QuestionPart, ...], pool: QuestionPool,
+) -> list[dict] | None:
+    source = pool.source
     joint = prepare_local_passages(hits, query, variants, [])
     rows = [excerpt_cues(parts, _quote(hit)) for hit in joint]
     fragmented = not question_parts(query)
@@ -130,10 +149,10 @@ def merge_question_candidates(
                 and _quantity_supported(part, lead)):
             continue
         try:
-            proposals = _passages(part, retriever, root, limit, existing)
+            proposals = _passages(part, retriever, root, limit, existing, pool)
         except (OSError, RuntimeError, ValueError):
             # An unavailable independent lookup cannot invalidate the joint answer.
-            return hits
+            return None
         for rank, (hit, quote) in enumerate(proposals):
             key = candidate_identity(hit)
             meta = hit.get("meta") or {}
