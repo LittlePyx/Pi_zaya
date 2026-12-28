@@ -7,3 +7,5 @@
 沿用单篇离线 BM25、原分块、六条候选和四条可见引用。每篇依次问方法、设置、评价三个中文问题，以同篇、同物理页、同一完整目标原句为命中标准。主指标为正序三条目标均展示的篇数，另记录方法入选、完整预览、展示、问题置末及六序差异。单问单独统计，六次排列不作独立样本。
 
 选文在 WACV 2024 的 846 个相对路径中，按区分大小写的文件名正则 `Super-Resolution|Image_Restoration|Image_Denoising|Denoising_Transformer|Image_Enhancement|Document_Enhancement|Image_Inpainting|Noise_Removal|Exposure_Correction|Shadow_Removal|Haze_Removal|Reflection_Removal|Deblurring|Low-Light|Deraining|Restoring_Degraded|Restoration_of_Digitized` 匹配，剔除 `Face|NeRF|Flow_Field|SupeRVol|MRI` 后有 33 篇备选。
+
+前 18 篇均有可提取正文，共 188 页，见[论文清单](zh_coverage_wacv24_v1.json)。排除人脸专用任务，通用复原中同时使用人脸和其他场景的 UGPNet、CVSA 仍保留。评分参数为 `--replication 题单文件的SHA256`。

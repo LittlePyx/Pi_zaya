@@ -1,0 +1,92 @@
+{
+  "h01": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Lee_UGPNet_Universal_Generative_Prior_for_Image_Restoration_WACV_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "6c16e072df3ec8b40b86b906d6cd6aff3d92278825f2e962c30a3837a2bc58c0"
+  },
+  "h02": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Jeevan_WaveMixSR_Resource-Efficient_Neural_Network_for_Image_Super-Resolution_WACV_2024_paper.pdf",
+    "pages": 9,
+    "sha256": "f0cf6c0e1388f304866308ec7d29cd0fe970aac23ec4a16c6d39986f258736a2"
+  },
+  "h03": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Yasarla_Self-Supervised_Denoising_Transformer_With_Gaussian_Process_WACV_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "5ca095f83553e1dfc1b77323d0c12ab605bdecaa29723ca2c44447e4dd0e6fc9"
+  },
+  "h04": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Neshatavar_ICF-SRSR_Invertible_Scale-Conditional_Function_for_Self-Supervised_Real-World_Single_Image_Super-Resolution_WACV_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "9651e1f7b3ff3d1a4ef8266aa99289be716c86c2ebcb9759e97ecaffd07431fe"
+  },
+  "h05": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Shi_Conditional_Velocity_Score_Estimation_for_Image_Restoration_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "fe6e61a094cc1dd23f7f42e0964f6f7ad1d4f3a661af9965a6fb778ddb48e078"
+  },
+  "h06": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Zhang_DECDM_Document_Enhancement_Using_Cycle-Consistent_Diffusion_Models_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "8cba9efb15d2e8e3e6638181275879e69541e7e17ed449b30a866fdb3c5d8c79"
+  },
+  "h07": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Shyam_PAIR_Perception_Aided_Image_Restoration_for_Natural_Driving_Conditions_WACV_2024_paper.pdf",
+    "pages": 12,
+    "sha256": "a33d0903ee7719872d0c0c9076707acea2e43b4cb38add89f88673cfc0c9ec05"
+  },
+  "h08": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Shyam_Lightweight_Thermal_Super-Resolution_and_Object_Detection_for_Robust_Perception_in_WACV_2024_paper.pdf",
+    "pages": 12,
+    "sha256": "f29fb2c94d9550a091e0277f43900755d2eecd3c7fae9be7133f04b655b5a154"
+  },
+  "h09": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Noguchi_Scene_Text_Image_Super-Resolution_Based_on_Text-Conditional_Diffusion_Models_WACV_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "6d431a2ac2ead14aeef1004e1fa9817dadc9f6bb454462a90f5fb184d0fc1ea7"
+  },
+  "h10": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Weng_Best_of_Both_Worlds_Learning_Arbitrary-Scale_Blind_Super-Resolution_via_Dual_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "5f7258fecdecda9af1d44cceb074443911f4bd23ed3398321115599877a7a98f"
+  },
+  "h11": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Chandrasekar_PhISH-Net_Physics_Inspired_System_for_High_Resolution_Underwater_Image_Enhancement_WACV_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "9e6fee476770066e30ae576f4ad047b13d2be9a455cd25a8101bb31c5cf73646"
+  },
+  "h12": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Lee_Meta-Learned_Kernel_for_Blind_Super-Resolution_Kernel_Estimation_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "f675db6cbafc5e5073044d3a7aec57376e23fa82112cc62a726a741a0bab2a1d"
+  },
+  "h13": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Barral_Fixed_Pattern_Noise_Removal_for_Multi-View_Single-Sensor_Infrared_Camera_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "8d5de374fc0698b9dc3592553b06fcc20cf11ccdb6352035fb71966881c2a43d"
+  },
+  "h14": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Zhou_4K-Resolution_Photo_Exposure_Correction_at_125_FPS_With_8K_Parameters_WACV_2024_paper.pdf",
+    "pages": 11,
+    "sha256": "c3b103aa37de235ff46a28b5aad979db65b7da2215b403704b7274fbf1d1b019"
+  },
+  "h15": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Mei_Latent_Feature-Guided_Diffusion_Models_for_Shadow_Removal_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "be7910293861ca6da5893f475bbd5d0542b67698f4c9b9bdf8fd66d03fa1530f"
+  },
+  "h16": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Kulkarni_C2AIR_Consolidated_Compact_Aerial_Image_Haze_Removal_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "30d538f140c7d586d3ee4cbce929a6726b6b5149019e2669af0ec568f0aa5f43"
+  },
+  "h17": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Zheng_TPSeNCE_Towards_Artifact-Free_Realistic_Rain_Generation_for_Deraining_and_Object_WACV_2024_paper.pdf",
+    "pages": 10,
+    "sha256": "a520426943d65e560514942be3be160c9fff6425928c6663a67980eef7389674"
+  },
+  "h18": {
+    "url": "https://openaccess.thecvf.com/content/WACV2024/papers/Park_Fully-Automatic_Reflection_Removal_for_360-Degree_Images_WACV_2024_paper.pdf",
+    "pages": 9,
+    "sha256": "387fbc5b32cd5eede4ded2dcebe7fdb89c543beb30fd3c25d7c9bbec0d8b471f"
+  }
+}

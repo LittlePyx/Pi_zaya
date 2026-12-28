@@ -20,21 +20,14 @@ from tools.research_qa.audit_compound_pages import DIGEST, FIXTURE, STAGES, _goa
 from tools.research_qa.audit_default_local_turns import _environment, _local_network
 from tools.research_qa.visible_evidence_control import ask
 
-SOURCES = ROOT / "docs" / "zh_coverage_cvpr25_v1.json"
-SOURCE_DIGEST = "a871bde77da2c8318b92eeb3662e6770888b6dae137806888045b6368f144bbe"
-QUESTIONS = SOURCES.with_name("zh_coverage_cvpr25_questions_v1.json")
-REPEAT_SOURCES = SOURCES.with_name("zh_coverage_cvpr24_v1.json")
-REPEAT_DIGEST = "333879f0331a2e722b3ea8033334c1f2784dd2ae82498fa1a0a685fef1c0a35d"
-REPEAT_QUESTIONS = SOURCES.with_name("zh_coverage_cvpr24_questions_v1.json")
-METHOD_SOURCES = SOURCES.with_name("zh_coverage_cvpr23_v1.json")
-METHOD_DIGEST = "31c1458d2c3e612947895401d03eaf7d25e97cfb971ea0c921a3a39359990169"
-METHOD_QUESTIONS = SOURCES.with_name("zh_coverage_cvpr23_questions_v1.json")
-FAIR_SOURCES = SOURCES.with_name("zh_coverage_iccv23_v1.json")
-FAIR_DIGEST = "c750550e8eb1d4ba0e8b42d8b2b96ec062df7d2bbff411fb8f545ecaa67ec7a9"
-FAIR_QUESTIONS = SOURCES.with_name("zh_coverage_iccv23_questions_v1.json")
-RECALL_SOURCES = SOURCES.with_name("zh_coverage_iccv21_v1.json")
-RECALL_DIGEST = "c463a348230b5dc331cc5fc8d9b316cae609005d559cf479ab177e2a1b3a9b23"
-RECALL_QUESTIONS = SOURCES.with_name("zh_coverage_iccv21_questions_v1.json")
+REGISTRIES = {
+    "holdout": ("cvpr25", "a871bde77da2c8318b92eeb3662e6770888b6dae137806888045b6368f144bbe"),
+    "repeat": ("cvpr24", "333879f0331a2e722b3ea8033334c1f2784dd2ae82498fa1a0a685fef1c0a35d"),
+    "methods": ("cvpr23", "31c1458d2c3e612947895401d03eaf7d25e97cfb971ea0c921a3a39359990169"),
+    "fair": ("iccv23", "c750550e8eb1d4ba0e8b42d8b2b96ec062df7d2bbff411fb8f545ecaa67ec7a9"),
+    "recall": ("iccv21", "c463a348230b5dc331cc5fc8d9b316cae609005d559cf479ab177e2a1b3a9b23"),
+    "replication": ("wacv24", "572c7dfc25f7aa23a64d8a060d62ef1260dda0b9971b9f6319811ad5534b3e16"),
+}
 ORDERS = tuple("".join(order) for order in itertools.permutations("123"))
 
 
@@ -45,30 +38,16 @@ def _read(path: Path, digest: str) -> dict:
     return json.loads(data)
 
 
-def _registry(*, repeat: bool, methods: bool, fair: bool, recall: bool) -> tuple[Path, str, Path]:
-    if recall:
-        return RECALL_SOURCES, RECALL_DIGEST, RECALL_QUESTIONS
-    if fair:
-        return FAIR_SOURCES, FAIR_DIGEST, FAIR_QUESTIONS
-    if methods:
-        return METHOD_SOURCES, METHOD_DIGEST, METHOD_QUESTIONS
-    if repeat:
-        return REPEAT_SOURCES, REPEAT_DIGEST, REPEAT_QUESTIONS
-    return SOURCES, SOURCE_DIGEST, QUESTIONS
-
-
-def _papers(
-    questions_digest: str | None, *, repeat: bool = False, methods: bool = False,
-    fair: bool = False, recall: bool = False,
-) -> dict:
-    if not questions_digest:
-        return {k: v for k, v in _read(FIXTURE, DIGEST).items() if k.startswith("a")}
-    manifest, digest, questions = _registry(repeat=repeat, methods=methods, fair=fair, recall=recall)
-    sources = _read(manifest, digest)
-    labels = _read(questions, questions_digest)
+def _papers(split: str, questions_digest: str | None) -> tuple[dict, str]:
+    if split == "dev":
+        return {k: v for k, v in _read(FIXTURE, DIGEST).items() if k.startswith("a")}, DIGEST
+    stem, digest = REGISTRIES[split]
+    docs = ROOT / "docs"
+    sources = _read(docs / f"zh_coverage_{stem}_v1.json", digest)
+    labels = _read(docs / f"zh_coverage_{stem}_questions_v1.json", questions_digest or "")
     if labels.keys() != sources.keys():
         raise ValueError("Incorrect paper selection")
-    return {key: {**spec, "questions": labels[key]} for key, spec in sources.items()}
+    return {key: {**spec, "questions": labels[key]} for key, spec in sources.items()}, digest
 
 
 def summarize(details: dict, key: str) -> dict:
@@ -89,16 +68,13 @@ def summarize(details: dict, key: str) -> dict:
 
 
 def evaluate(
-    pdfs: Path, root: Path, digest: str | None, register: bool, *, repeat: bool = False,
-    methods: bool = False, fair: bool = False, recall: bool = False, replay_links: bool = False,
+    pdfs: Path, root: Path, digest: str | None, register: bool, *, split: str, replay_links: bool = False,
 ) -> dict:
     from kb.retriever_cache import clear_retriever_cache
     from kb.store import save_docs_index, write_doc_chunks
     from tools.research_qa.audit_multi_evidence import _chunks, _pages
 
-    flags = dict(repeat=repeat, methods=methods, fair=fair, recall=recall)
-    papers = _papers(digest, **flags)
-    _, source_digest, _ = _registry(**flags)
+    papers, source_digest = _papers(split, digest)
     if len(papers) != 18 or len({p["sha256"] for p in papers.values()}) != len(papers):
         raise ValueError("Invalid paper count")
     details = {}
@@ -130,7 +106,7 @@ def evaluate(
     if replay_links and (replay["turns"] != len(papers) * len(ORDERS) or replay["empty"] or not replay["links"]):
         raise ValueError(f"Incomplete citation replay: {dict(replay)}")
     return {**({"replay": dict(replay)} if replay_links else {}), "papers": len(papers), "pages": sum(p["pages"] for p in papers.values()),
-            "questions_digest": digest or DIGEST, "source_digest": source_digest if digest else DIGEST,
+            "questions_digest": digest or DIGEST, "source_digest": source_digest,
             "totals": {k: summarize(details, k) for k in STAGES} if details else {}, "details": details}
 
 
@@ -139,21 +115,19 @@ def main() -> None:
     parser.add_argument("pdfs", type=Path)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--dev", action="store_true", help="Previous ICCV development set only")
-    mode.add_argument("--holdout", metavar="SHA256", help="Frozen question file digest, LF normalized")
-    mode.add_argument("--repeat", metavar="SHA256", help="CVPR 2024 replication question digest")
-    mode.add_argument("--methods", metavar="SHA256", help="CVPR 2023 method question digest")
-    mode.add_argument("--fair", metavar="SHA256", help="ICCV 2023 Chinese coverage question digest")
-    mode.add_argument("--recall", metavar="SHA256", help="ICCV 2021 method recall question digest")
+    for split, (stem, _) in REGISTRIES.items():
+        mode.add_argument(f"--{split}", metavar="SHA256", help=f"{stem} frozen question digest, LF normalized")
     checks = parser.add_mutually_exclusive_group()
     checks.add_argument("--register-only", action="store_true")
     checks.add_argument("--replay-links", action="store_true", help="Verify citation page and text after API rendering")
     args = parser.parse_args()
+    split = "dev" if args.dev else next(key for key in REGISTRIES if getattr(args, key) is not None)
+    digest = None if args.dev else getattr(args, split)
     with TemporaryDirectory(prefix="pi-zaya-order-") as temp:
         root = Path(temp).resolve()
         with patch.dict(os.environ, _environment(root), clear=True), _local_network():
-            result = evaluate(args.pdfs.resolve(), root, args.holdout or args.repeat or args.methods or args.fair or args.recall,
-                              args.register_only, repeat=bool(args.repeat), methods=bool(args.methods),
-                              fair=bool(args.fair), recall=bool(args.recall), replay_links=args.replay_links)
+            result = evaluate(args.pdfs.resolve(), root, digest, args.register_only,
+                              split=split, replay_links=args.replay_links)
     print(json.dumps(result, indent=2))
 
 
