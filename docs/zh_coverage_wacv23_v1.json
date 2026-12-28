@@ -1,0 +1,92 @@
+{
+  "i01": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Nguyen_PSENet_Progressive_Self-Enhancement_Network_for_Unsupervised_Extreme-Light_Image_Enhancement_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "d53b2445f8323f46365bbd37649b5d3603c6cdc6ce27f03ea4aab7bb737712aa"
+  },
+  "i02": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Kim_Efficient_Reference-Based_Video_Super-Resolution_ERVSR_Single_Reference_Image_Is_All_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "e69321895d8f65240a8025a6c55b2601248a93d044f0da9648d6cfd1304346ed"
+  },
+  "i03": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Lian_Kernel-Aware_Burst_Blind_Super-Resolution_WACV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "dfcf358b2bc0895c682d0d71617812b9e2fabd8530c16004a3d5e9659162fbeb"
+  },
+  "i04": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Conde_Perceptual_Image_Enhancement_for_Smartphone_Real-Time_Applications_WACV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "94312c3dbfc97c074be2fe483e05987262aaee142a4c288a088258cdc27f364c"
+  },
+  "i05": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Nguyen_Single_Image_Super-Resolution_via_a_Dual_Interactive_Implicit_Neural_Network_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "f40a24882bf81c3e17d79f8b3965a05d510ebe5f47c5746bd07ac01a87062322"
+  },
+  "i06": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Malik_Semi-Supervised_Learning_for_Low-Light_Image_Restoration_Through_Quality_Assisted_Pseudo-Labeling_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "4d8b2b9c31785dbd8e0469a85337b3e113e45ae003b65f42697d5aa1bb38010e"
+  },
+  "i07": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Yu_DSTrans_Dual-Stream_Transformer_for_Hyperspectral_Image_Restoration_WACV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "3136d6187d5f9c85f23c1bc6b9a000411bfa470f40630a9e37f9033d7df3fa11"
+  },
+  "i08": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Yoo_Enriched_CNN-Transformer_Feature_Aggregation_Networks_for_Super-Resolution_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "c9fcacbfb60a27475f8498c494bfc39d8e59b5a7665851f598d4ee34471c23f8"
+  },
+  "i09": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Laroche_Deep_Model-Based_Super-Resolution_With_Non-Uniform_Blur_WACV_2023_paper.pdf",
+    "pages": 12,
+    "sha256": "89decee7440f140b02967608b1373b4d540512e2a3dcbc457f362fceeb588f9e"
+  },
+  "i10": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Jain_Keys_To_Better_Image_Inpainting_Structure_and_Texture_Go_Hand_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "d7c0589a2764359ef1f25a0a173e38b8d0b9ba7333f9dbfb5a22636324062845"
+  },
+  "i11": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Gupta_Joint_Video_Rolling_Shutter_Correction_and_Super-Resolution_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "47f416de4330a2ccaa2ff7bef5e53f9db786f389c5d6b6baa51421d329ba8c3e"
+  },
+  "i12": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Prasad_Burst_Reflection_Removal_Using_Reflection_Motion_Aggregation_Cues_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "27205d356e36fa6d802942c3570096e7296492817fe9603e992d6c5d0b5ee7c0"
+  },
+  "i13": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Fuoli_Fast_Online_Video_Super-Resolution_With_Deformable_Attention_Pyramid_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "5da6a5e4be34d6f54c723fb2f4ecb978878a7696c93c0540661756dc03d39174"
+  },
+  "i14": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Ren_Robust_Real-World_Image_Enhancement_Based_on_Multi-Exposure_LDR_Images_WACV_2023_paper.pdf",
+    "pages": 9,
+    "sha256": "5006af548451d70bf577739302419c157db88a4b5ca0e2cb628133b30bc0f5f5"
+  },
+  "i15": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Valanarasu_Fine-Context_Shadow_Detection_Using_Shadow_Removal_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "02cede1b56d6d88813220a27937e326b03531d67fc1d0d949321dddf156cbf84"
+  },
+  "i16": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Sen_SHARDS_Efficient_Shadow_Removal_Using_Dual_Stage_Network_for_High-Resolution_WACV_2023_paper.pdf",
+    "pages": 9,
+    "sha256": "119e2e1ad8533ebfd15fc4b2bb9668d38706bdb60f0cd2c29c31e93843a0c1f6"
+  },
+  "i17": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Zhao_GeoFill_Reference-Based_Image_Inpainting_With_Better_Geometric_Understanding_WACV_2023_paper.pdf",
+    "pages": 11,
+    "sha256": "e07ac01129e111dbd90e28eb838659d420aeadfd2ee5704e5dd0f065413b57e2"
+  },
+  "i18": {
+    "url": "https://openaccess.thecvf.com/content/WACV2023/papers/Lee_Cross-Resolution_Flow_Propagation_for_Foveated_Video_Super-Resolution_WACV_2023_paper.pdf",
+    "pages": 10,
+    "sha256": "6d7c31606efe168a23432bfc8d6290177a070aa63550c23b04c8f00411c612ee"
+  }
+}
