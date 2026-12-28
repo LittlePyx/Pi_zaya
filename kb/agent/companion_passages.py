@@ -241,8 +241,14 @@ def companion_passages(
     The caller has already evaluated retrieval confidence. Preserve both the real
     source and chunk ID; each citation will be checked against its own exact text.
     """
+    if not 2 <= len(hits) <= 6 or numbered_labels(query):
+        return hits
+    if current_paper and not full_library:
+        from .question_preview import question_previews
+
+        hits = question_previews(query, hits)
     parts = question_parts(query)
-    if not parts or not 2 <= len(hits) <= 6 or numbered_labels(query):
+    if not parts:
         return hits
     check_adjacent = any(_OPEN_PURPOSE.search(str(h.get("text") or "")[-24:]) for h in hits[:4])
     split = len(hits) >= 4 and any(
