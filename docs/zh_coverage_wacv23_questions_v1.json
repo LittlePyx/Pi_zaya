@@ -1,0 +1,416 @@
+{
+  "i01": [
+    {
+      "zh": "作者如何衡量局部区域的曝光是否合适，参照的理想亮度设为多少？",
+      "page": 4,
+      "start": 1787,
+      "size": 124,
+      "digest": "58655ec55bdc1b00fc5f616ae0c71a2b8d14ee4014a6dcb51c8f6d0236fd17a7"
+    },
+    {
+      "zh": "SICE 的两个部分是如何划分训练集和测试集的？",
+      "page": 5,
+      "start": 1485,
+      "size": 64,
+      "digest": "989a2a4950545a2ce9c4836f1609a4dc4656e09abcf423dbf91b5f9adc33a281"
+    },
+    {
+      "zh": "在 SICE 上，与其他无监督方法相比，本文方法的 PSNR 和 SSIM 各提高了多少？",
+      "page": 5,
+      "start": 3548,
+      "size": 173,
+      "digest": "1de79085e9c57fea96671b46f8ccf24974daaa934f48e3242468187850640593"
+    }
+  ],
+  "i02": [
+    {
+      "zh": "ERVSR 的注意力机制如何利用参考图像的特征，对处理哪类纹理有帮助？",
+      "page": 4,
+      "start": 1064,
+      "size": 138,
+      "digest": "1b5b9affa9288b36eb9578cf30201be5928f119abf3c2a3ddcc1fb72bf18a08d"
+    },
+    {
+      "zh": "RealMCVSR 的视频三元组在训练、验证和测试集里各有多少组，分别包含多少帧？",
+      "page": 5,
+      "start": 2753,
+      "size": 165,
+      "digest": "70bd1a16e56336db04977b59202f11f94e24e530c0ba57ada421197d8b103754"
+    },
+    {
+      "zh": "作者比较 ERVSR 和已有方法时，具体考察了哪些画质和计算开销指标？",
+      "page": 6,
+      "start": 1006,
+      "size": 94,
+      "digest": "8c652fb7ecd4f78c04a946d1e9d1a99290c72a0b114ddc860a2f96bfecfef14c"
+    }
+  ],
+  "i03": [
+    {
+      "zh": "KAD 把什么信息引入对齐过程，目的是帮助可变形卷积网络更准确地学习什么？",
+      "page": 4,
+      "start": 3645,
+      "size": 227,
+      "digest": "7de4d590e2b73d3d605f416b01cd175bfa7507a54495a6975986cc952e2c6b5b"
+    },
+    {
+      "zh": "训练超分模型用的是哪个数据集，包含多少张高分辨率图像？",
+      "page": 5,
+      "start": 1963,
+      "size": 95,
+      "digest": "1dcc0504203c1fed3ba3ef5c991703e8309c5f8b957f9b2e894c9e3e7fd233a4"
+    },
+    {
+      "zh": "相比基线，加入 AKAB 后在合成数据和真实数据上的提升分别有多少分贝？",
+      "page": 6,
+      "start": 1585,
+      "size": 139,
+      "digest": "3a82c05e64b4dfe0fc92f98fce8d6177ae67448766d70db89228d3afab6f4927"
+    }
+  ],
+  "i04": [
+    {
+      "zh": "作者用哪两类注意力来弥补倒残差块感受野和表示能力的不足？",
+      "page": 3,
+      "start": 5368,
+      "size": 172,
+      "digest": "a53a16386d6e0111e99f4c9e3d9f97310784a52c2a0db23d31c92634ced722b8"
+    },
+    {
+      "zh": "GoPro 实验中，训练集和测试集各用了多少对图像？",
+      "page": 4,
+      "start": 2718,
+      "size": 96,
+      "digest": "dbeb922d59b067fcdba772ed5e5c0b378efeaed2b637bfda689d9165edf5460c"
+    },
+    {
+      "zh": "在 SIDD 真实图像去噪任务上，本文方法的 SSIM 与当时最优水平相差多少？",
+      "page": 5,
+      "start": 1944,
+      "size": 103,
+      "digest": "09fd57529bf62689b2032ad021939522faf47776fe30ce92108be5a6f6622843"
+    }
+  ],
+  "i05": [
+    {
+      "zh": "全局坐标和局部坐标在像素定位与解码中分别起什么作用？",
+      "page": 4,
+      "start": 2554,
+      "size": 169,
+      "digest": "111ce11c3315cb7ac94583c51993216237a5bbddae8477f707f55d4fdb96c75c"
+    },
+    {
+      "zh": "DIV2K 中有多少张高分辨率图像被用于训练？",
+      "page": 6,
+      "start": 1202,
+      "size": 52,
+      "digest": "eea0eecf805a27dd61afe3e72d81ff0184b603248c7cea89811f7c13e2484764"
+    },
+    {
+      "zh": "计算 LR-PSNR 时，作者比较的是哪两幅图像，如何保证下采样方式一致？",
+      "page": 6,
+      "start": 1670,
+      "size": 136,
+      "digest": "edb87eef3c839729fd2702460e10836db20438c92dc87814aecf1c98b5f85a27"
+    }
+  ],
+  "i06": [
+    {
+      "zh": "只有少量标注样本时，作者如何利用子带对估计的对比度失真模型来生成训练数据？",
+      "page": 4,
+      "start": 2848,
+      "size": 171,
+      "digest": "3caeabff5c8cc036a935c6a5bee51f20f9bca2b47800514ced905bf8e3740d1c"
+    },
+    {
+      "zh": "在 SID 和 LOL 上训练时，初始学习率是多少，分别在哪些轮次下调到什么值？",
+      "page": 6,
+      "start": 1312,
+      "size": 197,
+      "digest": "99d05ea0db9101e5ea6bc6e83de65bf21b506cb41fc2bb9a6c8d8daea2332c6c"
+    },
+    {
+      "zh": "作者如何通过多次随机选择标注样本来报告平均复原效果，统计了哪些指标？",
+      "page": 6,
+      "start": 684,
+      "size": 182,
+      "digest": "7ef1a729aa9bd0a1a225a2fb91ed3bf287df6874a52b2880d973b4c97e24cb2b"
+    }
+  ],
+  "i07": [
+    {
+      "zh": "双流注意力的两个分支各用什么机制来建模哪个维度的长程依赖？",
+      "page": 4,
+      "start": 2324,
+      "size": 230,
+      "digest": "3df6e969bf49ae52e694197a4141b8aca3cdd46a28b805cee73f62980c53d409"
+    },
+    {
+      "zh": "在四倍和八倍超分实验中，裁剪的图块尺寸和重叠宽度分别是多少？",
+      "page": 5,
+      "start": 2971,
+      "size": 174,
+      "digest": "380b5d3b0163f58947c0ff7d855ec7fb0ba94f4649dd79bba1a36e5d4e9044aa"
+    },
+    {
+      "zh": "与 HSISR 相比，DSTrans 在 CAVE 上报告的两项增益分别是多少分贝？",
+      "page": 6,
+      "start": 4021,
+      "size": 107,
+      "digest": "b5284ef62e463741a0dc487c0f233dae4f4f4750ef59a301cb1f83608f345f8b"
+    }
+  ],
+  "i08": [
+    {
+      "zh": "融合块用什么尺寸的卷积来完成通道间的特征融合？",
+      "page": 4,
+      "start": 2753,
+      "size": 90,
+      "digest": "0f70d222d1012511a379672170cb7c72541cb64ae79997389b5620bbc4611e63"
+    },
+    {
+      "zh": "网络共训练多少轮，每个批次有多少个样本？",
+      "page": 5,
+      "start": 1709,
+      "size": 61,
+      "digest": "092d864aea38c0a01a275a6ff1e2a521af46a6ef224311f8a2bc737883a69763"
+    },
+    {
+      "zh": "按照基线方法的做法，作者具体在哪个颜色空间的哪个通道上计算哪些评价指标？",
+      "page": 5,
+      "start": 762,
+      "size": 196,
+      "digest": "3e56e3aae62f044a7bd6681a89eaa52ce0ca1d151ad9256eadc85bcd5ed2141a"
+    }
+  ],
+  "i09": [
+    {
+      "zh": "按照线性化 ADMM 展开的网络中，每次迭代按什么顺序执行哪三个步骤？",
+      "page": 5,
+      "start": 200,
+      "size": 227,
+      "digest": "daa1f31356b7fa0dc4e7b0c158a93039f3246029d73c857b88b462225b1a6897"
+    },
+    {
+      "zh": "为了重新训练所有对比模型，作者统一采用了什么损失，希望最大化哪个指标？",
+      "page": 6,
+      "start": 2275,
+      "size": 83,
+      "digest": "0091782b67efde46a60bc2e82cf1c851bcefea690c2998e5401c10ba5fb70cf7"
+    },
+    {
+      "zh": "BlindSR 在两种模糊测试集上的表现有何差异，在哪种情况下泛化不佳？",
+      "page": 7,
+      "start": 1555,
+      "size": 95,
+      "digest": "e769c61200d642dfaac2d92503e74b67de68d435d90481d3a4b4139a35501f52"
+    }
+  ],
+  "i10": [
+    {
+      "zh": "FaF-Syn 接收哪两路特征，它们分别来自哪里？",
+      "page": 4,
+      "start": 3073,
+      "size": 139,
+      "digest": "5e46cf423bd9bcd26be508cae5f369c9efed833d8e3291998adc58eeee98bead"
+    },
+    {
+      "zh": "用来计算感知损失的特征提取器基于什么架构，之前在哪个数据集上做过什么预训练？",
+      "page": 5,
+      "start": 2016,
+      "size": 121,
+      "digest": "c29eec0cc05869c7c04f9c800fb2c767af51d6e01ea269da8f6507df710b64b0"
+    },
+    {
+      "zh": "和 LaMa 相比，本文方法在生成物体的哪些细节上更有优势？",
+      "page": 6,
+      "start": 2051,
+      "size": 85,
+      "digest": "4f64e9509bc3e7fd8c8824c8adb2a37b1a9eba4406f619c533815762bc043464"
+    }
+  ],
+  "i11": [
+    {
+      "zh": "在图块注意力机制中，前向和后向光流分别充当什么角色，被检索的值又来自哪里？",
+      "page": 4,
+      "start": 3512,
+      "size": 226,
+      "digest": "b5b52b1b486795a0c530a140083810e3c61827c9637cff5c612779fa7ef8c3c2"
+    },
+    {
+      "zh": "从全局快门图像合成低分辨率卷帘快门帧时，作者怎样取像素，最终分辨率是多少？",
+      "page": 6,
+      "start": 3470,
+      "size": 222,
+      "digest": "4e6a4f3094415e812646e13d9d2ad9dbe6316785c9cad409e575c66dadda3fdb"
+    },
+    {
+      "zh": "作者用哪三个指标定量比较输出图像在不同方面的质量？",
+      "page": 6,
+      "start": 3713,
+      "size": 242,
+      "digest": "e9a05fd31d927880f2a2efc44b8e366de2cc92a6928f031f5961c5d54b2e1428"
+    }
+  ],
+  "i12": [
+    {
+      "zh": "为了模拟真实场景中透射层对齐不准的情况，作者如何处理送入 RMA 阶段的输入？",
+      "page": 4,
+      "start": 1404,
+      "size": 157,
+      "digest": "3286475732043158bfd3a0810b4784a38bae91e71742292b88b7ecfe2a25bab4"
+    },
+    {
+      "zh": "SIRS 网络先训练了大约多少轮，随后又在哪个真实数据集上微调了多少轮？",
+      "page": 6,
+      "start": 1679,
+      "size": 209,
+      "digest": "d66cec2979ace65ec30302c9c5179d7c7e37ff18803ae1499a18e7f37c9c2f7f"
+    },
+    {
+      "zh": "相比已有最佳方法，作者在 SBR、BIRR 和大基线数据集上的 PSNR 分别提升了多少？",
+      "page": 7,
+      "start": 1175,
+      "size": 158,
+      "digest": "48bc0e280ae6a6705675d1c2347ff4ec02bdb364ad7bfad3b252bc493c191122"
+    }
+  ],
+  "i13": [
+    {
+      "zh": "为了避免注意力机制的二次计算开销，作者怎样处理当前帧，计算量随键值对数量如何变化？",
+      "page": 4,
+      "start": 2982,
+      "size": 198,
+      "digest": "4be9f30e4748f14a6e1514d7490bb894c015fdc077f07d01be84b2d782aede7d"
+    },
+    {
+      "zh": "训练时裁剪的高分辨率视频序列有多大，采用了哪些数据增强方式？",
+      "page": 5,
+      "start": 2807,
+      "size": 167,
+      "digest": "db40a2978604692d27e1afdbad7c7eee2d025eebe2b4e579e93fce2500f48d7f"
+    },
+    {
+      "zh": "在消融实验中，从配置 1 改为加入偏移量的配置 3 后，性能提高了多少分贝？",
+      "page": 6,
+      "start": 954,
+      "size": 107,
+      "digest": "46aa79ef3a5f6e725b3a9c03753f626c703da19c6a43d564d3f2d1d37b6d6133"
+    }
+  ],
+  "i14": [
+    {
+      "zh": "和只考虑运动的传统代价体相比，本文的匹配体还考虑了输入图像之间的哪种差异？",
+      "page": 4,
+      "start": 702,
+      "size": 134,
+      "digest": "6cca5d78868ee4166284ccc0fb437622ec480254f8efc1c938506e6f547c7a67"
+    },
+    {
+      "zh": "在 RGB 域的 HDR 实验中，Kalantari 数据集有多少组图像用于训练，多少组用于测试？",
+      "page": 5,
+      "start": 4138,
+      "size": 79,
+      "digest": "b424cd337590448b76295478cfa7e58d8e14a2c1a098cb6d06e4db1ce98eb58e"
+    },
+    {
+      "zh": "进行人工评价时，每项任务按什么标准挑选参评方法，一共挑了几种？",
+      "page": 6,
+      "start": 3448,
+      "size": 91,
+      "digest": "c118018ca1c20bf4bdd4b44dc09638c3e5c762bf75b1a56fed0a3ba9186d0604"
+    }
+  ],
+  "i15": [
+    {
+      "zh": "DS 模块要学习哪两类阴影检测干扰，如何处理它们之间的关系？",
+      "page": 4,
+      "start": 1347,
+      "size": 160,
+      "digest": "45d176e5ff87eb59b121ac169d79fff729d641df0dc941819e26e486c6d80859"
+    },
+    {
+      "zh": "R2D 策略先在哪个数据集上预训练复原网络，用了哪项损失，训练了多少轮？",
+      "page": 6,
+      "start": 2617,
+      "size": 122,
+      "digest": "5d903f0702caca079d8bdeb4c5bbcc4e61c2fa1e7a87a222cdb0448e814e774b"
+    },
+    {
+      "zh": "仅看复原网络在 ISTD 测试集上的效果，作者报告的均方根误差是多少？",
+      "page": 6,
+      "start": 2740,
+      "size": 110,
+      "digest": "b5524d7af60ee9eadb0136e5054ce22790bd5ec879d360abb264daa1fe2f32a5"
+    }
+  ],
+  "i16": [
+    {
+      "zh": "轻量级阴影检测器用了哪种编码器骨干，后接的 ASPP 模块起什么作用？",
+      "page": 4,
+      "start": 2577,
+      "size": 161,
+      "digest": "69153517fe9b272a4b15ef24409e084217383ea35aff03f8820d992ed6d51f08"
+    },
+    {
+      "zh": "训练两个网络时，初始学习率是多少，每隔多少次迭代如何调整？",
+      "page": 5,
+      "start": 3676,
+      "size": 83,
+      "digest": "ae7cc1a201539da3453f5fad06be88b89ebd7f5a549de2178becd8b76b0fdfa0"
+    },
+    {
+      "zh": "在生成器和判别器中引入自注意力后，SFHQ 和 ISTD 的阴影区域分别改善了百分之多少？",
+      "page": 6,
+      "start": 3497,
+      "size": 188,
+      "digest": "8241cacd45ff817e5e1e3f09a13f0b3419248cc338b8be5be9e3dd78dea31c67"
+    }
+  ],
+  "i17": [
+    {
+      "zh": "GeoFill 优化时的目标函数由哪三项损失组成？",
+      "page": 4,
+      "start": 1586,
+      "size": 164,
+      "digest": "2e0e0fb77fefc3693cc696466ad46ec4f8c8086f561ecf2edb36df591e5cce48"
+    },
+    {
+      "zh": "论文用什么框架实现整个流程，选用了哪种优化器，原因是什么？",
+      "page": 6,
+      "start": 1867,
+      "size": 125,
+      "digest": "eaa76d8b87a3734a9a040b479c1c78baf1272862a16c72cdcfd2897b879b56e5"
+    },
+    {
+      "zh": "与 TransFill 相比，GeoFill 在 RealEstate10K 和 MannequinChallenge 中的哪个数据集上增益更大？",
+      "page": 7,
+      "start": 1424,
+      "size": 113,
+      "digest": "eb7adefeb4d80b37de54e106830c26789a9bed40424f725c4e536b6fa0cb8d55"
+    }
+  ],
+  "i18": [
+    {
+      "zh": "为了匹配 FA 早期层的空间分辨率，上一时刻融合了注视区信息的特征要经过怎样的处理？",
+      "page": 4,
+      "start": 2160,
+      "size": 197,
+      "digest": "475d9e5668ddedec2d5ba9cdf78e56bf231b5ebfdfc6d894cc5c2083610c235b"
+    },
+    {
+      "zh": "主模型和光流估计器的初始学习率分别设为多少？",
+      "page": 6,
+      "start": 1665,
+      "size": 106,
+      "digest": "173e8a695f96d085fb3a40aadb5c725695d5f8e353c84fb5af6924be75cd1237"
+    },
+    {
+      "zh": "除了 PSNR 和 SSIM，作者为什么还用 VMAF 评价超分后的视频画质？",
+      "page": 6,
+      "start": 2985,
+      "size": 161,
+      "digest": "e3c881a52992e15714df5ba86ca1a60f147b21a69f7038410ef5a1daf40cdf70"
+    }
+  ]
+}
