@@ -1,0 +1,92 @@
+{
+  "o01": {
+    "url": "https://arxiv.org/pdf/2406.13607",
+    "pages": 20,
+    "sha256": "df94b89fbaa7863ecfab80e12e66801c66f6caf9807a1fc819bc2c899aa2b32d"
+  },
+  "o02": {
+    "url": "https://arxiv.org/pdf/2406.07551",
+    "pages": 9,
+    "sha256": "884c0862a202b64e0c5d059d0efa24d671f0a813c4626724e757b71c276f456f"
+  },
+  "o03": {
+    "url": "https://arxiv.org/pdf/2406.14264",
+    "pages": 13,
+    "sha256": "2411ca42ba59e56abcd83c1f039cd0718704b0d66d2b3ac218e889d9bb2b9783"
+  },
+  "o04": {
+    "url": "https://arxiv.org/pdf/2406.01294",
+    "pages": 11,
+    "sha256": "4b16c510e91ef6b29a2a090add6851cf5b3ed2dd1a509ddc974331023f0e3ac0"
+  },
+  "o05": {
+    "url": "https://arxiv.org/pdf/2406.08896",
+    "pages": 18,
+    "sha256": "686d8cb44ee38f8a2073963b87b1e181e43307d41d101f36b01b52f9612fc41b"
+  },
+  "o06": {
+    "url": "https://arxiv.org/pdf/2406.09135",
+    "pages": 18,
+    "sha256": "d005bae277a939a4cd2e6132da4de08dd0c9f1bafcfa7b883862d11b2b18c74e"
+  },
+  "o07": {
+    "url": "https://arxiv.org/pdf/2406.07006",
+    "pages": 9,
+    "sha256": "d1103d13a7d0d81408a8f9642aa0f3c717387e552ccb886d65ccc972112bbad4"
+  },
+  "o08": {
+    "url": "https://arxiv.org/pdf/2406.02559",
+    "pages": 10,
+    "sha256": "786feca329c91a5e0d538362baf2ab527046d6a89261da9ecb236e851be0d735"
+  },
+  "o09": {
+    "url": "https://arxiv.org/pdf/2406.16477",
+    "pages": 13,
+    "sha256": "c13b3cb7309f17743025b31292563f6da2ef9a65b5771145c6cad4a6c73ced52"
+  },
+  "o10": {
+    "url": "https://arxiv.org/pdf/2406.16459",
+    "pages": 11,
+    "sha256": "3a4c197593ffe926ee515efa4e1005e55229ca4b6419fae7290dcbe26eaf1462"
+  },
+  "o11": {
+    "url": "https://arxiv.org/pdf/2406.11567",
+    "pages": 19,
+    "sha256": "1deb6e06ef96070076f195abad58aedd9fb2bb1252fb75d5c0f0f88fadca9736"
+  },
+  "o12": {
+    "url": "https://arxiv.org/pdf/2406.07255",
+    "pages": 24,
+    "sha256": "fb813511e3d1af350638cef29381f7878e5b40a23782f9b224b113bfa03a3728"
+  },
+  "o13": {
+    "url": "https://arxiv.org/pdf/2406.12463",
+    "pages": 13,
+    "sha256": "de8c2d9cf4b8d250f8a0500f999e685da8965cb5c57ae08186ca240139891664"
+  },
+  "o14": {
+    "url": "https://arxiv.org/pdf/2406.05723",
+    "pages": 13,
+    "sha256": "f13c34dd705799fcc3e8bca9ce8a8092c1140c10db6c49c0b2f425a642be8205"
+  },
+  "o15": {
+    "url": "https://arxiv.org/pdf/2406.10869",
+    "pages": 15,
+    "sha256": "9f37f8babdc8f747f8f7ff1f316af568bf599951d80c2c3139b525cc0d332eda"
+  },
+  "o16": {
+    "url": "https://arxiv.org/pdf/2406.14360",
+    "pages": 11,
+    "sha256": "33c62c7fcd12bb1d9ac3b8713ff7c52465bb99434e9c66a43d3d33460f540586"
+  },
+  "o17": {
+    "url": "https://arxiv.org/pdf/2406.17869",
+    "pages": 10,
+    "sha256": "7cd4ce206cb27552d0b7c6dff91712f93b79a570930af71faa69757e356f43d3"
+  },
+  "o18": {
+    "url": "https://arxiv.org/pdf/2406.01028",
+    "pages": 12,
+    "sha256": "98ff01b29509a2d4335cc38eb5e1bb02f556a605abe653c1d5fe8f233a36fd3a"
+  }
+}
