@@ -1,0 +1,416 @@
+{
+  "l01": [
+    {
+      "zh": "为了让 OSS 模块处理不同尺度的图像，VmambaIR 采用了什么网络架构？",
+      "page": 14,
+      "start": 1575,
+      "size": 130,
+      "digest": "2b64ca40e269348c7a74368cdf7ffb5b6925107624286044114beac9f8de6f4c"
+    },
+    {
+      "zh": "在真实场景图像四倍超分辨率任务中，基于 GAN 的模型平均要训练多久？",
+      "page": 18,
+      "start": 1195,
+      "size": 120,
+      "digest": "8da470d7ab091446a51d33e4b63e5b21da321b08d747730f153e888516b2c6fe"
+    },
+    {
+      "zh": "在 Urban100 上，VmambaIR 比 BebyGAN 的峰值信噪比高多少，LPIPS 得分又有什么变化？",
+      "page": 10,
+      "start": 1274,
+      "size": 145,
+      "digest": "5589353a22e0f0a58dc12af9e6794d341439fbf28564261171b75a8cc1b30be7"
+    }
+  ],
+  "l02": [
+    {
+      "zh": "DiffUIR 沿用了哪种方法的条件机制，又在扩散算法中加入了什么项？",
+      "page": 4,
+      "start": 4547,
+      "size": 182,
+      "digest": "28d3686fd6f7ff80e48fbf8d0dcdb609f91fda16ca343c08a6da46119547e12b"
+    },
+    {
+      "zh": "在去模糊实验中，GoPro 的训练集和测试集各包含多少对图像？",
+      "page": 6,
+      "start": 1744,
+      "size": 106,
+      "digest": "eea1e366e44fe4babd3d8306f7df859135f2c5c276b99de5b1b85f94f5b45bbb"
+    },
+    {
+      "zh": "默认情况下，作者在哪个颜色空间的哪个通道上计算峰值信噪比和结构相似度？",
+      "page": 6,
+      "start": 2421,
+      "size": 154,
+      "digest": "bfe00de78a49a7abd085dcb257f31669b7b42f01fbcaebae82a2a13dea032045"
+    }
+  ],
+  "l03": [
+    {
+      "zh": "为求解边缘引导的 Retinex 模型，作者设计了什么优化算法？",
+      "page": 14,
+      "start": 1242,
+      "size": 139,
+      "digest": "e34ed6d1b3fc6f12d53fd02d36f06894a9a0e4243f49920b0964ab78afd4844b"
+    },
+    {
+      "zh": "使用六个多尺度残差块时，作者在哪款显卡上训练边缘提取器，大约耗时多久？",
+      "page": 10,
+      "start": 3009,
+      "size": 100,
+      "digest": "c3e51ab2225b0c9597af5c8b5f639b45da8276256517a6827f1629652d322c6a"
+    },
+    {
+      "zh": "在没有参考图像的情况下，作者用哪三项指标评价增强效果？",
+      "page": 12,
+      "start": 5211,
+      "size": 110,
+      "digest": "9135a43b5ba0ae371c065b70110dd566b71c8ffd196816af78d7562fcc705a09"
+    }
+  ],
+  "l04": [
+    {
+      "zh": "在自适应重采样策略中，判别器分数和阈值满足什么关系时需要对结构重新采样？",
+      "page": 12,
+      "start": 2178,
+      "size": 225,
+      "digest": "377b6f734b0c1da383a2d967b99511269d9d2ee0166a473df47134c87438db6a"
+    },
+    {
+      "zh": "训练 StrDiffusion 用的图像尺寸是多少，掩码是什么形状的？",
+      "page": 7,
+      "start": 3036,
+      "size": 72,
+      "digest": "ba12c73b706e5380504888a2a4139fa7679d09869d1125f67ecda16025b6119c"
+    },
+    {
+      "zh": "与其他修复方法相比，StrDiffusion 的 FID、峰值信噪比和结构相似度分别是高还是低？",
+      "page": 13,
+      "start": 1295,
+      "size": 280,
+      "digest": "1562c97f75036dfee66c531c54adcb51bceecb5721d76243ac2a7d1358925844"
+    }
+  ],
+  "l05": [
+    {
+      "zh": "SSR 的第一步用 DKENet 从低分辨率图像中迭代估计哪两类信息？",
+      "page": 5,
+      "start": 2460,
+      "size": 151,
+      "digest": "4122a40f0c5beffeff6b97e88c4daf29958b65a4d86d1fdb5d2f15c53cc731b3"
+    },
+    {
+      "zh": "在最初的消融实验中，作者考察了哪三个因素对最终超分辨率结果的影响？",
+      "page": 12,
+      "start": 1649,
+      "size": 136,
+      "digest": "520e69630aad627ae343ff4c9077b58099814840baf19ea6c8c90084ef11473a"
+    },
+    {
+      "zh": "SSR 在 DIV2K 上的峰值信噪比达到了多少分贝，在对比方法中排第几？",
+      "page": 11,
+      "start": 628,
+      "size": 155,
+      "digest": "06f4e59fe34d9dc9397eea4095078941649971b152ef8df32555026df886a399"
+    }
+  ],
+  "l06": [
+    {
+      "zh": "为了在边缘层面监督采样结果，作者先对结构图像做什么变换？",
+      "page": 10,
+      "start": 224,
+      "size": 125,
+      "digest": "389eccee515343b6f70d50c754328b2727c5d794314b98292a6c22ca6585bfee"
+    },
+    {
+      "zh": "训练 Zero-LED 时，批量大小和图像块尺寸分别设为多少？",
+      "page": 11,
+      "start": 1351,
+      "size": 72,
+      "digest": "5d59e6953144bb1dcfe79da62ee5bfd2f9060c2c881d86ba9f1d39dad53dba71"
+    },
+    {
+      "zh": "从无参考评价结果看，Zero-LED 在各数据集上的 NIQE 和 LOE 分别排第几？",
+      "page": 13,
+      "start": 208,
+      "size": 176,
+      "digest": "eab23c49ae182e99a0a61cd819e1ea34dbee937da9f801148b3d8453ca9fefee"
+    }
+  ],
+  "l07": [
+    {
+      "zh": "两个多层变分自编码器分别把哪类图像映射到潜在空间？",
+      "page": 2,
+      "start": 2462,
+      "size": 134,
+      "digest": "1eb4442731f3a70cfb58844d220502162f2e9a65653f2559f65faa49d7a2b188"
+    },
+    {
+      "zh": "冻结两个变分自编码器的参数之后，潜在映射网络还要训练多少轮？",
+      "page": 8,
+      "start": 903,
+      "size": 100,
+      "digest": "a918186c7bcadc9037c944ffa8ad37b14a152e79c8032bc6a878277b79af2d6d"
+    },
+    {
+      "zh": "在暗光人脸检测实验中，交并比阈值取哪两个值时，本文方法的 mAP 排在首位？",
+      "page": 12,
+      "start": 4001,
+      "size": 106,
+      "digest": "c9b47b9f158412361f7d005d7bc922b296f136c22244990e4314cdd8486e5424"
+    }
+  ],
+  "l08": [
+    {
+      "zh": "DDIR 分别用什么来处理图像级和像素级的形变？",
+      "page": 14,
+      "start": 2231,
+      "size": 166,
+      "digest": "f0a8557ac27a0160533f99148cc022581d2edf5c95acae8efb3f2438aa44ffae"
+    },
+    {
+      "zh": "RealArbiSR 训练集采集图像对时，放大倍率从多少到多少，步长是多少？",
+      "page": 5,
+      "start": 2352,
+      "size": 161,
+      "digest": "2379de785db10d9b9a6338a17c996bc795856fb95b486740b665f7f1848756fc"
+    },
+    {
+      "zh": "在 RealArbiSR 上用 RDN 作骨干网络做两倍超分时，DDIR 比原先最优方法的峰值信噪比提高了多少？",
+      "page": 10,
+      "start": 2474,
+      "size": 171,
+      "digest": "856ecc4fc36aab1d43e624a77faeb572015d00640037e56ecbf53c7b94e6c91f"
+    }
+  ],
+  "l09": [
+    {
+      "zh": "为了平衡水下图像增强与目标检测两个任务，作者提出了什么训练策略？",
+      "page": 6,
+      "start": 4104,
+      "size": 133,
+      "digest": "86291c7bfd4b2dadb6ddff1961a1d4bc0bf7a194b2f53ce38018f926d285b3be"
+    },
+    {
+      "zh": "用于水下目标检测的 DUO 标注数据中，训练图像和测试图像各有多少张？",
+      "page": 4,
+      "start": 3985,
+      "size": 119,
+      "digest": "a73d2dc4762fa09aaf99584137ac1a2e1fecdc11b889d7977d6eec7dd2ff46c4"
+    },
+    {
+      "zh": "先用 GLNet 或 SyreaNet 做水下图像增强，会使目标检测的 mAP 发生什么变化？",
+      "page": 5,
+      "start": 2784,
+      "size": 123,
+      "digest": "a2c3cdcdf2fa480a9c77ceb5f5d3b36d6cab600f8671968c29cbcb11db3eee89"
+    }
+  ],
+  "l10": [
+    {
+      "zh": "MMA 超分辨率网络由哪三个模块组成？",
+      "page": 14,
+      "start": 2746,
+      "size": 125,
+      "digest": "2da5e8614424e3640c10b4debcbfc2a7df10a052766eb0e3d2555b99fe330560"
+    },
+    {
+      "zh": "MMA 在预训练和微调阶段分别迭代多少次？",
+      "page": 8,
+      "start": 1862,
+      "size": 102,
+      "digest": "4ed47f13518b5a6e0e0e520a14e6b7b13b34c3fc4481699e1d61dde240341b7d"
+    },
+    {
+      "zh": "在轻量级超分辨率实验中，MMA-T 在 Manga109 上做两倍放大时，峰值信噪比提高了多少？",
+      "page": 14,
+      "start": 818,
+      "size": 103,
+      "digest": "3b4d5b61c1c60c3badaaedf182e25b15bbf34bdc631860db5bd76468e193e8ce"
+    }
+  ],
+  "l11": [
+    {
+      "zh": "要把指定物体补进场景，作者的修复流程需要输入哪三幅图像？",
+      "page": 3,
+      "start": 1363,
+      "size": 176,
+      "digest": "a6093717e7446c3b3c562616b44a6bd818c20f3c9d7cbad2b80384f9601be736"
+    },
+    {
+      "zh": "在初始的超参数搜索中，作者试过哪些扩散时间步数？",
+      "page": 4,
+      "start": 2294,
+      "size": 87,
+      "digest": "3970a7d42c470555dd560b96641e0499a35c2c260da127267bd8226ae41f800d"
+    },
+    {
+      "zh": "调整权重调度参数 p 时，增大 p 对修复图像的目标保真度和清晰度有什么影响？",
+      "page": 5,
+      "start": 4185,
+      "size": 102,
+      "digest": "daf3c31181be8b40d1481c473ad02c4896d9d74417a1d068de483ac13b9e96d8"
+    }
+  ],
+  "l12": [
+    {
+      "zh": "LS 根据什么标准决定用原图还是增强图的预测结果来更新模型？",
+      "page": 4,
+      "start": 1877,
+      "size": 259,
+      "digest": "0b5268ff55a890a07cd8e35c23fe7f1faa01973b85dc78fcd0dc9d91bb88805d"
+    },
+    {
+      "zh": "作者将图像损坏程度设为几级，并用 RobustBench 抽取了多少个测试样本来评估错误率？",
+      "page": 5,
+      "start": 261,
+      "size": 188,
+      "digest": "76eb803e196036af6769317a3494ce68bd3dc15baeeeccb1fbfbab0aa454e6cd"
+    },
+    {
+      "zh": "消融实验中，去掉 LS 后，EATA 模型出现了什么问题？",
+      "page": 7,
+      "start": 1726,
+      "size": 115,
+      "digest": "0538b488bb4859f4f87137e57a9682e4cea5c16a51955dfb00bb75e3d9e3769f"
+    }
+  ],
+  "l13": [
+    {
+      "zh": "为了降低扩散模型做连拍超分辨率的计算开销，BSRD 用什么输入替代随机噪声？",
+      "page": 4,
+      "start": 3828,
+      "size": 148,
+      "digest": "172bf5ca6960bd19307a111c1950e3e2d0e3a05a2efd72d1e6a482a539decd7b"
+    },
+    {
+      "zh": "SyntheticBurst 的训练集和测试集各有多少张图像？",
+      "page": 5,
+      "start": 3328,
+      "size": 74,
+      "digest": "f6be2770f9d100a035a79797de5d870b3b7d8188c25a3270e84acee0ea3d27a5"
+    },
+    {
+      "zh": "采用线性调度器时，LPIPS 和 FID 分别从大约第几步开始变差？",
+      "page": 6,
+      "start": 1709,
+      "size": 133,
+      "digest": "f97df470481c0b593cdc60398e052bf352b0c44ccf1fe8e5f4cd80e81fe1d4fa"
+    }
+  ],
+  "l14": [
+    {
+      "zh": "基于注意力的特征投影模块 AFP 由哪两种功能块组成？",
+      "page": 2,
+      "start": 3405,
+      "size": 188,
+      "digest": "1432cc02a3f9723efd2fc677c60b422edcc6eacd13610eae9e74816966430200"
+    },
+    {
+      "zh": "NYU v2 数据集按什么顺序划分训练集和测试集，各用了多少对图像？",
+      "page": 7,
+      "start": 2285,
+      "size": 114,
+      "digest": "4c90ecf1eaad124d6dad469e044e289495a1f545396fb8009b1947fb5bafedd1"
+    },
+    {
+      "zh": "在 NYU v2 上做十六倍上采样时，HCGNet 的均方根误差是多少，比第二名改善了百分之几？",
+      "page": 9,
+      "start": 1314,
+      "size": 156,
+      "digest": "72814bcc2984430ee1c34d0e8bf5ddfb24f613a466979e6897ce94577136a7c8"
+    }
+  ],
+  "l15": [
+    {
+      "zh": "AdaIR 的频率挖掘模块利用什么信息来引导输入特征中不同频率信号的提取？",
+      "page": 3,
+      "start": 945,
+      "size": 176,
+      "digest": "cfb7ba1f5624a0674042542fb11f2b24e3a09f540dca6eac90eb5412937c064b"
+    },
+    {
+      "zh": "多任务联合训练和单任务训练时，AdaIR 的批量大小分别是多少？",
+      "page": 9,
+      "start": 1196,
+      "size": 118,
+      "digest": "be2a4cfea904f14e14d340e4005986b3cc1cb2008b14c5f6180bc2502417283d"
+    },
+    {
+      "zh": "在单任务去雾实验中，AdaIR 相比 PromptIR 和 AirNet 的峰值信噪比分别高出多少分贝？",
+      "page": 11,
+      "start": 1015,
+      "size": 179,
+      "digest": "18a02d43c6509d767b05c5c56cee76b34650b4430716bb785ea6b50be20b3b84"
+    }
+  ],
+  "l16": [
+    {
+      "zh": "作者的编码器由哪两类网络层构成？",
+      "page": 4,
+      "start": 2797,
+      "size": 93,
+      "digest": "28b24ca91f16351a2e44f2930d1eab7ab5586b204e93eec005334b33cf1ae797"
+    },
+    {
+      "zh": "在 CelebA-HQ 上做图像修复时，训练集和测试集各有多少张图像？",
+      "page": 6,
+      "start": 438,
+      "size": 81,
+      "digest": "292c46e0864770dbf6950b37df07c435d91dd1d3a0ad5081b4c2be918124d848"
+    },
+    {
+      "zh": "表 1 中，作者的方法仅在哪个数据集的哪项指标上没有排第一，实际排名是多少？",
+      "page": 7,
+      "start": 2528,
+      "size": 214,
+      "digest": "1f304fa1a093b90f3c51d502bc69d019d8a1ebd96e89788b85b7e6d4946b2940"
+    }
+  ],
+  "l17": [
+    {
+      "zh": "采用局部放大策略时，作者怎样从源图像中裁出扩散模型的输入？",
+      "page": 6,
+      "start": 2750,
+      "size": 148,
+      "digest": "14a1ef5bfcb9e24c575ca6f10b13ee5d7c58dc2318f719dca6ab82c2f1602055"
+    },
+    {
+      "zh": "LAR-Gen 的两个训练阶段中，批量大小、训练步数和学习率分别是多少？",
+      "page": 6,
+      "start": 2899,
+      "size": 116,
+      "digest": "2905b2c7d13395ac3220b91487430c30cb0a5d9adcc325c7378a8597ae935fa2"
+    },
+    {
+      "zh": "消融实验中加入 Assign 机制后，CLIP-I 得分从多少提高到多少，CLIP-T 得分又有什么变化？",
+      "page": 8,
+      "start": 1155,
+      "size": 174,
+      "digest": "57300cbb72517df873bf281c53b5aab892378398c7f946f21eb6b1a781b564f9"
+    }
+  ],
+  "l18": [
+    {
+      "zh": "为了定位雨纹像素并生成掩码，作者分别用什么方法提取高频部分和分离雨纹？",
+      "page": 3,
+      "start": 327,
+      "size": 208,
+      "digest": "cb0d84fdfa83a7c1e57c6cf85d8d4bd9b3b96f8f52cac454113488754bcbfb05"
+    },
+    {
+      "zh": "训练 SRL-Derain 用的处理器和显卡分别是什么型号，显存有多大？",
+      "page": 5,
+      "start": 1080,
+      "size": 171,
+      "digest": "6aa598dc3c3e3083e937523f10a6af3614ffa966681bb5d0f5ef6dfdff10fa8e"
+    },
+    {
+      "zh": "SRL-Derain 的峰值信噪比比 R2A 高多少分贝，运行十五步的平均推理时间是多少？",
+      "page": 6,
+      "start": 3155,
+      "size": 158,
+      "digest": "4ae8620ffa0bedc28f150f7f55ba7ed588b4d416d5c49dac1bc3938c6372a0f6"
+    }
+  ]
+}
