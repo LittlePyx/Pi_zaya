@@ -1039,6 +1039,10 @@ def _fallback_grounded_answer(
             query, hits, selected_hits, full_library=full_library, current_paper=current_paper,
         )
         selected_hits = prioritize_table_pairs(query, hits, selected_hits)
+        if current_paper and query.count("？") == 3:
+            from .question_display import allocate_displays
+
+            selected_hits = allocate_displays(query, rendered, selected_hits, _extract_readable_evidence_sentence)
         if full_library and any(_hit_meta(h).get("local_symbol_sentence") for h in hits):
             # Diversify among passages containing the requested quantity
             # before allowing a generic word in another paper to take a slot.

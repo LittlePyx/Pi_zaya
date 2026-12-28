@@ -1,0 +1,101 @@
+"""Choose a stable four-citation set from the actual rendered sentences."""
+from __future__ import annotations
+
+import re
+from itertools import combinations
+from typing import Callable
+
+from kb.evidence_excerpt_cues import excerpt_cues, fixed_selection
+from kb.evidence_questions import _MEASUREMENT, complete_questions
+from kb.excerpt_boundaries import ELLIPSIS, SENTENCE_SPLIT, displayed_excerpt, numbered_labels, single_page
+from kb.product_query_policy import candidate_identity
+from kb.question_display_coverage import _QUALIFIER, _answer
+
+from .question_sentences import _preceding, _sentences, _supports, publication_header
+
+
+def allocate_displays(
+    query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
+) -> list[tuple[int, dict]]:
+    """Fill missing answers before considering a stronger statement in place of a caption."""
+    if len(selected) != 4 or not 4 < len(hits) <= 6:
+        return selected
+    parts = complete_questions(query)
+    if (not parts or numbered_labels(query) or re.search("原文|引用编号|参考文献", query)
+            or any(fixed_selection(h) or not single_page(h.get("meta") or {}) for h in hits)):
+        return selected
+    keys = [candidate_identity(h) for h in hits]
+    if not keys[0][0] or len({k[0] for k in keys}) != 1 or any(not k[1] for k in keys):
+        return selected
+
+    # The caller numbers the original results from one. Selection views
+    # may contain only a focus sentence, so use the full rendered hits.
+    ids = [i - 1 for i, _ in selected]
+    if len(set(ids)) != len(ids) or not set(ids) <= set(range(len(hits))):
+        return selected
+    quotes = [preview(h) for h in hits]
+    rows = [excerpt_cues(parts, s) for s in quotes]
+    scores = [[0.0] * len(parts) for _ in hits]
+    for i, hit in enumerate(hits):
+        meta = hit["meta"]
+        if meta.get("excerpt_left_clipped") or meta.get("excerpt_right_clipped"):
+            continue
+        text = str(hit.get("text") or "")[:6000]
+        visible = quotes[i]
+        if ELLIPSIS in visible:
+            raw = str(meta.get("local_evidence_excerpt") or "")
+            if raw not in text or not displayed_excerpt(raw, meta):
+                continue
+            visible = visible.replace(ELLIPSIS, "\n\n")
+        shown = {" ".join(piece.split()).rstrip(".") for piece in SENTENCE_SPLIT.split(visible)}
+        for s, span in _sentences(text):
+            if " ".join(s.split()).rstrip(".") not in shown:
+                continue
+            for j, (part, cue) in enumerate(zip(parts, excerpt_cues(parts, s))):
+                value = _supports(part, s, cue, _preceding(text, span))
+                if value >= 4:
+                    scores[i][j] = max(scores[i][j], value)
+
+    def coverage(indices):
+        return tuple(max(scores[i][j] for i in indices) for j in range(3))
+
+    prior = coverage(ids)
+    if all(prior) or not any(any(scores[i]) for i in range(len(hits)) if i not in ids):
+        return selected
+    locked = {ids[0]}
+    for i in ids[1:]:
+        if (publication_header(quotes[i]) and not any(scores[i]) and not any(c.value for c in rows[i])
+                and not _MEASUREMENT.search(quotes[i]) and not _QUALIFIER.search(quotes[i])):
+            continue
+        if (any(scores[i]) or _MEASUREMENT.search(quotes[i]) or _QUALIFIER.search(quotes[i])
+                or any(c.value or (p.numeric and c.number and c.score >= 2) or _answer(p, c, hits[i])
+                       for p, c in zip(parts, rows[i]))):
+            locked.add(i)
+    if len(locked) == 4:
+        return selected
+    best, choice = None, None
+    for group in combinations(range(len(hits)), 4):
+        if not locked.issubset(group):
+            continue
+        added = set(group).difference(ids)
+        gain = coverage(group)
+        covered = sum(new > 0 and not old for old, new in zip(prior, gain))
+        # Replace a generic caption only when a stronger answer covers the
+        # same signals. Ordinary background cannot justify a sideways swap.
+        captions = all(re.match(r"^(?:fig(?:ure)?\.?)\s*\d", quotes[i], re.I)
+                       for i in set(ids).difference(group))
+        improved = sum(new > old for old, new in zip(prior, gain))
+        if (not added or any(not any(scores[i]) for i in added)
+                or (covered < len(added) and not (captions and improved >= len(added)))):
+            continue
+        if any(c.score >= 2 and not any(rows[k][j].score >= c.score or scores[k][j] for k in group)
+               for i in set(ids).difference(group) for j, c in enumerate(rows[i])):
+            continue
+        order = (-covered, len(added), -sum(gain), tuple(sorted(keys[i] for i in added)))
+        if best is None or order < best:
+            best, choice = order, group
+    if choice is None:
+        return selected
+    remaining = iter(sorted(set(choice).difference(ids), key=keys.__getitem__))
+    visible = [i if i in choice else next(remaining) for i in ids]
+    return [(i + 1, hits[i]) for i in visible]
