@@ -105,7 +105,11 @@ def merge_question_candidates(
     merged = _reserve_existing(query, hits, retriever, root, limit, variants, parts, pool)
     if merged is None:
         return hits
-    return merged
+    if window is None:
+        return merged
+    from .question_admission import admit_sentences
+
+    return admit_sentences(query, parts, pool, merged, variants)
 
 
 def _reserve_existing(
