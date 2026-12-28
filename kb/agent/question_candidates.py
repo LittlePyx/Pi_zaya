@@ -5,6 +5,7 @@ import math
 import re
 from pathlib import Path
 
+from kb.question_operation import answers_operation, component_anchor, experiment_context, source_statement
 from kb.evidence_excerpt_cues import Cue, _NUMERIC, _REFERENCE, excerpt_cues, fixed_selection, ranking_body
 from kb.evidence_page_spans import PageSpan
 from kb.evidence_questions import QuestionPart, _MEASUREMENT, complete_questions, mentions_name, question_parts
@@ -110,8 +111,15 @@ def merge_question_candidates(
     if not available and len(hits) >= limit:
         return hits
     choices = []
+    direct = []
+    bound = set()
+    anchors = [_quote(h) for h in joint]
+    chunks = getattr(retriever, "_chunks", ())
+    title = ""
+    if chunks and candidate_identity(chunks[0])[0] == source and not fixed_selection(chunks[0]):
+        title = str(chunks[0].get("text") or "")[:200].partition("\n")[0]
     existing = {candidate_identity(h) for h in hits}
-    for part, lead in zip(parts, leads):
+    for j, (part, lead) in enumerate(zip(parts, leads)):
         peak = _strength(lead)
         # A well-bound value already covers a simple measurement. Keep searching
         # for compound requests or when only a different subject was measured.
@@ -139,13 +147,47 @@ def merge_question_candidates(
             if not _quantity_supported(part, cue):
                 continue
             score = _strength(cue)
-            if score >= 2 and score > peak and (not part.names or mentions_name(part, cue.sentence)):
+            named = not part.names or mentions_name(part, cue.sentence)
+            if score >= 2 and score > peak and named:
                 choices.append((score - peak, score, -rank, part.text, hit, quote))
-    if not choices:
+                if cue.value:
+                    bound.add((part.text, key))
+                continue
+            # An explicit operation can lose a lexical contest against a
+            # diagram or a different experiment. Only use a spare weak slot.
+            if (rank >= 3 or score < 2 or len(part.names) > 1 or cue.sentence.strip() != quote
+                    or not answers_operation(part, cue, quote) or not source_statement(quote, hit["text"])):
+                continue
+            if any(answers_operation(part, row[j], row[j].sentence)
+                   and (not part.names or mentions_name(part, row[j].sentence)) for row in rows):
+                continue
+            anchor = None
+            if not named and not experiment_context(part, quote, hit["text"], title):
+                anchor = component_anchor(part, quote, anchors)
+                if anchor is None:
+                    continue
+            if anchor is None or anchor in leaders or anchor < 4:
+                direct.append((None, score, -rank, part.text, hit, quote))
+    if not choices and not direct:
         return hits
     result = hits.copy()
     taken = set()
-    for _, score, _, topic, proposal, quote in sorted(choices, key=lambda row: row[:4], reverse=True):
+    ranked = sorted(choices, key=lambda row: row[:4], reverse=True)
+    if direct:
+        # Keep bound measurements ahead of new operations. An operation
+        # takes precedence only over an unbound lexical improvement.
+        def measured(row):
+            return (row[3], candidate_identity(row[4])) in bound
+
+        ranked = ([row for row in ranked if measured(row)]
+                  + sorted(direct, key=lambda row: row[1:4], reverse=True)
+                  + [row for row in ranked if not measured(row)])
+    redundant = [i for i in range(2, min(4, len(hits)))
+                 if direct and bound and anchors[i] and anchors.count(anchors[i]) > 1
+                 and not any(_strength(cue) for cue in rows[i])
+                 and "_page_span" not in hits[i] and not _NUMERIC.search(anchors[i])
+                 and not _MEASUREMENT.search(anchors[i])]
+    for advantage, score, _, topic, proposal, quote in ranked:
         key = candidate_identity(proposal)
         if topic in taken or key in existing:
             continue
@@ -153,11 +195,13 @@ def merge_question_candidates(
             pos = len(result)
         elif available:
             pos = min(available, key=lambda i: (max(_strength(c) for c in rows[i]), -i))
-            if max(_strength(c) for c in rows[pos]) >= score:
+            if advantage is not None and max(_strength(c) for c in rows[pos]) >= score:
                 continue
             available.remove(pos)
+        elif advantage is None and redundant:
+            pos = redundant.pop()
         else:
-            break
+            continue
         # A newly retrieved sentence must be pinned to its original chunk, not a normalized copy.
         start = proposal["text"].find(quote)
         if start < 0:
