@@ -25,6 +25,7 @@ class QuestionPool:
 
     def __init__(self, source: str):
         self.source = source
+        self.deferred = False
         self.blocks: dict[tuple[str, str], Block] = {}
 
     def add(self, question: str, rows) -> None:

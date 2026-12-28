@@ -153,7 +153,9 @@ def _preceding(text: str, span: PageSpan) -> str:
     return ""
 
 
-def rank_sentences(query: str, parts: tuple[QuestionPart, ...], pool: QuestionPool) -> dict[str, list[Answer]]:
+def rank_sentences(
+    query: str, parts: tuple[QuestionPart, ...], pool: QuestionPool, *, independent_only: bool = False,
+) -> dict[str, list[Answer]]:
     """Expand only unanswered columns. A block can supply a distinct span to each column."""
     answers: dict[str, list[Answer]] = {p.text: [] for p in parts}
     for low, high in ((0, INITIAL_DEPTH), (INITIAL_DEPTH, MAX_DEPTH)):
@@ -162,6 +164,9 @@ def rank_sentences(query: str, parts: tuple[QuestionPart, ...], pool: QuestionPo
             break
         for key, block in pool.blocks.items():
             ranks = block.ranks
+            if independent_only and "" in ranks:
+                # Already examined both joint windows for this unanswered question.
+                continue
             positions = {p.text: min(ranks.get("", high + 1), ranks.get(p.text, high + 1)) for p in pending}
             active = [p for p in pending if low < positions[p.text] <= high]
             if not active:

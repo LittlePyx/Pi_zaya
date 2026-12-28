@@ -60,7 +60,7 @@ def _quantity_supported(part: QuestionPart, cue: Cue) -> bool:
 
 
 def _passages(
-    part: QuestionPart, retriever: BM25Retriever, root: Path, limit: int, existing: set[tuple[str, str]],
+    part: QuestionPart, retriever: BM25Retriever, root: Path, limit: int, existing: set[tuple[str, str]] | None,
     pool: QuestionPool | None = None,
 ) -> list[tuple[dict, str]]:
     query = part.text + "？"
@@ -73,6 +73,8 @@ def _passages(
     positions = body_positions(query, hits)
     if pool is not None:
         pool.add(part.text, (hits[i] for i in positions))
+    if existing is None:  # Only the independent sentence ranker needs this list.
+        return []
     clean = [hits[i] for i in positions[:limit]]
     # Earlier hits affect sentence deduplication, so only trim a duplicate suffix.
     while clean and candidate_identity(clean[-1]) in existing:
@@ -102,22 +104,26 @@ def merge_question_candidates(
         return hits
     pool = QuestionPool(source)
     pool.add("", hits if window is None else window)
-    merged = _reserve_existing(query, hits, retriever, root, limit, variants, parts, pool)
+    joint = prepare_local_passages(hits, query, variants, [])
+    merged = _reserve_existing(query, hits, retriever, root, limit, joint, parts, pool)
     if merged is None:
         return hits
     if window is None:
         return merged
     from .question_admission import admit_sentences
 
-    return admit_sentences(query, parts, pool, merged, variants)
+    def lookup(part: QuestionPart) -> None:
+        _passages(part, retriever, root, limit, None, pool)
+
+    return admit_sentences(query, parts, pool, merged, variants, previews=joint if merged is hits else None,
+                           lookup=lookup if pool.deferred else None)
 
 
 def _reserve_existing(
-    query: str, hits: list[dict], retriever: BM25Retriever, root: Path, limit: int, variants: list[str],
+    query: str, hits: list[dict], retriever: BM25Retriever, root: Path, limit: int, joint: list[dict],
     parts: tuple[QuestionPart, ...], pool: QuestionPool,
 ) -> list[dict] | None:
     source = pool.source
-    joint = prepare_local_passages(hits, query, variants, [])
     rows = [excerpt_cues(parts, _quote(hit)) for hit in joint]
     fragmented = not question_parts(query)
     # A joint hit can be valuable even when its strongest signal ties another.
@@ -132,6 +138,7 @@ def _reserve_existing(
     leaders = {i for i, cue in zip(best, leads) if _strength(cue)}
     available = [i for i in available if i not in leaders]
     if not available and len(hits) >= limit:
+        pool.deferred = True
         return hits
     choices = []
     direct = []

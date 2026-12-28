@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 
 from kb.chinese_answer_slots import _REASON
 from kb.evidence_excerpt_cues import excerpt_cues, fixed_selection, ranking_body
@@ -33,23 +34,65 @@ def _other_answer(hit: dict, query: str, others: list[QuestionPart]) -> bool:
     return False
 
 
+def _reserved_measurement(i, raw, rows) -> bool:
+    """Keep measured values except a repeated, unbound percentage on an answered topic."""
+    if not _MEASUREMENT.search(raw):
+        return False
+    if "%" not in raw or _MEASUREMENT.search(re.sub(r"\d+(?:\.\d+)?\s*%", "", raw)):
+        return True
+    relevant = [j for j, c in enumerate(rows[i]) if c.score >= 2]
+    return not relevant or any(not any(
+        k != i and other[j].value and other[j].score > rows[i][j].score for k, other in enumerate(rows)
+    ) for j in relevant)
+
+
+def _unanswered(parts, answers, rows, protected) -> QuestionPart | None:
+    """A high-scoring background paragraph need not close an entire question."""
+    if {4, 5} <= protected:
+        return None
+    options = []
+    for j, part in enumerate(parts):
+        if (part.numeric or answers[part.text] or not re.search(
+            "如何|怎样|什么方法|哪种|怎么|采用|策略|机制|操作|提取|变换|输入|生成|构建|模块", part.text,
+        )):
+            continue
+        if any(row[j].value or _supports(part, row[j].sentence, row[j]) >= 4 for row in rows):
+            continue
+        # Only spend another lookup if a late slot could actually change.
+        if not any(i not in protected and all(
+            col == j or cue.score < 2 or any(k != i and peer[col].score >= cue.score for k, peer in enumerate(rows))
+            for col, cue in enumerate(rows[i])) for i in (4, 5)):
+            continue
+        options.append((max(row[j].score for row in rows), part.text, part))
+    return min(options)[-1] if options else None
+
+
 def admit_sentences(
     query: str, parts: tuple[QuestionPart, ...], pool: QuestionPool, hits: list[dict], variants: list[str],
+    *, previews: list[dict] | None = None, lookup: Callable[[QuestionPart], None] | None = None,
 ) -> list[dict]:
     if not pool.blocks or len(hits) != 6 or any(
         fixed_selection(h) or not single_page(h.get("meta") or {}) for h in hits
     ):
         return hits
     answers = rank_sentences(query, parts, pool)
-    if not any(answers.values()):
+    if not any(answers.values()) and lookup is None:
         return hits
-    previews = prepare_local_passages(hits, query, variants, [])
+    if previews is None:
+        previews = prepare_local_passages(hits, query, variants, [])
     raw = [str(h["meta"].get("local_evidence_excerpt") or "") for h in previews]
     rows = [excerpt_cues(parts, s) for s in raw]
     existing = {candidate_identity(h): i for i, h in enumerate(hits)}
     protected = {i for i, row in enumerate(rows)
-                 if i < 4 or "_page_span" in hits[i] or _MEASUREMENT.search(raw[i])
+                 if i < 4 or "_page_span" in hits[i] or _reserved_measurement(i, raw[i], rows)
                  or any(c.value or _supports(p, c.sentence, c) for p, c in zip(parts, row))}
+    if lookup is not None and (part := _unanswered(parts, answers, rows, protected)):
+        try:
+            lookup(part)
+        except (OSError, RuntimeError, ValueError):
+            pass
+        else:
+            answers.update(rank_sentences(query, (part,), pool, independent_only=True))
     ordered = sorted(parts, key=lambda p: (-answers[p.text][0].score if answers[p.text] else 0, p.text))
     result = hits.copy()
     for p in ordered:
