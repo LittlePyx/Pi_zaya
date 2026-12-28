@@ -13,7 +13,7 @@ from kb.product_query_policy import candidate_identity
 from .local_passage import prepare_local_passages
 from .question_pool import QuestionPool
 from .question_spans import combine_spans
-from .question_sentences import _RELATION, _SETTING, _sentences, _supports, rank_sentences
+from .question_sentences import Answer, _RELATION, _SETTING, _sentences, _supports, rank_sentences
 
 
 def _other_answer(hit: dict, query: str, others: list[QuestionPart]) -> bool:
@@ -67,6 +67,25 @@ def _unanswered(parts, answers, rows, protected) -> QuestionPart | None:
     return min(options)[-1] if options else None
 
 
+def _admissible(proposals: list[Answer], pool: QuestionPool, existing: dict, result: list[dict], raw: list[str]):
+    """The highest scoring span may be impossible to join to a protected preview."""
+    for answer in proposals[:3]:
+        hit = pool.blocks[answer.key].hit
+        quote = hit["text"][answer.span.start:answer.span.end]
+        if any(quote in s for s in raw):
+            return
+        if answer.key not in existing:
+            yield answer, hit, quote, None
+            continue
+        index = existing[answer.key]
+        old = result[index]
+        if (old.get("text") == hit["text"] and raw[index]
+                and old["meta"]["page_start"] == hit["meta"]["page_start"]):
+            span = combine_spans(old, [answer.span], raw[index])
+            if span:
+                yield answer, hit, quote, span
+
+
 def admit_sentences(
     query: str, parts: tuple[QuestionPart, ...], pool: QuestionPool, hits: list[dict], variants: list[str],
     *, previews: list[dict] | None = None, lookup: Callable[[QuestionPart], None] | None = None,
@@ -96,47 +115,35 @@ def admit_sentences(
     ordered = sorted(parts, key=lambda p: (-answers[p.text][0].score if answers[p.text] else 0, p.text))
     result = hits.copy()
     for p in ordered:
-        proposals = answers[p.text]
-        if not proposals:
-            continue
-        best = proposals[0]
-        hit = pool.blocks[best.key].hit
-        quote = hit["text"][best.span.start:best.span.end]
-        if any(quote in s for s in raw):
-            continue
         j = parts.index(p)
-        if any(_supports(p, row[j].sentence, row[j]) >= best.score for row in rows):
-            continue
-        if best.key in existing:
-            i = existing[best.key]
-            if (result[i].get("text") != hit["text"] or not raw[i]
-                    or result[i]["meta"]["page_start"] != hit["meta"]["page_start"]):
+        for best, hit, quote, span in _admissible(answers[p.text], pool, existing, result, raw):
+            if any(_supports(p, row[j].sentence, row[j]) >= best.score for row in rows):
+                break
+            if span:
+                i = existing[best.key]
+                meta = {**result[i]["meta"], "local_excerpt_joined": True}
+                result[i] = dict(result[i], _page_span=span, meta=meta)
+                raw[i] = hit["text"][span.start:span.end]
+                rows[i] = excerpt_cues(parts, raw[i])
+                protected.add(i)
+                break
+            slots = [i for i in range(4, 6) if i not in protected and all(
+                c.score < 2 or (col == j and best.score > c.score)
+                or any(k != i and other[col].score >= c.score for k, other in enumerate(rows))
+                for col, c in enumerate(rows[i]))]
+            # A second timing number elsewhere in a chunk is not a reason to
+            # withhold an answer when the requested setting already has a value.
+            others = [other for col, other in enumerate(parts) if col != j and not any(
+                row[col].value or _supports(other, row[col].sentence, row[col]) >= 4 for row in rows
+            )]
+            slots = [i for i in slots if not others or not _other_answer(result[i], query, others)]
+            if not slots:
                 continue
-            span = combine_spans(result[i], [best.span], raw[i])
-            if span is None:
-                continue
-            meta = {**result[i]["meta"], "local_excerpt_joined": True}
-            result[i] = dict(result[i], _page_span=span, meta=meta)
-            raw[i] = hit["text"][span.start:span.end]
-            rows[i] = excerpt_cues(parts, raw[i])
+            i = min(slots, key=lambda n: (max(c.score for c in rows[n]), -n))
+            result[i] = dict(hit, _page_span=best.span)
+            raw[i] = quote
+            rows[i] = excerpt_cues(parts, quote)
             protected.add(i)
-            continue
-        slots = [i for i in range(4, 6) if i not in protected and all(
-            c.score < 2 or (col == j and best.score > c.score)
-            or any(k != i and other[col].score >= c.score for k, other in enumerate(rows))
-            for col, c in enumerate(rows[i]))]
-        # A second timing number elsewhere in a chunk is not a reason to
-        # withhold an answer when the requested setting already has a value.
-        others = [other for col, other in enumerate(parts) if col != j and not any(
-            row[col].value or _supports(other, row[col].sentence, row[col]) >= 4 for row in rows
-        )]
-        slots = [i for i in slots if not others or not _other_answer(result[i], query, others)]
-        if not slots:
-            continue
-        i = min(slots, key=lambda n: (max(c.score for c in rows[n]), -n))
-        result[i] = dict(hit, _page_span=best.span)
-        raw[i] = quote
-        rows[i] = excerpt_cues(parts, quote)
-        protected.add(i)
-        existing[best.key] = i
+            existing[best.key] = i
+            break
     return result

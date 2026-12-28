@@ -65,3 +65,33 @@ def test_keep_exception_attached_and_refuse_to_credit_truncated_display(question
 ])
 def test_do_not_promote_an_unrelated_or_hypothetical_exception(question, sentence):
     assert not _propose(question, sentence)
+
+
+def test_unjoinable_first_span_does_not_block_a_second_proposal():
+    from kb.agent.question_admission import _admissible
+    from kb.agent.question_sentences import Answer
+    from kb.evidence_page_spans import PageSpan
+
+    first = "We used a small convolutional network for feature extraction."
+    second = "We extracted features using a CNN trained on paired frames."
+    anchor = "Our validation images were obtained from two hospitals."
+    pool = QuestionPool("paper.md")
+    source = _hit(anchor + " This entire paragraph must remain visible." * 9 + " " + first)
+    pool.add("", [source, _hit(second, "b")])
+    a, b = pool.blocks
+    end = len(source["text"])
+    choices = [Answer(a, PageSpan(end - len(first), end), 10, 1), Answer(b, PageSpan(0, len(second)), 8, 2)]
+    assert [x[0].key for x in _admissible(choices, pool, {a: 0}, [source], [anchor])] == [b]
+    assert not list(_admissible(choices, pool, {a: 0}, [source], [first]))
+
+
+@pytest.mark.parametrize("page, copies, expected", [(2, 1, 2), (3, 1, 1), (2, 2, 1)])
+def test_restore_exact_tail_only_once_and_on_the_original_page(page, copies, expected):
+    from kb.agent.question_display import _restore_whole
+
+    suffix = "increases the accuracy of our detector by 4% without increasing inference time"
+    hits = [_hit(suffix)] + [_hit("Our method " + suffix, str(j), page) for j in range(copies)]
+    selection = [(1, hits[0])]
+    result = _restore_whole(selection, [0], hits, [h["text"] for h in hits], [[0]] + [[5]] * copies)
+    assert result[0][0] == expected
+    assert selection == [(1, hits[0])]

@@ -85,6 +85,27 @@ def _eligible_blocks(hits: list[dict]) -> bool:
     return True
 
 
+def _restore_whole(selected, ids, hits, quotes, scores):
+    """A chunk boundary can leave only the tail of an answer in the selected four."""
+    if any(h["meta"].get("local_companion_of") for h in hits):
+        return selected
+    for pos, i in enumerate(ids):
+        fragment = quotes[i].strip().rstrip(".")
+        if len(fragment) < 48 or any(scores[i]) or ELLIPSIS in fragment:
+            continue
+        page = hits[i]["meta"]["page_start"]
+        choices = [j for j, full in enumerate(quotes) if j not in ids and any(scores[j])
+                   and hits[j]["meta"]["page_start"] == page and ELLIPSIS not in full
+                   and len(full.rstrip(".")) > len(fragment)
+                   and full.rstrip(".").endswith(" " + fragment)]
+        if len(choices) == 1:
+            j = choices[0]
+            selected = selected.copy()
+            selected[pos] = (j + 1, hits[j])
+            ids[pos] = j
+    return selected
+
+
 def allocate_displays(
     query: str, hits: list[dict], selected: list[tuple[int, dict]], preview: Callable[[dict], str],
 ) -> list[tuple[int, dict]]:
@@ -111,6 +132,7 @@ def allocate_displays(
     def coverage(indices):
         return tuple(max(scores[i][j] for i in indices) for j in range(3))
 
+    selected = _restore_whole(selected, ids, hits, quotes, scores)
     prior = coverage(ids)
     if all(prior) or not any(any(scores[i]) for i in range(len(hits)) if i not in ids):
         return selected
